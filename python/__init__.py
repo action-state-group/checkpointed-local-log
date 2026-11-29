@@ -2,8 +2,8 @@
 """``cll`` -- Checkpointed Local Log: the reference library for
 ``draft-mih-scitt-checkpointed-local-log`` (see ``../spec/``).
 
-Three subpackages, imported explicitly (this top level stays empty so a bare
-``import cll`` never pays for any of them):
+Three subpackages, imported explicitly (this top level imports none of them,
+so a bare ``import cll`` never pays for any; it sets only ``__version__``):
 
 - ``cll.checkpoint`` -- the MMR/checkpoint/COSE core: pure position math,
   domain-separated hashing, inclusion/consistency proofs, COSE_Sign1
@@ -23,6 +23,14 @@ Three subpackages, imported explicitly (this top level stays empty so a bare
 No subpackage names a product, a company, or a capsule format in its
 own vocabulary — the log layer is deliberately not capsule-specific (the
 same layering law as ``scitt-cose``: capsule semantics never enter it).
-Downstream capsule-shaped consumers (``capsule-emit``, ``capsule-ledger``)
-depend on this package rather than each forking their own copy.
+Downstream capsule-shaped consumers (``capsule-emit``) depend on this package
+rather than each forking their own copy.
 """
+from importlib.metadata import PackageNotFoundError, version
+
+try:
+    __version__ = version("checkpointed-local-log")
+except PackageNotFoundError:  # imported from a source tree that was never installed
+    __version__ = "0+unknown"
+
+__all__ = ["__version__"]

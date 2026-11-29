@@ -1,9 +1,20 @@
 # Python Checkpointed Local Log
 
-Install from this directory with `pip install .` or `pip install -e ".[dev]"`.
+```sh
+pip install checkpointed-local-log
+```
+
 The installed package is `cll`, including `checkpoint`, `ledger`, `log`,
-`revocation` and `signing`; the command is `cll`. From the repository root, use
-`pip install ./python`. Run tests here with `uv run --extra dev pytest`.
+`revocation` and `signing`; the command is `cll`. The
+[repository README](https://github.com/action-state-group/checkpointed-local-log#quickstart-python)
+has a quickstart that appends records, signs a checkpoint, and verifies an
+inclusion proof. The draft is
+[draft-mih-scitt-checkpointed-local-log](https://datatracker.ietf.org/doc/draft-mih-scitt-checkpointed-local-log/),
+an individual Internet-Draft.
+
+To develop, install from a clone with `pip install -e "./python[dev]"` from the
+repository root, and run the tests in `python/` with
+`uv run --extra dev pytest`.
 
 ## Decoding untrusted CBOR
 
@@ -25,7 +36,7 @@ claim it does not define, which departs from the same sentence
 ## CLL storage backends
 
 `cll.log` implements the [CLL backend contract](https://github.com/action-state-group/checkpointed-local-log/blob/main/docs/backend-contract.md)
-shared with Go and TypeScript: the `EntrySource`, `EntryStore`,
+shared with Go, TypeScript and Rust: the `EntrySource`, `EntryStore`,
 `CheckpointStateStore`, `WitnessStateStore`, `CheckpointStore` and `Backend`
 protocols, their values and error classes, and four backends.
 
@@ -48,7 +59,7 @@ store.close()
 
 The JSONL, SQLite and MySQL formats interoperate with Go and TypeScript: a log
 any of them writes opens, continues and verifies in the others. The MySQL
-backend needs the `mysql` extra (`pip install ".[mysql]"`); its target is a
+backend needs the `mysql` extra (`pip install "checkpointed-local-log[mysql]"`); its target is a
 `mysql://user:password@host:port/database` URL. Importing `cll` or `cll.log`
 loads no database driver.
 
