@@ -22,6 +22,12 @@ Node.js 22 or newer is required.
 npm install @action-state-group/cll
 ```
 
+The `fs-ext` dependency is a native addon. Where no prebuilt binary matches
+your platform, npm builds it with
+[node-gyp](https://github.com/nodejs/node-gyp#installation), which needs
+Python 3, `make` and a C++ compiler; a slim container image such as
+`node:22-slim` has none of them.
+
 Install only the database driver path you use. The root import does not load
 SQLite or MySQL native modules.
 

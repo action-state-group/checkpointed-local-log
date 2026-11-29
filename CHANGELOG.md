@@ -7,6 +7,12 @@ are documented here. The format follows
 
 ## Unreleased
 
+### Added
+
+- `cll.__version__`: the installed distribution's version, read from its
+  metadata (`"0+unknown"` when `cll` is imported from a source tree that was
+  never installed).
+
 ## Go module 0.4.0 (`go/v0.4.0`) — 2026-11-16
 
 ### Added

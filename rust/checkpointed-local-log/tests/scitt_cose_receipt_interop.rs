@@ -10,14 +10,12 @@
 //! the loop the README calls the witness-receipt boundary being verified
 //! in both languages.
 //!
-//! No Rust scitt-cose verifier exists yet (only the Python package and a
-//! Go port do), so this crate cannot build/verify the receipt itself --
-//! it drives the check by invoking the Python reference's own
+//! The Rust scitt-cose verifier (crate `scitt-cose-receipt`) verifies
+//! receipts but does not build them, so this crate cannot mint the receipt
+//! itself -- it drives the check by invoking the Python reference's own
 //! `reference_verifier.py` as a subprocess, which performs exactly this
 //! per-vector build+verify (see that file's `check_scitt_cose_receipt_
-//! interop`). This is the documented fallback: once a Rust scitt-cose
-//! verifier exists, this test should call it directly instead of
-//! shelling out.
+//! interop`).
 //!
 //! Requires a Python environment with `checkpointed-local-log[dev]`
 //! installed (which pulls in `scitt-cose`, the `cll` package's own

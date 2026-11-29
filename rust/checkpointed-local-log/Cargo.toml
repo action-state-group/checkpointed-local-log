@@ -48,8 +48,8 @@ tempfile = "3"
 
 [features]
 # Gates `tests/scitt_cose_receipt_interop.rs`, which shells out to the
-# Python reference's `reference_verifier.py` (no Rust scitt-cose verifier
-# exists yet). Off by default so a plain `cargo test` doesn't require a
+# Python reference's `reference_verifier.py` (the Rust scitt-cose verifier
+# does not build receipts). Off by default so a plain `cargo test` doesn't require a
 # Python environment; CI's rust-test job sets one up and runs with
 # `--all-features`.
 python-interop-tests = []

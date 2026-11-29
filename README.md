@@ -1,139 +1,175 @@
-# Checkpointed Local Log implementations
+# Checkpointed Local Log (CLL)
 
-| Directory | Package |
-| --- | --- |
-| `python/` | PyPI `checkpointed-local-log`, import `cll` |
-| `rust/checkpointed-local-log/` | Cargo `checkpointed-local-log`, library `cll` |
-| `go/` | `github.com/action-state-group/checkpointed-local-log/go` |
-| `ts/` | npm `@action-state-group/cll` |
+Keep an append-only log on your own machine and publish only small signed
+checkpoints. Anyone holding a checkpoint can check that a record you show them
+is in the log, and that a later checkpoint extends an earlier one without
+rewriting it. The records themselves never leave you.
 
-Install Python from the repository root with `pip install ./python`, or
-`pip install -e './python[dev]'` for development. Run Go commands in `go/`,
-npm commands in `ts/`, and Cargo commands in the relevant crate directory.
-Release tags are language-specific: `python/v*`, `ts/v*`, `go/v*`,
-`crates/checkpointed-local-log-v*`. Python, TypeScript and the crate are
-released through a reviewed version-bump
-pull request; a Go release is an admin-pushed `go/v*` tag. See
-[RELEASING.md](RELEASING.md).
+> **Status.** CLL is an individual IETF Internet-Draft,
+> [draft-mih-scitt-checkpointed-local-log](https://datatracker.ietf.org/doc/draft-mih-scitt-checkpointed-local-log/).
+> It is not a Working Group document and not an RFC. This repository holds the
+> draft source (`spec/`), implementations in Python, Rust, Go and TypeScript,
+> and the conformance vectors they all pass.
 
-# checkpointed-local-log
+## Who this is for
 
-**The Checkpointed Local Log (CLL)** — an IETF Internet-Draft specifying a
-producer-operated, append-only local log with periodic signed checkpoints.
-Entries are appended locally and never published; only a small checkpoint —
-a signed commitment to the log's entire history — ever leaves the producer.
-Checkpoints may be registered with one or more independent SCITT Transparency
-Services or witnesses, turning a set of individually signed records into a
-stream with provable order, contemporaneity, and completeness.
+- **Producers** who need a record others can check later, without publishing
+  the records: append each record's digest, checkpoint on a schedule, hand out
+  proofs when asked.
+- **Verifiers** handed a record, an inclusion proof and a checkpoint: check
+  them offline, with no access to the producer's log.
+- **Implementers** in another language: the conformance vectors below are the
+  contract every implementation here passes.
 
-A "witness" in this repository is a SCITT Transparency Service registering
-checkpoint statements under a consistency Registration Policy
-([RFC 9943](https://www.rfc-editor.org/rfc/rfc9943)).
-
-The log itself is a **Merkle Mountain Range (MMR)**, whose COSE proof formats
-are specified in `I-D.bryce-cose-receipts-mmr-profile`. This document
-specifies the log discipline and the checkpoint structure on top of that
-MMR — it defines no new proof formats, no transparency service behavior, and
-no payload semantics. The append-only MMR log is implemented in this repo's
-`cll` Python package (below); `capsule-emit` and `capsule-ledger` consume it
-rather than each forking their own copy.
-
-> **Status.** This is an **individual** IETF Internet-Draft, not a Working
-> Group document, and not an RFC.
-
-## The `cll` package
-
-`cll` is the reference implementation of this spec: a Python package
-shipping the pieces a CLL producer or verifier needs.
+## Install
 
 ```sh
-pip install checkpointed-local-log
+pip install checkpointed-local-log                                     # Python, import cll
+npm install @action-state-group/cll                                    # TypeScript
+go get github.com/action-state-group/checkpointed-local-log/go@latest  # Go
+cargo add checkpointed-local-log                                       # Rust, library cll
 ```
 
-What it ships:
+The npm package builds the native `fs-ext` addon when no prebuilt binary
+matches your platform, so `npm install` may need Python 3, `make` and a C++
+compiler ([node-gyp](https://github.com/nodejs/node-gyp#installation)).
 
-- **Append-only log store** (`cll.ledger`) — JSONL segments plus a derived
-  SQLite index, the three-state admission contract, and hash-chain /
-  chain-gap detection.
-- **Merkle Mountain Range (MMR)** (`cll.checkpoint.core`/`.index`/`.store`) —
-  the pure position math, domain-separated hashing, and inclusion/consistency
-  proofs this spec's checkpoints commit to.
-- **Signed COSE checkpoints** (`cll.checkpoint.emit`/`.cose_wire`) —
-  building, signing, and registering checkpoints with a Transparency Service
-  over the COSE_Sign1 wire form this spec defines.
-- **Disclosure bundles** (`cll.checkpoint.bundle`) — the record/range-level,
-  offline-verifiable evidence package (inclusion proof + covering checkpoint
-  + witness stamp + consistency proof) for handing one log record to a
-  stranger.
+## Quickstart (Python)
 
-See [`docs/module-map.md`](docs/module-map.md) for the section-by-section map
-from this spec to the package's modules.
+Append three records, sign a checkpoint, prove one record is in it, and verify
+that proof as a stranger would. Python 3.9 or newer; the JSONL log uses POSIX
+`flock`, so run it on Linux or macOS.
 
-### The `cll` Rust crate
+```python
+import hashlib
+import os
+import tempfile
+from datetime import datetime, timezone
 
-`rust/checkpointed-local-log/` (crates.io: [`checkpointed-local-log`](https://crates.io/crates/checkpointed-local-log);
-the name `cll` there belongs to an unrelated crate, but the library is imported
-as `cll`) is a Rust sibling of the Python package, covering the same substrate
-scope as the Go and TypeScript implementations (see the next section): the
-Merkle Mountain Range (leaf/interior hashing, peaks, root, inclusion and
-consistency proofs), the MMRIVER-conformant peak-list commitment, per-record
-range-membership proofs, signed COSE_Sign1 checkpoints (byte-for-byte port
-of `cll.checkpoint.emit`/`.cose_wire`), a `checkpoints.jsonl` reader/writer
-matching the on-disk shape a Python checkpointer already writes, and a
-witness-registration client. Rust and Python are two implementations of one
-spec; the vectors in `mmr-conformance-vectors/`, `commitment-conformance-
-vectors/`, and `checkpoint-conformance-vectors/` are the contract — both
-languages regenerate and verify the same pinned bytes (roots, proofs,
-checkpoint digests, and Ed25519 signatures, which are deterministic per
-RFC 8032), so a change only one side's tests catch is a real divergence, not
-a passing build.
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-```sh
-cd rust && cargo test -p checkpointed-local-log
+from cll.checkpoint import core
+from cll.checkpoint.cose_wire import verify_checkpoint_cose_offline
+from cll.checkpoint.runner import CheckpointRunner, Ed25519CheckpointSigner
+from cll.checkpoint.store import MemoryNodeStore
+from cll.log import AppendInput, jsonl
+
+# 1. Append. The log stores 32-byte digests; the records stay with you.
+records = [b"order 1001 created", b"order 1001 paid", b"order 1001 shipped"]
+path = os.path.join(tempfile.mkdtemp(), "demo.jsonl")  # a new log each run
+jsonl.init(path)
+log = jsonl.open(path)
+for record in records:
+    log.append(AppendInput(hashlib.sha256(record).digest(), datetime.now(timezone.utc)))
+
+# 2. Checkpoint: sign a COSE_Sign1 commitment to the whole log so far.
+signer = Ed25519CheckpointSigner(Ed25519PrivateKey.generate())
+CheckpointRunner(log, signer, "demo-log", cadence_entries=len(records)).run_once()
+state = log.load_cll()
+checkpoint = state.checkpoint.bytes  # the only thing you publish
+log.close()
+
+# 3. Prove one record: an inclusion proof for "order 1001 paid" (leaf 1).
+nodes = MemoryNodeStore()
+nodes.append_nodes(list(state.nodes))
+proof = core.inclusion_proof(nodes, 1, state.checkpoint.size)
+
+# 4. Verify, holding only the checkpoint, the proof and the record.
+verified = verify_checkpoint_cose_offline(checkpoint)
+assert verified.ok and verified.decoded.key_id == signer.key_id  # pin the key you expect
+cp = verified.decoded
+root = bytes.fromhex(cp.root)
+paid = hashlib.sha256(records[1]).digest()
+refunded = hashlib.sha256(b"order 1001 refunded").digest()
+print("record included:", core.verify_inclusion(root, cp.mmr_size, 1, paid, proof))
+print("altered record included:", core.verify_inclusion(root, cp.mmr_size, 1, refunded, proof))
 ```
 
-See [`checkpoint-conformance-vectors/README.md`](checkpoint-conformance-vectors/README.md)
-for how the checkpoint-record vectors pin cross-language digest/signature
-parity, and `rust/checkpointed-local-log/tests/` for this crate's own pass over all three
-vector sets. The witness-receipt boundary -- a checkpoint `digest_hex`
-round-tripping through scitt-cose's own `cll`-agnostic COSE Receipt
-build/verify path -- is verified in both languages: `rust/checkpointed-local-log/
-tests/scitt_cose_receipt_interop.rs` (opt in with `cargo test --features
-python-interop-tests`; no Rust scitt-cose verifier exists yet, so it
-drives the check by invoking the Python reference's `reference_verifier.py`
-as a subprocess) alongside that same script's own direct check.
+```text
+record included: True
+altered record included: False
+```
+
+What this shows, and what it does not:
+
+- The checkpoint signature proves that the holder of the key in its `kid`
+  signed this commitment. It does not say whose key that is, so a verifier
+  pins the key it expects (step 4).
+- The inclusion proof proves that this record's digest is in the log the
+  checkpoint commits to. The next checkpoint carries a consistency proof
+  that it extends this one, so a chain of checkpoints can be checked step by
+  step.
+- One producer could still sign two different histories. Registering each
+  checkpoint with an independent witness (a SCITT Transparency Service,
+  [RFC 9943](https://www.rfc-editor.org/rfc/rfc9943)) gives a third party's
+  receipt for it. `CheckpointRunner(..., witness_ids=...)` queues each
+  checkpoint for the witnesses you name, and
+  `cll.checkpoint.witness.WitnessDeliveryRunner` delivers it. Nothing is sent
+  unless you configure a witness.
+
+For the other languages, see the [Go](go/README.md),
+[TypeScript](ts/README.md) and
+[Rust](rust/checkpointed-local-log/README.md) READMEs.
+
+## What the Python package ships
+
+- **Storage backends** (`cll.log`): the storage contract shared with Go and
+  TypeScript and Rust, with memory, JSONL, SQLite and MySQL backends
+  ([`docs/backend-contract.md`](docs/backend-contract.md)).
+- **Merkle Mountain Range** (`cll.checkpoint.core`): position math,
+  domain-separated hashing, and inclusion, consistency and range proofs.
+- **Signed COSE checkpoints** (`cll.checkpoint.runner`, `.cose_wire`,
+  `.witness`): signing on an entry-count or age cadence, offline
+  verification, and witness delivery.
+- **Disclosure bundles** (`cll.checkpoint.bundle`): one record with its
+  inclusion proof, covering checkpoint, witness receipt and consistency
+  proof, packaged to hand to someone else.
+- **Ledger layer** (`cll.ledger`, `cll.revocation`): Python only, see below.
+
+[`docs/module-map.md`](docs/module-map.md) maps each section of the draft to
+the module that implements it.
+
+The log is a Merkle Mountain Range whose COSE proof formats are specified in
+`I-D.bryce-cose-receipts-mmr-profile`. The CLL draft specifies the log
+discipline and the checkpoint structure on top of it; it defines no new proof
+formats, no Transparency Service behavior and no payload semantics.
+
+### The Rust crate
+
+`rust/checkpointed-local-log/` (crates.io:
+[`checkpointed-local-log`](https://crates.io/crates/checkpointed-local-log);
+the name `cll` there belongs to an unrelated crate, but the library is
+imported as `cll`) covers the same substrate as the Go and TypeScript
+implementations: the MMR, the peak-list commitment, range-membership proofs,
+signed COSE_Sign1 checkpoints, a `checkpoints.jsonl` reader and writer, and a
+witness-registration client. Rust and Python regenerate and verify the same
+pinned bytes in the vector sets below (roots, proofs, checkpoint digests and
+Ed25519 signatures, which are deterministic per RFC 8032).
+
+The witness-receipt boundary, a checkpoint digest round-tripping through
+scitt-cose's COSE Receipt build and verify path, is checked in both
+languages: `rust/checkpointed-local-log/tests/scitt_cose_receipt_interop.rs`
+(opt in with `cargo test --features python-interop-tests`) runs the Python
+`reference_verifier.py`, which builds and verifies a receipt for each vector.
+It shells out because the Rust verifier,
+[`scitt-cose-receipt`](https://crates.io/crates/scitt-cose-receipt), verifies
+receipts but does not build them.
 
 ### Cross-language scope: the ledger layer is Python-only, by decision
 
-The Go (`go/`), TypeScript (`@action-state-group/cll`), and Rust (`cll`,
-above) implementations are the **checkpoint + MMR + storage substrate
-only**: the append-only log, the Merkle Mountain Range with
-inclusion/consistency proofs, signed COSE checkpoints, witness delivery, and
-the storage backends. They are deliberately application-neutral and do not
-interpret record bodies.
+The Go, TypeScript and Rust implementations are the **checkpoint, MMR and
+storage substrate only**: the append-only log, the MMR with inclusion and
+consistency proofs, signed COSE checkpoints, witness delivery, and the storage
+backends. They do not interpret record bodies.
 
-The **ledger layer** — `cll.ledger` (three-state admission control, segment
+The **ledger layer**, `cll.ledger` (three-state admission control, segment
 closing and manifests, the rebuildable lookup index, the append-only capsule
-store) and `cll.revocation` (the key-validity timeline) — is **not ported to Go
-or TypeScript, and this is a decision rather than a gap.** That layer is the
-business logic of *who may write and how records are admitted, archived,
-queried, and key-checked*; it was folded into this Python package by the
-"one neutral library per spec" extraction of `capsule-ledger`
-(2026-09-01), and nothing downstream in the AAC ecosystem requires it in Go or
-TypeScript. Cross-language byte-parity is therefore required for the substrate
-(MMR proofs, checkpoints) and is explicitly **not** claimed for the ledger
-layer. Should a Go or TS consumer ever need admission or revocation semantics,
-adding them is a new, separately-scoped decision, not a matter of "catching up"
-to the reference.
-
-## The `evidencebook` Rust crate
-
-The evidence-layer crate [`evidencebook`](https://crates.io/crates/evidencebook)
-lives in its own repository,
-[action-state-group/evidencebook](https://github.com/action-state-group/evidencebook),
-and depends on this repository's `checkpointed-local-log` crate from crates.io.
-Versions 0.0.1 and 0.0.3 were published from here; their
-`crates/evidencebook-v*` tags and GitHub Releases remain as history.
+store) and `cll.revocation` (the key-validity timeline), is **not ported to
+Go, TypeScript or Rust, and this is a decision rather than a gap.** It decides
+who may write and how records are admitted, archived, queried and
+key-checked. Cross-language byte parity is required for the substrate and is
+not claimed for the ledger layer. Porting it is a separate decision, made
+when a consumer in another language needs it.
 
 ## Conformance vectors
 
@@ -144,7 +180,10 @@ Versions 0.0.1 and 0.0.3 were published from here; their
 | `commitment-conformance-vectors/` | The byte encoding of a checkpoint's MMR accumulator: a deterministic CBOR array of 32-byte peaks, tallest first. 7 positive and 5 must-fail cases, with a standalone `reference_verifier.py`. | `rust/checkpointed-local-log/tests/mmr_conformance_vectors.rs`, `python/tests/checkpoint/test_commitment_object.py`, CI (`rust.yml`) |
 | `mmr-profile-vectors/` | 30 known-answer vectors for `draft-bryce-cose-receipts-mmr-profile-03`, derived from that draft's text alone. They are the draft's values, not this repository's: CLL uses a different leaf hash and proof format, so they do **not** test CLL; one test checks that CLL's node array equals the draft's tree when the leaf preimage is `0x00 || body_digest`. `STATUS-03.md` records which review findings -03 fixed. | `python/tests/checkpoint/test_mmr_profile_vectors.py`, CI (`research-vectors.yml`) |
 
+To run them, clone the repository and, from its root:
+
 ```sh
+pip install -e './python[dev]'
 python3 commitment-conformance-vectors/reference_verifier.py
 python3 mmr-profile-vectors/generate.py --check
 cd python && python3 -m pytest tests/checkpoint
@@ -169,6 +208,28 @@ make DRAFT=draft-mih-scitt-checkpointed-local-log-02 \
 `spec/.refcache/` is committed so the build never depends on `bib.ietf.org`
 being reachable. See comments in `spec/Makefile` for `rebuild` and
 `refresh-refs` targets.
+
+## Related
+
+- [Agent Action Capsule](https://agentactioncapsule.org)
+  ([action-state-group/agent-action-capsule](https://github.com/action-state-group/agent-action-capsule)):
+  a SCITT profile for records of agent actions. Its Python producer,
+  [capsule-emit](https://github.com/action-state-group/capsule-emit), keeps
+  its log with this package. The substrate (`cll.log`, `cll.checkpoint` and
+  the other languages) is content-agnostic: it stores 32-byte digests of any
+  record type. The Python ledger layer verifies Agent Action Capsules today.
+- [scitt-cose](https://github.com/action-state-group/scitt-cose): the SCITT
+  Signed Statement and COSE Receipt library the Python checkpoints are built
+  and verified with.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, the DCO
+sign-off, and what changes need review. How decisions are made is in
+[GOVERNANCE.md](GOVERNANCE.md); report vulnerabilities as described in
+[SECURITY.md](SECURITY.md). Participation is under the
+[Code of Conduct](CODE_OF_CONDUCT.md). Releases follow
+[RELEASING.md](RELEASING.md).
 
 ## License
 
