@@ -114,20 +114,18 @@ jobs:
         env:
           NEUTRALITY_TERMS: ${{ secrets.NEUTRALITY_TERMS }}
           SCAN_ROOT: ${{ github.event_name == 'pull_request_target' && 'pr' || '.' }}
-          # Print the matched term ONLY when the run is trusted — i.e. not a
-          # pull_request_target run from a fork. The scanner redacts by default;
-          # this is the sole opt-in. On an untrusted run the log still carries
-          # file:line and a per-line count, which locates every hit without
-          # naming it, and a maintainer can re-run on `main` or via
-          # workflow_dispatch to see which term fired.
-          #
-          # Without this, pull_request_target would let any stranger recover the
-          # reserved list one term at a time: open a fork PR carrying a wordlist,
-          # read the terms back out of the public log. That is a worse outcome
-          # than the fork-PR red this workflow exists to fix. Actions' log
-          # masking does not cover it — it masks the whole NEUTRALITY_TERMS JSON,
-          # not the individual terms the scanner parses out and re-emits.
-          NEUTRALITY_REVEAL: ${{ github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository }}
+          # Never print the matched term, path or line in CI, on any run (push,
+          # same-repository pull request, fork pull request). This repository and
+          # its Actions logs are public, and Actions' log masking covers only the
+          # whole NEUTRALITY_TERMS JSON, not the individual terms the scanner
+          # parses out and would re-emit. On a failing run the scanner prints one
+          # constant verdict; path, line and count are withheld too, since on a
+          # fork run they describe content the submitter wrote and would let a
+          # stranger read the reserved list out of the log one candidate per line.
+          # To locate a hit, run the scanner locally with NEUTRALITY_REVEAL=1 and
+          # the term list. The pass/fail result still reveals whether candidate
+          # text matches any term.
+          NEUTRALITY_REVEAL: "false"
         # The scanner enumerates via `git ls-files` with cwd=ROOT, so a separate
         # checkout directory works unmodified. Only base's copy of the script is
         # ever invoked.
