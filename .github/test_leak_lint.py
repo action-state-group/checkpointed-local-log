@@ -290,6 +290,15 @@ def test_untrusted_run_with_a_term_hit_prints_only_a_constant_verdict(tmp_path):
     assert second.stdout == first.stdout
 
 
+def test_verdict_text_does_not_claim_fork_only_or_a_trusted_rerun(tmp_path):
+    repo = _init_repo(tmp_path)
+    _write(repo, "a.md", "one synthetic-buffer\n")
+    _commit_all(repo)
+    out = _run(repo, reveal=False).stdout
+    assert "Details are withheld on this run" in out and "a maintainer can run the lint locally with LEAK_LINT_REVEAL=1" in out, out
+    assert "fork" not in out and "trusted event" not in out and "re-run" not in out, out
+
+
 def test_untrusted_run_prints_bracket_ids_when_no_term_matched(tmp_path):
     repo = _init_repo(tmp_path)
     _write(repo, "a.md", "See [some-fake-internal-id] here.\n")
