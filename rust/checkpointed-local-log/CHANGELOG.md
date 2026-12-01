@@ -2,8 +2,6 @@
 
 ## Unreleased
 
-- **A checkpoint whose log did not grow follows CLL -02 check 7.** `cut_checkpoint` and `checkpoint_to_cose` now make a checkpoint with `prev_size == mmr_size` (a heartbeat) with no `consistency_proof`, and `checkpoint_to_cose` refuses a proof on one, or peaks that differ from the previous peaks; before, a proof was required whenever `prev_size > 0`, so no conforming heartbeat could be made. `verify_checkpoint_cose_offline` rejects an equal-size checkpoint that carries a proof or whose `commitment` differs from its `prev_commitment`: a stored statement of that shape, which it accepted before, no longer verifies. It also now applies checks 3 and 4 to every checkpoint: complete sizes, `prev_size` not past `log_size`, and each commitment holding its size's number of peaks (checkpointed-local-log#141).
-
 ## 0.6.1 — 2026-11-25
 
 - **`checkpoint::cut_checkpoint`**: the checkpoint cut (record, root, previous root, and the COSE statement with peaks and consistency proof) over any `NodeReader`, public, so other stores cut checkpoints with this crate's code instead of their own copies. The record's `signature` is left empty for a caller that keeps the JSON record to fill with `try_sign_checkpoint_digest`, and the statement comes back as a `Result` for the caller to handle. The runner now cuts with it; its statements and error codes are unchanged (checkpointed-local-log#143).
