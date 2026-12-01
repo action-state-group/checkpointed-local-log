@@ -164,15 +164,16 @@ fn cose_wire_chained_checkpoint_with_consistency_proof() {
     assert_eq!(decoded.prev_root, hex::encode(root_a));
     assert!(decoded.consistency_proof.is_some());
 
-    // A checkpoint claiming continuity (prev_size > 0) with NO consistency
-    // proof attached must be refused at encode time.
+    // A checkpoint that grew the log (0 < prev_size < mmr_size) with NO
+    // consistency proof attached must be refused at encode time.
     let err = checkpoint_to_cose(&cp_b, &key, &peaks_b, Some(&peaks_a), None, None);
     assert!(err.is_err());
 }
 
-/// A witness requires a `consistency_proof` on every checkpoint after a
-/// log's first, so the wire form must never carry a chained checkpoint
-/// without one.
+/// A witness requires a `consistency_proof` on every checkpoint that grew
+/// the log from a non-empty prior, so the wire form must never carry such a
+/// checkpoint without one (an equal-size checkpoint carries none:
+/// `tests/equal_size_checkpoint.rs`).
 #[test]
 fn cose_wire_refuses_a_chained_checkpoint_without_a_consistency_proof() {
     let key = test_key();

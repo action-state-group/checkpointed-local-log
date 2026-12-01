@@ -109,4 +109,8 @@ fn the_cut_refuses_sizes_it_cannot_prove() {
     )
     .unwrap();
     assert_eq!(same.record.prev_root, same.record.root);
+    // CLL -02 check 7: it carries no proof, and verifies.
+    let result = verify_checkpoint_cose_offline(&same.statement.unwrap());
+    assert!(result.ok, "{:?}", result.errors);
+    assert!(result.decoded.unwrap().consistency_proof.is_none());
 }
