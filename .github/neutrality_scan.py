@@ -22,17 +22,27 @@ Secret schema (JSON):
                   phrase on the same line — not every occurrence of the token on
                   the line (two-occurrence fix: track spans, not just presence).
 
+Output redaction: matched terms are NOT printed unless ``NEUTRALITY_REVEAL`` is
+set to a truthy value. Without it, a failing run prints one constant verdict:
+no term, path, line or count. This repository and its Actions logs are public,
+so the workflow leaves it unset (or "false") on every run; set it only when
+running locally with the term list.
+
 Usage: python .github/neutrality_scan.py [ROOT=.]
        python .github/neutrality_scan.py --self-test
-Exit 0 = clean; 1 = reserved vocabulary found (prints file:line); 2 = misconfig.
+Exit 0 = clean; 1 = reserved vocabulary found (file:line only when revealing);
+2 = misconfig.
 """
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 SCAN_SUFFIXES = (
@@ -121,7 +131,30 @@ def _git_tracked_files(root: Path) -> list[Path] | None:
     return [root / f for f in r.stdout.splitlines() if f]
 
 
-def scan(root: Path, pattern: re.Pattern[str], allow: tuple[str, ...]) -> list[str]:
+def _reveal_matches() -> bool:
+    """Whether matched terms may be printed verbatim.
+
+    Redaction is the DEFAULT and the caller must opt in. The reserved list is
+    withheld from this repository so that it is not public; echoing a matched
+    term into a build log republishes it. Actions' log masking does not help: it
+    masks the whole ``NEUTRALITY_TERMS`` JSON, not the individual terms this
+    script parses out and re-emits. ``path:line`` is withheld as well, because on
+    a run reachable from a fork it describes content the submitter wrote, so one
+    candidate per line would turn the public log into a per-term oracle.
+    """
+    return os.environ.get("NEUTRALITY_REVEAL", "").strip().lower() in (
+        "1", "true", "yes", "on",
+    )
+
+
+def scan(
+    root: Path,
+    pattern: re.Pattern[str],
+    allow: tuple[str, ...],
+    reveal: bool | None = None,
+) -> list[str]:
+    if reveal is None:
+        reveal = _reveal_matches()
     tracked = _git_tracked_files(root)
     candidates: list[Path] = tracked if tracked is not None else sorted(root.rglob("*"))
     offenders: list[str] = []
@@ -136,8 +169,17 @@ def scan(root: Path, pattern: re.Pattern[str], allow: tuple[str, ...]) -> list[s
         except OSError:
             continue
         for i, line in enumerate(text.splitlines(), 1):
-            for token in _line_offenders(line, pattern, allow):
-                offenders.append(f"{path.relative_to(root)}:{i}: {token!r}")
+            hits = _line_offenders(line, pattern, allow)
+            if not hits:
+                continue
+            rel = path.relative_to(root)
+            if reveal:
+                offenders.extend(f"{rel}:{i}: {tok!r}" for tok in hits)
+            else:
+                n = len(hits)
+                offenders.append(
+                    f"{rel}:{i}: {n} reserved term{'' if n == 1 else 's'} (redacted)"
+                )
     return offenders
 
 
@@ -175,13 +217,89 @@ def _run_self_tests() -> None:
             f"two-occurrence test 3 failed: expected exactly one 'reserved', got {hits3!r}"
         )
 
+    # Redaction: the matched term must never appear in redacted output, and must
+    # appear only when the caller opts in. The stand-in term must not collide
+    # with the wording of the redaction label itself.
+    secret_term = "zzsecretterm"
+    pattern3 = re.compile(re.escape(secret_term), re.IGNORECASE)
+    with tempfile.TemporaryDirectory() as td:
+        troot = Path(td)
+        (troot / "doc.md").write_text(
+            f"{secret_term} here\nclean line\n{secret_term} and {secret_term}\n",
+            encoding="utf-8",
+        )
+        redacted = scan(troot, pattern3, (), reveal=False)
+        if any(secret_term in o.lower() for o in redacted) or redacted != [
+            "doc.md:1: 1 reserved term (redacted)",
+            "doc.md:3: 2 reserved terms (redacted)",
+        ]:
+            errors.append(f"redaction test failed: got {redacted!r}")
+        revealed = scan(troot, pattern3, (), reveal=True)
+        if revealed != [f"doc.md:1: '{secret_term}'",
+                        f"doc.md:3: '{secret_term}'",
+                        f"doc.md:3: '{secret_term}'"]:
+            errors.append(f"reveal test failed: got {revealed!r}")
+
+        # With NEUTRALITY_REVEAL unset or "false" (what the workflow sets), the
+        # default path redacts, and whole-run output (stdout and stderr) is constant: a second tree
+        # that differs in file name, line number and hit count prints the same.
+        saved = {k: os.environ.get(k) for k in ("NEUTRALITY_REVEAL", "NEUTRALITY_TERMS")}
+        try:
+            os.environ["NEUTRALITY_TERMS"] = json.dumps({"substring": [secret_term]})
+            other = Path(td) / "second"
+            other.mkdir()
+            (other / "wholly-different-name.md").write_text(
+                f"clean\n{secret_term}\n", encoding="utf-8"
+            )
+            outs = []
+            for value in (None, "false", ""):
+                for tree in (troot, other):
+                    if value is None:
+                        os.environ.pop("NEUTRALITY_REVEAL", None)
+                    else:
+                        os.environ["NEUTRALITY_REVEAL"] = value
+                    buf = io.StringIO()
+                    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+                        rc = main([str(tree)])
+                    if rc != 1:
+                        errors.append(f"untrusted-output test: expected exit 1, got {rc}")
+                    outs.append(buf.getvalue())
+            if len(set(outs)) != 1:
+                errors.append(f"untrusted-output test failed: output varies with input: {outs!r}")
+            elif secret_term in outs[0] or "doc.md" in outs[0] or "withheld" not in outs[0]:
+                errors.append(f"untrusted-output test failed: unexpected verdict {outs[0]!r}")
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+    for value, expected in (("", False), ("0", False), ("false", False), ("no", False),
+                            ("1", True), ("true", True), ("YES", True)):
+        prior = os.environ.get("NEUTRALITY_REVEAL")
+        try:
+            if value:
+                os.environ["NEUTRALITY_REVEAL"] = value
+            else:
+                os.environ.pop("NEUTRALITY_REVEAL", None)
+            if _reveal_matches() is not expected:
+                errors.append(
+                    f"reveal-env test failed: NEUTRALITY_REVEAL={value!r} should be {expected}"
+                )
+        finally:
+            if prior is None:
+                os.environ.pop("NEUTRALITY_REVEAL", None)
+            else:
+                os.environ["NEUTRALITY_REVEAL"] = prior
+
     if errors:
         print("NEUTRALITY SELF-TEST FAILURES:")
         for e in errors:
             print(f"  {e}")
         raise SystemExit(1)
 
-    print("neutrality self-test: OK (span-based allow-phrase exemption)")
+    print("neutrality self-test: OK (span-based allow-phrase exemption; redacted by default)")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -195,6 +313,14 @@ def main(argv: list[str] | None = None) -> int:
     pattern, allow = _load_config()
     offenders = scan(root, pattern, allow)
     if offenders:
+        if not _reveal_matches():
+            # Verdict only: path, line and count are an oracle on a public log.
+            print(
+                "neutrality: content check failed. Details are withheld; run "
+                "this scan locally with NEUTRALITY_REVEAL=1 and the term list."
+            )
+            return 1
+        # "location(s)": a redacted entry would collapse a line's hits into one.
         print(f"NEUTRALITY VIOLATION: reserved vocabulary present ({len(offenders)} hit(s)):")
         for o in offenders:
             print(f"  {o}")
