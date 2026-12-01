@@ -364,10 +364,9 @@ def _run_self_tests() -> None:
             if found:
                 errors.append(f"symlink test failed: the plain-tree scan read through a link: {found!r}")
             if subprocess.run(["git", "--version"], check=False, capture_output=True).returncode == 0:
-                git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(troot)]
+                git = ["git", "-C", str(troot)]
                 subprocess.run(git + ["init", "-q"], check=True)
                 subprocess.run(git + ["add", "-A"], check=True)
-                subprocess.run(git + ["commit", "-q", "-m", "t"], check=True)
                 tracked = subprocess.run(git + ["ls-files"], check=False, capture_output=True, text=True).stdout
                 if "link.md" not in tracked:
                     errors.append("symlink test setup failed: the link is not a tracked file")
