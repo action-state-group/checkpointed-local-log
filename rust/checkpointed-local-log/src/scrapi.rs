@@ -178,7 +178,10 @@ impl ScrapiClient {
             .and_then(|from| from.join(location))
             .map_err(|_| SubmitError::Rejected("SCRAPI Location is invalid".into()))?;
         next.set_fragment(None);
-        if next.origin() != self.base.origin()
+        // The scheme is compared too: url gives `blob:https://host/...` the
+        // origin of the URL inside it.
+        if next.scheme() != self.base.scheme()
+            || next.origin() != self.base.origin()
             || !next.username().is_empty()
             || next.password().is_some()
         {
@@ -1178,8 +1181,10 @@ mod tests {
             "mailto:x@w.example",
             "https://w.example:99999/x",
             "http://[bad/x",
+            "blob:https://w.example/id",
         ] {
             let error = client.resolve(from, location).unwrap_err();
+            assert!(matches!(error, SubmitError::Rejected(_)), "{location}");
             assert!(!error.is_retryable(), "{location}");
         }
         assert!(client
