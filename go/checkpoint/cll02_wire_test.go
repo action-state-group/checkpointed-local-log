@@ -61,7 +61,7 @@ func TestCLL02WireClaimsStillDiffer(t *testing.T) {
 			payload.PrevRoot = hex.EncodeToString(mmr.RootFromPeaks(prevPeaks))
 		}
 		var proof *mmr.ConsistencyProof
-		if c.PrevSize > 0 {
+		if c.PrevSize > 0 && c.PrevSize < c.LogSize {
 			p, err := tree.ConsistencyProof(c.PrevSize, c.LogSize)
 			require.NoError(t, err)
 			proof = &p

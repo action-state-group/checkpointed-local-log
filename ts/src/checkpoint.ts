@@ -10,6 +10,7 @@ import {
   encodeCanonical,
   formatTime,
   checkpointRejectionFieldWith,
+  peakCount,
   verifyCheckpointWith,
   type CheckpointCrypto,
   type CheckpointMetadata,
@@ -144,7 +145,9 @@ export async function signCheckpoint(
     input.mmrSize <= 0n ||
     input.mmrSize > BigInt(Number.MAX_SAFE_INTEGER) ||
     input.previousSize < 0n ||
-    input.previousSize >= input.mmrSize
+    input.previousSize > input.mmrSize ||
+    input.peaks.length !== peakCount(input.mmrSize) ||
+    input.previousPeaks.length !== peakCount(input.previousSize)
   )
     throw new CllError("invalid", "invalid checkpoint sizes");
   if (input.identity.publicKey.length !== 32)
@@ -154,7 +157,25 @@ export async function signCheckpoint(
       "invalid",
       "first checkpoint must not carry consistency proof",
     );
-  if (
+  if (input.previousSize === input.mmrSize) {
+    // CLL -02 check 7: a checkpoint whose log did not grow carries no proof
+    // and repeats its previous commitment.
+    if (input.consistencyProof !== undefined)
+      throw new CllError(
+        "invalid",
+        "checkpoint whose log did not grow must not carry consistency proof",
+      );
+    if (
+      Buffer.compare(
+        commitment(input.peaks),
+        commitment(input.previousPeaks),
+      ) !== 0
+    )
+      throw new CllError(
+        "invalid",
+        "checkpoint whose log did not grow must repeat its previous peaks",
+      );
+  } else if (
     input.previousSize > 0n &&
     (input.consistencyProof === undefined ||
       input.consistencyProof.sizeA !== input.previousSize ||

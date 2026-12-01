@@ -44,6 +44,19 @@ export const encodeCanonical = (value: unknown): Uint8Array =>
 export const toHex = (bytes: Uint8Array): string =>
   Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 
+/**
+ * Number of peaks of a complete MMR size (CLL -02 check 4), or -1 when the
+ * size is not a complete MMR size (check 3), which no peak list matches.
+ */
+export function peakCount(size: bigint): number {
+  const leaves = leafCount(size);
+  if (leaves === undefined) return -1;
+  let count = 0;
+  for (let value = leaves; value !== 0n; value >>= 1n)
+    count += Number(value & 1n);
+  return count;
+}
+
 const bytesEqual = (a: Uint8Array, b: Uint8Array): boolean =>
   a.length === b.length && a.every((byte, i) => byte === b[i]);
 
@@ -261,7 +274,7 @@ export async function verifyCheckpointWith(
       (logSize as number) < 1 ||
       !Number.isSafeInteger(previousSize) ||
       (previousSize as number) < 0 ||
-      (previousSize as number) >= (logSize as number) ||
+      (previousSize as number) > (logSize as number) ||
       typeof issuedAt !== "string" ||
       !isRfc3339(issuedAt) ||
       (subject !== logId && subject !== `${logId}#${logSize as number}`)
@@ -285,20 +298,28 @@ export async function verifyCheckpointWith(
     };
     const peaks = decodePeaks(claims.get("commitment"));
     if (peaks === undefined) return false;
-    const leaves = leafCount(BigInt(logSize as number));
-    if (leaves === undefined) return false;
-    let peakCount = 0;
-    for (let value = leaves; value !== 0n; value >>= 1n)
-      peakCount += Number(value & 1n);
-    if (peaks.length !== peakCount) return false;
+    if (peaks.length !== peakCount(BigInt(logSize as number))) return false;
 
     const previousCommitment = claims.get("prev_commitment");
     if (!(previousCommitment instanceof Uint8Array)) return false;
     if ((previousSize as number) === 0) {
       if (previousCommitment.length !== 0 || claims.has("consistency_proof"))
         return false;
+    } else if ((previousSize as number) === (logSize as number)) {
+      // CLL -02 check 7: a log that did not grow carries no proof and
+      // repeats its previous commitment.
+      if (
+        claims.has("consistency_proof") ||
+        !bytesEqual(previousCommitment, claims.get("commitment") as Uint8Array)
+      )
+        return false;
     } else {
       const previousPeaks = decodePeaks(previousCommitment);
+      if (
+        previousPeaks === undefined ||
+        previousPeaks.length !== peakCount(BigInt(previousSize as number))
+      )
+        return false;
       const proof = claims.get("consistency_proof");
       if (previousPeaks === undefined || !(proof instanceof Map)) return false;
       const sizeA = proof.get("size_a");

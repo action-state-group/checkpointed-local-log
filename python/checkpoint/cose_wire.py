@@ -132,6 +132,7 @@ import cbor2
 
 from ..cbor import loads as cbor_loads
 from .core import ConsistencyProof, commitment_object, root_from_peaks, verify_consistency
+from .core import peaks as mmr_peaks
 from .emit import CheckpointRecord
 
 __all__ = [
@@ -263,8 +264,16 @@ def encode_checkpoint_claims(
                 "root was computed from, e.g. MmrLedger.peak_hashes_at(cp.prev_size)"
             )
         prev_commitment = commitment_object(prev_peak_hashes)
+        # CLL -02 check 7: a log that did not grow repeats its commitment.
+        if cp.prev_size == cp.mmr_size and prev_commitment != commitment_object(new_peak_hashes):
+            raise ValueError(
+                f"checkpoint at mmr_size={cp.mmr_size} did not grow (prev_size == mmr_size) "
+                "but prev_peak_hashes differ from new_peak_hashes"
+            )
     else:
         prev_commitment = b""
+
+    _check_sizes_and_peaks(cp.mmr_size, cp.prev_size, new_peak_hashes, prev_peak_hashes or [])
 
     claims: dict = {
         "kind": WIRE_KIND,
@@ -305,15 +314,17 @@ def checkpoint_to_cose(
     JSON signature (e.g. what ``witness._PersistedCheckpointSigner`` wraps),
     so the wire form's ``kid`` matches ``cp.key_id``.
 
-    Refuses (``ValueError``) to serialize a checkpoint that claims a prior
-    (``cp.prev_size > 0``) without a ``consistency_proof`` -- continuity
+    Refuses (``ValueError``) to serialize a checkpoint whose log grew from a
+    prior (``0 < cp.prev_size < cp.mmr_size``) without a ``consistency_proof`` -- continuity
     would otherwise be asserted only by the ``prev_size``/``prev_commitment``
     claim fields, which is exactly the field-equality gap this wire form
     exists to close (see the module docstring). Symmetrically refuses a
     ``consistency_proof`` on a first checkpoint (``prev_size == 0``), which
-    has nothing to prove continuity with.
+    has nothing to prove continuity with, and on a checkpoint whose log did
+    not grow (``cp.prev_size == cp.mmr_size``), which CLL -02 check 7 says
+    carries no proof and repeats its predecessor's commitment.
     """
-    if cp.prev_size > 0 and consistency_proof is None:
+    if 0 < cp.prev_size < cp.mmr_size and consistency_proof is None:
         raise ValueError(
             f"checkpoint at mmr_size={cp.mmr_size} has prev_size={cp.prev_size} > 0 but no "
             "consistency_proof was supplied -- refusing to wire-serialize a continuity claim "
@@ -324,6 +335,11 @@ def checkpoint_to_cose(
     if consistency_proof is not None and cp.prev_size == 0:
         raise ValueError(
             "checkpoint has no prior (prev_size == 0) but a consistency_proof was supplied"
+        )
+    if consistency_proof is not None and cp.prev_size == cp.mmr_size:
+        raise ValueError(
+            f"checkpoint at mmr_size={cp.mmr_size} did not grow (prev_size == mmr_size) "
+            "but a consistency_proof was supplied"
         )
 
     claims = encode_checkpoint_claims(
@@ -488,6 +504,22 @@ def _decode_commitment(raw: bytes, *, what: str) -> tuple:
     return tuple(bytes(p) for p in peaks)
 
 
+def _check_sizes_and_peaks(log_size: int, prev_size: int, new_peaks, prev_peaks) -> None:
+    """CLL -02 checks 3 and 4, applied to every checkpoint, including the ones
+    that carry no consistency proof: both sizes are complete MMR sizes,
+    ``prev_size`` does not exceed ``log_size``, and each commitment holds
+    exactly one peak per peak of its size."""
+    try:
+        log_peaks = len(mmr_peaks(log_size))
+        previous_peaks = len(mmr_peaks(prev_size))
+    except Exception as exc:  # noqa: BLE001 -- any invalid size is the same refusal
+        raise ValueError(f"checkpoint sizes ({prev_size}, {log_size}) are not complete MMR sizes") from exc
+    if prev_size > log_size:
+        raise ValueError(f"checkpoint prev_size={prev_size} is greater than log_size={log_size}")
+    if len(new_peaks) != log_peaks or len(prev_peaks) != previous_peaks:
+        raise ValueError("checkpoint commitment peak count does not match its size")
+
+
 def _decode_claims(claims, *, issuer: str | None, subject: str | None, key_id: str) -> DecodedCheckpointCose:
     if not hasattr(claims, "get"):
         raise ValueError("claims payload is not a map")
@@ -530,10 +562,21 @@ def _decode_claims(claims, *, issuer: str | None, subject: str | None, key_id: s
     if cadence is not None and (not isinstance(cadence, int) or isinstance(cadence, bool)):
         raise ValueError("cadence must be an integer (seconds)")
 
+    _check_sizes_and_peaks(mmr_size, prev_size, new_peak_hashes, prev_peak_hashes)
+
+    # Absence is the key's absence: an explicit null is a present proof.
+    has_proof = "consistency_proof" in claims
+    if prev_size > 0 and prev_size == mmr_size:
+        # CLL -02 check 7: a log that did not grow carries no proof and
+        # repeats its previous commitment.
+        if has_proof:
+            raise ValueError("checkpoint did not grow (prev_size == log_size) but carries a consistency_proof")
+        if bytes(commitment) != bytes(prev_commitment):
+            raise ValueError("checkpoint did not grow (prev_size == log_size) but commitment differs from prev_commitment")
+
     consistency_proof = None
-    raw_proof = claims.get("consistency_proof")
-    if raw_proof is not None:
-        consistency_proof = _consistency_proof_from_cbor(raw_proof)
+    if has_proof:
+        consistency_proof = _consistency_proof_from_cbor(claims["consistency_proof"])
         if consistency_proof.size_a != prev_size or consistency_proof.size_b != mmr_size:
             raise ValueError(
                 "consistency_proof does not span this checkpoint's own prev_size/log_size"
@@ -664,7 +707,7 @@ def verify_checkpoint_cose_offline(cose_bytes: bytes) -> CoseCheckpointVerificat
                 "cryptographically back (rewritten, truncated, or forged tail)"
             )
             return result
-    elif decoded.prev_size != 0:
+    elif decoded.prev_size not in (0, decoded.mmr_size):
         result.errors.append(
             f"checkpoint claims prev_size={decoded.prev_size} (not the log's first) but carries "
             "no consistency_proof -- continuity is asserted, not proven"

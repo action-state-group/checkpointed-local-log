@@ -525,9 +525,11 @@ def emit_checkpoint(
             raise CheckpointError(
                 f"prev checkpoint belongs to log_id={prev.log_id!r}, not {log_id!r}"
             )
-        if current_size <= prev.mmr_size:
+        # Equal sizes are a heartbeat: CLL -02 lets a producer with no new
+        # entries cut a checkpoint whose log_size equals its prev_size.
+        if current_size < prev.mmr_size:
             raise RollbackError(
-                f"MMR size {current_size} is not greater than previous checkpoint size "
+                f"MMR size {current_size} is less than previous checkpoint size "
                 f"{prev.mmr_size} -- monotonicity violated"
             )
         # Rollback detection: the current MMR's root at prev_size must match.
@@ -604,6 +606,8 @@ def verify_checkpoint_consistency(
     prev: CheckpointRecord, current: CheckpointRecord, mmr: MmrLedger
 ) -> bool:
     """Check that ``current`` extends ``prev`` (same ``log_id``) without rollback.
+    A heartbeat (``current.mmr_size == prev.mmr_size``) extends it by nothing
+    and must repeat its root.
 
     Recomputes the MMR's root at ``prev.mmr_size`` from the live node store
     and compares it against ``current.prev_root``. A mutated or rolled-back
@@ -614,7 +618,9 @@ def verify_checkpoint_consistency(
             return False
         if current.prev_size != prev.mmr_size:
             return False
-        if current.mmr_size <= prev.mmr_size:
+        if current.mmr_size < prev.mmr_size:
+            return False
+        if current.mmr_size == prev.mmr_size and current.root != current.prev_root:
             return False
         actual = _root_hex(mmr, prev.mmr_size)
         return actual == current.prev_root
