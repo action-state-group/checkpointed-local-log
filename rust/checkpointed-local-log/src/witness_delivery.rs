@@ -2,11 +2,13 @@
 //! [`CheckpointRunner`](crate::runner::CheckpointRunner) queues, and the
 //! [`HttpWitnessClient`] posts a checkpoint statement to a witness's
 //! `/checkpoints` route -- ports of Go's `witness.DeliveryRunner` and
-//! `witness.Client` (`go/witness/`).
+//! `witness.Client` (`go/witness/`). [`ScrapiClient`](crate::scrapi::ScrapiClient)
+//! is the [`Submitter`] for a SCITT Transparency Service's SCRAPI
+//! `POST /entries` route.
 //!
 //! A [`Submitter`] returns a [`SubmitError`] that says whether the failure
-//! is worth retrying ([`SubmitError::is_retryable`]: a transport failure or
-//! HTTP 408, 429 or 5xx). A retryable failure backs the row off and ends
+//! is worth retrying ([`SubmitError::is_retryable`]: a transport failure,
+//! HTTP 408, 429 or 5xx, or a SCRAPI registration still pending). A retryable failure backs the row off and ends
 //! that witness's pass; a permanent one, or a receipt the [`Verifier`]
 //! refuses, marks the row permanent. A row whose predecessor (the witness's
 //! row for the checkpoint's `prev_size`) exists without a receipt is held:
@@ -48,7 +50,9 @@ pub struct Receipt {
     pub bytes: Vec<u8>,
     /// 64 lowercase hex digits.
     pub entry_hash: String,
-    /// [`ENTRY_HASH_SCHEME_CHECKPOINT_DIGEST`].
+    /// [`ENTRY_HASH_SCHEME_CHECKPOINT_DIGEST`] from a `/checkpoints`
+    /// witness; empty from a SCRAPI service, whose entry is SHA-256 of the
+    /// statement octets.
     pub entry_hash_scheme: String,
     pub leaf_index: i64,
     pub tree_size: i64,
@@ -67,14 +71,19 @@ pub enum SubmitError {
     /// A permanent failure: an invalid checkpoint or witness response.
     #[error("{0}")]
     Rejected(String),
+    /// A SCRAPI registration the service accepted but had not completed
+    /// within the client's poll budget (Go `ErrSCRAPIPending`). Retryable.
+    #[error("SCRAPI registration did not complete: {0}")]
+    Pending(String),
 }
 
 impl SubmitError {
-    /// Go `IsRetryable`: transport failures and HTTP 408, 429 and 5xx.
+    /// Go `IsRetryable`: transport failures, HTTP 408, 429 and 5xx, and a
+    /// SCRAPI registration still pending after its poll budget.
     pub fn is_retryable(&self) -> bool {
         match self {
             Self::Http { status, .. } => *status == 408 || *status == 429 || *status >= 500,
-            Self::Transport(_) => true,
+            Self::Transport(_) | Self::Pending(_) => true,
             Self::Rejected(_) => false,
         }
     }
@@ -393,6 +402,63 @@ pub(crate) fn bounded_text(value: &str) -> String {
     value[..end].to_string()
 }
 
+/// Checks a witness client's base URL, timeout and response limit: the base
+/// URL must be an `http` or `https` origin or path with no user information,
+/// query or fragment, and the timeout and limit must be positive.
+pub(crate) fn validate_client_options(
+    base_url: &str,
+    timeout: Duration,
+    max_response_bytes: usize,
+) -> Result<()> {
+    let rest = base_url
+        .strip_prefix("http://")
+        .or_else(|| base_url.strip_prefix("https://"));
+    let valid = rest.is_some_and(|rest| {
+        let authority = rest.split('/').next().unwrap_or("");
+        !authority.is_empty()
+            && !authority.contains('@')
+            && !rest.contains('?')
+            && !rest.contains('#')
+    });
+    if !valid {
+        return Err(Error::invalid("base URL must be an HTTP(S) origin or path"));
+    }
+    if timeout.is_zero() || max_response_bytes == 0 {
+        return Err(Error::invalid(
+            "witness timeout and response limit must be positive",
+        ));
+    }
+    Ok(())
+}
+
+/// An agent that never follows a redirect: the statement goes to the URL the
+/// host chose and nowhere else.
+pub(crate) fn no_redirect_agent(timeout: Duration) -> ureq::Agent {
+    ureq::AgentBuilder::new()
+        .timeout(timeout)
+        .redirects(0)
+        .build()
+}
+
+/// Reads a response body of at most `max` bytes; a longer one is refused.
+pub(crate) fn read_bounded(
+    response: ureq::Response,
+    max: usize,
+) -> std::result::Result<Vec<u8>, SubmitError> {
+    let mut raw = Vec::new();
+    response
+        .into_reader()
+        .take(max as u64 + 1)
+        .read_to_end(&mut raw)
+        .map_err(|e| SubmitError::Transport(e.to_string()))?;
+    if raw.len() > max {
+        return Err(SubmitError::Rejected(format!(
+            "witness response exceeds {max} bytes"
+        )));
+    }
+    Ok(raw)
+}
+
 /// Posts checkpoint statements to `{base_url}/checkpoints` (Go
 /// `witness.Client`). Redirects are not followed, the response is bounded,
 /// and every receipt field the runner stores is validated.
@@ -432,32 +498,10 @@ impl HttpWitnessClient {
         timeout: Duration,
         max_response_bytes: usize,
     ) -> Result<Self> {
-        let rest = base_url
-            .strip_prefix("http://")
-            .or_else(|| base_url.strip_prefix("https://"));
-        let valid = rest.is_some_and(|rest| {
-            let authority = rest.split('/').next().unwrap_or("");
-            !authority.is_empty()
-                && !authority.contains('@')
-                && !rest.contains('?')
-                && !rest.contains('#')
-        });
-        if !valid {
-            return Err(Error::invalid("base URL must be an HTTP(S) origin or path"));
-        }
-        if timeout.is_zero() || max_response_bytes == 0 {
-            return Err(Error::invalid(
-                "witness timeout and response limit must be positive",
-            ));
-        }
+        validate_client_options(base_url, timeout, max_response_bytes)?;
         Ok(Self {
             endpoint: format!("{}/checkpoints", base_url.trim_end_matches('/')),
-            // A redirect is never followed: the statement goes to the URL
-            // the host chose and nowhere else.
-            agent: ureq::AgentBuilder::new()
-                .timeout(timeout)
-                .redirects(0)
-                .build(),
+            agent: no_redirect_agent(timeout),
             max_response_bytes,
         })
     }
@@ -488,18 +532,7 @@ impl Submitter for HttpWitnessClient {
             Err(error) => return Err(SubmitError::Transport(error.to_string())),
         };
         let status = response.status();
-        let mut raw = Vec::new();
-        response
-            .into_reader()
-            .take(self.max_response_bytes as u64 + 1)
-            .read_to_end(&mut raw)
-            .map_err(|e| SubmitError::Transport(e.to_string()))?;
-        if raw.len() > self.max_response_bytes {
-            return Err(SubmitError::Rejected(format!(
-                "witness response exceeds {} bytes",
-                self.max_response_bytes
-            )));
-        }
+        let raw = read_bounded(response, self.max_response_bytes)?;
         if !(200..300).contains(&status) {
             return Err(SubmitError::Http {
                 status,
