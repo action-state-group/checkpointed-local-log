@@ -48,7 +48,7 @@ for (const [mode, setUp] of Object.entries(modes)) {
         check();
       });
 
-      it(`refuses every one-bit change to ${vector.name}`, async () => {
+      it(`refuses a flip of the low or high bit of any byte of ${vector.name}`, async () => {
         setUp();
         const results = await Promise.all(
           mutations(vector.cose).map((cose) => verifyCheckpoint(cose)),
