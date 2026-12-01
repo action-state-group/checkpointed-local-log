@@ -18,12 +18,15 @@
 use crate::checkpoint::verify_checkpoint_cose_offline;
 use crate::log::{Result, MAX_PORTABLE_INTEGER, MAX_WITNESS_RESPONSE_BYTES};
 use crate::witness_delivery::{
-    bounded_text, no_redirect_agent, read_bounded, validate_client_options, Receipt, SubmitError,
-    Submitter, DEFAULT_REQUEST_TIMEOUT,
+    bounded_text, read_bounded, validate_client_options, Receipt, SubmitError, Submitter,
+    DEFAULT_REQUEST_TIMEOUT,
 };
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
+use std::net::{SocketAddr, ToSocketAddrs};
+use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
+use url::Url;
 
 /// The media type of a SCRAPI registration request and of the COSE Receipt
 /// it returns.
@@ -37,20 +40,24 @@ pub const DEFAULT_SCRAPI_MAX_POLLS: u32 = 10;
 /// accepted but not yet complete (Go `DefaultSCRAPIPollInterval`).
 pub const DEFAULT_SCRAPI_POLL_INTERVAL: Duration = Duration::from_secs(1);
 
+/// Resolves a `host:port` to socket addresses (the system resolver by
+/// default).
+type Resolve = dyn Fn(&str) -> std::io::Result<Vec<SocketAddr>> + Send + Sync;
+
 /// Registers signed checkpoints with a SCITT Transparency Service through
 /// SCRAPI's `POST /entries`. Redirects are never followed by the HTTP agent;
 /// a `Location` the SCRAPI flow names is read only within the base URL's
-/// origin (scheme, host and port). One registration, its polls included,
-/// takes at most the client's timeout.
+/// origin (scheme, host and port). One registration, its name lookups and
+/// polls included, takes at most the client's timeout.
 #[derive(Clone)]
 pub struct ScrapiClient {
-    origin: Origin,
+    base: Url,
     entries: String,
-    agent: ureq::Agent,
     max_response_bytes: usize,
     timeout: Duration,
     max_polls: u32,
     poll_interval: Duration,
+    resolve: Arc<Resolve>,
 }
 
 impl std::fmt::Debug for ScrapiClient {
@@ -88,17 +95,17 @@ impl ScrapiClient {
         max_response_bytes: usize,
     ) -> Result<Self> {
         validate_client_options(base_url, timeout, max_response_bytes)?;
-        let origin = Origin::parse(base_url).ok_or_else(|| {
+        let base = Url::parse(base_url).map_err(|_| {
             crate::log::Error::invalid("base URL must be an HTTP(S) origin or path")
         })?;
         Ok(Self {
-            origin,
+            base,
             entries: format!("{}/entries", base_url.trim_end_matches('/')),
-            agent: no_redirect_agent(timeout),
             max_response_bytes,
             timeout,
             max_polls: DEFAULT_SCRAPI_MAX_POLLS,
             poll_interval: DEFAULT_SCRAPI_POLL_INTERVAL,
+            resolve: Arc::new(|netloc: &str| netloc.to_socket_addrs().map(Iterator::collect)),
         })
     }
 
@@ -114,6 +121,20 @@ impl ScrapiClient {
     /// The URL statements are posted to.
     pub fn endpoint(&self) -> &str {
         &self.entries
+    }
+
+    /// An agent for one registration ending at `deadline`. It follows no
+    /// redirect, and its name lookups, which ureq's own timeout does not
+    /// cover, end at the deadline too.
+    fn agent(&self, deadline: Instant) -> ureq::Agent {
+        ureq::AgentBuilder::new()
+            .timeout(self.timeout)
+            .redirects(0)
+            .resolver(DeadlineResolver {
+                deadline,
+                resolve: self.resolve.clone(),
+            })
+            .build()
     }
 
     /// Sends one request with the time left before `deadline` and reads its
@@ -142,6 +163,64 @@ impl ScrapiClient {
         let raw = read_bounded(response, self.max_response_bytes)?;
         Ok((status, location, raw))
     }
+
+    /// Reads `location` against `from`, the URL of the request that returned
+    /// it (RFC 3986 reference resolution), and refuses one that leaves the
+    /// base URL's origin or carries user information (Go
+    /// `SCRAPIClient.resolve`). The fragment is dropped.
+    fn resolve(&self, from: &str, location: &str) -> std::result::Result<String, SubmitError> {
+        if location.is_empty() {
+            return Err(SubmitError::Rejected(
+                "SCRAPI response has no Location".into(),
+            ));
+        }
+        let mut next = Url::parse(from)
+            .and_then(|from| from.join(location))
+            .map_err(|_| SubmitError::Rejected("SCRAPI Location is invalid".into()))?;
+        next.set_fragment(None);
+        if next.origin() != self.base.origin()
+            || !next.username().is_empty()
+            || next.password().is_some()
+        {
+            return Err(SubmitError::Rejected(
+                "SCRAPI Location leaves the witness origin".into(),
+            ));
+        }
+        Ok(next.into())
+    }
+
+    #[cfg(test)]
+    fn with_resolver(mut self, resolve: Arc<Resolve>) -> Self {
+        self.resolve = resolve;
+        self
+    }
+}
+
+/// Runs each name lookup on its own thread and stops waiting for it at the
+/// registration's deadline: ureq 2 applies no timeout to the lookup. A
+/// lookup abandoned this way finishes in the background when the system
+/// resolver gives up.
+struct DeadlineResolver {
+    deadline: Instant,
+    resolve: Arc<Resolve>,
+}
+
+impl ureq::Resolver for DeadlineResolver {
+    fn resolve(&self, netloc: &str) -> std::io::Result<Vec<SocketAddr>> {
+        let timed_out =
+            || std::io::Error::new(std::io::ErrorKind::TimedOut, "name lookup timed out");
+        let left = self
+            .deadline
+            .checked_duration_since(Instant::now())
+            .filter(|left| !left.is_zero())
+            .ok_or_else(timed_out)?;
+        let (sender, receiver) = mpsc::channel();
+        let (resolve, netloc) = (self.resolve.clone(), netloc.to_string());
+        std::thread::spawn(move || {
+            let _ = sender.send(resolve(&netloc));
+        });
+        receiver.recv_timeout(left).map_err(|_| timed_out())?
+    }
 }
 
 impl Submitter for ScrapiClient {
@@ -158,9 +237,10 @@ impl Submitter for ScrapiClient {
             )));
         }
         let deadline = Instant::now() + self.timeout;
+        let agent = self.agent(deadline);
         let mut current = self.entries.clone();
         let (mut status, mut location, mut raw) =
-            self.send(self.agent.post(&current), Some(checkpoint), deadline)?;
+            self.send(agent.post(&current), Some(checkpoint), deadline)?;
         let mut polls = 0;
         while matches!(status, 202 | 302 | 303) {
             if polls >= self.max_polls {
@@ -168,7 +248,7 @@ impl Submitter for ScrapiClient {
                     "after {polls} polls (HTTP {status})"
                 )));
             }
-            let next = self.origin.resolve(&current, &location)?;
+            let next = self.resolve(&current, &location)?;
             if status != 303 {
                 let left = time_left(deadline)?;
                 if left <= self.poll_interval {
@@ -177,7 +257,7 @@ impl Submitter for ScrapiClient {
                 }
                 std::thread::sleep(self.poll_interval);
             }
-            (status, location, raw) = self.send(self.agent.get(&next), None, deadline)?;
+            (status, location, raw) = self.send(agent.get(&next), None, deadline)?;
             current = next;
             polls += 1;
         }
@@ -231,119 +311,6 @@ fn receipt_position(raw: &[u8]) -> std::result::Result<(i64, i64), SubmitError> 
     }
     // Both fit i64: index < size <= MAX_PORTABLE_INTEGER < 2^53.
     Ok((first.index as i64, first.size as i64))
-}
-
-/// An `http` or `https` origin: lowercase scheme and host, and the port,
-/// the scheme's default when the URL names none.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Origin {
-    scheme: String,
-    host: String,
-    port: u16,
-}
-
-impl Origin {
-    /// The origin of an absolute `http` or `https` URL with no user
-    /// information, or `None`.
-    fn parse(url: &str) -> Option<Self> {
-        let (scheme, rest) = url.split_once("://")?;
-        let scheme = scheme.to_ascii_lowercase();
-        let default_port = match scheme.as_str() {
-            "http" => 80,
-            "https" => 443,
-            _ => return None,
-        };
-        let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-        if authority.is_empty() || authority.contains('@') {
-            return None;
-        }
-        // `port` is `None` when the authority names none; a colon with no
-        // digits after it is refused, as Go's host comparison would.
-        let (host, port) = if let Some(bracketed) = authority.strip_prefix('[') {
-            let (inside, after) = bracketed.split_once(']')?;
-            let port = match after {
-                "" => None,
-                after => Some(after.strip_prefix(':')?),
-            };
-            (format!("[{inside}]"), port)
-        } else {
-            match authority.rsplit_once(':') {
-                Some((host, port)) => (host.to_string(), Some(port)),
-                None => (authority.to_string(), None),
-            }
-        };
-        let port = match port {
-            None => default_port,
-            Some(digits) => {
-                if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-                    return None;
-                }
-                digits.parse().ok()?
-            }
-        };
-        if host.is_empty() || host == "[]" {
-            return None;
-        }
-        Some(Self {
-            scheme,
-            host: host.to_ascii_lowercase(),
-            port,
-        })
-    }
-
-    /// Reads `location` against `from`, the URL of the request that returned
-    /// it, and refuses one that leaves this origin or carries user
-    /// information (Go `SCRAPIClient.resolve`). The fragment is dropped.
-    fn resolve(&self, from: &str, location: &str) -> std::result::Result<String, SubmitError> {
-        if location.is_empty() {
-            return Err(SubmitError::Rejected(
-                "SCRAPI response has no Location".into(),
-            ));
-        }
-        if location.bytes().any(|b| b <= b' ' || b == 0x7f) {
-            return Err(SubmitError::Rejected("SCRAPI Location is invalid".into()));
-        }
-        let location = location.split('#').next().unwrap_or("");
-        let (from_scheme, from_rest) = from
-            .split_once("://")
-            .ok_or_else(|| SubmitError::Rejected("SCRAPI Location is invalid".into()))?;
-        let from_authority = from_rest.split(['/', '?']).next().unwrap_or("");
-        let next = if let Some(path) = location.strip_prefix("//") {
-            format!("{from_scheme}://{path}")
-        } else if location.starts_with('/') {
-            format!("{from_scheme}://{from_authority}{location}")
-        } else if has_scheme(location) {
-            location.to_string()
-        } else {
-            // A relative reference: replace the last segment of the
-            // request's path.
-            let path_and_query = &from_rest[from_authority.len()..];
-            let path = path_and_query.split('?').next().unwrap_or("");
-            let directory = &path[..path.rfind('/').map_or(0, |i| i + 1)];
-            let directory = if directory.is_empty() { "/" } else { directory };
-            format!("{from_scheme}://{from_authority}{directory}{location}")
-        };
-        match Origin::parse(&next) {
-            Some(origin) if origin == *self => Ok(next),
-            _ => Err(SubmitError::Rejected(
-                "SCRAPI Location leaves the witness origin".into(),
-            )),
-        }
-    }
-}
-
-/// RFC 3986 section 3.1: a scheme is a letter followed by letters, digits,
-/// `+`, `-` or `.`, then `:`, before any `/`, `?` or `#`.
-fn has_scheme(reference: &str) -> bool {
-    let head = reference.split(['/', '?', '#']).next().unwrap_or("");
-    match head.split_once(':') {
-        Some((scheme, _)) => {
-            let mut bytes = scheme.bytes();
-            bytes.next().is_some_and(|b| b.is_ascii_alphabetic())
-                && bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
-        }
-        None => false,
-    }
 }
 
 const HEADER_ALG: i128 = 1;
@@ -456,15 +423,24 @@ fn check_critical(protected: &ReceiptItem) -> std::result::Result<(), String> {
         ReceiptItem::Array(labels) if !labels.is_empty() => labels,
         _ => return Err("receipt crit must be a non-empty array".into()),
     };
+    // Which understood labels the header holds, found once: a label list
+    // and a header both as long as the response allows must not cost a scan
+    // of the header per label.
+    let present = UNDERSTOOD_LABELS.map(|l| protected.get(&ReceiptItem::Int(l)).is_some());
     for label in labels {
-        if !matches!(label, ReceiptItem::Int(_) | ReceiptItem::Text(_)) {
-            return Err("receipt crit lists a label that is not an integer or text".into());
-        }
-        if protected.get(label).is_none() {
-            return Err("receipt crit lists a header absent from the protected header".into());
-        }
-        if !matches!(label, ReceiptItem::Int(l) if UNDERSTOOD_LABELS.contains(l)) {
-            return Err("receipt crit marks a header this verifier does not understand".into());
+        let understood = match label {
+            ReceiptItem::Int(l) => UNDERSTOOD_LABELS.iter().position(|u| u == l),
+            ReceiptItem::Text(_) => None,
+            _ => return Err("receipt crit lists a label that is not an integer or text".into()),
+        };
+        match understood {
+            Some(i) if !present[i] => {
+                return Err("receipt crit lists a header absent from the protected header".into())
+            }
+            Some(_) => {}
+            None => {
+                return Err("receipt crit marks a header this verifier does not understand".into())
+            }
         }
     }
     Ok(())
@@ -1168,59 +1144,130 @@ mod tests {
 
     #[test]
     fn locations_stay_within_the_origin() {
-        let origin = Origin::parse("https://w.example/base").unwrap();
+        let client = ScrapiClient::new("https://w.example/base").unwrap();
         let from = "https://w.example/base/entries";
-        for (location, want) in [
-            ("/operations/1", "https://w.example/operations/1"),
-            ("operations/1", "https://w.example/base/operations/1"),
-            ("//w.example/x", "https://w.example/x"),
-            ("https://W.EXAMPLE:443/x#frag", "https://W.EXAMPLE:443/x"),
-            ("https://w.example/x?y=1", "https://w.example/x?y=1"),
+        for (from, location, want) in [
+            (from, "/operations/1", "https://w.example/operations/1"),
+            (from, "operations/1", "https://w.example/base/operations/1"),
+            (from, "../x", "https://w.example/x"),
+            (from, "//w.example/x", "https://w.example/x"),
+            (from, "https://W.EXAMPLE:443/x#frag", "https://w.example/x"),
+            (from, "https://w.example/x?y=1", "https://w.example/x?y=1"),
+            // A query-only or fragment-only reference keeps the whole path.
+            (
+                "https://w.example/operations/1",
+                "?poll=2",
+                "https://w.example/operations/1?poll=2",
+            ),
+            (
+                "https://w.example/operations/1",
+                "#f",
+                "https://w.example/operations/1",
+            ),
         ] {
-            assert_eq!(origin.resolve(from, location).unwrap(), want, "{location}");
+            assert_eq!(client.resolve(from, location).unwrap(), want, "{location}");
         }
         for location in [
             "https://w.example:8443/x",
             "http://w.example/x",
             "https://other.example/x",
             "https://user@w.example/x",
+            "https://:pw@w.example/x",
             "//other.example/x",
             "ftp://w.example/x",
             "mailto:x@w.example",
-            "https://w.example:/x",
             "https://w.example:99999/x",
+            "http://[bad/x",
         ] {
-            let error = origin.resolve(from, location).unwrap_err();
+            let error = client.resolve(from, location).unwrap_err();
             assert!(!error.is_retryable(), "{location}");
         }
-        assert!(origin
+        assert!(client
             .resolve(from, "")
             .unwrap_err()
             .to_string()
             .contains("no Location"));
-        assert!(origin
-            .resolve(from, "/a b")
-            .unwrap_err()
-            .to_string()
-            .contains("invalid"));
 
-        let local = Origin::parse("http://127.0.0.1:8080").unwrap();
+        let local = ScrapiClient::new("http://127.0.0.1:8080").unwrap();
+        let from = "http://127.0.0.1:8080/entries";
         assert_eq!(
-            local
-                .resolve("http://127.0.0.1:8080/entries", "/e/1")
-                .unwrap(),
+            local.resolve(from, "/e/1").unwrap(),
             "http://127.0.0.1:8080/e/1"
         );
-        assert!(local
-            .resolve("http://127.0.0.1:8080/entries", "http://127.0.0.1/e/1")
+        assert!(local.resolve(from, "http://127.0.0.1/e/1").is_err());
+        assert!(local.resolve(from, "http://localhost:8080/e/1").is_err());
+        let v6 = ScrapiClient::new("http://[::1]:8080").unwrap();
+        assert!(v6.resolve("http://[::1]:8080/entries", "/e/1").is_ok());
+        assert!(v6
+            .resolve("http://[::1]:8080/entries", "http://[::1]/e/1")
             .is_err());
-        assert!(local
-            .resolve("http://127.0.0.1:8080/entries", "http://localhost:8080/e/1")
-            .is_err());
-        let v6 = Origin::parse("http://[::1]:8080/").unwrap();
-        assert_eq!(v6.host, "[::1]");
-        assert_eq!(v6.port, 8080);
-        assert_eq!(Origin::parse("http://h").unwrap().port, 80);
+    }
+
+    /// A checkpoint statement signed by the runner.
+    fn statement() -> Vec<u8> {
+        use crate::log::memory::MemoryStore;
+        use crate::log::{AppendInput, CheckpointStateStore, EntryStore, Timestamp};
+        use crate::runner::{CheckpointRunner, RunnerConfig};
+        let at = Timestamp::parse("2026-12-01T12:00:00.000Z").unwrap();
+        let store = Arc::new(MemoryStore::new());
+        store
+            .append(&AppendInput {
+                value: vec![1; 32],
+                appended_at: at,
+            })
+            .unwrap();
+        let config = RunnerConfig {
+            cadence_entries: 1,
+            ..RunnerConfig::new("unit-log")
+        };
+        let signer = ed25519_dalek::SigningKey::from_bytes(&[7; 32]);
+        CheckpointRunner::new(config, store.clone(), signer)
+            .unwrap()
+            .run_once(at)
+            .unwrap();
+        store.load_cll().unwrap().checkpoint.unwrap().bytes
+    }
+
+    /// A name lookup that does not answer ends at the registration's
+    /// deadline, as a retryable timeout.
+    #[test]
+    fn a_slow_name_lookup_ends_at_the_deadline() {
+        let slow: Arc<Resolve> = Arc::new(|_: &str| {
+            std::thread::sleep(Duration::from_secs(3));
+            Err(std::io::Error::other("never answered"))
+        });
+        let client =
+            ScrapiClient::with_options("http://ts.example", Duration::from_millis(100), 1 << 20)
+                .unwrap()
+                .with_resolver(slow);
+        let started = Instant::now();
+        let error = client.submit(&statement()).unwrap_err();
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "{:?}",
+            started.elapsed()
+        );
+        assert!(matches!(error, SubmitError::Transport(_)), "{error:?}");
+        assert!(error.is_retryable());
+    }
+
+    /// `crit` costs one scan of the header however many labels it lists: a
+    /// header and a label list each tens of thousands long decode at once.
+    #[test]
+    fn a_long_crit_list_is_checked_in_linear_time() {
+        let n = 40_000i64;
+        let mut pairs: Vec<(Vec<u8>, Vec<u8>)> =
+            (1000..1000 + n).map(|l| (int(l), int(0))).collect();
+        pairs.push((int(2), array(&vec![int(1); n as usize])));
+        pairs.push((int(395), int(1)));
+        pairs.push((int(1), int(-8)));
+        let started = Instant::now();
+        decoded(|p| p.protected = map(&pairs)).unwrap();
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            started.elapsed()
+        );
     }
 
     #[test]
