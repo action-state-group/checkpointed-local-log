@@ -61,7 +61,7 @@ export const expectedMetadata = (
     };
   });
 
-/** One-bit changes across the whole statement, each a statement to refuse. */
+/** A flip of the low bit and of the high bit of each byte of the statement, each a statement to refuse. */
 export const mutations = (cose: Uint8Array): Uint8Array[] =>
   Array.from({ length: cose.length * 2 }, (_, i) => {
     const mutated = Uint8Array.from(cose);

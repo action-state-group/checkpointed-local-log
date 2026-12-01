@@ -71,6 +71,33 @@ const modes: Record<string, () => () => void> = {
   },
 };
 
+// The bit-flip sweeps are CPU-bound, not waiting on anything: a few hundred
+// of each vector's mutations pass the structure checks and reach the pure-JS
+// Ed25519 verifier (about 0.6 ms each), once through the Node entry and once
+// through the browser entry, about 0.6 s per test with coverage on an idle
+// machine. scripts/check.sh runs this suite beside `go test -race` and the
+// Rust build, where 5 s (vitest's default, meant to catch a hang) was not
+// enough (#172). 60 s keeps a 100x margin and still fails a hang.
+const SWEEP_TIMEOUT_MS = 60_000;
+
+// The Node entry's verdicts on a vector's mutations do not depend on the
+// browser mode, so both modes share one sweep per vector.
+const nodeSweeps = new Map<
+  string,
+  Promise<{ statements: Uint8Array[]; verdicts: boolean[] }>
+>();
+const nodeSweep = (vector: { name: string; cose: Uint8Array }) => {
+  let sweep = nodeSweeps.get(vector.name);
+  if (sweep === undefined) {
+    const statements = mutations(vector.cose);
+    sweep = Promise.all(
+      statements.map((cose) => node.verifyCheckpoint(cose)),
+    ).then((verdicts) => ({ statements, verdicts }));
+    nodeSweeps.set(vector.name, sweep);
+  }
+  return sweep;
+};
+
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -104,18 +131,19 @@ describe("browser entry checkpoint verifier", () => {
           expect(await node.verifyCheckpoint(vector.pre02)).toBe(true);
         });
 
-        it(`refuses every one-bit change to ${vector.name}, as Node does`, async () => {
-          const statements = mutations(vector.cose);
-          const expected = await Promise.all(
-            statements.map((cose) => node.verifyCheckpoint(cose)),
-          );
-          expect(expected.every((result) => !result)).toBe(true);
-          setUp();
-          const results = await Promise.all(
-            statements.map((cose) => browser.checkpointMetadata(cose)),
-          );
-          expect(results.every((result) => result === undefined)).toBe(true);
-        });
+        it(
+          `refuses a flip of the low or high bit of any byte of ${vector.name}, as Node does`,
+          async () => {
+            const { statements, verdicts } = await nodeSweep(vector);
+            expect(verdicts.every((result) => !result)).toBe(true);
+            setUp();
+            const results = await Promise.all(
+              statements.map((cose) => browser.checkpointMetadata(cose)),
+            );
+            expect(results.every((result) => result === undefined)).toBe(true);
+          },
+          SWEEP_TIMEOUT_MS,
+        );
       }
 
       it("matches Node on a fresh statement with cadence", async () => {
