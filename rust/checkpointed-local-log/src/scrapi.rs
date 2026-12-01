@@ -333,6 +333,7 @@ const HEADER_VDP: i128 = 396;
 const VDS_RFC9162: i128 = 1;
 const VDP_INCLUSION: i128 = -1;
 const ALG_EDDSA: i128 = -8;
+const ALG_ES256: i128 = -7;
 const MAX_TREE_SIZE: u64 = 1 << 62;
 const MAX_INCLUSION_PROOFS: usize = 16;
 const MAX_AUDIT_PATH: usize = 64;
@@ -354,7 +355,7 @@ pub(crate) struct InclusionProof {
 /// Decodes a SCRAPI receipt under the receipt profile Go's `decodeReceipt`
 /// applies: one CBOR item under the receipt encoding rule, a tag-18
 /// COSE_Sign1 with a detached (null) payload, protected `vds` 1
-/// (RFC9162_SHA256) and `alg` EdDSA, `crit` naming only understood labels
+/// (RFC9162_SHA256) and `alg` EdDSA or ES256, `crit` naming only understood labels
 /// present in the protected header, and 1 to 16 inclusion proofs, each
 /// fitting its tree, all decoded before any is used. It returns the proofs;
 /// the signature is not checked.
@@ -394,8 +395,14 @@ pub(crate) fn decode_receipt(raw: &[u8]) -> std::result::Result<Vec<InclusionPro
     if protected.get(&ReceiptItem::Int(HEADER_VDS)) != Some(&ReceiptItem::Int(VDS_RFC9162)) {
         return Err("receipt protected header requires RFC9162 VDS".into());
     }
-    if protected.get(&ReceiptItem::Int(HEADER_ALG)) != Some(&ReceiptItem::Int(ALG_EDDSA)) {
-        return Err("receipt must use EdDSA".into());
+    // ES256 as well as EdDSA: SCRAPI -11's Receipt examples use ES256, and
+    // the host's verifier (agent-action-capsule `verify_scrapi_receipt`)
+    // accepts both. Go accepts EdDSA only (checkpointed-local-log#179).
+    if !matches!(
+        protected.get(&ReceiptItem::Int(HEADER_ALG)),
+        Some(ReceiptItem::Int(ALG_EDDSA | ALG_ES256))
+    ) {
+        return Err("receipt must use EdDSA or ES256".into());
     }
     check_critical(&protected)?;
     if !matches!(unprotected, ReceiptItem::Map(_)) {
@@ -764,6 +771,8 @@ mod tests {
         let proofs = decoded(|p| p.proofs = vec![proof(2, 1, 1), proof(1, 0, 0)]).unwrap();
         assert_eq!(proofs.len(), 2);
         assert_eq!((proofs[0].index, proofs[0].size), (1, 2));
+        // ES256, as in SCRAPI -11's Receipt examples.
+        decoded(|p| p.protected = map(&[(int(1), int(-7)), (int(395), int(1))])).unwrap();
         // Protected keys out of canonical order are accepted.
         decoded(|p| p.protected = map(&[(int(395), int(1)), (int(1), int(-8))])).unwrap();
         // crit naming an understood label present in the header.
@@ -810,8 +819,18 @@ mod tests {
                 Box::new(|p| p.protected = map(&[(int(1), int(-8)), (int(395), int(2))])),
             ),
             (
-                "ES256",
-                Box::new(|p| p.protected = map(&[(int(1), int(-7)), (int(395), int(1))])),
+                "ES384",
+                Box::new(|p| p.protected = map(&[(int(1), int(-35)), (int(395), int(1))])),
+            ),
+            (
+                "no alg",
+                Box::new(|p| p.protected = map(&[(int(395), int(1))])),
+            ),
+            (
+                "alg as text",
+                Box::new(|p| {
+                    p.protected = map(&[(int(1), vec![0x62, b'-', b'7']), (int(395), int(1))])
+                }),
             ),
             (
                 "crit unknown label",

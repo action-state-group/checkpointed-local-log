@@ -7,7 +7,7 @@
   - It sends the checkpoint statement octets as signed (`application/cose`).
   - It follows the service's 202, 302 and 303 `Location` answers only within the base URL's origin (scheme, host and port), and reads the `Location` again while it answers 204 (draft-ietf-scitt-scrapi-11 section 2.4).
   - One timeout covers the whole registration: every request, the poll waits and the name lookups.
-  - It checks the returned COSE Receipt's form: a tag-18 COSE_Sign1 with a detached payload, protected `vds` 1 (RFC9162_SHA256) and `alg` EdDSA, and 1 to 16 RFC 9162 inclusion proofs that fit their trees, under the strict receipt encoding rule. The host's verifier checks its signature under the service key.
+  - It checks the returned COSE Receipt's form: a tag-18 COSE_Sign1 with a detached payload, protected `vds` 1 (RFC9162_SHA256) and `alg` EdDSA or ES256, and 1 to 16 RFC 9162 inclusion proofs that fit their trees, under the strict receipt encoding rule. The host's verifier checks its signature under the service key.
   - The Receipt's `entry_hash` is SHA-256 of the statement, and it has no `entry_hash_scheme` (empty, stored as none).
   - `SubmitError` gains the retryable `Pending` variant, for a registration still running after the poll budget.
 
