@@ -150,7 +150,7 @@ fn wire_claims_still_differ_from_02() {
         let claims = &cp["claims"];
         let rec = record(&v, &store, claims);
         let prev_peaks = peak_hashes(&store, rec.prev_size);
-        let proof = (rec.prev_size > 0)
+        let proof = (rec.prev_size > 0 && rec.prev_size < rec.mmr_size)
             .then(|| consistency_proof(&store, rec.prev_size, rec.mmr_size).unwrap());
         let got = encode_checkpoint_claims(
             &rec,

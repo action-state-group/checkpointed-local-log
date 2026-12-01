@@ -321,7 +321,8 @@ pub struct CutCheckpoint {
 /// the one at `prev_size` nodes (0 for the first): the record (`v` 1, kind
 /// `mmr_checkpoint`, `log_id`, the root, the previous root, the signer's key
 /// id, `timestamp`), and its COSE statement, signed by `signer`, with the
-/// peaks, the previous peaks and the consistency proof from `prev_size`.
+/// peaks, the previous peaks and, when the log grew (`0 < prev_size <
+/// size`), the consistency proof from `prev_size`.
 /// Whether `prev_size`'s root is the one the previous checkpoint recorded is
 /// the caller's to check. The one implementation of the cut, over any node
 /// store, for the runner here and for stores elsewhere.
@@ -350,12 +351,20 @@ pub fn cut_checkpoint(
         )));
     }
     let peaks = peak_hashes(size)?;
-    let (prev_peaks, proof) = if prev_size > 0 {
-        let proof = crate::mmr::consistency_proof(nodes, prev_size, size)
-            .map_err(|e| CheckpointError::Invalid(format!("consistency proof: {e}")))?;
-        (Some(peak_hashes(prev_size)?), Some(proof))
+    let prev_peaks = if prev_size > 0 {
+        Some(peak_hashes(prev_size)?)
     } else {
-        (None, None)
+        None
+    };
+    // -02 carries a proof only when the log grew from a non-empty prior; a
+    // checkpoint that did not grow (`prev_size == size`) carries none.
+    let proof = if prev_size > 0 && prev_size < size {
+        Some(
+            crate::mmr::consistency_proof(nodes, prev_size, size)
+                .map_err(|e| CheckpointError::Invalid(format!("consistency proof: {e}")))?,
+        )
+    } else {
+        None
     };
     let record = CheckpointRecord {
         v: 1,
@@ -511,8 +520,10 @@ fn consistency_proof_from_cbor(v: &CborValue) -> Result<ConsistencyProof, Checkp
 /// (required exactly when `cp.prev_size > 0`).
 ///
 /// Errors if either peak list does not bag (`root_from_peaks`) to
-/// `cp.root`/`cp.prev_root` respectively, or if `consistency_proof` does
-/// not span exactly `(cp.prev_size, cp.mmr_size)`.
+/// `cp.root`/`cp.prev_root` respectively, if `consistency_proof` does
+/// not span exactly `(cp.prev_size, cp.mmr_size)`, or if a checkpoint that
+/// did not grow (`0 < cp.prev_size == cp.mmr_size`) has peaks that differ
+/// from its previous peaks.
 pub fn encode_checkpoint_claims(
     cp: &CheckpointRecord,
     new_peak_hashes: &[Hash],
@@ -550,6 +561,15 @@ pub fn encode_checkpoint_claims(
                 "prev_peak_hashes do not bag (root_from_peaks) to cp.prev_root -- pass the SAME \
                  peak set the prior checkpoint's own root was computed from",
             ));
+        }
+        // -02 check 7: a checkpoint that did not grow commits to the same
+        // accumulator it extends.
+        if cp.prev_size == cp.mmr_size && prev_peaks != new_peak_hashes {
+            return Err(invalid(format!(
+                "checkpoint has prev_size == mmr_size == {} but its peaks differ from the \
+                 previous peaks",
+                cp.mmr_size
+            )));
         }
         commitment_object(prev_peaks)
     } else {
@@ -624,9 +644,11 @@ fn canonical(value: CborValue) -> Result<CborValue, CheckpointError> {
 /// signed by `signer` -- the wire form for the two stranger-facing moments
 /// (witness registration, bundle embedding).
 ///
-/// Refuses to serialize a checkpoint that claims a prior (`prev_size > 0`)
-/// without a `consistency_proof`, and symmetrically refuses a
-/// `consistency_proof` on a first checkpoint.
+/// Follows CLL -02 checks 6-8: a `consistency_proof` is required exactly
+/// when the log grew from a non-empty prior (`0 < prev_size < mmr_size`),
+/// and refused on a first checkpoint (`prev_size == 0`) and on one that did
+/// not grow (`prev_size == mmr_size`), whose peaks must equal the previous
+/// peaks.
 pub fn checkpoint_to_cose(
     cp: &CheckpointRecord,
     signer: &dyn CheckpointSigner,
@@ -635,7 +657,8 @@ pub fn checkpoint_to_cose(
     consistency_proof: Option<&ConsistencyProof>,
     cadence_seconds: Option<i64>,
 ) -> Result<Vec<u8>, CheckpointError> {
-    if cp.prev_size > 0 && consistency_proof.is_none() {
+    let grew = cp.prev_size > 0 && cp.prev_size < cp.mmr_size;
+    if grew && consistency_proof.is_none() {
         return Err(invalid(format!(
             "checkpoint at mmr_size={} has prev_size={} > 0 but no consistency_proof was supplied",
             cp.mmr_size, cp.prev_size
@@ -645,6 +668,13 @@ pub fn checkpoint_to_cose(
         return Err(invalid(
             "checkpoint has no prior (prev_size == 0) but a consistency_proof was supplied",
         ));
+    }
+    if consistency_proof.is_some() && cp.prev_size == cp.mmr_size {
+        return Err(invalid(format!(
+            "checkpoint did not grow (prev_size == mmr_size == {}) but a consistency_proof was \
+             supplied",
+            cp.mmr_size
+        )));
     }
 
     let payload = encode_checkpoint_claims(
@@ -754,12 +784,15 @@ fn decode_commitment(raw: &[u8], what: &str) -> Result<Vec<Hash>, CheckpointErro
 /// "the holder of this key signed this exact claims map", not who that key
 /// belongs to.
 ///
-/// If the claims carry a `consistency_proof` (`prev_size > 0`), it is
-/// independently re-verified against the claims' OWN
+/// CLL -02 checks 3, 4 and 6-8: `log_size` and `prev_size` must be complete
+/// MMR sizes with `prev_size <= log_size`, and each commitment must hold
+/// exactly that size's number of peaks. A checkpoint that grew from a
+/// non-empty prior (`0 < prev_size < log_size`) must carry a
+/// `consistency_proof`, independently re-verified against the claims' OWN
 /// `commitment`/`prev_commitment` -- a REAL extension proof, not field
-/// equality. A checkpoint claiming `prev_size > 0` with no
-/// `consistency_proof` is rejected -- continuity would be asserted, not
-/// proven.
+/// equality; without one, continuity would be asserted, not proven. A
+/// checkpoint that did not grow (`prev_size == log_size`) must carry no
+/// proof and commit to the same peaks as `prev_commitment`.
 pub fn verify_checkpoint_cose_offline(cose_bytes: &[u8]) -> CoseCheckpointVerification {
     let mut result = CoseCheckpointVerification::default();
 
@@ -997,6 +1030,68 @@ pub fn verify_checkpoint_cose_offline(cose_bytes: &[u8]) -> CoseCheckpointVerifi
         cadence_seconds,
         consistency_proof,
     };
+
+    // -02 checks 3 and 4: complete sizes, in order, and each commitment
+    // holding exactly its size's number of peaks. The proof check below
+    // re-checks these for a growing checkpoint; the first and equal-size
+    // ones have no proof to do it.
+    if decoded.prev_size > decoded.mmr_size {
+        result.errors.push(format!(
+            "prev_size={} is greater than log_size={}",
+            decoded.prev_size, decoded.mmr_size
+        ));
+        return result;
+    }
+    for (size, peaks, what) in [
+        (decoded.mmr_size, &decoded.new_peak_hashes, "commitment"),
+        (
+            decoded.prev_size,
+            &decoded.prev_peak_hashes,
+            "prev_commitment",
+        ),
+    ] {
+        match crate::mmr::peaks(size) {
+            Ok(positions) if positions.len() == peaks.len() => {}
+            Ok(positions) => {
+                result.errors.push(format!(
+                    "{what} holds {} peaks but size {size} has {}",
+                    peaks.len(),
+                    positions.len()
+                ));
+                return result;
+            }
+            Err(_) => {
+                result
+                    .errors
+                    .push(format!("size {size} is not a complete MMR size"));
+                return result;
+            }
+        }
+    }
+
+    // -02 check 7: a checkpoint that did not grow carries no proof and
+    // commits to the accumulator it extends.
+    if decoded.prev_size == decoded.mmr_size {
+        if decoded.consistency_proof.is_some() {
+            result.errors.push(format!(
+                "checkpoint did not grow (prev_size == log_size == {}) but carries a \
+                 consistency_proof",
+                decoded.mmr_size
+            ));
+            return result;
+        }
+        if decoded.new_peak_hashes != decoded.prev_peak_hashes {
+            result.errors.push(format!(
+                "checkpoint did not grow (prev_size == log_size == {}) but commitment differs \
+                 from prev_commitment",
+                decoded.mmr_size
+            ));
+            return result;
+        }
+        result.decoded = Some(decoded);
+        result.ok = true;
+        return result;
+    }
 
     match &decoded.consistency_proof {
         Some(p) => {
