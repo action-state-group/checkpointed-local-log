@@ -31,7 +31,8 @@ running locally with the term list.
 Usage: python .github/neutrality_scan.py [ROOT=.]
        python .github/neutrality_scan.py --self-test
 Exit 0 = clean; 1 = reserved vocabulary found (file:line only when revealing);
-2 = misconfig.
+2 = misconfig, or (without NEUTRALITY_REVEAL) any unexpected error during the
+scan, reported as one constant line that names no path.
 """
 from __future__ import annotations
 
@@ -40,6 +41,7 @@ import io
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -48,6 +50,12 @@ from pathlib import Path
 SCAN_SUFFIXES = (
     ".html", ".py", ".go", ".md", ".rst", ".txt", ".xml", ".toml", ".cfg",
     ".yml", ".yaml", ".json",
+)
+
+
+SCAN_ERROR = (
+    "error: the neutrality scan stopped on an unexpected error. Details are "
+    "withheld; run this scan locally with NEUTRALITY_REVEAL=1 and the term list."
 )
 
 
@@ -131,6 +139,47 @@ def _git_tracked_files(root: Path) -> list[Path] | None:
     return [root / f for f in r.stdout.splitlines() if f]
 
 
+def _read_regular_file(root: Path, path: Path) -> str | None:
+    """The text of *path* when it is safe to read, else ``None``.
+
+    Safe means: no component from *root* down to *path* is a symbolic link, the
+    resolved path is inside the resolved *root*, and it is a regular file. The
+    file is opened without following a link at its last component, and checked
+    again after opening, so a link swapped in after the checks is not followed
+    either. Every candidate path comes from the pull request, so no filesystem
+    call on it may run outside this function's error handling. Ported from the
+    scitt-cose neutrality scanner.
+    """
+    try:
+        rel = path.relative_to(root)
+    except ValueError:
+        return None
+    current = root
+    try:
+        for part in rel.parts:
+            current = current / part
+            if current.is_symlink():
+                return None
+        if not path.resolve().is_relative_to(root.resolve()):
+            return None
+        if not stat.S_ISREG(path.lstat().st_mode):
+            return None
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+    except OSError:
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        with os.fdopen(fd, "rb") as fh:
+            fd = -1
+            return fh.read().decode("utf-8", errors="replace")
+    except OSError:
+        return None
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
 def _reveal_matches() -> bool:
     """Whether matched terms may be printed verbatim.
 
@@ -160,13 +209,10 @@ def scan(
     offenders: list[str] = []
     for path in candidates:
         path = Path(path)
-        if not path.is_file() or path.suffix.lower() not in SCAN_SUFFIXES:
+        if path.suffix.lower() not in SCAN_SUFFIXES or ".git/" in str(path):
             continue
-        if ".git/" in str(path):
-            continue
-        try:
-            text = path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
+        text = _read_regular_file(root, path)
+        if text is None:
             continue
         for i, line in enumerate(text.splitlines(), 1):
             hits = _line_offenders(line, pattern, allow)
@@ -293,13 +339,108 @@ def _run_self_tests() -> None:
             else:
                 os.environ["NEUTRALITY_REVEAL"] = prior
 
+    # Links are never followed: a link to a file outside the root, a linked
+    # directory, and a real directory reached through a linked parent are all
+    # skipped, and the outside file's text never reaches the output. Checked
+    # both on a plain tree and as tracked files in a git checkout (the path a
+    # CI run takes).
+    if hasattr(os, "symlink"):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            outside = base / "outside"
+            outside.mkdir()
+            (outside / "secret.md").write_text(f"{secret_term}\n", encoding="utf-8")
+            (outside / "sub").mkdir()
+            (outside / "sub" / "deep.md").write_text(f"{secret_term}\n", encoding="utf-8")
+            troot = base / "root"
+            troot.mkdir()
+            (troot / "clean.md").write_text("clean\n", encoding="utf-8")
+            os.symlink(outside / "secret.md", troot / "link.md")
+            os.symlink(outside, troot / "linked-dir")
+            for rel in ("link.md", "linked-dir/secret.md", "linked-dir/sub/deep.md"):
+                if _read_regular_file(troot, troot / rel) is not None:
+                    errors.append(f"symlink test failed: {rel} was read through a link")
+            found = scan(troot, pattern3, (), reveal=True)
+            if found:
+                errors.append(f"symlink test failed: the plain-tree scan read through a link: {found!r}")
+            if subprocess.run(["git", "--version"], check=False, capture_output=True).returncode == 0:
+                git = ["git", "-C", str(troot)]
+                subprocess.run(git + ["init", "-q"], check=True)
+                subprocess.run(git + ["add", "-A"], check=True)
+                tracked = subprocess.run(git + ["ls-files"], check=False, capture_output=True, text=True).stdout
+                if "link.md" not in tracked:
+                    errors.append("symlink test setup failed: the link is not a tracked file")
+                found = scan(troot, pattern3, (), reveal=True)
+                if found:
+                    errors.append(f"symlink test failed: the git-tracked scan read through a link: {found!r}")
+            (troot / "inner").mkdir()
+            (troot / "inner" / "real.md").write_text("inside\n", encoding="utf-8")
+            os.symlink(troot / "inner", troot / "inner-link")
+            if _read_regular_file(troot, troot / "inner-link" / "real.md") is not None:
+                errors.append("symlink test failed: a path through a linked directory inside the root was read")
+            if _read_regular_file(troot, troot / "inner" / "real.md") != "inside\n":
+                errors.append("symlink test failed: the same file by its real path was not read")
+            if _read_regular_file(troot, troot / "clean.md") != "clean\n":
+                errors.append("symlink test failed: a regular file inside the root was not read")
+
+    # An unexpected exception during a redacted scan exits 2 with one constant
+    # line, whatever path its message carries; a revealing (local) run still
+    # raises, so a maintainer sees the traceback.
+    with tempfile.TemporaryDirectory() as td:
+        trees = []
+        for name in ("first-tree-name", "second-tree-name"):
+            tree = Path(td) / name
+            tree.mkdir()
+            (tree / f"{name}-file.md").write_text("clean\n", encoding="utf-8")
+            trees.append(tree)
+
+        def _raising_reader(root: Path, path: Path) -> str | None:
+            raise RuntimeError(f"cannot read {path}")
+
+        # scan() looks the reader up in this module's globals at call time.
+        real_reader = globals()["_read_regular_file"]
+        saved = {k: os.environ.get(k) for k in ("NEUTRALITY_REVEAL", "NEUTRALITY_TERMS")}
+        globals()["_read_regular_file"] = _raising_reader
+        try:
+            os.environ["NEUTRALITY_TERMS"] = json.dumps({"substring": [secret_term]})
+            os.environ["NEUTRALITY_REVEAL"] = "false"
+            outs = []
+            for tree in trees:
+                out, err = io.StringIO(), io.StringIO()
+                try:
+                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                        rc = main([str(tree)])
+                except RuntimeError:
+                    errors.append("scan-error test failed: a redacted run let the exception escape")
+                    break
+                if rc != 2:
+                    errors.append(f"scan-error test: expected exit 2, got {rc}")
+                outs.append((out.getvalue(), err.getvalue()))
+            if len(outs) != 2 or outs[0] != outs[1] or outs[0] != ("", SCAN_ERROR + "\n"):
+                errors.append(f"scan-error test failed: output is not the constant line: {outs!r}")
+            os.environ["NEUTRALITY_REVEAL"] = "1"
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    main([str(trees[0])])
+                errors.append("scan-error test failed: a revealing run swallowed the exception")
+            except RuntimeError:
+                pass
+        finally:
+            globals()["_read_regular_file"] = real_reader
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
     if errors:
         print("NEUTRALITY SELF-TEST FAILURES:")
         for e in errors:
             print(f"  {e}")
         raise SystemExit(1)
 
-    print("neutrality self-test: OK (span-based allow-phrase exemption; redacted by default)")
+    print("neutrality self-test: OK (span-based allow-phrase exemption; no links followed; "
+          "constant error exit; redacted by default)")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -311,9 +452,18 @@ def main(argv: list[str] | None = None) -> int:
 
     root = Path(argv[0]) if argv else Path(".")
     pattern, allow = _load_config()
-    offenders = scan(root, pattern, allow)
+    reveal = _reveal_matches()
+    try:
+        offenders = scan(root, pattern, allow, reveal=reveal)
+    except Exception:
+        if reveal:
+            raise
+        # A traceback or exception message can carry a path the pull request
+        # chose; the redacted mode's output must not vary with the input.
+        print(SCAN_ERROR, file=sys.stderr)
+        return 2
     if offenders:
-        if not _reveal_matches():
+        if not reveal:
             # Verdict only: path, line and count are an oracle on a public log.
             print(
                 "neutrality: content check failed. Details are withheld; run "
