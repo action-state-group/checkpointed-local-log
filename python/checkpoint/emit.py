@@ -609,14 +609,15 @@ def verify_checkpoint_consistency(
     A heartbeat (``current.mmr_size == prev.mmr_size``) extends it by nothing
     and must repeat its root.
 
-    Recomputes the MMR's root at ``prev.mmr_size`` from the live node store
-    and compares it against ``current.prev_root``. A mutated or rolled-back
-    log produces a different root.
+    ``current.prev_root`` must be ``prev.root``. Recomputes the MMR's root at
+    ``prev.mmr_size`` from the live node store and compares it against
+    ``current.prev_root``. A mutated or rolled-back log produces a different
+    root.
     """
     try:
         if current.log_id != prev.log_id:
             return False
-        if current.prev_size != prev.mmr_size:
+        if current.prev_size != prev.mmr_size or current.prev_root != prev.root:
             return False
         if current.mmr_size < prev.mmr_size:
             return False

@@ -104,6 +104,20 @@ def test_chain_refuses_a_heartbeat_with_a_changed_root() -> None:
     assert not verify_checkpoint_consistency(cp1, beat, mmr)
 
 
+def test_chain_refuses_a_heartbeat_from_another_tree_of_equal_size() -> None:
+    signer = _DigestSigner()
+    tree_a = _ledger(5)
+    tree_b = MmrLedger(FakeLogSource())
+    for i in range(100, 105):
+        tree_b.append(synthetic_capsule(i), consequential=False)
+    cp_a = emit_checkpoint(tree_a, signer, log_id="log-a", timestamp="2026-12-01T00:00:00Z")
+    cp_b = emit_checkpoint(tree_b, signer, log_id="log-a", timestamp="2026-12-01T00:00:00Z")
+    assert cp_a.mmr_size == cp_b.mmr_size and cp_a.root != cp_b.root
+    beat_b = emit_checkpoint(tree_b, signer, log_id="log-a", prev=cp_b, timestamp="2026-12-01T01:00:00Z")
+    assert verify_checkpoint_consistency(cp_b, beat_b, tree_b)
+    assert not verify_checkpoint_consistency(cp_a, beat_b, tree_b)
+
+
 def test_emit_still_refuses_a_shrunk_log() -> None:
     signer = _DigestSigner()
     cp1 = emit_checkpoint(_ledger(9), signer, log_id="log-a", timestamp="2026-12-01T00:00:00Z")

@@ -616,10 +616,13 @@ def verify_checkpoint_cose_offline(cose_bytes: bytes) -> CoseCheckpointVerificat
     presented with an honest-looking, copied ``prev_commitment`` label) is
     REJECTED here even though the signature itself is perfectly valid --
     the signature only proves the signer's identity, never that the claimed
-    continuity is real. A checkpoint claiming ``prev_size > 0`` with NO
-    ``consistency_proof`` at all is likewise rejected -- continuity would be
-    asserted, not proven, and this wire form exists specifically to close
-    that gap (see the module docstring).
+    continuity is real. A checkpoint whose log grew (``0 < prev_size <
+    log_size``) with NO ``consistency_proof`` at all is likewise rejected --
+    continuity would be asserted, not proven, and this wire form exists
+    specifically to close that gap (see the module docstring). A checkpoint
+    whose log did not grow (``prev_size == log_size``, CLL -02 check 7) is
+    the exception: it must carry no ``consistency_proof`` and its
+    ``commitment`` must equal its ``prev_commitment``.
 
     **Honest scope, same as ``bundle.verify_bundle``/``scitt_cose.cll
     .verify_checkpoint_chain``:** a passing consistency proof rules out
