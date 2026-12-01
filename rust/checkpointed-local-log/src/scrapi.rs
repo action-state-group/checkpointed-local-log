@@ -230,7 +230,10 @@ impl Submitter for ScrapiClient {
     /// Registers `checkpoint` and returns the service's COSE Receipt. A 200
     /// or 201 answer carries the Receipt. A 202, 302 or 303 answer names a
     /// `Location` to read next; 202 and 302 mean the registration is still
-    /// running and are re-read after the poll interval, 303 at once.
+    /// running and are re-read after the poll interval, 303 at once. A 204
+    /// to a read of that `Location` also means it is still running
+    /// (draft-ietf-scitt-scrapi-11 section 2.4.2), and the same `Location`
+    /// is read again after the poll interval.
     fn submit(&self, checkpoint: &[u8]) -> std::result::Result<Receipt, SubmitError> {
         let verified = verify_checkpoint_cose_offline(checkpoint);
         if !verified.ok {
@@ -245,13 +248,19 @@ impl Submitter for ScrapiClient {
         let (mut status, mut location, mut raw) =
             self.send(agent.post(&current), Some(checkpoint), deadline)?;
         let mut polls = 0;
-        while matches!(status, 202 | 302 | 303) {
+        // A 204 means "still running" only on a read of the Location; to the
+        // POST it is an unexpected answer.
+        while matches!(status, 202 | 302 | 303) || (polls > 0 && status == 204) {
             if polls >= self.max_polls {
                 return Err(SubmitError::Pending(format!(
                     "after {polls} polls (HTTP {status})"
                 )));
             }
-            let next = self.resolve(&current, &location)?;
+            let next = if status == 204 {
+                current.clone()
+            } else {
+                self.resolve(&current, &location)?
+            };
             if status != 303 {
                 let left = time_left(deadline)?;
                 if left <= self.poll_interval {

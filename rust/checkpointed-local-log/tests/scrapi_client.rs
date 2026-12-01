@@ -291,7 +291,9 @@ fn receipt_verifies(key: &VerifyingKey, anchor: &[u8], receipt: &[u8]) -> bool {
 /// tree after two earlier entries and answers per mode: "created" returns
 /// the Receipt with 201, "accepted" returns 202 then the Receipt from the
 /// Location, "found" does the same with 302 while the registration runs,
-/// "see-other" returns 303, "pending" never completes.
+/// "see-other" returns 303, "pending" never completes; "draft-11" returns
+/// 202 and its Location answers 204 twice, then the Receipt, "running"
+/// answers 204 forever, and "no-content" answers the POST with 204.
 struct Service {
     key: SigningKey,
     server: Server,
@@ -330,6 +332,13 @@ fn service_with(mode: &'static str, delay: Duration, elsewhere: Option<String>) 
                         response.status = 202;
                         response.headers.push(("Location", "/operations/1".into()));
                     }
+                    // draft-ietf-scitt-scrapi-11 section 2.4: the Location
+                    // answers 204 while registration runs.
+                    "draft-11" | "running" => {
+                        response.status = 202;
+                        response.headers.push(("Location", "/entries/1".into()));
+                    }
+                    "no-content" => response.status = 204,
                     "see-other" => {
                         response.status = 303;
                         response.headers.push(("Location", "/entries/1".into()));
@@ -366,6 +375,13 @@ fn service_with(mode: &'static str, delay: Duration, elsewhere: Option<String>) 
                     response.status = 303;
                     response.headers.push(("Location", "/entries/1".into()));
                 }
+            }
+            ("GET", "/entries/1")
+                if mode == "running"
+                    || (mode == "draft-11" && polls.fetch_add(1, Ordering::SeqCst) < 2) =>
+            {
+                response.status = 204;
+                response.headers.push(("Retry-After", "1".into()));
             }
             ("GET", "/entries/1") => {
                 assert_eq!(r.headers["accept"], SCRAPI_CONTENT_TYPE);
@@ -467,7 +483,7 @@ fn the_receipt_covers_the_anchor_digest() {
 
 #[test]
 fn polled_registrations_complete() {
-    for mode in ["accepted", "found", "see-other"] {
+    for mode in ["accepted", "found", "see-other", "draft-11"] {
         let service = service(mode);
         let statement = statement();
         let receipt = service.client().submit(&statement).unwrap();
@@ -509,6 +525,24 @@ fn failures_are_classified() {
     let error = service("pending").client().submit(&statement).unwrap_err();
     assert!(matches!(error, SubmitError::Pending(_)), "{error:?}");
     assert!(error.is_retryable());
+
+    let running = service("running");
+    let error = running.client().submit(&statement).unwrap_err();
+    assert!(matches!(error, SubmitError::Pending(_)), "{error:?}");
+    assert!(error.is_retryable());
+    // The POST, then one read per poll: max_polls is 10.
+    assert_eq!(running.server.requests(), 11);
+
+    // 204 is "still running" only on a read of the Location.
+    let error = service("no-content")
+        .client()
+        .submit(&statement)
+        .unwrap_err();
+    assert!(
+        matches!(error, SubmitError::Http { status: 204, .. }),
+        "{error:?}"
+    );
+    assert!(!error.is_retryable());
 
     let error = service("unavailable")
         .client()

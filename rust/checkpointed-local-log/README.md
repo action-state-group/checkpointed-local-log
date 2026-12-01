@@ -34,8 +34,10 @@ use cll::mmr::{add_leaf, MemoryNodeStore};
   `/checkpoints` route with bounded exponential retry; the host supplies the
   receipt verifier.
 - `scrapi`: `ScrapiClient`, the delivery client for a SCITT Transparency
-  Service's SCRAPI `POST /entries` route. Its Receipt covers SHA-256 of the
-  checkpoint statement; the host's verifier checks it under the service key.
+  Service's SCRAPI `POST /entries` route. The client records SHA-256 of the
+  checkpoint statement as the Receipt's `entry_hash`; the host's verifier
+  checks the Receipt under the service key, so a service whose leaf is not
+  that digest fails verification instead of passing.
 - `log`: the storage interfaces shared with the Go, TypeScript and Python
   implementations (entry log, checkpoint state, witness state), with
   `memory` and `jsonl` backends, `sqlite` and `mysql` backends behind Cargo
