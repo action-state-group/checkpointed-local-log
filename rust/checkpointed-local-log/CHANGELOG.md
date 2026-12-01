@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **`scrapi::ScrapiClient`** registers signed checkpoints with a SCITT Transparency Service through SCRAPI `POST /entries`, a port of Go's `witness.SCRAPIClient` (checkpointed-local-log#164).
+  - It is a `witness_delivery::Submitter`, so `DeliveryRunner` delivers to it unchanged.
+  - It sends the checkpoint statement octets as signed (`application/cose`).
+  - It follows the service's 202, 302 and 303 `Location` answers only within the base URL's origin (scheme, host and port), and reads the `Location` again while it answers 204 (draft-ietf-scitt-scrapi-11 section 2.4).
+  - One timeout covers the whole registration: every request, the poll waits and the name lookups.
+  - It checks the returned COSE Receipt's form: a tag-18 COSE_Sign1 with a detached payload, protected `vds` 1 (RFC9162_SHA256) and `alg` EdDSA or ES256, and 1 to 16 RFC 9162 inclusion proofs that fit their trees, under the strict receipt encoding rule. The host's verifier checks its signature under the service key.
+  - The Receipt's `entry_hash` is SHA-256 of the statement, and it has no `entry_hash_scheme` (empty, stored as none).
+  - `SubmitError` gains the retryable `Pending` variant, for a registration still running after the poll budget.
+
 ## 0.6.1 — 2026-11-25
 
 - **`checkpoint::cut_checkpoint`**: the checkpoint cut (record, root, previous root, and the COSE statement with peaks and consistency proof) over any `NodeReader`, public, so other stores cut checkpoints with this crate's code instead of their own copies. The record's `signature` is left empty for a caller that keeps the JSON record to fill with `try_sign_checkpoint_digest`, and the statement comes back as a `Result` for the caller to handle. The runner now cuts with it; its statements and error codes are unchanged (checkpointed-local-log#143).

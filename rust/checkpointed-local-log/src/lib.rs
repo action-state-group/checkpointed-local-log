@@ -28,8 +28,9 @@
 //! interfaces, ports of the Go runners: [`runner::CheckpointRunner`] indexes
 //! entries and signs checkpoints on a cadence, and
 //! [`witness_delivery::DeliveryRunner`] delivers each checkpoint to its
-//! witnesses (over [`witness_delivery::HttpWitnessClient`] or any
-//! [`witness_delivery::Submitter`]) with bounded retry. The shared
+//! witnesses (over [`witness_delivery::HttpWitnessClient`], a SCITT
+//! Transparency Service's SCRAPI route through [`scrapi::ScrapiClient`], or
+//! any [`witness_delivery::Submitter`]) with bounded retry. The shared
 //! `runner-conformance-vectors/` pin their behavior.
 
 pub mod checkpoint;
@@ -38,6 +39,7 @@ pub mod mmr;
 pub mod node_store;
 pub mod range_proof;
 pub mod runner;
+pub mod scrapi;
 pub mod store;
 pub mod witness;
 pub mod witness_delivery;
