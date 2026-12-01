@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math/bits"
 	"time"
 
 	"github.com/action-state-group/checkpointed-local-log/go/cll"
@@ -97,7 +98,9 @@ func (p Payload) canonicalFields() (canonicalProjection, error) {
 	if cll.ValidateIdentifier(p.LogID) != nil || keyErr != nil || len(key) != ed25519.PublicKeySize || hex.EncodeToString(key) != p.KeyID || p.MMRSize == 0 || p.MMRSize > cll.MaxPortableInteger || p.PrevSize > cll.MaxPortableInteger || len(p.Root) != 64 {
 		return canonicalProjection{}, fmt.Errorf("invalid checkpoint payload")
 	}
-	if p.PrevSize >= p.MMRSize || (p.PrevSize == 0) != (p.PrevRoot == "") {
+	// CLL -02 check 7: a checkpoint whose log did not grow (prev_size ==
+	// log_size) repeats its predecessor's root.
+	if p.PrevSize > p.MMRSize || (p.PrevSize == 0) != (p.PrevRoot == "") || (p.PrevSize == p.MMRSize && p.PrevRoot != p.Root) {
 		return canonicalProjection{}, fmt.Errorf("invalid checkpoint predecessor")
 	}
 	if _, err := hex.DecodeString(p.Root); err != nil || p.Root != string(bytes.ToLower([]byte(p.Root))) {
@@ -266,13 +269,24 @@ func ParseRecord(data []byte) (Record, error) {
 	} else if len(record.PrevPeaks) == 0 {
 		return Record{}, fmt.Errorf("checkpoint previous commitment is required")
 	}
-	if record.PrevSize == 0 {
+	if err := checkSizesAndPeaks(record.MMRSize, record.PrevSize, record.NewPeaks, record.PrevPeaks); err != nil {
+		return Record{}, err
+	}
+	switch {
+	case record.PrevSize == 0:
 		if record.ConsistencyProof != nil {
 			return Record{}, fmt.Errorf("first checkpoint cannot carry a consistency proof")
 		}
-	} else if record.ConsistencyProof == nil || !mmr.VerifyConsistency(
+	case record.PrevSize == record.MMRSize:
+		if record.ConsistencyProof != nil {
+			return Record{}, fmt.Errorf("checkpoint whose log did not grow cannot carry a consistency proof")
+		}
+		if !bytes.Equal(wire.Commitment, wire.PrevCommitment) {
+			return Record{}, fmt.Errorf("checkpoint whose log did not grow must repeat its previous commitment")
+		}
+	case record.ConsistencyProof == nil || !mmr.VerifyConsistency(
 		rootFromPeaks(record.PrevPeaks), rootFromPeaks(record.NewPeaks), *record.ConsistencyProof,
-	) {
+	):
 		return Record{}, fmt.Errorf("checkpoint consistency proof is invalid")
 	}
 	if _, err := record.Payload().canonicalFields(); err != nil {
@@ -429,10 +443,20 @@ func encodeWireClaims(payload Payload, newPeaks, prevPeaks [][]byte, proof *mmr.
 	if cadence != nil && (*cadence == 0 || *cadence > cll.MaxPortableInteger) {
 		return nil, fmt.Errorf("checkpoint cadence must be a positive portable integer")
 	}
+	if err := checkSizesAndPeaks(payload.MMRSize, payload.PrevSize, newPeaks, prevPeaks); err != nil {
+		return nil, err
+	}
 	if payload.PrevSize == 0 && proof != nil {
 		return nil, fmt.Errorf("first checkpoint cannot carry a consistency proof")
 	}
-	if payload.PrevSize > 0 {
+	if payload.PrevSize == payload.MMRSize {
+		if proof != nil {
+			return nil, fmt.Errorf("checkpoint whose log did not grow cannot carry a consistency proof")
+		}
+		if !equalPeaks(newPeaks, prevPeaks) {
+			return nil, fmt.Errorf("checkpoint whose log did not grow must repeat its previous peaks")
+		}
+	} else if payload.PrevSize > 0 {
 		if proof == nil || proof.OldSize != payload.PrevSize || proof.NewSize != payload.MMRSize || !mmr.VerifyConsistency(
 			rootFromPeaks(prevPeaks), rootFromPeaks(newPeaks), *proof,
 		) {
@@ -522,6 +546,34 @@ func validatePeakCommitments(payload Payload, newPeaks, prevPeaks [][]byte) erro
 		return fmt.Errorf("checkpoint previous peaks do not match root")
 	}
 	return nil
+}
+
+// checkSizesAndPeaks applies CLL -02 checks 3 and 4 to every checkpoint,
+// including the ones that carry no consistency proof: both sizes are complete
+// MMR sizes, prev_size does not exceed log_size, and each commitment holds
+// exactly one peak per peak of its size.
+func checkSizesAndPeaks(logSize, prevSize uint64, newPeaks, prevPeaks [][]byte) error {
+	leaves, logOK := mmr.LeafCount(logSize)
+	prevLeaves, prevOK := mmr.LeafCount(prevSize)
+	if !logOK || !prevOK || prevSize > logSize {
+		return fmt.Errorf("checkpoint sizes are not complete MMR sizes in order")
+	}
+	if len(newPeaks) != bits.OnesCount64(leaves) || len(prevPeaks) != bits.OnesCount64(prevLeaves) {
+		return fmt.Errorf("checkpoint commitment peak count does not match its size")
+	}
+	return nil
+}
+
+func equalPeaks(a, b [][]byte) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for index := range a {
+		if !bytes.Equal(a[index], b[index]) {
+			return false
+		}
+	}
+	return true
 }
 
 func rootFromPeaks(peaks [][]byte) []byte {

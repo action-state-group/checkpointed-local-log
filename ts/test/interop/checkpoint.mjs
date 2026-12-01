@@ -7,11 +7,16 @@ import {
 } from "../../dist/index.js";
 
 const [mode, path] = process.argv.slice(2);
-if ((mode !== "write" && mode !== "verify") || path === undefined) {
-  throw new Error("usage: checkpoint.mjs <write|verify> <checkpoint.cose>");
+if (
+  (mode !== "write" && mode !== "write-heartbeat" && mode !== "verify") ||
+  path === undefined
+) {
+  throw new Error(
+    "usage: checkpoint.mjs <write|write-heartbeat|verify> <checkpoint.cose>",
+  );
 }
 
-if (mode === "write") {
+if (mode === "write" || mode === "write-heartbeat") {
   const seed = Uint8Array.from({ length: 32 }, (_, index) => index);
   const identity = createCheckpointIdentity(seed);
   const tree = new MmrTree();
@@ -20,8 +25,9 @@ if (mode === "write") {
     logId: "interop-log",
     mmrSize: tree.size,
     peaks: tree.peakHashes(),
-    previousSize: 0n,
-    previousPeaks: [],
+    // A heartbeat (CLL -02 check 7) repeats its own size and peaks.
+    previousSize: mode === "write" ? 0n : tree.size,
+    previousPeaks: mode === "write" ? [] : tree.peakHashes(),
     timestamp: "2026-08-27T12:34:56Z",
     identity,
   });
