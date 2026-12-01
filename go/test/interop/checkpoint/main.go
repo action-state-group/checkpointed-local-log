@@ -17,12 +17,14 @@ const timestamp = "2026-08-27T12:34:56Z"
 
 func main() {
 	if len(os.Args) != 3 {
-		panic("usage: go-checkpoint <write|verify> <checkpoint.cose>")
+		panic("usage: go-checkpoint <write|write-heartbeat|verify> <checkpoint.cose>")
 	}
 	var err error
 	switch os.Args[1] {
 	case "write":
-		err = writeCheckpoint(os.Args[2])
+		err = writeCheckpoint(os.Args[2], false)
+	case "write-heartbeat":
+		err = writeCheckpoint(os.Args[2], true)
 	case "verify":
 		err = verifyCheckpoint(os.Args[2])
 	default:
@@ -33,7 +35,9 @@ func main() {
 	}
 }
 
-func writeCheckpoint(path string) error {
+// writeCheckpoint writes a first checkpoint, or with heartbeat a checkpoint
+// whose log did not grow (CLL -02 check 7): same size and peaks, no proof.
+func writeCheckpoint(path string, heartbeat bool) error {
 	seed := make([]byte, ed25519.SeedSize)
 	for index := range seed {
 		seed[index] = byte(index)
@@ -61,17 +65,22 @@ func writeCheckpoint(path string) error {
 	if err != nil {
 		return err
 	}
-	payload, err := (checkpoint.Payload{
+	fields := checkpoint.Payload{
 		LogID:     "interop-log",
 		KeyID:     signer.KeyID(),
 		MMRSize:   tree.Size(),
 		Root:      hex.EncodeToString(root),
 		Timestamp: issuedAt,
-	}).CanonicalJSON()
+	}
+	var prevPeaks [][]byte
+	if heartbeat {
+		fields.PrevSize, fields.PrevRoot, prevPeaks = fields.MMRSize, fields.Root, peaks
+	}
+	payload, err := fields.CanonicalJSON()
 	if err != nil {
 		return err
 	}
-	statement, err := signer.SignCheckpoint(context.Background(), payload, peaks, nil, nil)
+	statement, err := signer.SignCheckpoint(context.Background(), payload, peaks, prevPeaks, nil)
 	if err != nil {
 		return err
 	}
