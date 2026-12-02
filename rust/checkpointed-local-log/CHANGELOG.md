@@ -1,7 +1,8 @@
 # Changelog: checkpointed-local-log (Rust)
 
-## Unreleased
+## 0.6.2 — 2026-12-02
 
+- **Equal-size checkpoints carry no consistency proof** (CLL -02 check 7). `cut_checkpoint` and `checkpoint_to_cose` now require the proof only when `0 < prev_size < mmr_size`, refuse one when the log did not grow, and refuse equal-size peaks that differ. `verify_checkpoint_cose_offline` rejects an equal-size checkpoint that carries a proof or a changed commitment, and applies the size and peak-count checks (checks 3 and 4) to every checkpoint (checkpointed-local-log#141, #173).
 - **`scrapi::ScrapiClient`** registers signed checkpoints with a SCITT Transparency Service through SCRAPI `POST /entries`, a port of Go's `witness.SCRAPIClient` (checkpointed-local-log#164).
   - It is a `witness_delivery::Submitter`, so `DeliveryRunner` delivers to it unchanged.
   - It sends the checkpoint statement octets as signed (`application/cose`).
