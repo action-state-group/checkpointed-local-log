@@ -110,10 +110,23 @@ func (t *Tree) Append(value []byte) (uint64, error) {
 	}
 	leafInput := append([]byte{0}, value...)
 	leaf := sha256.Sum256(leafInput)
+	return t.appendLeaf(leaf[:])
+}
 
+// AppendLeafValue appends an already-computed 32-byte leaf value as the next
+// leaf node, without hashing it again, and returns the new MMR size. It is
+// the append for profile -01 leaf values (see LeafValue).
+func (t *Tree) AppendLeafValue(leaf []byte) (uint64, error) {
+	if len(leaf) != hashSize {
+		return 0, fmt.Errorf("MMR leaf value must be exactly 32 bytes")
+	}
+	return t.appendLeaf(leaf)
+}
+
+func (t *Tree) appendLeaf(leaf []byte) (uint64, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	size, err := dtmmr.AddHashedLeaf((*nodeStore)(t), sha256.New(), leaf[:])
+	size, err := dtmmr.AddHashedLeaf((*nodeStore)(t), sha256.New(), leaf)
 	if err != nil {
 		return 0, fmt.Errorf("append MMR leaf: %w", err)
 	}

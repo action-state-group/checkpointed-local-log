@@ -103,6 +103,14 @@ export const verifyRange = (
   proof: MmrRangeProof,
 ) => coreVerifyRange(hash, root, size, fromIndex, toIndex, bodyDigests, proof);
 
+export {
+  MAX_PEAK_HEIGHT,
+  decodeInclusionProof,
+  encodeInclusionProof,
+  includedPeak,
+  leafValue,
+  type InclusionProofContent,
+} from "./profile01.js";
 export { CHECKPOINT_CONTENT_TYPE } from "./checkpoint-verify.js";
 export type { CheckpointMetadata };
 const checkpointCrypto: CheckpointCrypto = {
