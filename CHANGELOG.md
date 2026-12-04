@@ -12,6 +12,21 @@ are documented here. The format follows
 - `cll.__version__`: the installed distribution's version, read from its
   metadata (`"0+unknown"` when `cll` is imported from a source tree that was
   never installed).
+- **MMR profile -01 leaf value and inclusion proof**, in every implementation,
+  added beside the existing API (nothing existing changes): `leaf_value`,
+  `included_peak` (the profile's `included_root`) and the strict
+  `[index, inclusion-path, ? ts-leaf-data]` inclusion-proof encoder and
+  decoder of draft-ietf-scitt-receipts-mmr-profile-01 (Python
+  `cll.checkpoint.profile01`, Rust `cll::profile01`, Go `mmr.LeafValue` and
+  friends plus `Tree.AppendLeafValue`, TypeScript `leafValue` and friends
+  plus `MmrTree.appendLeafValue`).
+- **`mmr-profile-01-vectors/`**: leaf, node, accumulator, inclusion and
+  consistency vectors generated from the -01 python blocks as posted,
+  checked against the draft's Appendix A, the working group's known answers
+  and the RFC 6962 vectors of data-fidelity-register/spec v0.2.1. All four
+  implementations reproduce them byte for byte.
+- CLL -03 adopts the -01 leaf value. The default append path still writes
+  the -02 leaf value (`SHA-256(0x00 || entry)`) in every implementation.
 
 ## Go module 0.4.0 (`go/v0.4.0`) — 2026-11-16
 
