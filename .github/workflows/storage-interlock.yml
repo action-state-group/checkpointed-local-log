@@ -6,7 +6,7 @@ name: Storage interlock
 # on every error code. A pull request that adds a language extends both.
 # Pull requests do not run this workflow, to keep their job count small.
 # The storage interlock runs nightly, on push to main when its inputs change, and
-# by hand; scripts/check.sh runs it locally before a push (CLAUDE.md).
+# by hand; scripts/check.sh runs it locally before a push (AGENTS.md).
 on:
   push:
     branches: [main]
