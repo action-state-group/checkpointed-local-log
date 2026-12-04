@@ -1,0 +1,12 @@
+<reference anchor="I-D.ietf-scitt-receipts-mmr-profile" target="https://datatracker.ietf.org/doc/html/draft-ietf-scitt-receipts-mmr-profile-01">
+  <front>
+    <title>COSE Receipts for MMRs</title>
+    <author fullname="Robin Bryce" initials="R." surname="Bryce"/>
+    <author fullname="Jon Geater" initials="J." surname="Geater"/>
+    <date day="29" month="November" year="2026"/>
+    <abstract>
+      <t>This document defines a new verifiable data structure type for COSE Receipts (RFC 9942) specifically for use with ledgers based on post- order traversal binary Merkle trees and which are designed for high throughput, ease of replication and compatibility with commodity cloud storage. Post-order traversal binary Merkle trees, also known as history trees, are more commonly known as Merkle Mountain Ranges.</t>
+    </abstract>
+  </front>
+  <seriesInfo name="Internet-Draft" value="draft-ietf-scitt-receipts-mmr-profile-01"/>
+</reference>

@@ -5,7 +5,7 @@ name: External MMR profile research vectors
 on:
   push:
     branches: [main]
-    paths: ["python/**", "*-vectors/**", "go/cll/conformance/vectors.json", "ts/src/conformance/vectors.json", "rust/checkpointed-local-log/src/log/conformance/vectors.json", "go/mmr/testdata/cll02_vectors.json", "ts/test/testdata/cll-02-vectors.json", ".github/workflows/research-vectors.yml"]
+    paths: ["python/**", "*-vectors/**", "go/cll/conformance/vectors.json", "ts/src/conformance/vectors.json", "rust/checkpointed-local-log/src/log/conformance/vectors.json", "go/mmr/testdata/cll02_vectors.json", "ts/test/testdata/cll-02-vectors.json", "go/mmr/testdata/mmr01_vectors.json", "ts/test/testdata/mmr-profile-01-vectors.json", ".github/workflows/research-vectors.yml"]
   schedule:
     - cron: "15 8 * * *"
   workflow_dispatch:
@@ -27,6 +27,7 @@ jobs:
       - run: python -m pip install './python[dev]'
       - run: python mmr-profile-vectors/generate.py --check
       - run: python cll-02-vectors/generate.py --check
+      - run: python mmr-profile-01-vectors/generate.py --check
       - run: python backend-conformance-vectors/generate.py --check
       - run: python checkpoint-conformance-vectors/generate_ed25519.py --check
       - run: python checkpoint-conformance-vectors/generate_receipts.py --check

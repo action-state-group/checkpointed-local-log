@@ -37,6 +37,7 @@ pub mod checkpoint;
 pub mod log;
 pub mod mmr;
 pub mod node_store;
+pub mod profile01;
 pub mod range_proof;
 pub mod runner;
 pub mod scrapi;

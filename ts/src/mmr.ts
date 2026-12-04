@@ -279,8 +279,21 @@ export class MmrTree {
     await this.ready;
     if (!ok(value))
       throw new TypeError("CLL leaf value must be exactly 32 bytes");
+    return this.appendLeafNode(await this.hash(Uint8Array.of(0), value));
+  }
+  /**
+   * Append `leaf` as the leaf node itself, without hashing it, for a leaf
+   * value computed by the caller (such as `leafValue` of the MMR profile -01,
+   * with `index` this tree's size before the append).
+   */
+  public async appendLeafValue(leaf: Uint8Array): Promise<bigint> {
+    await this.ready;
+    if (!ok(leaf)) throw new TypeError("MMR leaf node must be 32 bytes");
+    return this.appendLeafNode(Uint8Array.from(leaf));
+  }
+  private async appendLeafNode(leaf: Uint8Array): Promise<bigint> {
     let p = this.nodes_.length;
-    this.nodes_.push(await this.hash(Uint8Array.of(0), value));
+    this.nodes_.push(leaf);
     this.meta.push({ height: 0 });
     this.leafPositions.push(p);
     while (
