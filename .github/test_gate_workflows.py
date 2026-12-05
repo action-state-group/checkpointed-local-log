@@ -28,6 +28,10 @@ GATES = {
 }
 
 
+#: workflow file -> its scanner under .github/
+SCANNERS = {"leak-lint.yml": "leak_lint.py", "neutrality.yml": "neutrality_scan.py"}
+
+
 def _text(name: str) -> str:
     return (WORKFLOWS / name).read_text(encoding="utf-8")
 
@@ -61,7 +65,8 @@ def test_missing_secret_on_a_pull_request_fails_with_one_sentence(name):
     errors = [line for line in result.stdout.splitlines() if line.startswith("::error::")]
     assert errors == [(
         f"::error::{job} cannot run without the term list: {secret} is not available to pull "
-        "requests from forks or Dependabot, so re-create the change on a branch of this repository."
+        "requests from forks or Dependabot, so re-create the change on a branch of this repository "
+        f"(on a branch of this repository, set the {secret} repository secret)."
     )]
 
 
@@ -120,3 +125,18 @@ def test_workflow_shape(name):
     # Nothing from ./pr runs: the only scanner invocation is the base copy.
     runs = re.findall(r"run: (.+)", code)
     assert all("pr/" not in r for r in runs), runs
+    steps = _steps(code)
+    # The PR head checkout runs on every pull request (and only there), so SCAN_ROOT=pr exists.
+    head = [s for s in steps if "path: pr\n" in s]
+    assert len(head) == 1
+    assert "\n        if: github.event_name == 'pull_request'\n" in head[0]
+    # The last step scans SCAN_ROOT with the base copy of the scanner, unconditionally.
+    scan = steps[-1]
+    assert f"{secret}: ${{{{ secrets.{secret} }}}}" in scan and "SCAN_ROOT:" in scan
+    assert "\n        if:" not in scan and "continue-on-error" not in code
+    assert scan.rstrip().endswith(f'run: python .github/{SCANNERS[name]} "$SCAN_ROOT"'), scan
+
+
+def _steps(code: str) -> list[str]:
+    """The job's steps, each as its own text block."""
+    return code.split("\n    steps:\n", 1)[1].split("\n      - ")[1:]

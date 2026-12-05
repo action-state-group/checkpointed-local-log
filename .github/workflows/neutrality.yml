@@ -74,7 +74,7 @@ jobs:
         run: |
           if [ -z "$NEUTRALITY_TERMS" ]; then
             if [ "$EVENT" = pull_request ]; then
-              echo "::error::neutrality cannot run without the term list: NEUTRALITY_TERMS is not available to pull requests from forks or Dependabot, so re-create the change on a branch of this repository."
+              echo "::error::neutrality cannot run without the term list: NEUTRALITY_TERMS is not available to pull requests from forks or Dependabot, so re-create the change on a branch of this repository (on a branch of this repository, set the NEUTRALITY_TERMS repository secret)."
             else
               echo "::error::neutrality cannot run without the term list: set the NEUTRALITY_TERMS repository secret."
             fi

@@ -58,7 +58,7 @@ jobs:
         run: |
           if [ -z "$LEAK_LINT_TERMS" ]; then
             if [ "$EVENT" = pull_request ]; then
-              echo "::error::leak-lint cannot run without the term list: LEAK_LINT_TERMS is not available to pull requests from forks or Dependabot, so re-create the change on a branch of this repository."
+              echo "::error::leak-lint cannot run without the term list: LEAK_LINT_TERMS is not available to pull requests from forks or Dependabot, so re-create the change on a branch of this repository (on a branch of this repository, set the LEAK_LINT_TERMS repository secret)."
             else
               echo "::error::leak-lint cannot run without the term list: set the LEAK_LINT_TERMS repository secret."
             fi
