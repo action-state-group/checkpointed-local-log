@@ -8,10 +8,10 @@ everyone, regardless of background or identity.
 
 ## Reporting
 
-Report unacceptable behavior to the maintainers privately, through this
-repository's private reporting channel (**Security → Report a
-vulnerability**), with "Code of Conduct" in the title. If that form is not
-available, open an issue asking for a private contact, with no details. Reports are handled
+Report unacceptable behavior to the maintainers privately. Open an issue
+titled "Code of Conduct contact request" that asks for a private contact,
+with no details of what happened or who was involved; a maintainer replies
+with a private channel, and you send the report there. Reports are handled
 confidentially. Maintainers who do not follow or enforce the Code of Conduct
 may face temporary or permanent consequences, as determined by the other
 maintainers.

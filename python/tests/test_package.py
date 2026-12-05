@@ -31,14 +31,39 @@ def test_version_matches_pyproject():
     assert cll.__version__ == declared.group(1)
 
 
+PINS = 'trusted_key, expected_log = signer.key_id, "demo-log"'
+
+
+def _run(code: str, cwd: Path) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, "-c", code], cwd=cwd, capture_output=True, text=True, timeout=120
+    )
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="the JSONL backend uses POSIX flock")
 def test_readme_quickstart_runs_and_prints_its_output(tmp_path):
     code, expected = _quickstart()
-    result = subprocess.run(
-        [sys.executable, "-c", code], cwd=tmp_path, capture_output=True, text=True, timeout=120
-    )
+    result = _run(code, tmp_path)
     assert result.returncode == 0, result.stderr
     assert result.stdout == expected
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the JSONL backend uses POSIX flock")
+@pytest.mark.parametrize(
+    "pins",
+    [
+        'trusted_key, expected_log = "00" * 32, "demo-log"',
+        'trusted_key, expected_log = signer.key_id, "another-log"',
+    ],
+    ids=["wrong-key", "wrong-log"],
+)
+def test_readme_quickstart_rejects_a_checkpoint_it_does_not_pin(tmp_path, pins):
+    code, _ = _quickstart()
+    assert code.count(PINS) == 1, "README quickstart must pin its key and log in one line"
+    result = _run(code.replace(PINS, pins), tmp_path)
+    assert result.returncode != 0
+    assert "checkpoint is from another key or log" in result.stderr
+    assert "record included" not in result.stdout
 
 
 def test_version_is_unknown_when_the_distribution_is_not_installed(monkeypatch):
