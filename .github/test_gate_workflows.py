@@ -133,7 +133,7 @@ def test_workflow_shape(name):
     # The last step scans SCAN_ROOT with the base copy of the scanner, unconditionally.
     scan = steps[-1]
     assert f"{secret}: ${{{{ secrets.{secret} }}}}" in scan and "SCAN_ROOT:" in scan
-    assert "\n        if:" not in scan and "continue-on-error" not in code
+    assert not re.search(r"^\s*if:", scan, re.MULTILINE) and "continue-on-error" not in code
     assert scan.rstrip().endswith(f'run: python .github/{SCANNERS[name]} "$SCAN_ROOT"'), scan
 
 
