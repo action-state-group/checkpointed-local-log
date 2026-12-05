@@ -54,6 +54,7 @@ case "$name $1 $2" in
   "python -m venv"|"python3 -m venv"|"python3.12 -m venv")
     mkdir -p "$3/bin" && ln -sf "$FAKE_BIN/fake" "$3/bin/python" ;;
   "node -v "*) echo "v24.0.0" ;;
+  "git merge-base "*) echo "0000000000000000000000000000000000000001" ;;
 esac
 exit 0
 """
@@ -81,6 +82,7 @@ ALL_STEPS = [
     "crate packaging", "same-revision interoperability", "research vectors",
     "storage interlock: jsonl", "storage interlock: sqlite",
     "storage interlock: mysql", "neutrality scanner self-test",
+    "neutrality dependency allowlist",
 ]
 
 pytestmark = pytest.mark.skipif(BASH is None, reason="needs bash")
@@ -154,7 +156,14 @@ def test_every_step_runs_and_passes(tree):
     proc = run(tree)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert summary(proc.stdout) == {name: "ok" for name in ALL_STEPS}
-    assert_containers_removed(tree["log"].read_text().splitlines())
+    calls = tree["log"].read_text().splitlines()
+    assert_containers_removed(calls)
+    # The dependency check compares with the allowlist at the merge base.
+    base = "0000000000000000000000000000000000000001:.github/neutrality-dependencies.json"
+    assert any(c.split(None, 1)[1] == f"git show {base}" for c in calls), calls
+    deps = [c.split(None, 1)[1] for c in calls if "neutrality_scan.py --deps" in c]
+    assert len(deps) == 1, deps
+    assert " --deps . --base-allowlist " in deps[0] and deps[0].endswith("/base-allowlist.json"), deps
 
 
 @pytest.mark.parametrize(
@@ -164,7 +173,11 @@ def test_every_step_runs_and_passes(tree):
         ("^go test -race", {"go: race tests"}),
         ("^npm run lint", {"ts node 22: quality", "ts node 24: quality"}),
         ("^cargo clippy", {"rust: test"}),
-        ("neutrality_scan.py", {"neutrality scanner self-test"}),
+        ("neutrality_scan.py --self-test", {"neutrality scanner self-test"}),
+        ("neutrality_scan.py --deps", {"neutrality dependency allowlist"}),
+        # No merge base with origin/main (a shallow clone): the base list
+        # cannot be read, so the step fails rather than skip it.
+        ("^git merge-base", {"neutrality dependency allowlist"}),
     ],
 )
 def test_a_failed_step_fails_the_run_and_the_rest_still_run(tree, fail, failed_steps):
