@@ -97,8 +97,10 @@ What this shows, and what it does not:
   pins the key it expects (step 4).
 - The inclusion proof proves that this record's digest is in the log the
   checkpoint commits to. The next checkpoint carries a consistency proof
-  that it extends this one, so a chain of checkpoints can be checked step by
-  step.
+  from the earlier size and root it names, so a chain of checkpoints can be
+  checked step by step. Offline verification checks that proof against the
+  size and root the new checkpoint itself names; a verifier holding the
+  earlier checkpoint also checks that they match it.
 - One producer could still sign two different histories. Registering each
   checkpoint with an independent witness (a SCITT Transparency Service,
   [RFC 9943](https://www.rfc-editor.org/rfc/rfc9943)) gives a third party's

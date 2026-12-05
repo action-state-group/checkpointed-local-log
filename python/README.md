@@ -12,9 +12,11 @@ inclusion proof. The draft is
 [draft-mih-scitt-checkpointed-local-log](https://datatracker.ietf.org/doc/draft-mih-scitt-checkpointed-local-log/),
 an individual Internet-Draft.
 
-To develop, install from a clone with `pip install -e "./python[dev]"` from the
-repository root, and run the tests in `python/` with
-`uv run --extra dev pytest`.
+To develop, install from a clone with `pip install -e "./python[dev,mysql]"`
+from the repository root, and run the tests in `python/` with
+`uv run --extra dev --extra mysql pytest`. The MySQL tests run only when
+`CLL_MYSQL_URL` names a server; see
+[CONTRIBUTING.md](https://github.com/action-state-group/checkpointed-local-log/blob/main/CONTRIBUTING.md).
 
 ## Decoding untrusted CBOR
 
