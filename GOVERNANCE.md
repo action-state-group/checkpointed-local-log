@@ -22,13 +22,15 @@ RFC. This file states how the repository is run.
 
 Changes are made by pull request, in public.
 
-- A maintainer merges a pull request once its CI checks pass. A release
-  branch also runs the nightly workflows listed in RELEASING.md.
+- A maintainer merges a pull request once its CI checks pass and the reviews
+  below are done. A release branch also runs the nightly workflows listed in
+  RELEASING.md.
 - A change to `spec/` or to any `*-vectors/` directory needs at least one
   review before it merges. A vector change needs every implementation to
   agree, and lands with each of them passing it.
-- A release is a reviewed version-bump pull request; see
-  [RELEASING.md](RELEASING.md).
+- A Python, TypeScript or Rust release is a reviewed version-bump pull
+  request, which also needs at least one review; a Go release is a `go/v*`
+  tag that an admin pushes. See [RELEASING.md](RELEASING.md).
 - Where maintainers disagree, the discussion is resolved in the issue or pull
   request, and the reasoning is recorded there.
 

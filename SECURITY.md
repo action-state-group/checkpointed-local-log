@@ -3,11 +3,11 @@
 
 ## Reporting a vulnerability
 
-Report suspected vulnerabilities **privately**, through GitHub's private
-vulnerability reporting: on this repository, open **Security → Report a
-vulnerability**. Please do not open a public issue for a suspected
-vulnerability. If that form is not available, open an issue that asks for a
-private contact and leave out every detail of the problem.
+Report suspected vulnerabilities **privately**. Do not describe a suspected
+vulnerability in a public issue. Instead, open an issue titled "Security
+contact request" that asks the maintainers for a private contact, and leave
+out every detail of the problem: which package, what it affects and how. A
+maintainer replies with a private channel, and you send the details there.
 
 ## Scope
 

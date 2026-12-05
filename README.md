@@ -30,9 +30,11 @@ go get github.com/action-state-group/checkpointed-local-log/go@latest  # Go
 cargo add checkpointed-local-log                                       # Rust, library cll
 ```
 
-The npm package builds the native `fs-ext` addon when no prebuilt binary
-matches your platform, so `npm install` may need Python 3, `make` and a C++
-compiler ([node-gyp](https://github.com/nodejs/node-gyp#installation)).
+Run `go get` and `cargo add` inside the project that will use the library
+(start one with `go mod init` or `cargo init` if you have none). `npm install`
+always compiles the native `fs-ext` addon, a direct dependency, with
+[node-gyp](https://github.com/nodejs/node-gyp#installation), so it needs
+Python 3, `make` and a C++ compiler.
 
 ## Quickstart (Python)
 
@@ -75,9 +77,13 @@ nodes.append_nodes(list(state.nodes))
 proof = core.inclusion_proof(nodes, 1, state.checkpoint.size)
 
 # 4. Verify, holding only the checkpoint, the proof and the record.
+trusted_key, expected_log = signer.key_id, "demo-log"  # pin what you expect
 verified = verify_checkpoint_cose_offline(checkpoint)
-assert verified.ok and verified.decoded.key_id == signer.key_id  # pin the key you expect
+if not verified.ok:
+    raise SystemExit(f"checkpoint rejected: {verified.errors}")
 cp = verified.decoded
+if cp.key_id != trusted_key or cp.log_id != expected_log:
+    raise SystemExit("checkpoint is from another key or log")
 root = bytes.fromhex(cp.root)
 paid = hashlib.sha256(records[1]).digest()
 refunded = hashlib.sha256(b"order 1001 refunded").digest()
@@ -149,11 +155,11 @@ pinned bytes in the vector sets below (roots, proofs, checkpoint digests and
 Ed25519 signatures, which are deterministic per RFC 8032).
 
 The witness-receipt boundary, a checkpoint digest round-tripping through
-scitt-cose's COSE Receipt build and verify path, is checked in both
-languages: `rust/checkpointed-local-log/tests/scitt_cose_receipt_interop.rs`
-(opt in with `cargo test --features python-interop-tests`) runs the Python
-`reference_verifier.py`, which builds and verifies a receipt for each vector.
-It shells out because the Rust verifier,
+scitt-cose's COSE Receipt build and verify path, is checked in Python only:
+`rust/checkpointed-local-log/tests/scitt_cose_receipt_interop.rs` (opt in
+with `cargo test --features python-interop-tests`) runs the Python
+`reference_verifier.py`, which builds and verifies a receipt for each vector,
+and passes when that script does. It shells out because the Rust verifier,
 [`scitt-cose-receipt`](https://crates.io/crates/scitt-cose-receipt), verifies
 receipts but does not build them.
 
@@ -185,7 +191,7 @@ when a consumer in another language needs it.
 To run them, clone the repository and, from its root:
 
 ```sh
-pip install -e './python[dev]'
+python3 -m pip install -e './python[dev]'
 python3 commitment-conformance-vectors/reference_verifier.py
 python3 mmr-profile-vectors/generate.py --check
 cd python && python3 -m pytest tests/checkpoint
