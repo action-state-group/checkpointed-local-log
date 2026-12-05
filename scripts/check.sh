@@ -22,7 +22,8 @@
 # through testcontainers. --full also needs kramdown-rfc 1.7.43 and xml2rfc
 # 3.34.1, the versions that built the committed spec/ files and that spec.yml
 # pins (another xml2rfc changes the generator line). DCO, leak lint and the neutrality scan need CI's secrets or PR range and are
-# not run (the neutrality scanner's self-test is).
+# not run (the neutrality scanner's self-test and its dependency allowlist
+# check, which need no secret, are).
 #
 # Independent groups run in parallel, each with its output in its own log:
 # Go (and, with --full, the spec build); TypeScript on Node.js 22 then 24;
@@ -389,6 +390,29 @@ storage_interlock() {
 
 neutrality_self_test() (bin=$(py312) && "$bin/python" .github/neutrality_scan.py --self-test)
 
+# The dependency allowlist check (neutrality.yml's "Dependency allowlist"
+# step), against the allowlist at the merge base with origin/main, as a pull
+# request's check compares with its base branch. A missing origin/main or
+# merge base (a shallow clone) fails the step: `git fetch origin main`, or
+# `git fetch --unshallow`. Only when the merge base has no allowlist yet
+# (before the allowlist first merged) is this checkout's checked alone.
+neutrality_deps() (
+  bin=$(py312) || exit 1
+  allowlist=.github/neutrality-dependencies.json
+  mb=$(git merge-base HEAD origin/main) && [[ -n $mb ]] || {
+    echo "no merge base with origin/main; fetch it (git fetch origin main, or git fetch --unshallow)"
+    exit 1
+  }
+  base=()
+  if git cat-file -e "$mb:$allowlist" 2>/dev/null; then
+    git show "$mb:$allowlist" > "$work/base-allowlist.json" || exit 1
+    base=(--base-allowlist "$work/base-allowlist.json")
+  else
+    echo "no allowlist at the merge base with origin/main; checking this checkout's alone"
+  fi
+  "$bin/python" .github/neutrality_scan.py --deps . ${base[@]+"${base[@]}"}
+)
+
 # --- Spec (spec.yml), --full only --------------------------------------------
 spec_build() (
   # A fresh CI checkout's spec/.refcache is under kramdown-rfc's one-hour
@@ -462,6 +486,7 @@ step "storage interlock: jsonl" storage_interlock jsonl
 step "storage interlock: sqlite" storage_interlock sqlite
 step "storage interlock: mysql" storage_interlock mysql
 step "neutrality scanner self-test" neutrality_self_test
+step "neutrality dependency allowlist" neutrality_deps
 
 echo
 echo "=== summary ($([[ $full == true ]] && echo full || echo check), ${SECONDS}s)"

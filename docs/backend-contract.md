@@ -486,7 +486,7 @@ continues and verifies in every other, with identical checkpoint roots. The
 [storage interlock workflow](../.github/workflows/storage-interlock.yml) runs
 nightly, on every push to main that changes its inputs, and by hand, and
 `scripts/check.sh` runs it locally, which contributors run before pushing
-(CLAUDE.md). For each storage format it runs every language's conformance
+(AGENTS.md). For each storage format it runs every language's conformance
 vectors, then
 [`go/scripts/check-storage-interop.sh`](../go/scripts/check-storage-interop.sh),
 which, for every ordered pair of languages, creates a log in one, continues it

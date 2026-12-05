@@ -37,9 +37,9 @@
 # secret). This repository accepts that: the gate guards against accidental
 # reserved vocabulary from our own contributors, not hostile ones, and every
 # change under .github/ is visible in review. A pull request that changes this
-# file, leak-lint.yml, neutrality_scan.py, leak_lint.py or
-# leak_lint_allowlist.txt therefore needs the reviewer's own direct look at the
-# change; the green check does not vouch for it.
+# file, leak-lint.yml, neutrality_scan.py, neutrality-dependencies.json,
+# leak_lint.py or leak_lint_allowlist.txt therefore needs the reviewer's own
+# direct look at the change; the green check does not vouch for it.
 #
 # >>> IF YOU ADD A STEP THAT RUNS, BUILDS, OR INSTALLS ANYTHING FROM ./pr,
 # >>> A SAME-REPOSITORY PULL REQUEST RUNS IT WITH THE NEUTRALITY_TERMS SECRET.
@@ -115,6 +115,53 @@ jobs:
       # secret.
       - name: Neutrality scanner self-test (span-based allow-phrase fix)
         run: python .github/neutrality_scan.py --self-test
+
+      # Dependency allowlist (.github/neutrality-dependencies.json). Reads no
+      # secret, so it names the dependencies it refuses. On a pull request the
+      # base checkout's allowlist is the trusted one and ./pr (its manifests and
+      # its own allowlist) is read as data by the base copy of the scanner. On a
+      # push it compares with the commit before the push, so a merge that breaks
+      # the list turns main red; when that commit has no allowlist yet (the
+      # first run), the pushed allowlist is checked alone, and a pull request
+      # whose base has no allowlist passes this step. It sits before the term
+      # scan, which stays the last step (.github/test_gate_workflows.py).
+      # Workflow commands are off while the scanner prints text from the pull
+      # request.
+      - name: Dependency allowlist (no secret)
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          allowlist=.github/neutrality-dependencies.json
+          root=.
+          base=()
+          if [ "$EVENT" = pull_request ]; then
+            if [ ! -f "$allowlist" ]; then
+              # The base branch predates the check (its scanner has no
+              # --deps); the check starts on the push that adds it.
+              echo "No dependency allowlist on the base branch yet; the check starts on main once it lands."
+              exit 0
+            fi
+            root=pr
+            base=(--base-allowlist "$allowlist")
+          elif [ "$EVENT" = push ]; then
+            # An unreachable commit fails the step (bash -e); only a commit
+            # without the file counts as the first run.
+            git fetch -q --no-tags --depth=1 origin "$BEFORE"
+            if git cat-file -e "$BEFORE:$allowlist" 2>/dev/null; then
+              git show "$BEFORE:$allowlist" > "$RUNNER_TEMP/base-allowlist.json"
+              base=(--base-allowlist "$RUNNER_TEMP/base-allowlist.json")
+            fi
+          fi
+          if [ ${#base[@]} -eq 0 ]; then
+            echo "No allowlist to compare with; checking the current one alone."
+          fi
+          token=$(python -c 'import secrets; print(secrets.token_hex(16))')
+          echo "::stop-commands::$token"
+          status=0
+          python .github/neutrality_scan.py --deps "$root" "${base[@]}" || status=$?
+          echo "::$token::"
+          exit "$status"
 
       - name: Reserved-vocabulary neutrality scan (term list from secret)
         env:
