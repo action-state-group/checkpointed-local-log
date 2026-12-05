@@ -260,6 +260,18 @@ def test_missing_or_empty_term_list_fails_closed(tmp_path, terms):
     assert "leak-lint: clean" not in result.stdout
 
 
+def test_unset_term_list_says_to_use_a_branch_of_this_repository(tmp_path):
+    # A fork or Dependabot pull request gets no secret (pull_request): one clear sentence says so.
+    repo = _init_repo(tmp_path)
+    _write(repo, "README.md", "clean\n")
+    _commit_all(repo)
+    result = _run(repo, terms=None)
+    assert result.returncode == 2, (result.stdout, result.stderr)
+    assert "cannot run without the term list" in result.stderr
+    assert "fork" in result.stderr and "branch of this repository" in result.stderr
+    assert "pull_request_target" not in result.stderr
+
+
 def test_double_encoded_term_list_is_accepted(tmp_path):
     repo = _init_repo(tmp_path)
     _write(repo, "README.md", "a synthetic-buffer here\n")
