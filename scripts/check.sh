@@ -269,6 +269,7 @@ python_test() {
       python -m pytest -q &&
       python -c "import sys, cll, cll.log; loaded = [m for m in ('sqlite3', 'pymysql') if m in sys.modules]; assert not loaded, loaded" &&
       python -m pytest -q ../.github/test_leak_lint.py &&
+      python -m pytest -q ../.github/test_gate_workflows.py &&
       python -m pytest -q ../.github/test_release.py &&
       python -m pytest -q ../.github/test_check_script.py &&
       python -m pip install -q build &&

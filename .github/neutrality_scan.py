@@ -59,13 +59,19 @@ SCAN_ERROR = (
 )
 
 
+MISSING_TERMS = (
+    "error: NEUTRALITY_TERMS is empty or unset, so the neutrality gate cannot run "
+    "without the term list. It is fail-closed: configure the repository secret; a "
+    "pull request from a fork or Dependabot gets no secrets, so re-create the "
+    "change on a branch of this repository."
+)
+
+
 def _load_config() -> tuple[re.Pattern[str], tuple[str, ...]]:
     raw = os.environ.get("NEUTRALITY_TERMS", "").strip()
     if not raw:
         print(
-            "error: NEUTRALITY_TERMS secret is empty or unset. The neutrality "
-            "gate is fail-closed — configure the repository secret. (On fork PRs "
-            "secrets are withheld by design; run this gate on same-repo PRs.)",
+            MISSING_TERMS,
             file=sys.stderr,
         )
         raise SystemExit(2)
@@ -478,6 +484,25 @@ def _run_self_tests() -> None:
                 else:
                     os.environ[k] = v
 
+    # An unset secret (a fork or Dependabot pull request) fails closed with exit 2
+    # and the one sentence that says what to do.
+    prior = os.environ.pop("NEUTRALITY_TERMS", None)
+    try:
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            try:
+                _load_config()
+                code = 0
+            except SystemExit as exc:
+                code = exc.code
+        out = buf.getvalue()
+        if code != 2 or "cannot run without the term list" not in out \
+                or "branch of this repository" not in out or "pull_request_target" in out:
+            errors.append(f"missing-secret test failed: exit {code!r}, stderr {out!r}")
+    finally:
+        if prior is not None:
+            os.environ["NEUTRALITY_TERMS"] = prior
+
     if errors:
         print("NEUTRALITY SELF-TEST FAILURES:")
         for e in errors:
@@ -485,7 +510,8 @@ def _run_self_tests() -> None:
         raise SystemExit(1)
 
     print("neutrality self-test: OK (span-based allow-phrase exemption; no links followed; "
-          "constant error exit; every tracked name scanned; redacted by default)")
+          "constant error exit; every tracked name scanned; redacted by default; "
+          "missing secret fails closed)")
 
 
 def main(argv: list[str] | None = None) -> int:
