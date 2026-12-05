@@ -45,7 +45,7 @@ Run each language's commands from its directory:
 
 ```sh
 # python/  (Python 3.9 compatible)
-python -m pip install -e ".[dev]"
+python -m pip install -e ".[dev,mysql]"
 python -m ruff check .
 python -m pytest -q
 
@@ -57,12 +57,25 @@ cargo test --all-features
 # go/
 go vet ./...
 go test ./...
+go test -race ./...
 
 # ts/
 npm ci
 CLL_ROOT=.. npm run check
 npm run build
 ```
+
+Prerequisites the commands above assume:
+
+- **Python:** the `mysql` extra installs the MySQL driver the tests import.
+  The MySQL tests themselves run only when `CLL_MYSQL_URL` names a MySQL 8
+  server (`mysql://user:password@host:port/database`); without it they are
+  skipped.
+- **Rust:** `--all-features` includes an interoperability test that runs
+  `python3 checkpoint-conformance-vectors/reference_verifier.py`, so `python3`
+  on your `PATH` needs the Python package installed as above.
+- **TypeScript:** `npm run check` starts a MySQL 8 container for its MySQL
+  tests, so it needs a running Docker daemon.
 
 `scripts/check.sh` runs what CI runs, on your machine; its header lists what
 it needs. Pull requests run a fast subset; the storage interlock,
