@@ -3,11 +3,15 @@
 
 ## Reporting a vulnerability
 
-Report suspected vulnerabilities **privately**. Do not describe a suspected
-vulnerability in a public issue. Instead, open an issue titled "Security
-contact request" that asks the maintainers for a private contact, and leave
-out every detail of the problem: which package, what it affects and how. A
-maintainer replies with a private channel, and you send the details there.
+Report suspected vulnerabilities **privately**, preferably through GitHub:
+
+1. **GitHub:** use *Security → Report a vulnerability* on this repository
+   ([the private reporting form](https://github.com/action-state-group/checkpointed-local-log/security/advisories/new)).
+2. **Email:** security@actionstate.ai, with `[checkpointed-local-log security]`
+   in the subject.
+
+Put no detail of a suspected vulnerability in a public issue, pull request
+or discussion. A maintainer acknowledges each report as soon as they can.
 
 ## Scope
 
