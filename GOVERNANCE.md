@@ -22,8 +22,9 @@ RFC. This file states how the repository is run.
 
 Changes are made by pull request, in public.
 
-- A maintainer merges a pull request once its CI checks pass and the reviews
-  below are done. A release branch also runs the nightly workflows listed in
+- A maintainer merges a pull request once its required CI checks pass and
+  every review and approval it needs is complete, including the reviews
+  below. A release branch also runs the nightly workflows listed in
   RELEASING.md.
 - A change to `spec/` or to any `*-vectors/` directory needs at least one
   review before it merges. A vector change needs every implementation to
