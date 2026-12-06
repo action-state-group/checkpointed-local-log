@@ -108,6 +108,10 @@ func TestMLDSASignerSignsVerifiableCheckpoints(t *testing.T) {
 			require.NoError(t, signer.VerifyCheckpoint(payload, statement))
 			require.NoError(t, record.VerifySignatureWith(trustedFor(t, signer, "mldsa-log")))
 			require.Error(t, record.VerifySignatureWith(trustedFor(t, signer, "other-log")), "trust is bound to the log")
+			// Relabeling the parsed record's LogID does not move the trust: it is the signed claim that counts.
+			relabeled := record
+			relabeled.LogID = "other-log"
+			require.Error(t, relabeled.VerifySignatureWith(trustedFor(t, signer, "other-log")))
 			require.Error(t, record.VerifySignature(), "an AKP record has no self-contained key")
 			require.Error(t, signer.VerifyCheckpoint(bytes.Replace(payload, []byte("mldsa-log"), []byte("changed--"), 1), statement))
 		})

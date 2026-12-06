@@ -345,3 +345,38 @@ func TestNewDeliveryRunnerRejectsAnInvalidTrustedSigner(t *testing.T) {
 		map[string]Submitter{"anchor": fakeSubmitter{}}, map[string]Verifier{"anchor": fakeVerifier{}})
 	require.ErrorIs(t, err, cll.ErrInvalid)
 }
+
+// The receipt verifier lacking the signer is as much a configuration gap as the
+// client lacking it: the row stays retryable.
+func TestDeliveryRunnerKeepsAReceiptVerifierWithoutTheSignerRetryable(t *testing.T) {
+	store := memory.New()
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	_, err := store.Append(t.Context(), cll.AppendInput{Value: bytes.Repeat([]byte{1}, cll.EntryBytes), AppendedAt: now})
+	require.NoError(t, err)
+	ml := newMLDSASigner(t, mldsa.MLDSA65(), checkpoint.ProfileDefault)
+	config := checkpoint.DefaultRunnerConfig("delivery-log")
+	config.Cadence.CadenceEntries = 1
+	config.WitnessIDs = []string{"anchor"}
+	runner, err := checkpoint.NewRunner(config, store, ml)
+	require.NoError(t, err)
+	_, err = runner.RunOnce(t.Context(), now)
+	require.NoError(t, err)
+
+	authority, _, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	verifier, err := NewReceiptVerifier(authority)
+	require.NoError(t, err)
+	deliveryConfig := DefaultDeliveryConfig()
+	deliveryConfig.TrustedSigners = []checkpoint.TrustedSigner{trusted(t, ml, "delivery-log")}
+	delivery, err := NewDeliveryRunner(deliveryConfig, store,
+		map[string]Submitter{"anchor": fakeSubmitter{receipt: Receipt{Bytes: []byte("receipt"), EntryHashScheme: EntryHashSchemeCheckpointDigest, TreeSize: 1}}},
+		map[string]Verifier{"anchor": verifier})
+	require.NoError(t, err)
+	_, err = delivery.RunOnce(t.Context(), now.Add(time.Hour), 1)
+	require.NoError(t, err)
+	row := undelivered(t, store)
+	require.False(t, row.Permanent)
+	require.Equal(t, uint32(1), row.Attempts)
+	require.Contains(t, row.LastError, "not trusted")
+}

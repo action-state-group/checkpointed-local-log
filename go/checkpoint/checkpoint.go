@@ -173,6 +173,9 @@ type Record struct {
 	PrevPeaks        [][]byte
 	ConsistencyProof *mmr.ConsistencyProof
 	statement        []byte
+	// signedLog is the issuer the signed claims name. Trust is checked against
+	// it, not against the exported LogID a caller may have changed.
+	signedLog string
 }
 
 // Payload returns the JSON developer projection authenticated by the COSE
@@ -250,7 +253,7 @@ func ParseRecord(data []byte) (Record, error) {
 		Root: hex.EncodeToString(rootFromPeaks(newPeaks)), PrevSize: wire.PrevSize,
 		PrevRoot: hex.EncodeToString(rootFromPeaks(prevPeaks)), KeyID: hex.EncodeToString(kid), Alg: int64(algorithm),
 		Timestamp: timestamp, NewPeaks: clonePeaks(newPeaks), PrevPeaks: clonePeaks(prevPeaks),
-		statement: append([]byte(nil), data...),
+		statement: append([]byte(nil), data...), signedLog: issuer,
 	}
 	if wire.Cadence != nil {
 		cadence := *wire.Cadence
@@ -349,7 +352,7 @@ func (r Record) VerifySignature() error {
 // the caller trusts for this record's log, by the -03 rules of
 // VerifySignatureProfile. A signer trusted for another log refuses.
 func (r Record) VerifySignatureWith(signer TrustedSigner) error {
-	if signer.logID != r.LogID {
+	if signer.logID != r.signedLog || r.signedLog == "" {
 		return sigErr("kid-mismatch")
 	}
 	_, err := VerifySignatureProfile(r.statement, signer.key, signer.profile)
