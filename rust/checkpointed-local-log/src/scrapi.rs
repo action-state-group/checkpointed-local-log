@@ -18,7 +18,7 @@
 use crate::checkpoint::verify_checkpoint_cose_offline;
 use crate::log::{Result, MAX_PORTABLE_INTEGER, MAX_WITNESS_RESPONSE_BYTES};
 use crate::witness_delivery::{
-    bounded_text, client_config, read_bounded, request_base, validate_client_options, Receipt,
+    bounded_text, client_config, read_bounded, request_url, validate_client_options, Receipt,
     SubmitError, Submitter, DEFAULT_REQUEST_TIMEOUT,
 };
 use sha2::{Digest, Sha256};
@@ -96,7 +96,7 @@ impl ScrapiClient {
         })?;
         Ok(Self {
             base,
-            entries: format!("{}/entries", request_base(base_url)),
+            entries: request_url(base_url, "/entries"),
             max_response_bytes,
             timeout,
             max_polls: DEFAULT_SCRAPI_MAX_POLLS,

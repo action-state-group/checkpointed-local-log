@@ -17,6 +17,7 @@
 //! anchor and how to react to a failed call -- this module never lets a
 //! network error propagate as anything other than a typed `Err`.
 
+use crate::witness_delivery::request_url;
 use serde::Deserialize;
 use std::time::Duration;
 
@@ -122,7 +123,7 @@ pub struct WitnessClient {
 impl WitnessClient {
     pub fn new(base_url: impl Into<String>) -> Self {
         Self {
-            base_url: crate::witness_delivery::request_base(&base_url.into()),
+            base_url: base_url.into(),
             // A redirect is never followed: a request goes to the URL the
             // caller chose and nowhere else.
             agent: crate::witness_delivery::no_redirect_agent(Duration::from_secs(30)),
@@ -133,7 +134,7 @@ impl WitnessClient {
     /// side: resubmitting the same digest returns the original receipt, so
     /// callers may retry freely.
     pub fn post_digest(&self, digest_hex: &str) -> Result<WitnessRecord, WitnessError> {
-        let url = format!("{}/v1/digest", self.base_url.trim_end_matches('/'));
+        let url = request_url(&self.base_url, "/v1/digest");
         // The body and content type are exactly what ureq 2's `send_json`
         // sent: ureq 3's would add a charset parameter.
         let body = serde_json::json!({ "capsule_id": digest_hex }).to_string();
@@ -152,11 +153,7 @@ impl WitnessClient {
         &self,
         digest_hex: &str,
     ) -> Result<Option<InclusionProof>, WitnessError> {
-        let url = format!(
-            "{}/v1/inclusion/{}",
-            self.base_url.trim_end_matches('/'),
-            digest_hex
-        );
+        let url = request_url(&self.base_url, &format!("/v1/inclusion/{digest_hex}"));
         match self.agent.get(&url).call() {
             Ok(resp) if resp.status().as_u16() == 404 => Ok(None),
             result => json_response(result).map(Some),
@@ -167,10 +164,7 @@ impl WitnessClient {
     /// public key (hex) + its `key_id`, for out-of-band pinning and for
     /// verifying receipts offline via `scitt_cose.verify_receipt`.
     pub fn authority_pubkey(&self) -> Result<AuthorityPubkey, WitnessError> {
-        let url = format!(
-            "{}/anchor/authority-pubkey",
-            self.base_url.trim_end_matches('/')
-        );
+        let url = request_url(&self.base_url, "/anchor/authority-pubkey");
         json_response(self.agent.get(&url).call())
     }
 }
@@ -470,8 +464,11 @@ mod tests {
     #[test]
     fn a_unicode_host_is_sent_as_ascii() {
         assert_eq!(
-            WitnessClient::new("https://bücher.example/").base_url,
-            "https://xn--bcher-kva.example"
+            request_url(
+                &WitnessClient::new("https://bücher.example/").base_url,
+                "/v1/digest"
+            ),
+            "https://xn--bcher-kva.example/v1/digest"
         );
     }
 }

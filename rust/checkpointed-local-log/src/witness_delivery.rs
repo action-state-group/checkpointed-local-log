@@ -431,14 +431,15 @@ pub(crate) fn validate_client_options(
     Ok(())
 }
 
-/// `base_url` as ureq 3 can send it: ureq 2 parsed request URLs with `url`,
-/// which turns a Unicode host name into ASCII, and ureq 3 rejects one that is
-/// not already ASCII. The URL is returned without a trailing `/`; a string
-/// `url` cannot parse is returned as given, for the request to refuse.
-pub(crate) fn request_base(base_url: &str) -> String {
-    match url::Url::parse(base_url) {
-        Ok(parsed) => parsed.as_str().trim_end_matches('/').to_string(),
-        Err(_) => base_url.trim_end_matches('/').to_string(),
+/// The URL of `path` under `base_url`, parsed as ureq 2 parsed a request URL:
+/// through `url`, which turns a Unicode host name into ASCII (ureq 3 rejects
+/// one that is not already ASCII) and resolves dot segments. A string `url`
+/// cannot parse is returned as joined, for the request to refuse.
+pub(crate) fn request_url(base_url: &str, path: &str) -> String {
+    let joined = format!("{}{path}", base_url.trim_end_matches('/'));
+    match url::Url::parse(&joined) {
+        Ok(parsed) => parsed.into(),
+        Err(_) => joined,
     }
 }
 
@@ -529,7 +530,7 @@ impl HttpWitnessClient {
     ) -> Result<Self> {
         validate_client_options(base_url, timeout, max_response_bytes)?;
         Ok(Self {
-            endpoint: format!("{}/checkpoints", request_base(base_url)),
+            endpoint: request_url(base_url, "/checkpoints"),
             agent: no_redirect_agent(timeout),
             max_response_bytes,
         })
@@ -1594,7 +1595,16 @@ mod tests {
                 .endpoint(),
             "https://xn--bcher-kva.example/base/checkpoints"
         );
-        assert_eq!(request_base("https://w.example/"), "https://w.example");
+        assert_eq!(
+            request_url("https://w.example/", "/x"),
+            "https://w.example/x"
+        );
+        // As ureq 2 sent it: the joined URL is parsed once, so empty path
+        // segments stay and only dot segments resolve.
+        assert_eq!(
+            request_url("https://w.example/team//.", "/checkpoints"),
+            "https://w.example/team//checkpoints"
+        );
         let config = client_config(Duration::from_secs(1)).build();
         assert_eq!(config.max_redirects(), 0);
         assert!(!config.http_status_as_error());

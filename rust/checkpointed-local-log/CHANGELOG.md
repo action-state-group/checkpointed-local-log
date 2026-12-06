@@ -2,11 +2,11 @@
 
 ## Unreleased
 
-- **The HTTP clients move from ureq 2 to ureq 3, and the crate no longer depends on `ring`** (checkpointed-local-log#191). ureq 3 uses rustls on the aws-lc-rs provider with the bundled webpki root certificates (the bundle is now `webpki-roots` 1.0.12, up from 1.0.9, which drops a few anchors; a server whose chain ends only at a removed anchor is refused). No public API changes: `WitnessClient`, `HttpWitnessClient` and `scrapi::ScrapiClient` keep their signatures and none of them exposes a ureq type.
+- **The HTTP clients move from ureq 2 to ureq 3, and the crate no longer builds or links `ring`** (checkpointed-local-log#191). `Cargo.lock` may still list `ring` as an unused optional dependency of `rustls-webpki`; `cargo tree -i ring` finds no use of it. ureq 3 uses rustls on the aws-lc-rs provider with the bundled webpki root certificates (`webpki-roots` 1.0.12 in the lock file, up from 1.0.9, so the bundled root list is newer). No public API changes: `WitnessClient`, `HttpWitnessClient` and `scrapi::ScrapiClient` keep their signatures and none of them exposes a ureq type.
   - All three clients keep their behavior: a redirect is never followed (SCRAPI still reads the 302 and 303 `Location`), a 4xx or 5xx answer is still read with its bounded body, a 404 to `check_inclusion` is still `Ok(None)`, and the response caps and `ScrapiClient`'s single deadline over every request, poll wait and name lookup are unchanged.
-  - No proxy is read from the environment, as before, and no connection is kept for reuse: ureq 3 has no automatic retry of a GET on a connection the server closed.
+  - No proxy is read from the environment, as before; ureq 3 would read proxy variables by default, so the clients now turn that off explicitly.
   - A Unicode host name in a base URL is converted to ASCII before the request, as ureq 2 did.
-  - ureq 3 decodes a `gzip` response but not an `x-gzip` one, which ureq 2 also decoded.
+  - Differences from ureq 2: ureq 3 does not retry a GET on a reused connection the server had closed, so the clients keep no connection for reuse and each request opens a new one; and ureq 3 decodes a `gzip` response but not an `x-gzip` one.
   - Tests run each client against a local HTTPS server: a certificate from a trusted test root is accepted; an untrusted or wrong-host certificate is refused.
 
 ## 0.6.2 — 2026-12-02
