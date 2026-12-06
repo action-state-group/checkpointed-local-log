@@ -1,0 +1,14 @@
+<reference anchor="RFC9679" target="https://www.rfc-editor.org/info/rfc9679">
+  <front>
+    <title>CBOR Object Signing and Encryption (COSE) Key Thumbprint</title>
+    <author fullname="K. Isobe" initials="K." surname="Isobe"/>
+    <author fullname="H. Tschofenig" initials="H." surname="Tschofenig"/>
+    <author fullname="O. Steele" initials="O." surname="Steele"/>
+    <date month="December" year="2024"/>
+    <abstract>
+      <t>This specification defines a method for computing a hash value over a CBOR Object Signing and Encryption (COSE) Key. It specifies which fields within the COSE Key structure are included in the cryptographic hash computation, the process for creating a canonical representation of these fields, and how to hash the resulting byte sequence. The resulting hash value, referred to as a "thumbprint", can be used to identify or select the corresponding key.</t>
+    </abstract>
+  </front>
+  <seriesInfo name="RFC" value="9679"/>
+  <seriesInfo name="DOI" value="10.17487/RFC9679"/>
+</reference>

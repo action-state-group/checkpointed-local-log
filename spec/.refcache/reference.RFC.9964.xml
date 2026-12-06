@@ -1,0 +1,13 @@
+<reference anchor="RFC9964" target="https://www.rfc-editor.org/info/rfc9964">
+  <front>
+    <title>ML-DSA for JSON Object Signing and Encryption (JOSE) and CBOR Object Signing and Encryption (COSE)</title>
+    <author fullname="M. Prorock" initials="M." surname="Prorock"/>
+    <author fullname="O. Steele" initials="O." surname="Steele"/>
+    <date month="May" year="2026"/>
+    <abstract>
+      <t>This document specifies JSON Object Signing and Encryption (JOSE) and CBOR Object Signing and Encryption (COSE) serializations for the Module-Lattice-Based Digital Signature Standard (ML-DSA), a Post-Quantum Cryptography (PQC) digital signature scheme defined in US NIST FIPS 204.</t>
+    </abstract>
+  </front>
+  <seriesInfo name="RFC" value="9964"/>
+  <seriesInfo name="DOI" value="10.17487/RFC9964"/>
+</reference>
