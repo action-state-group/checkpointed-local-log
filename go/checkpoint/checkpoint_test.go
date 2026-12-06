@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"testing"
@@ -247,4 +248,25 @@ func TestCadenceBoundaries(t *testing.T) {
 	require.False(t, config.Due(0, now.Add(-time.Hour), now))
 	require.True(t, config.Due(100, now, now))
 	require.True(t, config.Due(1, now.Add(-15*time.Minute), now))
+}
+
+// The Ed25519 signer's COSE bytes are deterministic for a fixed key and
+// payload. This pins them so the signer body can be shared with the ML-DSA
+// signer without changing what existing writers emit.
+func TestEd25519SignerBytesAreStable(t *testing.T) {
+	signer, err := NewEd25519Signer(ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)))
+	require.NoError(t, err)
+	peak := bytes.Repeat([]byte{0xab}, 32)
+	payload, err := (Payload{
+		LogID: "golden-log", KeyID: signer.KeyID(), MMRSize: 1,
+		Root: hex.EncodeToString(peak), Timestamp: time.Date(2026, 9, 3, 12, 0, 0, 0, time.UTC),
+	}).CanonicalJSON()
+	require.NoError(t, err)
+	plain, err := signer.SignCheckpoint(t.Context(), payload, [][]byte{peak}, nil, nil)
+	require.NoError(t, err)
+	cadence, err := signer.SignCheckpointWithCadence(t.Context(), payload, [][]byte{peak}, nil, nil, 250)
+	require.NoError(t, err)
+	plainSum, cadenceSum := sha256.Sum256(plain), sha256.Sum256(cadence)
+	require.Equal(t, "aa024371f07d63e9f78a5aec919d23f47c00298d85dd46c3c23b3fab5e19a470", hex.EncodeToString(plainSum[:]))
+	require.Equal(t, "8e1efb9d313d6100a60fdf18d78d7c12c43d5bff410192b15b5a75def9916900", hex.EncodeToString(cadenceSum[:]))
 }

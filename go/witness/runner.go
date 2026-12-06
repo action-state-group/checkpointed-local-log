@@ -29,6 +29,10 @@ type DeliveryConfig struct {
 	BaseBackoff  time.Duration
 	MaxBackoff   time.Duration
 	Jitter       bool
+	// TrustedSigners are the keys the caller trusts for the checkpoints it
+	// delivers, one per key a log has signed with that is still queued; they
+	// verify ML-DSA checkpoints before submission (see Client.WithTrustedSigners).
+	TrustedSigners []checkpoint.TrustedSigner
 }
 
 // DefaultDeliveryConfig returns bounded exponential retry defaults.
@@ -51,6 +55,7 @@ func NewDeliveryRunner(config DeliveryConfig, store cll.WitnessStateStore, clien
 	if config.PollInterval <= 0 || config.BaseBackoff <= 0 || config.MaxBackoff < config.BaseBackoff || store == nil || len(clients) == 0 || len(clients) > cll.MaxWitnesses || len(verifiers) != len(clients) {
 		return nil, fmt.Errorf("%w: invalid witness delivery configuration", cll.ErrInvalid)
 	}
+	config.TrustedSigners = append([]checkpoint.TrustedSigner(nil), config.TrustedSigners...)
 	clientCopy := make(map[string]Submitter, len(clients))
 	verifierCopy := make(map[string]Verifier, len(verifiers))
 	for id, client := range clients {
@@ -158,9 +163,16 @@ func (r *DeliveryRunner) deliver(ctx context.Context, now time.Time, id string, 
 		return false, false, fmt.Errorf("%w: no configured client and verifier for witness %q", cll.ErrInvalid, id)
 	}
 	record, err := checkpoint.ParseRecord(item.Checkpoint)
-	if err != nil || record.VerifySignature() != nil {
+	if err != nil {
 		next := failedWitness(item, now, true, "stored checkpoint failed verification", r.backoff(item.Attempts))
 		return false, false, r.store.CommitWitness(ctx, item.Attempts, next)
+	}
+	if err := verifyCheckpointSignature(record, r.config.TrustedSigners); err != nil {
+		// A key the host has not configured is the host's to fix, so the row
+		// stays retryable; any other failure is a bad signature.
+		untrusted := errors.Is(err, ErrSignerNotTrusted)
+		next := failedWitness(item, now, !untrusted, "stored checkpoint failed verification", r.backoff(item.Attempts))
+		return false, untrusted, r.store.CommitWitness(ctx, item.Attempts, next)
 	}
 	if record.PrevSize > 0 {
 		predecessor, err := r.store.GetWitness(ctx, id, record.PrevSize)

@@ -78,7 +78,19 @@ func mustDecMode(options cbor.DecOptions) cbor.DecMode {
 }
 
 // ReceiptVerifier verifies RFC 9162 COSE receipts under a pinned authority key.
-type ReceiptVerifier struct{ public ed25519.PublicKey }
+type ReceiptVerifier struct {
+	public  ed25519.PublicKey
+	trusted []checkpoint.TrustedSigner
+}
+
+// WithTrustedSigners returns a copy of the verifier that checks the signature
+// of an ML-DSA checkpoint against signers the caller trusts for the log (see
+// Client.WithTrustedSigners).
+func (v *ReceiptVerifier) WithTrustedSigners(signers ...checkpoint.TrustedSigner) *ReceiptVerifier {
+	next := *v
+	next.trusted = append([]checkpoint.TrustedSigner(nil), signers...)
+	return &next
+}
 
 // NewReceiptVerifier copies and pins the supplied Ed25519 authority key.
 func NewReceiptVerifier(public ed25519.PublicKey) (*ReceiptVerifier, error) {
@@ -99,7 +111,7 @@ func (v *ReceiptVerifier) Verify(statement []byte, receipt Receipt) error {
 	if err != nil {
 		return err
 	}
-	if err := record.VerifySignature(); err != nil {
+	if err := verifyCheckpointSignature(record, v.trusted); err != nil {
 		return err
 	}
 	entry, err := record.EntryHash()

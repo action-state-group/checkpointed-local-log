@@ -50,6 +50,15 @@ type SCRAPIClient struct {
 	maxPolls     int
 	pollInterval time.Duration
 	timeout      time.Duration
+	trusted      []checkpoint.TrustedSigner
+}
+
+// WithTrustedSigners returns a copy of the client that verifies ML-DSA
+// checkpoints against signers the caller trusts (see Client.WithTrustedSigners).
+func (c *SCRAPIClient) WithTrustedSigners(signers ...checkpoint.TrustedSigner) *SCRAPIClient {
+	next := *c
+	next.trusted = append([]checkpoint.TrustedSigner(nil), signers...)
+	return &next
 }
 
 // NewSCRAPIClient constructs a redirect-rejecting, response-bounded SCRAPI
@@ -87,7 +96,7 @@ func (c *SCRAPIClient) Submit(ctx context.Context, signedCheckpoint []byte) (Rec
 	if err != nil {
 		return Receipt{}, err
 	}
-	if err := record.VerifySignature(); err != nil {
+	if err := verifyCheckpointSignature(record, c.trusted); err != nil {
 		return Receipt{}, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)

@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -95,7 +96,7 @@ type canonicalProjection struct {
 
 func (p Payload) canonicalFields() (canonicalProjection, error) {
 	key, keyErr := hex.DecodeString(p.KeyID)
-	if cll.ValidateIdentifier(p.LogID) != nil || keyErr != nil || len(key) != ed25519.PublicKeySize || hex.EncodeToString(key) != p.KeyID || p.MMRSize == 0 || p.MMRSize > cll.MaxPortableInteger || p.PrevSize > cll.MaxPortableInteger || len(p.Root) != 64 {
+	if cll.ValidateIdentifier(p.LogID) != nil || keyErr != nil || (len(key) != sha256.Size && len(key) != sha512.Size384) || hex.EncodeToString(key) != p.KeyID || p.MMRSize == 0 || p.MMRSize > cll.MaxPortableInteger || p.PrevSize > cll.MaxPortableInteger || len(p.Root) != 64 {
 		return canonicalProjection{}, fmt.Errorf("invalid checkpoint payload")
 	}
 	// CLL -02 check 7: a checkpoint whose log did not grow (prev_size ==
@@ -156,14 +157,16 @@ const wireKind = "cll-checkpoint"
 // statement. Cadence is the optional positive maximum checkpoint interval in
 // seconds. NewPeaks and PrevPeaks are the ordered commitment accumulators.
 type Record struct {
-	Version          uint64
-	Kind             string
-	LogID            string
-	MMRSize          uint64
-	Root             string
-	PrevSize         uint64
-	PrevRoot         string
-	KeyID            string
+	Version  uint64
+	Kind     string
+	LogID    string
+	MMRSize  uint64
+	Root     string
+	PrevSize uint64
+	PrevRoot string
+	KeyID    string
+	// Alg is the COSE algorithm in the protected header: -8, -49 or -50.
+	Alg              int64
 	Timestamp        time.Time
 	Cadence          *uint64
 	NewPeaks         [][]byte
@@ -196,7 +199,7 @@ func ParseRecord(data []byte) (Record, error) {
 		return Record{}, fmt.Errorf("checkpoint COSE headers are invalid")
 	}
 	algorithm, err := message.Headers.Protected.Algorithm()
-	if err != nil || algorithm != cose.AlgorithmEdDSA {
+	if err != nil || (algorithm != cose.AlgorithmEdDSA && int64(algorithm) != AlgMLDSA65 && int64(algorithm) != AlgMLDSA87) {
 		return Record{}, fmt.Errorf("checkpoint COSE algorithm is invalid")
 	}
 	contentType, ok := message.Headers.Protected[cose.HeaderLabelContentType].(string)
@@ -204,7 +207,7 @@ func ParseRecord(data []byte) (Record, error) {
 		return Record{}, fmt.Errorf("checkpoint COSE content type is invalid")
 	}
 	kid, ok := message.Headers.Protected[cose.HeaderLabelKeyID].([]byte)
-	if !ok || len(kid) != ed25519.PublicKeySize {
+	if !ok || !validKeyIDLength(int64(algorithm), len(kid)) {
 		return Record{}, fmt.Errorf("checkpoint COSE key id is invalid")
 	}
 	claims, err := protectedCWTClaims(message.Headers.Protected[cose.HeaderLabelCWTClaims])
@@ -243,7 +246,7 @@ func ParseRecord(data []byte) (Record, error) {
 	record := Record{
 		Version: 1, Kind: "mmr_checkpoint", LogID: issuer, MMRSize: wire.LogSize,
 		Root: hex.EncodeToString(rootFromPeaks(newPeaks)), PrevSize: wire.PrevSize,
-		PrevRoot: hex.EncodeToString(rootFromPeaks(prevPeaks)), KeyID: hex.EncodeToString(kid),
+		PrevRoot: hex.EncodeToString(rootFromPeaks(prevPeaks)), KeyID: hex.EncodeToString(kid), Alg: int64(algorithm),
 		Timestamp: timestamp, NewPeaks: clonePeaks(newPeaks), PrevPeaks: clonePeaks(prevPeaks),
 		statement: append([]byte(nil), data...),
 	}
@@ -305,8 +308,27 @@ func (r Record) EntryHash() ([]byte, error) {
 	return entry[:], nil
 }
 
-// VerifySignature checks the self-contained Ed25519 checkpoint signature.
+// validKeyIDLength is the kid length -03 gives each algorithm: the raw
+// 32-byte Ed25519 key for -8, and for the AKP algorithms the 32-byte SHA-256
+// thumbprint, or under the CNSA 2.0 profile (ML-DSA-87 only) the 48-byte
+// SHA-384 thumbprint.
+func validKeyIDLength(alg int64, length int) bool {
+	switch alg {
+	case int64(cose.AlgorithmEdDSA), AlgMLDSA65:
+		return length == sha256.Size
+	case AlgMLDSA87:
+		return length == sha256.Size || length == sha512.Size384
+	}
+	return false
+}
+
+// VerifySignature checks the self-contained Ed25519 checkpoint signature. An
+// ML-DSA record names its key only by thumbprint, so it needs
+// VerifySignatureWith and a key the verifier already trusts.
 func (r Record) VerifySignature() error {
+	if r.Alg != int64(cose.AlgorithmEdDSA) {
+		return fmt.Errorf("checkpoint signature algorithm %d needs a trusted key", r.Alg)
+	}
 	public, err := hex.DecodeString(r.KeyID)
 	if err != nil || len(public) != ed25519.PublicKeySize {
 		return fmt.Errorf("invalid checkpoint public key")
@@ -319,6 +341,13 @@ func (r Record) VerifySignature() error {
 		return fmt.Errorf("verify checkpoint signature: %w", err)
 	}
 	return nil
+}
+
+// VerifySignatureWith checks the signature against signer, the key and profile
+// the caller trusts for this log, by the -03 rules of VerifySignatureProfile.
+func (r Record) VerifySignatureWith(signer TrustedSigner) error {
+	_, err := VerifySignatureProfile(r.statement, signer.key, signer.profile)
+	return err
 }
 
 // Ed25519Signer emits checkpoint records whose key_id is the raw public key.
@@ -356,11 +385,22 @@ func (s *Ed25519Signer) SignCheckpointWithCadence(ctx context.Context, payload [
 }
 
 func (s *Ed25519Signer) signCheckpoint(ctx context.Context, payload []byte, newPeaks, prevPeaks [][]byte, proof *mmr.ConsistencyProof, cadence *uint64) ([]byte, error) {
+	signer, err := cose.NewSigner(cose.AlgorithmEdDSA, s.private)
+	if err != nil {
+		return nil, err
+	}
+	return signCheckpointCOSE(ctx, s, payload, newPeaks, prevPeaks, proof, cadence, cose.AlgorithmEdDSA, s.public, signer)
+}
+
+// signCheckpointCOSE builds, signs and self-verifies one checkpoint
+// COSE_Sign1 for a signer whose key_id is hex(kid). Ed25519Signer and
+// MLDSASigner share it so both emit one header and claim layout.
+func signCheckpointCOSE(ctx context.Context, verifier Signer, payload []byte, newPeaks, prevPeaks [][]byte, proof *mmr.ConsistencyProof, cadence *uint64, alg cose.Algorithm, kid []byte, signer cose.Signer) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	parsed, err := ParsePayload(payload)
-	if err != nil || parsed.KeyID != s.KeyID() {
+	if err != nil || parsed.KeyID != verifier.KeyID() {
 		return nil, fmt.Errorf("checkpoint payload key does not match signer")
 	}
 	claims, err := encodeWireClaims(parsed, newPeaks, prevPeaks, proof, cadence)
@@ -368,19 +408,15 @@ func (s *Ed25519Signer) signCheckpoint(ctx context.Context, payload []byte, newP
 		return nil, err
 	}
 	message := cose.NewSign1Message()
-	message.Headers.Protected.SetAlgorithm(cose.AlgorithmEdDSA)
+	message.Headers.Protected.SetAlgorithm(alg)
 	message.Headers.Protected[cose.HeaderLabelContentType] = ContentType
-	message.Headers.Protected[cose.HeaderLabelKeyID] = append([]byte(nil), s.public...)
+	message.Headers.Protected[cose.HeaderLabelKeyID] = append([]byte(nil), kid...)
 	if _, err := message.Headers.Protected.SetCWTClaims(cose.CWTClaims{
 		cose.CWTClaimIssuer: parsed.LogID, cose.CWTClaimSubject: parsed.LogID,
 	}); err != nil {
 		return nil, fmt.Errorf("set checkpoint CWT claims: %w", err)
 	}
 	message.Payload = claims
-	signer, err := cose.NewSigner(cose.AlgorithmEdDSA, s.private)
-	if err != nil {
-		return nil, err
-	}
 	if err := message.Sign(rand.Reader, nil, signer); err != nil {
 		return nil, fmt.Errorf("sign checkpoint COSE: %w", err)
 	}
@@ -388,7 +424,7 @@ func (s *Ed25519Signer) signCheckpoint(ctx context.Context, payload []byte, newP
 	if err != nil {
 		return nil, fmt.Errorf("encode checkpoint COSE: %w", err)
 	}
-	if err := s.VerifyCheckpoint(payload, encoded); err != nil {
+	if err := verifier.VerifyCheckpoint(payload, encoded); err != nil {
 		return nil, fmt.Errorf("verify newly signed checkpoint: %w", err)
 	}
 	return encoded, nil
