@@ -435,10 +435,14 @@ pub(crate) fn validate_client_options(
 /// through `url`, which turns a Unicode host name into ASCII and resolves dot
 /// segments. ureq 3 reads the authority itself and is more lenient (it takes
 /// an out-of-range port such as `:65536` for none and connects to port 80), so
-/// a URL `url` refuses is refused here, before any connection.
+/// a URL `url` refuses is refused here, before any connection. So is a scheme
+/// other than `http` or `https` (ureq 3 also reads `socks5` and the like).
 pub(crate) fn request_url(base_url: &str, path: &str) -> Option<String> {
     let joined = format!("{}{path}", base_url.trim_end_matches('/'));
-    url::Url::parse(&joined).ok().map(String::from)
+    url::Url::parse(&joined)
+        .ok()
+        .filter(|parsed| matches!(parsed.scheme(), "http" | "https"))
+        .map(String::from)
 }
 
 /// The settings every witness client shares. A redirect is never followed
@@ -1600,6 +1604,8 @@ mod tests {
         );
         // ureq 3 would connect to port 80 for this one.
         assert_eq!(request_url("http://w.example:65536", "/x"), None);
+        // ureq 3 would reach a host directly for a proxy scheme.
+        assert_eq!(request_url("socks5://w.example", "/x"), None);
         assert!(HttpWitnessClient::new("http://w.example:65536").is_err());
         // As ureq 2 sent it: the joined URL is parsed once, so empty path
         // segments stay and only dot segments resolve.

@@ -1472,6 +1472,7 @@ mod tests {
             "https://user@ts.example",
             "https://ts.example/?q",
             "https://ts.example#f",
+            "https://ts.example:65536",
             "https://",
         ] {
             assert!(ScrapiClient::new(url).is_err(), "{url}");

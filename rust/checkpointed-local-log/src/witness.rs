@@ -477,9 +477,13 @@ mod tests {
             "https://xn--bcher-kva.example/v1/digest"
         );
         // ureq 3 would connect to port 80 for this one.
-        assert!(matches!(
-            WitnessClient::new("http://w.example:65536").post_digest(&"ab".repeat(32)),
-            Err(WitnessError::Transport(_))
-        ));
+        for base in ["http://w.example:65536", "socks5://w.example"] {
+            match WitnessClient::new(base).post_digest(&"ab".repeat(32)) {
+                Err(WitnessError::Transport(message)) => {
+                    assert_eq!(message, "invalid witness base URL")
+                }
+                other => panic!("expected the URL to be refused, got {other:?}"),
+            }
+        }
     }
 }
