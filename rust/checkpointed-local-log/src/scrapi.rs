@@ -188,6 +188,11 @@ impl ScrapiClient {
             .and_then(|from| from.join(location))
             .map_err(|_| SubmitError::Rejected("SCRAPI Location is invalid".into()))?;
         next.set_fragment(None);
+        // ureq 2 sent no `?` for an empty query and ureq 3 keeps it, so a
+        // server matching the raw request target would see a different one.
+        if next.query() == Some("") {
+            next.set_query(None);
+        }
         // The scheme is compared too: url gives `blob:https://host/...` the
         // origin of the URL inside it.
         if next.scheme() != self.base.scheme()
@@ -1250,6 +1255,7 @@ mod tests {
             (from, "//w.example/x", "https://w.example/x"),
             (from, "https://W.EXAMPLE:443/x#frag", "https://w.example/x"),
             (from, "https://w.example/x?y=1", "https://w.example/x?y=1"),
+            (from, "/receipt?", "https://w.example/receipt"),
             // A query-only or fragment-only reference keeps the whole path.
             (
                 "https://w.example/operations/1",
