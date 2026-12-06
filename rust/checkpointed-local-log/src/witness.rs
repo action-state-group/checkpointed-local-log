@@ -122,7 +122,7 @@ pub struct WitnessClient {
 impl WitnessClient {
     pub fn new(base_url: impl Into<String>) -> Self {
         Self {
-            base_url: base_url.into(),
+            base_url: crate::witness_delivery::request_base(&base_url.into()),
             // A redirect is never followed: a request goes to the URL the
             // caller chose and nowhere else.
             agent: crate::witness_delivery::no_redirect_agent(Duration::from_secs(30)),
@@ -465,5 +465,13 @@ mod tests {
             WitnessClient::new(&url).post_digest(&"ab".repeat(32)),
             Err(WitnessError::Transport(_))
         ));
+    }
+
+    #[test]
+    fn a_unicode_host_is_sent_as_ascii() {
+        assert_eq!(
+            WitnessClient::new("https://bücher.example/").base_url,
+            "https://xn--bcher-kva.example"
+        );
     }
 }

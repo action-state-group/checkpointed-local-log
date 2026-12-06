@@ -18,8 +18,8 @@
 use crate::checkpoint::verify_checkpoint_cose_offline;
 use crate::log::{Result, MAX_PORTABLE_INTEGER, MAX_WITNESS_RESPONSE_BYTES};
 use crate::witness_delivery::{
-    bounded_text, client_config, read_bounded, validate_client_options, Receipt, SubmitError,
-    Submitter, DEFAULT_REQUEST_TIMEOUT,
+    bounded_text, client_config, read_bounded, request_base, validate_client_options, Receipt,
+    SubmitError, Submitter, DEFAULT_REQUEST_TIMEOUT,
 };
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
@@ -96,7 +96,7 @@ impl ScrapiClient {
         })?;
         Ok(Self {
             base,
-            entries: format!("{}/entries", base_url.trim_end_matches('/')),
+            entries: format!("{}/entries", request_base(base_url)),
             max_response_bytes,
             timeout,
             max_polls: DEFAULT_SCRAPI_MAX_POLLS,
@@ -1437,6 +1437,16 @@ mod tests {
             started.elapsed() < Duration::from_secs(2),
             "{:?}",
             started.elapsed()
+        );
+    }
+
+    #[test]
+    fn a_unicode_host_is_sent_as_ascii() {
+        assert_eq!(
+            ScrapiClient::new("https://bücher.example")
+                .unwrap()
+                .endpoint(),
+            "https://xn--bcher-kva.example/entries"
         );
     }
 

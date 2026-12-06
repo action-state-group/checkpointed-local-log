@@ -31,7 +31,8 @@ coset = "0.4"
 ed25519-dalek = { version = "2", features = ["pkcs8", "pem", "rand_core"] }
 thiserror = "1"
 # ureq 3 with its default features: rustls on the aws-lc-rs provider, no ring.
-ureq = "3"
+# 3.6 is the first release that defaults to aws-lc-rs.
+ureq = "3.6"
 # RFC 3986 reference resolution for SCRAPI `Location` answers.
 url = "2"
 base64 = "0.22"

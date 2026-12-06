@@ -2,9 +2,10 @@
 
 ## Unreleased
 
-- **The HTTP clients move from ureq 2 to ureq 3, and the crate no longer depends on `ring`** (checkpointed-local-log#191). ureq 3 uses rustls on the aws-lc-rs provider with the webpki root certificates, so TLS trust is unchanged. No public API changes: `WitnessClient`, `HttpWitnessClient` and `scrapi::ScrapiClient` keep their signatures and none of them exposes a ureq type.
+- **The HTTP clients move from ureq 2 to ureq 3, and the crate no longer depends on `ring`** (checkpointed-local-log#191). ureq 3 uses rustls on the aws-lc-rs provider with the bundled webpki root certificates (the bundle is now `webpki-roots` 1.0.12, up from 1.0.9, which drops a few anchors; a server whose chain ends only at a removed anchor is refused). No public API changes: `WitnessClient`, `HttpWitnessClient` and `scrapi::ScrapiClient` keep their signatures and none of them exposes a ureq type.
   - All three clients keep their behavior: a redirect is never followed (SCRAPI still reads the 302 and 303 `Location`), a 4xx or 5xx answer is still read with its bounded body, a 404 to `check_inclusion` is still `Ok(None)`, and the response caps and `ScrapiClient`'s single deadline over every request, poll wait and name lookup are unchanged.
-  - No proxy is read from the environment, as before.
+  - No proxy is read from the environment, as before, and no connection is kept for reuse: ureq 3 has no automatic retry of a GET on a connection the server closed.
+  - A Unicode host name in a base URL is converted to ASCII before the request, as ureq 2 did.
   - ureq 3 decodes a `gzip` response but not an `x-gzip` one, which ureq 2 also decoded.
   - Tests run each client against a local HTTPS server: a certificate from a trusted test root is accepted; an untrusted or wrong-host certificate is refused.
 

@@ -431,12 +431,27 @@ pub(crate) fn validate_client_options(
     Ok(())
 }
 
+/// `base_url` as ureq 3 can send it: ureq 2 parsed request URLs with `url`,
+/// which turns a Unicode host name into ASCII, and ureq 3 rejects one that is
+/// not already ASCII. The URL is returned without a trailing `/`; a string
+/// `url` cannot parse is returned as given, for the request to refuse.
+pub(crate) fn request_base(base_url: &str) -> String {
+    match url::Url::parse(base_url) {
+        Ok(parsed) => parsed.as_str().trim_end_matches('/').to_string(),
+        Err(_) => base_url.trim_end_matches('/').to_string(),
+    }
+}
+
 /// The settings every witness client shares. A redirect is never followed
 /// (the statement goes to the URL the host chose and nowhere else, and a 3xx
 /// answer is returned as is); a 4xx or 5xx answer is a response, not an
 /// error, so its body can be read (ureq 3 drops it otherwise); and no proxy
 /// is read from the environment, as in ureq 2's default build. `timeout`
-/// bounds a whole request, name lookup and body read included.
+/// bounds a whole request, name lookup and body read included. No
+/// connection is kept for reuse: ureq 2 retried a GET whose pooled
+/// connection the server had closed, ureq 3 does not retry, and these
+/// clients send a request every few seconds at most, so a fresh connection
+/// per request costs little and cannot fail as a stale one.
 pub(crate) fn client_config(
     timeout: Duration,
 ) -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
@@ -445,6 +460,7 @@ pub(crate) fn client_config(
         .max_redirects(0)
         .http_status_as_error(false)
         .proxy(None)
+        .max_idle_connections(0)
 }
 
 /// An agent that never follows a redirect; see [`client_config`].
@@ -513,7 +529,7 @@ impl HttpWitnessClient {
     ) -> Result<Self> {
         validate_client_options(base_url, timeout, max_response_bytes)?;
         Ok(Self {
-            endpoint: format!("{}/checkpoints", base_url.trim_end_matches('/')),
+            endpoint: format!("{}/checkpoints", request_base(base_url)),
             agent: no_redirect_agent(timeout),
             max_response_bytes,
         })
@@ -1568,5 +1584,21 @@ mod tests {
             .submit(&checkpoint)
             .unwrap_err();
         assert!(matches!(error, SubmitError::Transport(_)), "{error:?}");
+    }
+
+    #[test]
+    fn a_unicode_host_is_sent_as_ascii_and_the_shared_config_keeps_its_guards() {
+        assert_eq!(
+            HttpWitnessClient::new("https://bücher.example/base/")
+                .unwrap()
+                .endpoint(),
+            "https://xn--bcher-kva.example/base/checkpoints"
+        );
+        assert_eq!(request_base("https://w.example/"), "https://w.example");
+        let config = client_config(Duration::from_secs(1)).build();
+        assert_eq!(config.max_redirects(), 0);
+        assert!(!config.http_status_as_error());
+        assert!(config.proxy().is_none());
+        assert_eq!(config.max_idle_connections(), 0);
     }
 }
