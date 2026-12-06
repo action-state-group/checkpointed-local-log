@@ -5,7 +5,7 @@ name: External MMR profile research vectors
 on:
   push:
     branches: [main]
-    paths: ["python/**", "*-vectors/**", "go/cll/conformance/vectors.json", "ts/src/conformance/vectors.json", "rust/checkpointed-local-log/src/log/conformance/vectors.json", "go/mmr/testdata/cll02_vectors.json", "ts/test/testdata/cll-02-vectors.json", "go/mmr/testdata/mmr01_vectors.json", "ts/test/testdata/mmr-profile-01-vectors.json", ".github/workflows/research-vectors.yml"]
+    paths: ["python/**", "*-vectors/**", "go/cll/conformance/vectors.json", "ts/src/conformance/vectors.json", "rust/checkpointed-local-log/src/log/conformance/vectors.json", "go/mmr/testdata/cll02_vectors.json", "ts/test/testdata/cll-02-vectors.json", "go/mmr/testdata/mmr01_vectors.json", "go/checkpoint/testdata/cll03_signature_vectors.json", "ts/test/testdata/mmr-profile-01-vectors.json", ".github/workflows/research-vectors.yml"]
   schedule:
     - cron: "15 8 * * *"
   workflow_dispatch:
@@ -25,9 +25,14 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install './python[dev]'
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go/go.mod
+          cache: false
       - run: python mmr-profile-vectors/generate.py --check
       - run: python cll-02-vectors/generate.py --check
       - run: python mmr-profile-01-vectors/generate.py --check
+      - run: go run cll-03-signature-vectors/generate.go -check
       - run: python backend-conformance-vectors/generate.py --check
       - run: python checkpoint-conformance-vectors/generate_ed25519.py --check
       - run: python checkpoint-conformance-vectors/generate_receipts.py --check

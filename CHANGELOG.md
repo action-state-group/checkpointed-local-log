@@ -25,6 +25,16 @@ are documented here. The format follows
   checked against the draft's Appendix A, the working group's known answers
   and the RFC 6962 vectors of data-fidelity-register/spec v0.2.1. All four
   implementations reproduce them byte for byte.
+- **Checkpoint signature profile of CLL -03** in Go:
+  `checkpoint.VerifySignatureProfile` and `checkpoint.KeyID` check a
+  checkpoint COSE_Sign1 against a trusted key under the default profile
+  (Ed25519 under -19 or -8, ML-DSA-65 -49, ML-DSA-87 -50) or the CNSA 2.0
+  profile (ML-DSA-87 only, SHA-384 AKP key thumbprint). Nothing existing
+  changes; the checkpoint writers still sign with Ed25519 under -8.
+- **`cll-03-signature-vectors/`**: ML-DSA-65, ML-DSA-87, Ed25519 and CNSA 2.0
+  checkpoint signature vectors with a negative case for each rejection rule,
+  generated with Go 1.27 `crypto/mldsa` and checked against the key
+  identifiers of RFC 9964 Appendix A.
 - CLL -03 adopts the -01 leaf value. The default append path still writes
   the -02 leaf value (`SHA-256(0x00 || entry)`) in every implementation.
 

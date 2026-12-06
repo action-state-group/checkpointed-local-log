@@ -1,0 +1,112 @@
+# Checkpoint signature vectors for draft-mih-scitt-checkpointed-local-log-03
+
+Known-answer vectors for the checkpoint signature profile of CLL -03
+(section "Signature Algorithms and Key Identifiers"): which COSE algorithms a
+verifier accepts, which key each needs, the `kid` each key has, and the
+signature length each algorithm fixes. The two profiles are the default and
+CNSA 2.0. The vectors are generated with the Go standard library
+(`crypto/mldsa`, `crypto/ed25519`) **without importing any of this
+repository's packages**, so the implementations are checked against them
+rather than producing them.
+
+| | |
+|---|---|
+| CLL draft | `draft-mih-scitt-checkpointed-local-log-03` (`../spec/`) |
+| ML-DSA in COSE | RFC 9964: `kty` AKP = 7, ML-DSA-65 = -49, ML-DSA-87 = -50, AKP thumbprints (Section 6), sizes (Table 1) |
+| Ed25519 in COSE | RFC 9864: Ed25519 = -19; EdDSA = -8 (RFC 9053), which the IANA registry marks Deprecated |
+| Key thumbprint | RFC 9679 |
+| Payloads | the `wg-mmr39` log of `../mmr-profile-01-vectors/`, so node values are -03 node values |
+
+## Files
+
+```
+generate.go   deterministic generator and reference verifier; -check verifies every committed byte
+vectors.json  the vectors
+SHA256SUMS    digest of vectors.json
+```
+
+`generate.go` also writes the pinned copy the Go test reads
+(`go/checkpoint/testdata/cll03_signature_vectors.json`), and `-check` fails
+if it differs from `vectors.json` by a byte. It needs Go 1.27 or later and
+nothing outside the standard library. Run it from the repository root:
+
+```
+go run cll-03-signature-vectors/generate.go -check
+```
+
+Every run also reproduces the three COSE `kid` values of RFC 9964 Appendix
+A.2 (the all-zero-seed ML-DSA-44, -65 and -87 keys), and re-evaluates every
+case with the reference verifier. It fails if any conclusion differs from the
+case's `expect`.
+
+## Conventions
+
+- Checkpoints are COSE_Sign1 (tag 18) with an empty unprotected header and
+  empty external_aad. The protected header is
+  `{1: alg, 4: kid, 15: {1: iss, 2: sub}}`, with the log identity of
+  `../cll-02-vectors/`. CBOR is deterministic (RFC 8949 Section 4.2.1).
+- Every key comes from the 32-byte seed `0x07` repeated, as in
+  `../cll-02-vectors/`: Ed25519 per RFC 8032, ML-DSA by FIPS 204 key
+  generation from the seed.
+- Signatures are deterministic. Ed25519 is deterministic by construction;
+  ML-DSA uses rnd = 0 (`SignDeterministic`) and the empty context, as RFC
+  9964 Section 5 requires. So `cose_hex` is a byte-exact pin.
+- `kid` is the raw 32-byte public key for OKP. For AKP it is the COSE Key
+  Thumbprint of `{1: 7, 3: alg, -1: pub}`: SHA-256 (32 bytes) under the
+  `default` profile, SHA-384 (48 bytes) under `cnsa2`. `cose_key` is the
+  thumbprint input.
+- `key` is the verifier's trust input, the key it already trusts for the
+  log identity. `expect` is `valid` or the code of the first rule broken, in
+  the order of -03:
+
+| code | rule |
+|---|---|
+| `alg-not-accepted` | `alg` is not in the profile's set: `default` -19, -8, -49, -50; `cnsa2` -50 |
+| `alg-key-mismatch` | the key does not fit `alg`: OKP Ed25519 for -19 and -8; AKP with the same `alg` and a `pub` of that parameter set's length for -49 and -50 |
+| `kid-mismatch` | `kid` is not the key's identifier under the profile |
+| `signature-length` | the signature is not 64, 3309 or 4627 bytes as `alg` fixes |
+| `signature-invalid` | the signature does not verify |
+
+## Cases
+
+`cp1` is a first checkpoint (size 11). `cp2` follows it at size 39 and
+carries the 11 → 39 consistency proof. Each valid case is signed over both.
+
+| id | profile | alg | signature bytes | expect |
+|---|---|---|---|---|
+| `ml-dsa-65-cp1`, `-cp2` | default | -49 | 3309 | valid |
+| `ml-dsa-87-cp1`, `-cp2` | default | -50 | 4627 | valid |
+| `cnsa2-ml-dsa-87-cp1`, `-cp2` | cnsa2 | -50 | 4627 | valid |
+| `ed25519-19-cp1`, `-cp2` | default | -19 | 64 | valid |
+| `ed25519-8-cp1`, `-cp2` | default | -8 | 64 | valid |
+| `fail-ml-dsa-65-with-okp-key` | default | -49 | 64 | alg-key-mismatch |
+| `fail-ed25519-with-akp-key` | default | -19 | 3309 | alg-key-mismatch |
+| `fail-ml-dsa-level-mismatch` | default | -49 | 4627 | alg-key-mismatch |
+| `fail-akp-key-alg-label` | default | -49 | 3309 | alg-key-mismatch |
+| `fail-ml-dsa-65-truncated-signature` | default | -49 | 3308 | signature-length |
+| `fail-ml-dsa-87-truncated-signature` | default | -50 | 4626 | signature-length |
+| `fail-ml-dsa-65-extended-signature` | default | -49 | 3310 | signature-length |
+| `fail-ml-dsa-65-tampered-signature` | default | -49 | 3309 | signature-invalid |
+| `fail-ed25519-tampered-signature` | default | -19 | 64 | signature-invalid |
+| `fail-ml-dsa-65-nonempty-context` | default | -49 | 3309 | signature-invalid |
+| `fail-ml-dsa-44-not-accepted` | default | -48 | 2420 | alg-not-accepted |
+| `fail-akp-kid-raw-key` | default | -49 | 3309 | kid-mismatch |
+| `fail-default-kid-sha384` | default | -50 | 4627 | kid-mismatch |
+| `fail-cnsa2-kid-sha256` | cnsa2 | -50 | 4627 | kid-mismatch |
+| `fail-cnsa2-ml-dsa-65` | cnsa2 | -49 | 3309 | alg-not-accepted |
+| `fail-cnsa2-ed25519` | cnsa2 | -19 | 64 | alg-not-accepted |
+
+`fail-akp-key-alg-label` carries a valid ML-DSA-65 signature. Its trusted key
+has the ML-DSA-65 `pub` but labels it `alg` -50, so only the label is wrong
+(RFC 9964 Section 7.4). `fail-ml-dsa-level-mismatch` uses a real ML-DSA-87
+key, which the `pub` length alone would also refuse.
+
+## Implementations
+
+| implementation | verifier | test |
+|---|---|---|
+| Go | `checkpoint.VerifySignatureProfile`, `checkpoint.KeyID` | `go/checkpoint/sigprofile_vectors_test.go` |
+
+The Python, Rust and TypeScript implementations do not yet verify ML-DSA
+checkpoints, and every implementation's checkpoint writer still signs with
+Ed25519 under -8.
