@@ -87,10 +87,13 @@ type Client struct {
 	trusted  []checkpoint.TrustedSigner
 }
 
-// WithTrustedSigners returns a copy of the client that verifies ML-DSA
-// checkpoints (-49, -50) against signers, the keys and profiles the caller
-// trusts for the log it submits. An Ed25519 (-8) checkpoint still verifies
-// against its own key when no signer matches.
+// WithTrustedSigners returns a copy of the client that verifies a checkpoint
+// against signers, the keys and profiles the caller trusts for the log it
+// submits (each built for that log). Once any signer is configured, a
+// checkpoint signed by a key not listed for its log is refused, an Ed25519
+// key included, so list a key a rotation leaves queued. Without signers only
+// an Ed25519 (-8) checkpoint verifies, against the key it carries; ML-DSA
+// checkpoints (-49, -50) always need a trusted signer.
 func (c *Client) WithTrustedSigners(signers ...checkpoint.TrustedSigner) *Client {
 	next := *c
 	next.trusted = append([]checkpoint.TrustedSigner(nil), signers...)
