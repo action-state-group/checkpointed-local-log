@@ -25,16 +25,18 @@ import (
 // signer whose key identifier it names.
 var ErrSignerNotTrusted = errors.New("checkpoint signer is not trusted")
 
-// verifyCheckpointSignature is the signature step after ParseRecord: against
-// the trusted signer the record's kid names, or, for an Ed25519 record with
-// none, against the key it carries. ParseRecord does not verify.
+// verifyCheckpointSignature is the signature step after ParseRecord, which does
+// not verify. With trusted signers configured, the record must be signed by
+// one trusted for its log whose key identifier its kid names: a key the caller
+// has not listed, an Ed25519 key included, does not vouch for it. With none
+// configured, only an Ed25519 record verifies, against the key it carries.
 func verifyCheckpointSignature(record checkpoint.Record, trusted []checkpoint.TrustedSigner) error {
 	for _, signer := range trusted {
-		if id, err := signer.KeyID(); err == nil && id == record.KeyID {
+		if id, err := signer.KeyID(); err == nil && id == record.KeyID && signer.LogID() == record.LogID {
 			return record.VerifySignatureWith(signer)
 		}
 	}
-	if record.Alg == int64(-8) {
+	if len(trusted) == 0 && record.Alg == checkpoint.AlgEdDSA {
 		return record.VerifySignature()
 	}
 	return fmt.Errorf("%w: algorithm %d key %s", ErrSignerNotTrusted, record.Alg, record.KeyID)

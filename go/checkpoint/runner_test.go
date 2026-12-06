@@ -195,7 +195,9 @@ func TestRunnerCutsSignsPersistsAndRereadsMLDSACheckpoints(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, firstRecord.Root, secondRecord.PrevRoot)
 			require.NotNil(t, secondRecord.ConsistencyProof)
-			require.NoError(t, secondRecord.VerifySignatureWith(signer.TrustedSigner()))
+			trusted, err := signer.TrustedSigner("mldsa-log")
+			require.NoError(t, err)
+			require.NoError(t, secondRecord.VerifySignatureWith(trusted))
 		})
 	}
 }
@@ -222,11 +224,11 @@ func TestRunnerContinuesTheLogAcrossAKeyChange(t *testing.T) {
 	ml := mldsaSigner(t, mldsa.MLDSA65(), checkpoint.ProfileDefault)
 	edPublic, err := hex.DecodeString(ed.KeyID())
 	require.NoError(t, err)
-	prior, err := checkpoint.NewTrustedSigner(checkpoint.TrustedKey{Kty: checkpoint.KeyTypeOKP, Crv: checkpoint.CurveEd25519, Pub: edPublic}, checkpoint.ProfileDefault)
+	prior, err := checkpoint.NewTrustedSigner("rotating-log", checkpoint.TrustedKey{Kty: checkpoint.KeyTypeOKP, Crv: checkpoint.CurveEd25519, Pub: edPublic}, checkpoint.ProfileDefault)
 	require.NoError(t, err)
 
 	t.Run("an unknown key is refused and nothing is appended", func(t *testing.T) {
-		for name, priors := range map[string][]checkpoint.TrustedSigner{"no prior signer": nil, "a different prior signer": {mustTrustedOKP(t, ed25519PublicKey(t))}} {
+		for name, priors := range map[string][]checkpoint.TrustedSigner{"no prior signer": nil, "a different prior signer": {mustTrustedOKP(t, "rotating-log", ed25519PublicKey(t))}} {
 			unconfigured := config
 			unconfigured.PriorSigners = priors
 			rotated, err := checkpoint.NewRunner(unconfigured, store, ml)
@@ -285,7 +287,9 @@ func TestRunnerContinuesTheLogAcrossAKeyChange(t *testing.T) {
 		require.Equal(t, ml.KeyID(), next.KeyID)
 		require.Equal(t, oldRecord.Root, next.PrevRoot)
 		require.NotNil(t, next.ConsistencyProof)
-		require.NoError(t, next.VerifySignatureWith(ml.TrustedSigner()))
+		mlTrusted, err := ml.TrustedSigner("rotating-log")
+		require.NoError(t, err)
+		require.NoError(t, next.VerifySignatureWith(mlTrusted))
 
 		// The next run verifies the ML-DSA head by the current signer.
 		appendEntriesFrom(t, store, started.Add(2*time.Minute), 3, 1)
@@ -299,6 +303,11 @@ func TestRunnerRejectsInvalidPriorSigners(t *testing.T) {
 	config := checkpoint.DefaultRunnerConfig("rotating-log")
 	config.PriorSigners = []checkpoint.TrustedSigner{{}}
 	_, err := checkpoint.NewRunner(config, store, signer)
+	require.ErrorIs(t, err, cll.ErrInvalid)
+
+	// A key trusted for another log is not this log's prior signer.
+	config.PriorSigners = []checkpoint.TrustedSigner{mustTrustedOKP(t, "another-log", ed25519PublicKey(t))}
+	_, err = checkpoint.NewRunner(config, store, signer)
 	require.ErrorIs(t, err, cll.ErrInvalid)
 }
 
@@ -316,9 +325,9 @@ func ed25519PublicKey(t *testing.T) ed25519.PublicKey {
 	return public
 }
 
-func mustTrustedOKP(t *testing.T, public ed25519.PublicKey) checkpoint.TrustedSigner {
+func mustTrustedOKP(t *testing.T, logID string, public ed25519.PublicKey) checkpoint.TrustedSigner {
 	t.Helper()
-	trusted, err := checkpoint.NewTrustedSigner(checkpoint.TrustedKey{Kty: checkpoint.KeyTypeOKP, Crv: checkpoint.CurveEd25519, Pub: public}, checkpoint.ProfileDefault)
+	trusted, err := checkpoint.NewTrustedSigner(logID, checkpoint.TrustedKey{Kty: checkpoint.KeyTypeOKP, Crv: checkpoint.CurveEd25519, Pub: public}, checkpoint.ProfileDefault)
 	require.NoError(t, err)
 	return trusted
 }

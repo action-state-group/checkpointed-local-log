@@ -56,6 +56,11 @@ func NewDeliveryRunner(config DeliveryConfig, store cll.WitnessStateStore, clien
 		return nil, fmt.Errorf("%w: invalid witness delivery configuration", cll.ErrInvalid)
 	}
 	config.TrustedSigners = append([]checkpoint.TrustedSigner(nil), config.TrustedSigners...)
+	for _, signer := range config.TrustedSigners {
+		if _, err := signer.KeyID(); err != nil {
+			return nil, fmt.Errorf("%w: invalid trusted signer", cll.ErrInvalid)
+		}
+	}
 	clientCopy := make(map[string]Submitter, len(clients))
 	verifierCopy := make(map[string]Verifier, len(verifiers))
 	for id, client := range clients {
@@ -171,7 +176,7 @@ func (r *DeliveryRunner) deliver(ctx context.Context, now time.Time, id string, 
 		// A key the host has not configured is the host's to fix, so the row
 		// stays retryable; any other failure is a bad signature.
 		untrusted := errors.Is(err, ErrSignerNotTrusted)
-		next := failedWitness(item, now, !untrusted, "stored checkpoint failed verification", r.backoff(item.Attempts))
+		next := failedWitness(item, now, !untrusted, "stored checkpoint failed verification: "+err.Error(), r.backoff(item.Attempts))
 		return false, untrusted, r.store.CommitWitness(ctx, item.Attempts, next)
 	}
 	if record.PrevSize > 0 {
@@ -188,13 +193,16 @@ func (r *DeliveryRunner) deliver(ctx context.Context, now time.Time, id string, 
 		return false, false, ctxErr
 	}
 	if err != nil {
-		retryable := IsRetryable(err)
+		// A client without the trusted signer is the host's configuration to
+		// fix, so the row stays retryable like any other transient failure.
+		retryable := IsRetryable(err) || errors.Is(err, ErrSignerNotTrusted)
 		next := failedWitness(item, now, !retryable, err.Error(), r.backoff(item.Attempts))
 		return false, retryable, r.store.CommitWitness(ctx, item.Attempts, next)
 	}
 	if err := verifier.Verify(item.Checkpoint, receipt); err != nil {
-		next := failedWitness(item, now, true, err.Error(), r.backoff(item.Attempts))
-		return false, false, r.store.CommitWitness(ctx, item.Attempts, next)
+		untrusted := errors.Is(err, ErrSignerNotTrusted)
+		next := failedWitness(item, now, !untrusted, err.Error(), r.backoff(item.Attempts))
+		return false, untrusted, r.store.CommitWitness(ctx, item.Attempts, next)
 	}
 	leafIndex, treeSize := receipt.LeafIndex, receipt.TreeSize
 	next := item

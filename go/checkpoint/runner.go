@@ -30,7 +30,7 @@ type RunnerConfig struct {
 	WitnessIDs   []string
 	// PriorSigners are the keys the caller trusts for this log's earlier
 	// checkpoints, for a log whose signing key or algorithm changed. They are
-	// bound to LogID by being this configuration's; a stored checkpoint
+	// bound to LogID (NewTrustedSigner's log must be LogID); a stored checkpoint
 	// signed by any other key than the current signer or one of these is
 	// refused and nothing is appended. Build each with NewTrustedSigner.
 	PriorSigners []TrustedSigner
@@ -63,7 +63,7 @@ func NewRunner(config RunnerConfig, store cll.CheckpointStore, signer Signer) (*
 	}
 	config.PriorSigners = append([]TrustedSigner(nil), config.PriorSigners...)
 	for _, prior := range config.PriorSigners {
-		if _, err := prior.KeyID(); err != nil {
+		if _, err := prior.KeyID(); err != nil || prior.LogID() != config.LogID {
 			return nil, fmt.Errorf("%w: invalid prior signer", cll.ErrInvalid)
 		}
 	}

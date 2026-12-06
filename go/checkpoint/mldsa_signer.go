@@ -7,24 +7,31 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/action-state-group/checkpointed-local-log/go/cll"
 	"github.com/action-state-group/checkpointed-local-log/go/mmr"
 	"github.com/veraison/go-cose"
 )
 
-// TrustedSigner is a signing key a verifier trusts, with the profile that
-// fixes how its kid is derived. Build one with NewTrustedSigner: it copies the
-// key and checks that the algorithm, key and profile fit together, so the
-// caller's later changes to their slice cannot alter what it trusts.
+// TrustedSigner is a signing key a verifier trusts for one log, with the
+// profile that fixes how its kid is derived. Build one with NewTrustedSigner:
+// it copies the key and checks that the algorithm, key and profile fit
+// together, so the caller's later changes to their slice cannot alter what it
+// trusts. The log binding means a key trusted for one log does not vouch for a
+// checkpoint that claims another.
 type TrustedSigner struct {
+	logID   string
 	key     TrustedKey
 	profile SignatureProfile
 }
 
-// NewTrustedSigner returns the trusted signer for key under profile. The
-// profile must be ProfileDefault or ProfileCNSA2, the key an OKP Ed25519 key
+// NewTrustedSigner returns the signer trusted for the log logID with key under
+// profile. The profile must be ProfileDefault or ProfileCNSA2, the key an OKP Ed25519 key
 // or an AKP ML-DSA-65 or ML-DSA-87 key of the right length, and under
 // ProfileCNSA2 the key must be ML-DSA-87.
-func NewTrustedSigner(key TrustedKey, profile SignatureProfile) (TrustedSigner, error) {
+func NewTrustedSigner(logID string, key TrustedKey, profile SignatureProfile) (TrustedSigner, error) {
+	if cll.ValidateIdentifier(logID) != nil {
+		return TrustedSigner{}, fmt.Errorf("trusted signer needs a valid log id")
+	}
 	if profile != ProfileDefault && profile != ProfileCNSA2 {
 		return TrustedSigner{}, fmt.Errorf("unknown signature profile %d", profile)
 	}
@@ -36,8 +43,11 @@ func NewTrustedSigner(key TrustedKey, profile SignatureProfile) (TrustedSigner, 
 		return TrustedSigner{}, fmt.Errorf("trusted key does not fit the signature profile")
 	}
 	key.Pub = append([]byte(nil), key.Pub...)
-	return TrustedSigner{key: key, profile: profile}, nil
+	return TrustedSigner{logID: logID, key: key, profile: profile}, nil
 }
+
+// LogID is the log the signer is trusted for.
+func (t TrustedSigner) LogID() string { return t.logID }
 
 // KeyID is the lowercase hex of the key's -03 key identifier, the value a
 // Record's KeyID carries.
@@ -60,7 +70,7 @@ var _ Signer = (*MLDSASigner)(nil)
 
 type MLDSASigner struct {
 	private *mldsa.PrivateKey
-	trusted TrustedSigner
+	trusted TrustedSigner // key and profile only: it has no log
 	alg     int64
 	kid     []byte
 	keyID   string
@@ -68,10 +78,17 @@ type MLDSASigner struct {
 
 // NewMLDSASigner returns a signer for an ML-DSA-65 or ML-DSA-87 key. The
 // CNSA 2.0 profile requires ML-DSA-87.
-func NewMLDSASigner(private *mldsa.PrivateKey, profile SignatureProfile) (*MLDSASigner, error) {
+func NewMLDSASigner(private *mldsa.PrivateKey, profile SignatureProfile) (signer *MLDSASigner, err error) {
 	if private == nil {
 		return nil, fmt.Errorf("ML-DSA private key is required")
 	}
+	// A zero mldsa.PrivateKey (not made by GenerateKey or NewPrivateKey)
+	// panics when used; refuse it instead.
+	defer func() {
+		if recover() != nil {
+			signer, err = nil, fmt.Errorf("ML-DSA private key is not initialized")
+		}
+	}()
 	var alg int64
 	switch private.PublicKey().Parameters() {
 	case mldsa.MLDSA65():
@@ -81,7 +98,10 @@ func NewMLDSASigner(private *mldsa.PrivateKey, profile SignatureProfile) (*MLDSA
 	default:
 		return nil, fmt.Errorf("only ML-DSA-65 and ML-DSA-87 keys sign checkpoints")
 	}
-	trusted, err := NewTrustedSigner(TrustedKey{Kty: KeyTypeAKP, Alg: alg, Pub: private.PublicKey().Bytes()}, profile)
+	pub := private.PublicKey().Bytes()
+	// The log is not known here; the key and profile checks only need a
+	// well-formed placeholder, which is never exposed.
+	trusted, err := NewTrustedSigner("signer", TrustedKey{Kty: KeyTypeAKP, Alg: alg, Pub: pub}, profile)
 	if err != nil {
 		return nil, err
 	}
@@ -95,8 +115,11 @@ func NewMLDSASigner(private *mldsa.PrivateKey, profile SignatureProfile) (*MLDSA
 // Algorithm is the COSE algorithm the signer writes: -49 or -50.
 func (s *MLDSASigner) Algorithm() int64 { return s.alg }
 
-// TrustedSigner is the public side of the signer, for a verifier to trust.
-func (s *MLDSASigner) TrustedSigner() TrustedSigner { return s.trusted }
+// TrustedSigner is the public side of the signer as a verifier trusts it for
+// the log logID.
+func (s *MLDSASigner) TrustedSigner(logID string) (TrustedSigner, error) {
+	return NewTrustedSigner(logID, s.trusted.key, s.trusted.profile)
+}
 
 func (s *MLDSASigner) KeyID() string { return s.keyID }
 
@@ -126,7 +149,8 @@ func (s *MLDSASigner) VerifyCheckpoint(payload, statement []byte) error {
 	if record.Payload() != parsedPayload || record.KeyID != s.keyID || record.Alg != s.alg {
 		return fmt.Errorf("checkpoint payload mismatch")
 	}
-	return record.VerifySignatureWith(s.trusted)
+	_, err = VerifySignatureProfile(statement, s.trusted.key, s.trusted.profile)
+	return err
 }
 
 // mldsaCOSESigner is the cose.Signer go-cose lacks for ML-DSA: it signs the

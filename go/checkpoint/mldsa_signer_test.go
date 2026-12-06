@@ -17,6 +17,13 @@ import (
 	"github.com/veraison/go-cose"
 )
 
+func trustedFor(t *testing.T, signer *MLDSASigner, logID string) TrustedSigner {
+	t.Helper()
+	trusted, err := signer.TrustedSigner(logID)
+	require.NoError(t, err)
+	return trusted
+}
+
 func newTestMLDSASigner(t *testing.T, params mldsa.Parameters, profile SignatureProfile) *MLDSASigner {
 	t.Helper()
 	key, err := mldsa.GenerateKey(params)
@@ -88,7 +95,7 @@ func TestMLDSASignerSignsVerifiableCheckpoints(t *testing.T) {
 			require.NoError(t, err)
 
 			// The -03 verifier accepts what the signer wrote.
-			got, err := VerifySignatureProfile(statement, TrustedKey{Kty: KeyTypeAKP, Alg: test.alg, Pub: signer.TrustedSigner().key.Pub}, test.profile)
+			got, err := VerifySignatureProfile(statement, TrustedKey{Kty: KeyTypeAKP, Alg: test.alg, Pub: signer.trusted.key.Pub}, test.profile)
 			require.NoError(t, err)
 			require.NotEmpty(t, got)
 			require.Len(t, mustSign1(t, statement).Signature, SignatureLength(test.alg))
@@ -99,7 +106,8 @@ func TestMLDSASignerSignsVerifiableCheckpoints(t *testing.T) {
 			require.Equal(t, test.alg, record.Alg)
 			require.Equal(t, signer.KeyID(), record.KeyID)
 			require.NoError(t, signer.VerifyCheckpoint(payload, statement))
-			require.NoError(t, record.VerifySignatureWith(signer.TrustedSigner()))
+			require.NoError(t, record.VerifySignatureWith(trustedFor(t, signer, "mldsa-log")))
+			require.Error(t, record.VerifySignatureWith(trustedFor(t, signer, "other-log")), "trust is bound to the log")
 			require.Error(t, record.VerifySignature(), "an AKP record has no self-contained key")
 			require.Error(t, signer.VerifyCheckpoint(bytes.Replace(payload, []byte("mldsa-log"), []byte("changed--"), 1), statement))
 		})
@@ -299,7 +307,7 @@ func TestTrustedSignerCopiesAndValidatesTheKey(t *testing.T) {
 	record, err := ParseRecord(statement)
 	require.NoError(t, err)
 
-	trusted, err := NewTrustedSigner(TrustedKey{Kty: KeyTypeAKP, Alg: AlgMLDSA65, Pub: pub}, ProfileDefault)
+	trusted, err := NewTrustedSigner("mldsa-log", TrustedKey{Kty: KeyTypeAKP, Alg: AlgMLDSA65, Pub: pub}, ProfileDefault)
 	require.NoError(t, err)
 	for index := range pub {
 		pub[index] ^= 0xff
@@ -318,9 +326,11 @@ func TestTrustedSignerCopiesAndValidatesTheKey(t *testing.T) {
 		"level 65 under CNSA 2.0": {TrustedKey{Kty: KeyTypeAKP, Alg: AlgMLDSA65, Pub: signer.trusted.key.Pub}, ProfileCNSA2},
 		"unsupported key type":    {TrustedKey{Kty: 3, Pub: signer.trusted.key.Pub}, ProfileDefault},
 	} {
-		_, err := NewTrustedSigner(test.key, test.profile)
+		_, err := NewTrustedSigner("mldsa-log", test.key, test.profile)
 		require.Error(t, err, name)
 	}
+	_, err = NewTrustedSigner("", TrustedKey{Kty: KeyTypeAKP, Alg: AlgMLDSA65, Pub: signer.trusted.key.Pub}, ProfileDefault)
+	require.Error(t, err, "a trusted signer is bound to a log")
 	_, err = (TrustedSigner{}).KeyID()
 	require.Error(t, err, "the zero value trusts nothing")
 	require.Error(t, record.VerifySignatureWith(TrustedSigner{}))
@@ -354,4 +364,33 @@ func TestParseRecordKidLengthFollowsTheAlgorithm(t *testing.T) {
 	require.True(t, validKeyIDLength(AlgMLDSA87, 48))
 	require.False(t, validKeyIDLength(-48, 32))
 	require.False(t, validKeyIDLength(-19, 32))
+}
+
+// A zero mldsa.PrivateKey is not a key; the constructor refuses it rather than panic.
+func TestNewMLDSASignerRefusesAZeroKey(t *testing.T) {
+	_, err := NewMLDSASigner(new(mldsa.PrivateKey), ProfileDefault)
+	require.Error(t, err)
+}
+
+// The pre-02 "<log>#<size>" subject stays readable for Ed25519 history only;
+// an ML-DSA checkpoint carries the log id as its subject.
+func TestParseRecordRefusesTheLegacySubjectForMLDSA(t *testing.T) {
+	signer := newTestMLDSASigner(t, mldsa.MLDSA65(), ProfileDefault)
+	payload, peak := testPayload(t, signer.KeyID())
+	parsed, err := ParsePayload(payload)
+	require.NoError(t, err)
+	claims, err := encodeWireClaims(parsed, [][]byte{peak}, nil, nil, nil)
+	require.NoError(t, err)
+	message := cose.NewSign1Message()
+	message.Headers.Protected.SetAlgorithm(cose.Algorithm(AlgMLDSA65))
+	message.Headers.Protected[cose.HeaderLabelContentType] = ContentType
+	message.Headers.Protected[cose.HeaderLabelKeyID] = signer.kid
+	_, err = message.Headers.Protected.SetCWTClaims(cose.CWTClaims{cose.CWTClaimIssuer: parsed.LogID, cose.CWTClaimSubject: parsed.LogID + "#1"})
+	require.NoError(t, err)
+	message.Payload = claims
+	require.NoError(t, message.Sign(rand.Reader, nil, mldsaCOSESigner{private: signer.private, alg: cose.Algorithm(AlgMLDSA65)}))
+	encoded, err := message.MarshalCBOR()
+	require.NoError(t, err)
+	_, err = ParseRecord(encoded)
+	require.ErrorContains(t, err, "subject")
 }

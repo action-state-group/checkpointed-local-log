@@ -225,7 +225,9 @@ func ParseRecord(data []byte) (Record, error) {
 	}
 	// -02 requires one `sub` per log, so the log's own id is what writers emit now. Checkpoints
 	// signed before that carry "<log>#<size>", which stays verifiable so stored history still reads.
-	if subject != issuer && subject != fmt.Sprintf("%s#%d", issuer, wire.LogSize) {
+	// ML-DSA checkpoints are new in -03 and carry only the log id.
+	legacySubject := fmt.Sprintf("%s#%d", issuer, wire.LogSize)
+	if subject != issuer && (algorithm != cose.AlgorithmEdDSA || subject != legacySubject) {
 		return Record{}, fmt.Errorf("checkpoint CWT subject must be the log id (or the pre-02 \"<log>#<size>\" with this checkpoint's size)")
 	}
 	newPeaks, err := decodeCommitment(wire.Commitment, "commitment")
@@ -344,8 +346,12 @@ func (r Record) VerifySignature() error {
 }
 
 // VerifySignatureWith checks the signature against signer, the key and profile
-// the caller trusts for this log, by the -03 rules of VerifySignatureProfile.
+// the caller trusts for this record's log, by the -03 rules of
+// VerifySignatureProfile. A signer trusted for another log refuses.
 func (r Record) VerifySignatureWith(signer TrustedSigner) error {
+	if signer.logID != r.LogID {
+		return sigErr("kid-mismatch")
+	}
 	_, err := VerifySignatureProfile(r.statement, signer.key, signer.profile)
 	return err
 }
