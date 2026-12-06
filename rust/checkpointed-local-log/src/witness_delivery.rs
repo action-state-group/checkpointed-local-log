@@ -432,15 +432,13 @@ pub(crate) fn validate_client_options(
 }
 
 /// The URL of `path` under `base_url`, parsed as ureq 2 parsed a request URL:
-/// through `url`, which turns a Unicode host name into ASCII (ureq 3 rejects
-/// one that is not already ASCII) and resolves dot segments. A string `url`
-/// cannot parse is returned as joined, for the request to refuse.
-pub(crate) fn request_url(base_url: &str, path: &str) -> String {
+/// through `url`, which turns a Unicode host name into ASCII and resolves dot
+/// segments. ureq 3 reads the authority itself and is more lenient (it takes
+/// an out-of-range port such as `:65536` for none and connects to port 80), so
+/// a URL `url` refuses is refused here, before any connection.
+pub(crate) fn request_url(base_url: &str, path: &str) -> Option<String> {
     let joined = format!("{}{path}", base_url.trim_end_matches('/'));
-    match url::Url::parse(&joined) {
-        Ok(parsed) => parsed.into(),
-        Err(_) => joined,
-    }
+    url::Url::parse(&joined).ok().map(String::from)
 }
 
 /// The settings every witness client shares. A redirect is never followed
@@ -530,7 +528,8 @@ impl HttpWitnessClient {
     ) -> Result<Self> {
         validate_client_options(base_url, timeout, max_response_bytes)?;
         Ok(Self {
-            endpoint: request_url(base_url, "/checkpoints"),
+            endpoint: request_url(base_url, "/checkpoints")
+                .ok_or_else(|| Error::invalid("base URL must be an HTTP(S) origin or path"))?,
             agent: no_redirect_agent(timeout),
             max_response_bytes,
         })
@@ -1596,14 +1595,17 @@ mod tests {
             "https://xn--bcher-kva.example/base/checkpoints"
         );
         assert_eq!(
-            request_url("https://w.example/", "/x"),
-            "https://w.example/x"
+            request_url("https://w.example/", "/x").as_deref(),
+            Some("https://w.example/x")
         );
+        // ureq 3 would connect to port 80 for this one.
+        assert_eq!(request_url("http://w.example:65536", "/x"), None);
+        assert!(HttpWitnessClient::new("http://w.example:65536").is_err());
         // As ureq 2 sent it: the joined URL is parsed once, so empty path
         // segments stay and only dot segments resolve.
         assert_eq!(
-            request_url("https://w.example/team//.", "/checkpoints"),
-            "https://w.example/team//checkpoints"
+            request_url("https://w.example/team//.", "/checkpoints").as_deref(),
+            Some("https://w.example/team//checkpoints")
         );
         let config = client_config(Duration::from_secs(1)).build();
         assert_eq!(config.max_redirects(), 0);

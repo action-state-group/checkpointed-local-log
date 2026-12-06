@@ -130,11 +130,18 @@ impl WitnessClient {
         }
     }
 
+    /// The URL of `path` under the base URL; one that is not a valid HTTP(S)
+    /// URL is a `Transport` error, before any connection.
+    fn url(&self, path: &str) -> Result<String, WitnessError> {
+        request_url(&self.base_url, path)
+            .ok_or_else(|| WitnessError::Transport("invalid witness base URL".into()))
+    }
+
     /// `POST /v1/digest {"capsule_id": <64-hex>}`. Idempotent on the server
     /// side: resubmitting the same digest returns the original receipt, so
     /// callers may retry freely.
     pub fn post_digest(&self, digest_hex: &str) -> Result<WitnessRecord, WitnessError> {
-        let url = request_url(&self.base_url, "/v1/digest");
+        let url = self.url("/v1/digest")?;
         // The body and content type are exactly what ureq 2's `send_json`
         // sent: ureq 3's would add a charset parameter.
         let body = serde_json::json!({ "capsule_id": digest_hex }).to_string();
@@ -153,7 +160,7 @@ impl WitnessClient {
         &self,
         digest_hex: &str,
     ) -> Result<Option<InclusionProof>, WitnessError> {
-        let url = request_url(&self.base_url, &format!("/v1/inclusion/{digest_hex}"));
+        let url = self.url(&format!("/v1/inclusion/{digest_hex}"))?;
         match self.agent.get(&url).call() {
             Ok(resp) if resp.status().as_u16() == 404 => Ok(None),
             result => json_response(result).map(Some),
@@ -164,7 +171,7 @@ impl WitnessClient {
     /// public key (hex) + its `key_id`, for out-of-band pinning and for
     /// verifying receipts offline via `scitt_cose.verify_receipt`.
     pub fn authority_pubkey(&self) -> Result<AuthorityPubkey, WitnessError> {
-        let url = request_url(&self.base_url, "/anchor/authority-pubkey");
+        let url = self.url("/anchor/authority-pubkey")?;
         json_response(self.agent.get(&url).call())
     }
 }
@@ -462,13 +469,17 @@ mod tests {
     }
 
     #[test]
-    fn a_unicode_host_is_sent_as_ascii() {
+    fn a_unicode_host_is_sent_as_ascii_and_a_bad_port_is_refused() {
         assert_eq!(
-            request_url(
-                &WitnessClient::new("https://bücher.example/").base_url,
-                "/v1/digest"
-            ),
+            WitnessClient::new("https://bücher.example/")
+                .url("/v1/digest")
+                .unwrap(),
             "https://xn--bcher-kva.example/v1/digest"
         );
+        // ureq 3 would connect to port 80 for this one.
+        assert!(matches!(
+            WitnessClient::new("http://w.example:65536").post_digest(&"ab".repeat(32)),
+            Err(WitnessError::Transport(_))
+        ));
     }
 }

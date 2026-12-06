@@ -96,7 +96,9 @@ impl ScrapiClient {
         })?;
         Ok(Self {
             base,
-            entries: request_url(base_url, "/entries"),
+            entries: request_url(base_url, "/entries").ok_or_else(|| {
+                crate::log::Error::invalid("base URL must be an HTTP(S) origin or path")
+            })?,
             max_response_bytes,
             timeout,
             max_polls: DEFAULT_SCRAPI_MAX_POLLS,
