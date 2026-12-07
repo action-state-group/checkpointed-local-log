@@ -7,13 +7,16 @@
 //! never creates them. Writers serialize with `BEGIN IMMEDIATE` and a bounded
 //! busy wait; contention left after it is `contention`. One database holds
 //! any number of logs, keyed by log ID, beside the application's own tables.
+//! [`SqliteStore`] is [`Transactional`]: [`SqliteTransaction`] commits the
+//! application's rows together with the log.
 
 use super::engine;
 use super::sql::{self, WitnessRow};
+use super::txn::{self, Owner};
 use super::{
     validate_identifier, AppendInput, AppendOutcome, AppendResult, Backend, CheckpointStateStore,
-    Entry, EntryCounter, EntrySource, EntryStore, Error, ErrorCode, Result, State, StateAppend,
-    Timestamp, WitnessState, WitnessStateStore,
+    Entry, EntryCounter, EntrySource, EntryStore, Error, ErrorCode, LogTransaction, Result, State,
+    StateAppend, Timestamp, Transactional, WitnessState, WitnessStateStore,
 };
 use rusqlite::types::ValueRef;
 use rusqlite::{
@@ -59,6 +62,7 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 #[derive(Debug)]
 pub struct SqliteStore {
     conn: Mutex<Option<Connection>>,
+    owner: Owner,
     log_id: String,
 }
 
@@ -74,6 +78,7 @@ fn classify(error: rusqlite::Error) -> Error {
             rusqlite::Error::InvalidColumnType(..)
                 | rusqlite::Error::FromSqlConversionFailure(..)
                 | rusqlite::Error::IntegralValueOutOfRange(..)
+                | rusqlite::Error::Utf8Error(..)
         ) =>
         {
             ErrorCode::Corrupt
@@ -101,15 +106,23 @@ impl SqliteStore {
     /// then validates the log. Existing entries and state are preserved;
     /// repeating it is harmless.
     pub fn init(path: impl AsRef<Path>, log_id: &str) -> Result<()> {
-        Self::connect(path.as_ref(), log_id, true)?.close()
+        Self::connect(path.as_ref(), log_id, true, true)?.close()
     }
 
     /// Opens and validates an existing log without schema or data writes.
     pub fn open(path: impl AsRef<Path>, log_id: &str) -> Result<Self> {
-        Self::connect(path.as_ref(), log_id, false)
+        Self::connect(path.as_ref(), log_id, false, true)
     }
 
-    fn connect(path: &Path, log_id: &str, initialize: bool) -> Result<Self> {
+    /// Opens an existing log, for reading and appending, without validating
+    /// its complete state: it checks only the tables and the log's metadata
+    /// row. Every operation still rejects as `corrupt` a malformed row it
+    /// reads, but a gap or a bad old row it does not read goes unreported.
+    pub fn open_unvalidated(path: impl AsRef<Path>, log_id: &str) -> Result<Self> {
+        Self::connect(path.as_ref(), log_id, false, false)
+    }
+
+    fn connect(path: &Path, log_id: &str, initialize: bool, validate: bool) -> Result<Self> {
         if path.as_os_str().is_empty() {
             return Err(Error::invalid("database path is required"));
         }
@@ -120,7 +133,9 @@ impl SqliteStore {
         }
         let conn = Connection::open_with_flags(path, flags).map_err(classify)?;
         conn.busy_timeout(BUSY_TIMEOUT).map_err(classify)?;
-        conn.execute_batch("PRAGMA foreign_keys=ON")
+        // A returned commit survives power loss; builds differ in the default
+        // for WAL.
+        conn.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL")
             .map_err(classify)?;
         if initialize {
             conn.pragma_update(None, "journal_mode", "WAL")
@@ -134,17 +149,23 @@ impl SqliteStore {
         }
         let store = Self {
             conn: Mutex::new(Some(conn)),
+            owner: Owner::default(),
             log_id: log_id.to_owned(),
         };
         store.read(|tx, log_id| {
             check_schema(tx)?;
-            validate_entries(tx, log_id)?;
-            load_state(tx, log_id).map(drop)
+            if validate {
+                validate_entries(tx, log_id)?;
+                load_state(tx, log_id).map(drop)
+            } else {
+                metadata_row(tx, log_id).map(drop)
+            }
         })?;
         Ok(store)
     }
 
     fn connection(&self) -> Result<MutexGuard<'_, Option<Connection>>> {
+        self.owner.check_free()?;
         let guard = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         if guard.is_none() {
             return Err(Error::closed());
@@ -152,7 +173,7 @@ impl SqliteStore {
         Ok(guard)
     }
 
-    fn transaction<T>(
+    fn run<T>(
         &self,
         behavior: TransactionBehavior,
         operation: impl FnOnce(&Transaction<'_>, &str) -> Result<T>,
@@ -166,17 +187,17 @@ impl SqliteStore {
     }
 
     fn read<T>(&self, operation: impl FnOnce(&Transaction<'_>, &str) -> Result<T>) -> Result<T> {
-        self.transaction(TransactionBehavior::Deferred, operation)
+        self.run(TransactionBehavior::Deferred, operation)
     }
 
     fn write<T>(&self, operation: impl FnOnce(&Transaction<'_>, &str) -> Result<T>) -> Result<T> {
-        self.transaction(TransactionBehavior::Immediate, operation)
+        self.run(TransactionBehavior::Immediate, operation)
     }
 }
 
 /// Opening requires the four tables; their absence is uninitialized durable
 /// state (`corrupt`), not an operational failure.
-fn check_schema(tx: &Transaction<'_>) -> Result<()> {
+fn check_schema(tx: &Connection) -> Result<()> {
     let present: i64 = tx
         .query_row(
             "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('cll_meta','cll_entries','cll_nodes','cll_witnesses')",
@@ -190,7 +211,7 @@ fn check_schema(tx: &Transaction<'_>) -> Result<()> {
     Ok(())
 }
 
-fn validate_entries(tx: &Transaction<'_>, log_id: &str) -> Result<()> {
+fn validate_entries(tx: &Connection, log_id: &str) -> Result<()> {
     let mut statement = tx
         .prepare(
             "SELECT seq,length(value),appended_at FROM cll_entries WHERE log_id=? ORDER BY seq",
@@ -208,14 +229,14 @@ fn validate_entries(tx: &Transaction<'_>, log_id: &str) -> Result<()> {
     Ok(())
 }
 
-fn witness_rows(tx: &Transaction<'_>, log_id: &str) -> Result<Vec<WitnessRow>> {
+fn witness_rows(tx: &Connection, log_id: &str) -> Result<Vec<WitnessRow>> {
     witness_rows_where(tx, log_id, None)
 }
 
 /// The witness rows of `log_id`, restricted to `witness_id` when given (served
 /// by the primary key `(log_id, witness_id, checkpoint_size)`).
 fn witness_rows_where(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     log_id: &str,
     witness_id: Option<&str>,
 ) -> Result<Vec<WitnessRow>> {
@@ -243,7 +264,7 @@ fn witness_rows_where(
     rows.collect::<rusqlite::Result<_>>().map_err(classify)
 }
 
-fn metadata_row(tx: &Transaction<'_>, log_id: &str) -> Result<Vec<u8>> {
+fn metadata_row(tx: &Connection, log_id: &str) -> Result<Vec<u8>> {
     tx.query_row(
         "SELECT state FROM cll_meta WHERE log_id=?",
         [log_id],
@@ -254,7 +275,7 @@ fn metadata_row(tx: &Transaction<'_>, log_id: &str) -> Result<Vec<u8>> {
     .ok_or_else(|| Error::corrupt("missing CLL metadata; call init"))
 }
 
-fn load_state(tx: &Transaction<'_>, log_id: &str) -> Result<State> {
+fn load_state(tx: &Connection, log_id: &str) -> Result<State> {
     let metadata = metadata_row(tx, log_id)?;
     let mut statement = tx
         .prepare("SELECT position,node FROM cll_nodes WHERE log_id=? ORDER BY position")
@@ -270,7 +291,7 @@ fn load_state(tx: &Transaction<'_>, log_id: &str) -> Result<State> {
     sql::state_from_rows(&metadata, nodes, &witness_rows(tx, log_id)?)
 }
 
-fn find_entry(tx: &Transaction<'_>, log_id: &str, value: &[u8]) -> Result<Option<Entry>> {
+fn find_entry(tx: &Connection, log_id: &str, value: &[u8]) -> Result<Option<Entry>> {
     let row = tx
         .query_row(
             "SELECT seq,value,appended_at FROM cll_entries WHERE log_id=? AND value=?",
@@ -290,7 +311,7 @@ fn find_entry(tx: &Transaction<'_>, log_id: &str, value: &[u8]) -> Result<Option
 }
 
 fn find_witness(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     log_id: &str,
     witness_id: &str,
     checkpoint_size: u64,
@@ -313,6 +334,84 @@ fn find_witness(
         })
     })
     .transpose()
+}
+
+fn append_in(tx: &Connection, log_id: &str, input: &AppendInput) -> Result<AppendResult> {
+    engine::validate_append(input)?;
+    if let Some(entry) = find_entry(tx, log_id, &input.value)? {
+        return Ok(AppendResult {
+            entry,
+            outcome: AppendOutcome::Idempotent,
+        });
+    }
+    // The next seq comes from the entry rows, never the MMR size.
+    let last: Option<i64> = tx
+        .query_row(
+            "SELECT MAX(seq) FROM cll_entries WHERE log_id=?",
+            [log_id],
+            |row| row.get(0),
+        )
+        .map_err(classify)?;
+    let seq = sql::entry_count(last.map(i128::from))? + 1;
+    if seq > super::MAX_PORTABLE_INTEGER {
+        return Err(Error::invalid("entry sequence exceeds the portable range"));
+    }
+    tx.execute(
+        "INSERT INTO cll_entries(log_id,seq,value,appended_at) VALUES(?,?,?,?)",
+        params![
+            log_id,
+            seq as i64,
+            input.value,
+            input.appended_at.to_iso_string()?
+        ],
+    )
+    .map_err(classify)?;
+    Ok(AppendResult {
+        entry: Entry {
+            seq,
+            value: input.value.clone(),
+            appended_at: input.appended_at,
+        },
+        outcome: AppendOutcome::Inserted,
+    })
+}
+
+fn commit_cll_in(
+    tx: &Connection,
+    log_id: &str,
+    expected_size: u64,
+    expected_checkpoint: Option<&[u8]>,
+    next: &State,
+) -> Result<()> {
+    let current = load_state(tx, log_id)?;
+    let updated = engine::apply_cll(&current, expected_size, expected_checkpoint, next)?;
+    tx.execute(
+        "UPDATE cll_meta SET state=? WHERE log_id=?",
+        params![sql::metadata_json(&updated)?, log_id],
+    )
+    .map_err(classify)?;
+    let (nodes, witnesses) = sql::added_rows(&current, &updated);
+    for (offset, node) in nodes.iter().enumerate() {
+        tx.execute(
+            "INSERT INTO cll_nodes(log_id,position,node) VALUES(?,?,?)",
+            params![log_id, (current.nodes.len() + offset) as i64, node],
+        )
+        .map_err(classify)?;
+    }
+    for row in witnesses {
+        tx.execute(
+            "INSERT INTO cll_witnesses(log_id,witness_id,checkpoint_size,attempts,witness) VALUES(?,?,?,?,?)",
+            params![
+                log_id,
+                row.witness_id,
+                row.checkpoint_size.to_string(),
+                row.attempts,
+                sql::witness_json(row)?
+            ],
+        )
+        .map_err(classify)?;
+    }
+    Ok(())
 }
 
 /// Sequences are dense, so the last one is the count, and the primary key
@@ -359,45 +458,7 @@ impl EntrySource for SqliteStore {
 
 impl EntryStore for SqliteStore {
     fn append(&self, input: &AppendInput) -> Result<AppendResult> {
-        self.write(|tx, log_id| {
-            engine::validate_append(input)?;
-            if let Some(entry) = find_entry(tx, log_id, &input.value)? {
-                return Ok(AppendResult {
-                    entry,
-                    outcome: AppendOutcome::Idempotent,
-                });
-            }
-            // The next seq comes from the entry rows, never the MMR size.
-            let last: Option<i64> = tx
-                .query_row(
-                    "SELECT MAX(seq) FROM cll_entries WHERE log_id=?",
-                    [log_id],
-                    |row| row.get(0),
-                )
-                .map_err(classify)?;
-            let seq = last.map_or(1, |last| last as u64 + 1);
-            if seq > super::MAX_PORTABLE_INTEGER {
-                return Err(Error::invalid("entry sequence exceeds the portable range"));
-            }
-            tx.execute(
-                "INSERT INTO cll_entries(log_id,seq,value,appended_at) VALUES(?,?,?,?)",
-                params![
-                    log_id,
-                    seq as i64,
-                    input.value,
-                    input.appended_at.to_iso_string()?
-                ],
-            )
-            .map_err(classify)?;
-            Ok(AppendResult {
-                entry: Entry {
-                    seq,
-                    value: input.value.clone(),
-                    appended_at: input.appended_at,
-                },
-                outcome: AppendOutcome::Inserted,
-            })
-        })
+        self.write(|tx, log_id| append_in(tx, log_id, input))
     }
 
     fn get_entry(&self, value: &[u8]) -> Result<Entry> {
@@ -411,7 +472,7 @@ impl EntryStore for SqliteStore {
 
 impl CheckpointStateStore for SqliteStore {
     fn load_cll(&self) -> Result<State> {
-        self.read(load_state)
+        self.read(|tx, log_id| load_state(tx, log_id))
     }
 
     fn commit_cll(
@@ -420,37 +481,7 @@ impl CheckpointStateStore for SqliteStore {
         expected_checkpoint: Option<&[u8]>,
         next: &State,
     ) -> Result<()> {
-        self.write(|tx, log_id| {
-            let current = load_state(tx, log_id)?;
-            let updated = engine::apply_cll(&current, expected_size, expected_checkpoint, next)?;
-            tx.execute(
-                "UPDATE cll_meta SET state=? WHERE log_id=?",
-                params![sql::metadata_json(&updated)?, log_id],
-            )
-            .map_err(classify)?;
-            let (nodes, witnesses) = sql::added_rows(&current, &updated);
-            for (offset, node) in nodes.iter().enumerate() {
-                tx.execute(
-                    "INSERT INTO cll_nodes(log_id,position,node) VALUES(?,?,?)",
-                    params![log_id, (current.nodes.len() + offset) as i64, node],
-                )
-                .map_err(classify)?;
-            }
-            for row in witnesses {
-                tx.execute(
-                    "INSERT INTO cll_witnesses(log_id,witness_id,checkpoint_size,attempts,witness) VALUES(?,?,?,?,?)",
-                    params![
-                        log_id,
-                        row.witness_id,
-                        row.checkpoint_size.to_string(),
-                        row.attempts,
-                        sql::witness_json(row)?
-                    ],
-                )
-                .map_err(classify)?;
-            }
-            Ok(())
-        })
+        self.write(|tx, log_id| commit_cll_in(tx, log_id, expected_size, expected_checkpoint, next))
     }
 
     /// Reads the metadata row and the rows for the keys in `update` only, so
@@ -469,7 +500,7 @@ impl CheckpointStateStore for SqliteStore {
 
 impl SqliteStore {
     fn append_cll_in(
-        tx: &Transaction<'_>,
+        tx: &Connection,
         log_id: &str,
         expected_size: u64,
         expected_checkpoint: Option<&[u8]>,
@@ -577,9 +608,114 @@ impl WitnessStateStore for SqliteStore {
     }
 }
 
+/// A [`LogTransaction`] on a [`SqliteStore`], begun with `BEGIN IMMEDIATE`.
+/// It holds the handle until it ends, and stays on the thread that began it.
+#[derive(Debug)]
+pub struct SqliteTransaction<'a> {
+    store: &'a SqliteStore,
+    /// `None` once the transaction has ended.
+    guard: Option<MutexGuard<'a, Option<Connection>>>,
+    failed: bool,
+}
+
+impl Transactional for SqliteStore {
+    type Transaction<'a> = SqliteTransaction<'a>;
+
+    fn transaction(&self) -> Result<SqliteTransaction<'_>> {
+        let guard = self.connection()?;
+        let conn = guard.as_ref().ok_or_else(Error::closed)?;
+        conn.execute_batch("BEGIN IMMEDIATE").map_err(classify)?;
+        self.owner.claim();
+        let mut transaction = SqliteTransaction {
+            store: self,
+            guard: Some(guard),
+            failed: false,
+        };
+        // Dropping the transaction on failure rolls it back.
+        transaction.operation(|tx, log_id| metadata_row(tx, log_id).map(drop))?;
+        Ok(transaction)
+    }
+}
+
+impl SqliteTransaction<'_> {
+    /// The transaction's connection, for the application's own writes to the
+    /// same database; `invalid` once the transaction has ended.
+    ///
+    /// The backend does not watch these statements. Run only statements a
+    /// rollback undoes (never `COMMIT` or `ROLLBACK`), do not change the
+    /// connection's settings, and let a failed statement roll the transaction
+    /// back instead of continuing.
+    pub fn connection(&self) -> Result<&Connection> {
+        self.guard
+            .as_ref()
+            .and_then(|guard| guard.as_ref())
+            .ok_or_else(txn::ended)
+    }
+
+    fn operation<T>(
+        &mut self,
+        operation: impl FnOnce(&Connection, &str) -> Result<T>,
+    ) -> Result<T> {
+        let conn = self.connection()?;
+        let result = txn::check(self.failed, || Ok(!conn.is_autocommit()))
+            .and_then(|()| operation(conn, &self.store.log_id));
+        self.failed |= result.is_err();
+        result
+    }
+
+    /// Rolls back what is still open and releases the handle.
+    fn end(&mut self) -> Result<()> {
+        let guard = self.guard.take().ok_or_else(txn::ended)?;
+        let rolled_back = match guard.as_ref() {
+            Some(conn) if !conn.is_autocommit() => conn.execute_batch("ROLLBACK").map_err(classify),
+            _ => Ok(()),
+        };
+        self.store.owner.release();
+        rolled_back
+    }
+}
+
+impl LogTransaction for SqliteTransaction<'_> {
+    fn append(&mut self, input: &AppendInput) -> Result<AppendResult> {
+        self.operation(|tx, log_id| append_in(tx, log_id, input))
+    }
+
+    fn commit_cll(
+        &mut self,
+        expected_size: u64,
+        expected_checkpoint: Option<&[u8]>,
+        next: &State,
+    ) -> Result<()> {
+        self.operation(|tx, log_id| {
+            commit_cll_in(tx, log_id, expected_size, expected_checkpoint, next)
+        })
+    }
+
+    fn commit(&mut self) -> Result<()> {
+        let committed = self.operation(|tx, _| tx.execute_batch("COMMIT").map_err(classify));
+        if self.guard.is_none() {
+            return committed;
+        }
+        let ended = self.end();
+        committed.and(ended)
+    }
+
+    fn rollback(&mut self) -> Result<()> {
+        self.end()
+    }
+}
+
+impl Drop for SqliteTransaction<'_> {
+    fn drop(&mut self) {
+        // Closing the connection rolls back what a failed ROLLBACK left.
+        let _ = self.end();
+    }
+}
+
 impl Backend for SqliteStore {
     /// Closes the connection. Repeating it succeeds.
     fn close(&self) -> Result<()> {
+        self.owner.check_free()?;
         let mut guard = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         match guard.take() {
             Some(conn) => conn.close().map_err(|(_, error)| classify(error)),

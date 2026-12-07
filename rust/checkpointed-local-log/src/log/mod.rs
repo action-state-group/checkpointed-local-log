@@ -16,6 +16,7 @@
 //! | Witness state (`pendingWitnesses`, `pendingWitnessesFor`, `getWitness`, `commitWitness`) | [`WitnessStateStore`] |
 //! | Checkpoint store (entry source + checkpoint and witness state) | [`CheckpointStore`] |
 //! | Full backend (all of the above + `close`) | [`Backend`] |
+//! | Transaction capability (optional, SQL backends) | [`Transactional`], [`LogTransaction`] |
 //!
 //! The traits are synchronous, as the contract says for Rust. Every method
 //! takes `&self`: backends use interior mutability, so one handle can be
@@ -46,6 +47,8 @@ mod sql;
 #[cfg(feature = "sqlite")]
 pub mod sqlite;
 mod time;
+#[cfg(any(feature = "sqlite", feature = "mysql"))]
+mod txn;
 pub mod wire;
 
 pub use time::Timestamp;
@@ -438,6 +441,54 @@ pub trait Backend: EntryStore + CheckpointStateStore + WitnessStateStore {
     /// Closes the backend. Repeating it succeeds; every other operation then
     /// fails with `closed`.
     fn close(&self) -> Result<()>;
+}
+
+/// The transaction capability (docs/backend-contract.md, "Transaction
+/// capability"): one database transaction that holds the log's write lock, so
+/// an application commits its own rows together with the log. Optional; the
+/// SQLite and MySQL backends offer it.
+pub trait Transactional {
+    /// The backend's transaction. Each backend's type also hands out its
+    /// database connection for the application's own writes.
+    type Transaction<'a>: LogTransaction
+    where
+        Self: 'a;
+
+    /// Begins a transaction and takes the log's write lock before any read.
+    /// Contention left after the bounded wait is `contention`.
+    ///
+    /// Until it ends, every other operation on the same handle, `close` and
+    /// another `transaction` included, is `invalid` on this thread and waits
+    /// on any other. The backend never retries: after `contention`, rerun the
+    /// whole transaction.
+    fn transaction(&self) -> Result<Self::Transaction<'_>>;
+}
+
+/// One transaction of a [`Transactional`] backend. Dropping it without
+/// [`commit`](Self::commit) rolls it back.
+///
+/// After a failed operation it can only roll back: further operations and
+/// `commit` are `invalid`. An operation or `commit` after the database ended
+/// the transaction itself (a deadlock victim, for one) is `contention`.
+pub trait LogTransaction {
+    /// [`EntryStore::append`], not yet visible to other connections.
+    fn append(&mut self, input: &AppendInput) -> Result<AppendResult>;
+
+    /// [`CheckpointStateStore::commit_cll`], not yet visible to other
+    /// connections.
+    fn commit_cll(
+        &mut self,
+        expected_size: u64,
+        expected_checkpoint: Option<&[u8]>,
+        next: &State,
+    ) -> Result<()>;
+
+    /// Makes every write visible and durable together, the application's
+    /// included. The transaction has ended afterwards, also on failure.
+    fn commit(&mut self) -> Result<()>;
+
+    /// Discards every write and ends the transaction.
+    fn rollback(&mut self) -> Result<()>;
 }
 
 /// Checks the identifier rules: 1..=191 UTF-8 bytes of `[A-Za-z0-9._:/-]`.

@@ -10,7 +10,7 @@ use cll::log::{
 use std::sync::Mutex;
 
 const CASES: usize = 31;
-/// The `transaction/*` cases, which no Rust backend implements yet.
+/// The `transaction/*` cases, which only the SQL backends run.
 const TRANSACTION_CASES: usize = 4;
 
 fn check(report: &Report, passed: usize) {
@@ -84,8 +84,9 @@ fn sqlite_with_reopen() {
         cll::log::Backend::close(&store).unwrap();
         SqliteStore::open(&path, &current.borrow()).unwrap()
     })
+    .with_transactions(|| SqliteStore::open(&path, &current.borrow()).unwrap())
     .with_entry_counter();
-    check(&conformance::run(config), CASES - 1 - TRANSACTION_CASES);
+    check(&conformance::run(config), CASES - 1);
 }
 
 /// `CLL_MYSQL_URL`, or `None` to skip locally. In CI (`CI` set) a missing
@@ -128,8 +129,9 @@ fn mysql_with_reopen() {
         cll::log::Backend::close(&store).unwrap();
         MysqlStore::open(&url, &current.borrow()).unwrap()
     })
+    .with_transactions(|| MysqlStore::open(&url, &current.borrow()).unwrap())
     .with_entry_counter();
-    check(&conformance::run(config), CASES - 1 - TRANSACTION_CASES);
+    check(&conformance::run(config), CASES - 1);
 }
 
 /// An entry log that is not a full backend.
