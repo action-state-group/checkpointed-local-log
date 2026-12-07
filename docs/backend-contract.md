@@ -300,10 +300,14 @@ and MySQL backends offer it in Python (`SqliteStore.transaction()` and
 | an operation or commit after the database ended the transaction itself (a deadlock victim, for one) | `contention`; nothing is written |
 | an operation after commit or rollback | `invalid` |
 
-The transaction gives the application its connection for its own writes. The
+The transaction offers `append` and `commitCll` only; `commitWitness` and the
+reads are not part of it. It also gives the application its connection for its
+own writes. The
 backend does not watch those statements, so the application:
 
 - uses the connection only until the transaction ends;
+- does not change the connection's settings (`synchronous`, isolation level,
+  autocommit);
 - runs only statements a rollback undoes, never `COMMIT`, `ROLLBACK` or, on
   MySQL, a statement that commits implicitly (DDL, for one);
 - lets a failed statement of its own roll the transaction back, instead of
@@ -311,7 +315,7 @@ backend does not watch those statements, so the application:
 
 While the transaction is open, no other operation on the same backend handle
 runs: it is `invalid` from the thread that holds the transaction, and in Python
-it waits from any other thread. The backend never retries: after `contention`
+from any other thread it waits until the transaction ends. The backend never retries: after `contention`
 the application reruns the whole transaction.
 
 A commit is durable under `synchronous=FULL`, which the Python SQLite backend
@@ -322,9 +326,13 @@ sets, and on MySQL under the server settings
 
 A persistent SQL backend may open an existing log without validating its
 complete state, for reading and for appending. It checks that the log's
-metadata exists, and every operation still rejects a malformed row it reads as
-`corrupt`. Opening with the full verification stays available and is the
-default. Python: `open(..., validate=False)` for SQLite and MySQL.
+metadata exists, and every operation still rejects as `corrupt` a malformed row
+it reads. This is less than the full verification, which alone checks that all
+entries are dense from 1 and well formed: without it, a log with a gap or a bad
+old entry is appended to, after its last sequence number, with no error. The
+CLL state is still checked whenever `loadCll` or `commitCll` reads it. Opening
+with the full verification stays available and is the default. Python:
+`open(..., validate=False)` for SQLite and MySQL.
 
 Python also has `cll.log.sqlite.open_read_only(path, log_id, *,
 immutable=False)`, which no other backend has to provide. It opens with SQLite
