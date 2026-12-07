@@ -14,6 +14,8 @@ driver:
 - ``cll.log.jsonl`` -- the shared JSONL v4 journal
 - ``cll.log.sqlite`` -- the shared SQLite schema (stdlib ``sqlite3``)
 - ``cll.log.mysql`` -- the shared MySQL 8 schema (PyMySQL, extra ``mysql``)
+- ``cll.log.postgres`` -- the shared PostgreSQL schema (psycopg 3, extra
+  ``postgres``)
 - ``cll.log.ledger`` -- adapters from ``LedgerStore`` and any ``LogSource``
 - ``cll.log.conformance`` -- the shared conformance vectors, for any backend
 
