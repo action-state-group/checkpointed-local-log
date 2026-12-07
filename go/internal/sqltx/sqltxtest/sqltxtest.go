@@ -27,6 +27,9 @@ type Fixture struct {
 	OpenUnvalidated func(logID string) (Store, error)
 	// DB is a connection of the application's own to the same database.
 	DB *sql.DB
+	// Rebind turns the ? placeholders below into the database's own; nil
+	// leaves them.
+	Rebind func(string) string
 }
 
 var at = time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
@@ -45,6 +48,10 @@ func state() cll.State {
 // Run executes the checks.
 func Run(t *testing.T, fixture Fixture) {
 	t.Helper()
+	bind := fixture.Rebind
+	if bind == nil {
+		bind = func(query string) string { return query }
+	}
 	_, err := fixture.DB.ExecContext(t.Context(), "CREATE TABLE caller_rows (log_id VARCHAR(191) NOT NULL, n INTEGER NOT NULL)")
 	require.NoError(t, err)
 
@@ -58,7 +65,7 @@ func Run(t *testing.T, fixture Fixture) {
 	}
 	rows := func(t *testing.T, logID string) (count int) {
 		t.Helper()
-		require.NoError(t, fixture.DB.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM caller_rows WHERE log_id=?", logID).Scan(&count))
+		require.NoError(t, fixture.DB.QueryRowContext(t.Context(), bind("SELECT COUNT(*) FROM caller_rows WHERE log_id=?"), logID).Scan(&count))
 		return count
 	}
 	begin := func(t *testing.T, store Store) cll.Transaction {
@@ -70,7 +77,7 @@ func Run(t *testing.T, fixture Fixture) {
 	}
 	insertRow := func(t *testing.T, tx cll.Transaction, logID string) {
 		t.Helper()
-		_, err := tx.Handle().ExecContext(t.Context(), "INSERT INTO caller_rows VALUES(?,1)", logID)
+		_, err := tx.Handle().ExecContext(t.Context(), bind("INSERT INTO caller_rows VALUES(?,1)"), logID)
 		require.NoError(t, err)
 	}
 	count := func(t *testing.T, store Store) uint64 {
@@ -238,7 +245,7 @@ func Run(t *testing.T, fixture Fixture) {
 
 	t.Run("a bad last sequence is corrupt", func(t *testing.T) {
 		require.NoError(t, fixture.Init("bad-last"))
-		_, err := fixture.DB.ExecContext(t.Context(), "INSERT INTO cll_entries(log_id,seq,value,appended_at) VALUES('bad-last',0,?,'2026-09-01T12:00:00.000Z')", value(9))
+		_, err := fixture.DB.ExecContext(t.Context(), bind("INSERT INTO cll_entries(log_id,seq,value,appended_at) VALUES('bad-last',0,?,'2026-09-01T12:00:00.000Z')"), value(9))
 		require.NoError(t, err)
 		store, err := fixture.OpenUnvalidated("bad-last")
 		require.NoError(t, err)

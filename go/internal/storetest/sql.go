@@ -11,8 +11,13 @@ import (
 // SQLApplicationTableCoexistence checks isolation from application tables and
 // other logs. It requires a disposable database: the final checks deliberately
 // corrupt CLL metadata and replace its table shape without deleting old rows.
-func SQLApplicationTableCoexistence(t *testing.T, db *sql.DB, open func(string) (cll.Backend, error)) {
+func SQLApplicationTableCoexistence(t *testing.T, db *sql.DB, open func(string) (cll.Backend, error), rebind ...func(string) string) {
 	t.Helper()
+	// rebind turns the ? placeholders below into the database's own.
+	bind := func(query string) string { return query }
+	if len(rebind) > 0 {
+		bind = rebind[0]
+	}
 	ctx := t.Context()
 	existing, err := open("existing")
 	require.NoError(t, err)
@@ -51,13 +56,13 @@ func SQLApplicationTableCoexistence(t *testing.T, db *sql.DB, open func(string) 
 
 	// Coexistence must not silently replace a corrupt requested log with empty state.
 	corrupt := []byte(`{"size":"unsupported","indexedSeq":"0","nodes":[],"witnesses":[]}`)
-	_, err = db.ExecContext(ctx, "UPDATE cll_meta SET state=? WHERE log_id=?", corrupt, "existing")
+	_, err = db.ExecContext(ctx, bind("UPDATE cll_meta SET state=? WHERE log_id=?"), corrupt, "existing")
 	require.NoError(t, err)
 	failed, err := open("existing")
 	require.Nil(t, failed)
 	require.ErrorIs(t, err, cll.ErrCorrupt)
 	var retained []byte
-	require.NoError(t, db.QueryRowContext(ctx, "SELECT state FROM cll_meta WHERE log_id=?", "existing").Scan(&retained))
+	require.NoError(t, db.QueryRowContext(ctx, bind("SELECT state FROM cll_meta WHERE log_id=?"), "existing").Scan(&retained))
 	require.Equal(t, corrupt, retained)
 	for i := 1; i < len(queries); i++ {
 		require.Equal(t, before[i], sqlRows(t, db, queries[i]), queries[i])
