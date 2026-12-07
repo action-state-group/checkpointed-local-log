@@ -1427,12 +1427,11 @@ Appendix A.  Changes since -02
 
    *  Added [I-D.ietf-scitt-scrapi] as a normative reference.
 
-   *  A Transparency Service applying a Consistency Registration Policy
-      MUST read its state for a log identity, apply the continuity
-      check, register the checkpoint and update the state as one atomic
-      step, and issue a Receipt only after they are committed
-      (Section 4.6). -02 did not say how concurrent submissions are
-      ordered.
+   *  Section 4.6 requires reading the state for a log identity,
+      applying the continuity check and, for an accepted checkpoint,
+      registering it and updating the state to be one atomic step, with
+      no Receipt before both are committed. -02 did not say how
+      concurrent submissions are handled.
 
    Wire change (a break from -02 for producers and verifiers):
 
@@ -1450,6 +1449,7 @@ Appendix A.  Changes since -02
    *  Section 4.1 sets the checkpoint signature algorithms: a verifier
       MUST verify Ed25519 (-19, and -8 with an Ed25519 key), ML-DSA-65
       (-49) and ML-DSA-87 (-50); a signer SHOULD use ML-DSA-65; the
+      signature length follows alg; kid is the raw key for OKP and the
 
 
 
@@ -1458,7 +1458,6 @@ Mih                        Expires 6 June 2027                 [Page 26]
 Internet-Draft                     CLL                     December 2026
 
 
-      signature length follows alg; kid is the raw key for OKP and the
       SHA-256 COSE Key Thumbprint for AKP; and a CNSA 2.0 profile uses
       ML-DSA-87 with a SHA-384 thumbprint. -02 defined no signature
       algorithm.  A checkpoint signed with Ed25519 and a raw-key kid
@@ -1506,6 +1505,7 @@ Appendix B.  Changes since -01
       commitment object" of the profile, which no published revision of
       the profile defines.  A verifier reading -01 checkpoints sees a
       CBOR array of byte strings.
+
 
 
 

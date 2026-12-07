@@ -905,11 +905,10 @@ example log (`commitment_sha256`).
   accepts". The transport changes nothing about the checks, the continuity
   check, or the meaning of the Receipt.
 * Added {{I-D.ietf-scitt-scrapi}} as a normative reference.
-* A Transparency Service applying a Consistency Registration Policy MUST
-  read its state for a log identity, apply the continuity check, register
-  the checkpoint and update the state as one atomic step, and issue a Receipt
-  only after they are committed ({{registration}}). -02 did not say how
-  concurrent submissions are ordered.
+* {{registration}} requires reading the state for a log identity, applying
+  the continuity check and, for an accepted checkpoint, registering it and
+  updating the state to be one atomic step, with no Receipt before both are
+  committed. -02 did not say how concurrent submissions are handled.
 
 Wire change (a break from -02 for producers and verifiers):
 
