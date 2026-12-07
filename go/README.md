@@ -104,6 +104,46 @@ func TestConformance(t *testing.T) {
 }
 ```
 
+### Committing application rows with the log
+
+The SQLite and MySQL stores implement `cll.TransactionalStore`, so a caller can
+write its own rows in the same database transaction as the log:
+
+```go
+tx, err := sqliteStore.Begin(ctx) // takes the log's write lock
+if err != nil {
+	return err
+}
+defer tx.Rollback() // does nothing after Commit
+
+if _, err := tx.Handle().ExecContext(ctx, "INSERT INTO orders(id) VALUES(?)", id); err != nil {
+	return err
+}
+if _, err := tx.Append(ctx, cll.AppendInput{Value: digest, AppendedAt: time.Now()}); err != nil {
+	return err
+}
+return tx.Commit()
+```
+
+On MySQL, the application's tables must use a transactional engine such as
+InnoDB: a rollback does not undo a write to a MyISAM table.
+
+`Begin`'s context does not cut short its wait behind other writers of the same
+process.
+
+While the transaction is open, other operations on the same store return
+`cll.ErrInvalid`; read through another handle. `cll.ErrContention` means nothing
+was committed: roll the transaction back and rerun the whole of it. On MySQL a
+commit is durable under `innodb_flush_log_at_trx_commit=1` and, with
+replication, `sync_binlog=1`.
+
+`sqlite.OpenUnvalidated` and `mysql.OpenUnvalidated` open an existing log
+without the validation of all of it that `Open` runs. Operations still check the
+rows they read, but a gap, or a bad row that none reads, goes unnoticed.
+
+A backend of your own with this capability also sets
+`conformance.Config.SecondHandle`, which the transaction cases need.
+
 SQLite and MySQL accept an explicit log ID. The TypeScript default is
 `"default"`; use that value when both runtimes must open the same log. A
 different ID selects a different logical log in the same database. JSONL holds

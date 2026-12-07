@@ -37,6 +37,11 @@ type Config struct {
 	// Reopen closes current and opens the same durable state again. Leave it
 	// nil for a backend without durable state; cases that reopen are skipped.
 	Reopen func(t *testing.T, current any) any
+	// SecondHandle opens another handle on the log current holds. The
+	// transaction cases run their transactions on it and read through current,
+	// which therefore sees only committed data. A backend that implements
+	// cll.TransactionalStore must set it.
+	SecondHandle func(t *testing.T, current any) any
 	// NoDigestAppend declares that Append refuses identities the store does
 	// not already hold, with cll.ErrUnsupported.
 	NoDigestAppend bool
@@ -113,6 +118,16 @@ func Run(t *testing.T, config Config) {
 				}
 			}
 			defer func() { closeSubject(t, subject) }()
+			var writer transactions
+			if slices.Contains(item.Interfaces, "transaction") {
+				require.NotNil(t, config.SecondHandle, "a TransactionalStore needs Config.SecondHandle")
+				second := config.SecondHandle(t, subject)
+				defer closeSubject(t, second)
+				store, ok := second.(cll.TransactionalStore)
+				require.True(t, ok, "SecondHandle must return a cll.TransactionalStore")
+				writer.store = store
+				defer writer.rollback(t) // runs before either handle closes
+			}
 			for index, raw := range item.Steps {
 				var step stepArgs
 				stepDecoder := json.NewDecoder(bytes.NewReader(raw))
@@ -122,7 +137,7 @@ func Run(t *testing.T, config Config) {
 					subject = config.Reopen(t, subject)
 					continue
 				}
-				result, err := execute(t.Context(), subject, step)
+				result, err := execute(t.Context(), subject, &writer, step)
 				label := fmt.Sprintf("step %d (%s)", index, step.Op)
 				if want, ok := step.Expect["error"]; ok {
 					require.Error(t, err, label)
@@ -153,8 +168,23 @@ func implements(subject any, name string) bool {
 	case "close":
 		_, ok := subject.(interface{ Close() error })
 		return ok
+	case "transaction":
+		_, ok := subject.(cll.TransactionalStore)
+		return ok
 	}
 	return false
+}
+
+// transactions holds the transaction a case drives.
+type transactions struct {
+	store   cll.TransactionalStore
+	current cll.Transaction
+}
+
+func (w *transactions) rollback(t *testing.T) {
+	if w.current != nil {
+		require.NoError(t, w.current.Rollback())
+	}
 }
 
 func closeSubject(t *testing.T, subject any) {
@@ -163,9 +193,20 @@ func closeSubject(t *testing.T, subject any) {
 	}
 }
 
-func execute(ctx context.Context, subject any, step stepArgs) (any, error) {
+func execute(ctx context.Context, subject any, writer *transactions, step stepArgs) (any, error) {
 	switch step.Op {
-	case "append":
+	case "begin":
+		transaction, err := writer.store.Begin(ctx)
+		if err != nil {
+			return nil, err
+		}
+		writer.current = transaction
+		return nil, nil
+	case "commit":
+		return nil, writer.current.Commit()
+	case "rollback":
+		return nil, writer.current.Rollback()
+	case "append", "txAppend":
 		value, err := decodeBytes(step.Input.Value)
 		if err != nil {
 			return nil, err
@@ -174,7 +215,13 @@ func execute(ctx context.Context, subject any, step stepArgs) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		result, err := subject.(cll.EntryStore).Append(ctx, cll.AppendInput{Value: value, AppendedAt: at})
+		var appendOne func(context.Context, cll.AppendInput) (cll.AppendResult, error)
+		if step.Op == "txAppend" {
+			appendOne = writer.current.Append
+		} else {
+			appendOne = subject.(cll.EntryStore).Append
+		}
+		result, err := appendOne(ctx, cll.AppendInput{Value: value, AppendedAt: at})
 		if err != nil {
 			return nil, err
 		}
@@ -218,7 +265,7 @@ func execute(ctx context.Context, subject any, step stepArgs) (any, error) {
 			return nil, err
 		}
 		return backend.StateToWire(state)
-	case "commitCll":
+	case "commitCll", "txCommitCll":
 		expectedSize, err := decodeDecimal(step.ExpectedSize)
 		if err != nil {
 			return nil, err
@@ -232,6 +279,9 @@ func execute(ctx context.Context, subject any, step stepArgs) (any, error) {
 		next, err := decodeState(step.Next)
 		if err != nil {
 			return nil, err
+		}
+		if step.Op == "txCommitCll" {
+			return nil, writer.current.CommitCLL(ctx, expectedSize, expectedCheckpoint, next)
 		}
 		return nil, subject.(cll.CheckpointStateStore).CommitCLL(ctx, expectedSize, expectedCheckpoint, next)
 	case "pendingWitnesses":

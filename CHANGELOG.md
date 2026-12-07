@@ -44,10 +44,20 @@ TypeScript) and its drafts are documented here. The format follows
   Ed25519 under -8.
 - **Transaction capability** in the backend contract, with `transaction/*`
   conformance cases: one database transaction that holds the log's write lock,
-  for `append`, `commit_cll` and the application's own writes. Python SQLite
-  and MySQL implement it (`store.transaction()`).
-- **Open without full validation** (`open(..., validate=False)` for Python
-  SQLite and MySQL), and `cll.log.sqlite.open_read_only`.
+  for `append`, `commit_cll` and the application's own writes. The SQLite and
+  MySQL backends implement it in every language: Python `store.transaction()`
+  (checkpointed-local-log#196), Rust `log::Transactional::transaction`
+  (checkpointed-local-log#206), TypeScript `store.transaction(callback)`
+  (checkpointed-local-log#207) and Go `store.Begin` (`cll.TransactionalStore`,
+  checkpointed-local-log#203). The Go conformance runner runs the
+  `transaction/*` cases for such a store and requires
+  `conformance.Config.SecondHandle`.
+- **Open without full validation** for SQLite and MySQL: Python
+  `open(..., validate=False)` (checkpointed-local-log#196), Rust
+  `open_unvalidated` (checkpointed-local-log#206), TypeScript
+  `open(..., { validate: false })` (checkpointed-local-log#207) and Go
+  `OpenUnvalidated` (checkpointed-local-log#203). Python also has
+  `cll.log.sqlite.open_read_only`.
 - `cll.__version__`: the installed distribution's version, read from its
   metadata (`"0+unknown"` when `cll` is imported from a source tree that was
   never installed).
@@ -81,6 +91,23 @@ TypeScript) and its drafts are documented here. The format follows
 
 ### Changed
 
+- **SQLite backends** in every language set `synchronous=FULL`
+  (checkpointed-local-log#196, #203, #206, #207).
+- **`append` on the SQLite and MySQL backends** in every language reports a
+  stored last sequence outside the portable range as `corrupt`
+  (checkpointed-local-log#196, #203, #206, #207).
+- **MySQL connections** set `completion_type=NO_CHAIN`: Python and Go on every
+  connection (Go also sets `autocommit=1`), TypeScript on the connection a
+  transaction borrows (checkpointed-local-log#196, #203, #207).
+- **SQLite handles no longer queue behind each other** in one process:
+  TypeScript operations wait only for an open transaction, not for another
+  handle's operations (checkpointed-local-log#207), and Go open, close and
+  reads no longer wait for a writer on another store
+  (checkpointed-local-log#203). Closing a handle still waits for its own
+  operations.
+- **Go `CommitWitness`** now reports a witness row that disagrees with its
+  columns as `corrupt`, and Go reads a sequence stored as BLOB or TEXT as
+  `corrupt` (checkpointed-local-log#203).
 - **The Rust HTTP clients move from ureq 2 to ureq 3** (rustls on
   aws-lc-rs), so the crate no longer builds or links `ring`; `Cargo.lock` may
   still list it as an unused optional dependency. No public API changes; the

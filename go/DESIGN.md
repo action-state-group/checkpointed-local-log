@@ -88,6 +88,8 @@ mysql.Init(ctx context.Context, dsn, logID string) error
 jsonl.Open(path string) (*jsonl.Store, error)
 sqlite.Open(path, logID string) (*sqlite.Store, error)
 mysql.Open(ctx context.Context, dsn, logID string) (*mysql.Store, error)
+sqlite.OpenUnvalidated(path, logID string) (*sqlite.Store, error)
+mysql.OpenUnvalidated(ctx context.Context, dsn, logID string) (*mysql.Store, error)
 ```
 
 Relational constructors require an explicit log ID. Passing `"default"` opens
@@ -121,9 +123,24 @@ is specific to Go.
 - The time encoder reproduces the signed six-digit year form of
   `Date.toISOString()` and never uses `time.RFC3339Nano`, which would omit
   `.000`.
-- SQLite enables WAL, foreign keys, a five-second busy timeout and immediate
-  write transactions. A process-wide queue keyed by canonical database path and
-  log ID serializes handles in the same Go process.
+- SQLite enables WAL, foreign keys, `synchronous=FULL`, a five-second busy
+  timeout and immediate write transactions. A process-wide queue keyed by
+  canonical database path and log ID serializes the writers of one Go process;
+  readers do not wait in it.
+- The SQLite and MySQL stores implement the contract's transaction capability
+  as `cll.TransactionalStore`: `Begin` returns a `cll.Transaction` with
+  `Append`, `CommitCLL`, `Commit`, `Rollback` and `Handle`, a `cll.SQLHandle` over the `*sql.Conn`
+  the transaction runs on, for the application's own statements. The
+  application uses it and the transaction's methods one at a time and closes
+  every result set before ending the transaction. `Begin`'s context bounds only
+  the begin. While a transaction is open, every other operation on that store,
+  a second `Begin` and `Close` return `ErrInvalid`, from any goroutine: use
+  another handle. `internal/sqltx` holds the shared state machine.
+- Neither driver exposes whether the server still has the transaction open, so
+  each operation and `Commit` first probes it: SQLite refuses a nested `BEGIN`,
+  and MySQL can release a savepoint it has just set only inside a transaction.
+- `sqlite.OpenUnvalidated` and `mysql.OpenUnvalidated` open without the full
+  validation that `Open` runs.
 - Relational loads use `ORDER BY position` for nodes and
   `ORDER BY checkpoint_size, witness_id` for witnesses; `PendingWitnesses`
   then sorts numerically as the contract requires.
