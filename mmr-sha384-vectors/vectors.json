@@ -1,7 +1,7 @@
 {
- "description": "SHA-384 MMR vectors (scaffolding): the MMR of draft-ietf-scitt-receipts-mmr-profile-01 with H = SHA-384, and negatives that mix in SHA-256 material.",
- "status": "scaffolding: the identifier is a placeholder and no specification text defines it yet",
- "identifier": "PLACEHOLDER-MMR-SHA384",
+ "description": "MMR_SHA384 vectors for draft-mih-scitt-checkpointed-local-log-03: the MMR of draft-ietf-scitt-receipts-mmr-profile-01 with H = SHA-384, and negatives that mix in SHA-256 material.",
+ "identifier": "MMR_SHA384",
+ "registry_value": null,
  "hash": {
   "name": "SHA-384",
   "cose_alg": -43,
@@ -212,6 +212,7 @@
    "7a05814a625f762ff8975a7cf8a36787f5b05c6a6487c23630922bfd0bd3f3f08a71500643e96ed46a325ab911c87178"
   ],
   "mmr_size": 39,
+  "leaf_count": 21,
   "accumulator": [
    "d476960fb7b8c15f6d9cf8ead58361eb7123ce75408f34caf0a8b50eeb0d63bec9238df081ca1b0582017b6930873d7f",
    "3407e4ec5c6b3c23c71678b79248da6fe505a0ac84deb3244b213fd4b6253cbe16ebf8ebeba3dd1d5c7d87be344ec7ca",

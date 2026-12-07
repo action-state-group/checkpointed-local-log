@@ -36,8 +36,9 @@ import (
 )
 
 const (
-	dir        = "cll-03-signature-vectors"
-	mmrVectors = "mmr-profile-01-vectors/vectors.json"
+	dir           = "cll-03-signature-vectors"
+	mmrVectors    = "mmr-profile-01-vectors/vectors.json"
+	sha384Vectors = "mmr-sha384-vectors/vectors.json"
 )
 
 // The pinned copies the implementation tests read; -check fails if either
@@ -71,6 +72,10 @@ const (
 	profileDefault = "default"
 	profileCNSA2   = "cnsa2"
 )
+
+// The node value size of each profile's log hash: MMR_SHA256 (32) by
+// default, MMR_SHA384 (48) under CNSA 2.0.
+var nodeSize = map[string]int{profileDefault: 32, profileCNSA2: 48}
 
 // Signature length for each algorithm: RFC 8032 Section 5.1.6 for Ed25519 and
 // RFC 9964 Table 1 for ML-DSA.
@@ -395,7 +400,46 @@ func verify(cose []byte, key Key, profile string) string {
 			return "signature-invalid"
 		}
 	}
+	return commitmentLengths(payload, profile)
+}
+
+// commitmentLengths is check 4 of -03 "Checking a Checkpoint": commitment and
+// prev_commitment are the profile's node value size times the number of
+// peaks of log_size and prev_size.
+func commitmentLengths(payload []byte, profile string) string {
+	v, err := dec(payload)
+	claims, ok := v.(map[any]any)
+	if err != nil || !ok {
+		return "payload-malformed"
+	}
+	for _, f := range [][2]string{{"log_size", "commitment"}, {"prev_size", "prev_commitment"}} {
+		size, ok1 := claims[f[0]].(int64)
+		c, ok2 := claims[f[1]].([]byte)
+		peaks, ok3 := mmrPeaks(size)
+		if !ok1 || !ok2 || !ok3 {
+			return "payload-malformed"
+		}
+		if len(c) != nodeSize[profile]*peaks {
+			return "commitment-length"
+		}
+	}
 	return ""
+}
+
+// mmrPeaks is the number of peaks of a complete MMR of size nodes, false if
+// size is not a complete MMR size.
+func mmrPeaks(size int64) (int, bool) {
+	if size < 0 {
+		return 0, false
+	}
+	peaks := 0
+	for h := 62; h >= 0 && size > 0; h-- {
+		if t := int64(1)<<(h+1) - 1; t <= size {
+			size -= t
+			peaks++
+		}
+	}
+	return peaks, size == 0
 }
 
 // ---------------------------------------------------------------------------
@@ -460,22 +504,20 @@ type Payload struct {
 	Hex    string         `json:"payload_hex"`
 }
 
-func payloads() []Payload {
-	raw, err := os.ReadFile(mmrVectors)
+func readLog(path string, pick func(raw []byte) *mmrLog) *mmrLog {
+	raw, err := os.ReadFile(path)
 	must(err)
-	var v struct {
-		Logs []mmrLog `json:"logs"`
-	}
-	must(json.Unmarshal(raw, &v))
-	var log *mmrLog
-	for i := range v.Logs {
-		if v.Logs[i].Name == "wg-mmr39" {
-			log = &v.Logs[i]
-		}
-	}
+	log := pick(raw)
 	if log == nil {
-		fail("wg-mmr39 not found in %s", mmrVectors)
+		fail("log not found in %s", path)
 	}
+	return log
+}
+
+// chain is a two-checkpoint chain over log: cp1 at size 11 and cp2 at the
+// log's size with the 11 -> size consistency proof. prevCommit, when not nil,
+// replaces cp2's prev_commitment (a checkpoint that mixes hashes).
+func chain(id1, id2 string, log *mmrLog, prevCommit []byte) []Payload {
 	const prev = 11
 	var acc1 []string
 	var proof string
@@ -485,25 +527,64 @@ func payloads() []Payload {
 		}
 	}
 	if proof == "" {
-		fail("wg-mmr39 has no consistency case %d -> %d", prev, log.MMRSize)
+		fail("%s has no consistency case %d -> %d", log.Name, prev, log.MMRSize)
 	}
-	prevCommit := unhex(strings.Join(acc1, ""))
+	commit1 := unhex(strings.Join(acc1, ""))
+	if prevCommit == nil {
+		prevCommit = commit1
+	}
 	mk := func(id string, claims cmap, view map[string]any) Payload {
 		return Payload{ID: id, Claims: view, Hex: hex.EncodeToString(enc(claims))}
 	}
-	cp1 := mk("cp1",
-		cmap{{"kind", "cll-checkpoint"}, {"log_size", prev}, {"leaf_count", 7}, {"commitment", prevCommit},
-			{"prev_size", 0}, {"prev_commitment", []byte{}}, {"issued_at", "2026-12-06T00:00:00Z"}, {"cadence", 3600}},
-		map[string]any{"kind": "cll-checkpoint", "log_size": prev, "leaf_count": 7, "commitment": hex.EncodeToString(prevCommit),
-			"prev_size": 0, "prev_commitment": "", "issued_at": "2026-12-06T00:00:00Z", "cadence": 3600})
-	cp2 := mk("cp2",
+	var out []Payload
+	if id1 != "" {
+		out = append(out, mk(id1,
+			cmap{{"kind", "cll-checkpoint"}, {"log_size", prev}, {"leaf_count", 7}, {"commitment", commit1},
+				{"prev_size", 0}, {"prev_commitment", []byte{}}, {"issued_at", "2026-12-06T00:00:00Z"}, {"cadence", 3600}},
+			map[string]any{"kind": "cll-checkpoint", "log_size": prev, "leaf_count": 7, "commitment": hex.EncodeToString(commit1),
+				"prev_size": 0, "prev_commitment": "", "issued_at": "2026-12-06T00:00:00Z", "cadence": 3600}))
+	}
+	return append(out, mk(id2,
 		cmap{{"kind", "cll-checkpoint"}, {"log_size", log.MMRSize}, {"leaf_count", log.LeafCount}, {"commitment", unhex(log.Commitment)},
 			{"prev_size", prev}, {"prev_commitment", prevCommit}, {"consistency_proof", unhex(proof)},
 			{"issued_at", "2026-12-06T01:00:00Z"}, {"cadence", 3600}},
 		map[string]any{"kind": "cll-checkpoint", "log_size": log.MMRSize, "leaf_count": log.LeafCount, "commitment": log.Commitment,
 			"prev_size": prev, "prev_commitment": hex.EncodeToString(prevCommit), "consistency_proof": proof,
-			"issued_at": "2026-12-06T01:00:00Z", "cadence": 3600})
-	return []Payload{cp1, cp2}
+			"issued_at": "2026-12-06T01:00:00Z", "cadence": 3600}))
+}
+
+// payloads: cp1 and cp2 over the MMR_SHA256 wg-mmr39 log of
+// ../mmr-profile-01-vectors/; cp1-sha384 and cp2-sha384 over the MMR_SHA384
+// sha384-mmr39 log of ../mmr-sha384-vectors/ (the same entries' log under
+// SHA-384); and cp2-mixed, cp2-sha384 with the MMR_SHA256 prev_commitment.
+func payloads() []Payload {
+	l256 := readLog(mmrVectors, func(raw []byte) *mmrLog {
+		var v struct {
+			Logs []mmrLog `json:"logs"`
+		}
+		must(json.Unmarshal(raw, &v))
+		for i := range v.Logs {
+			if v.Logs[i].Name == "wg-mmr39" {
+				return &v.Logs[i]
+			}
+		}
+		return nil
+	})
+	l384 := readLog(sha384Vectors, func(raw []byte) *mmrLog {
+		var v struct {
+			Identifier string  `json:"identifier"`
+			Log        *mmrLog `json:"log"`
+		}
+		must(json.Unmarshal(raw, &v))
+		if v.Identifier != "MMR_SHA384" {
+			return nil
+		}
+		return v.Log
+	})
+	ps := chain("cp1", "cp2", l256, nil)
+	ps = append(ps, chain("cp1-sha384", "cp2-sha384", l384, nil)...)
+	cp1 := unhex(ps[0].Claims["commitment"].(string))
+	return append(ps, chain("", "cp2-mixed", l384, cp1)...)
 }
 
 // ---------------------------------------------------------------------------
@@ -555,7 +636,7 @@ func build() map[string]any {
 		cases = append(cases,
 			mk("ml-dsa-65-"+p, "ML-DSA-65, the signer default; kid = SHA-256 COSE Key Thumbprint", profileDefault, p, algMLDSA65, m65, m65.key, kid(m65.key, profileDefault), nil, "", "valid"),
 			mk("ml-dsa-87-"+p, "ML-DSA-87 under the default profile; kid = SHA-256 COSE Key Thumbprint", profileDefault, p, algMLDSA87, m87, m87.key, kid(m87.key, profileDefault), nil, "", "valid"),
-			mk("cnsa2-ml-dsa-87-"+p, "CNSA 2.0 profile: ML-DSA-87, kid = SHA-384 COSE Key Thumbprint", profileCNSA2, p, algMLDSA87, m87, m87.key, kid(m87.key, profileCNSA2), nil, "", "valid"),
+			mk("cnsa2-ml-dsa-87-"+p, "CNSA 2.0 profile: ML-DSA-87, kid = SHA-384 COSE Key Thumbprint, over the MMR_SHA384 log", profileCNSA2, p+"-sha384", algMLDSA87, m87, m87.key, kid(m87.key, profileCNSA2), nil, "", "valid"),
 			mk("ed25519-19-"+p, "Ed25519 under the fully specified identifier -19; kid = raw public key", profileDefault, p, algEd25519, ed, ed.key, kid(ed.key, profileDefault), nil, "", "valid"),
 			mk("ed25519-8-"+p, "Ed25519 under the polymorphic identifier -8 with an OKP Ed25519 key", profileDefault, p, algEdDSA, ed, ed.key, kid(ed.key, profileDefault), nil, "", "valid"),
 		)
@@ -577,9 +658,12 @@ func build() map[string]any {
 		mk("fail-ml-dsa-44-not-accepted", "ML-DSA-44 (-48) is not in the verify set", profileDefault, "cp2", algMLDSA44, m44, m44.key, kid(m44.key, profileDefault), nil, "", "alg-not-accepted"),
 		mk("fail-akp-kid-raw-key", "ML-DSA-65 with the raw public key as kid instead of the thumbprint", profileDefault, "cp2", algMLDSA65, m65, m65.key, m65.key.pub(), nil, "", "kid-mismatch"),
 		mk("fail-default-kid-sha384", "default profile, ML-DSA-87 with the SHA-384 (CNSA 2.0) thumbprint as kid", profileDefault, "cp2", algMLDSA87, m87, m87.key, kid(m87.key, profileCNSA2), nil, "", "kid-mismatch"),
-		mk("fail-cnsa2-kid-sha256", "CNSA 2.0 profile, ML-DSA-87 with the SHA-256 thumbprint as kid", profileCNSA2, "cp2", algMLDSA87, m87, m87.key, kid(m87.key, profileDefault), nil, "", "kid-mismatch"),
-		mk("fail-cnsa2-ml-dsa-65", "CNSA 2.0 profile accepts ML-DSA-87 only", profileCNSA2, "cp2", algMLDSA65, m65, m65.key, kid(m65.key, profileCNSA2), nil, "", "alg-not-accepted"),
-		mk("fail-cnsa2-ed25519", "CNSA 2.0 profile accepts ML-DSA-87 only", profileCNSA2, "cp2", algEd25519, ed, ed.key, kid(ed.key, profileCNSA2), nil, "", "alg-not-accepted"),
+		mk("fail-cnsa2-kid-sha256", "CNSA 2.0 profile, ML-DSA-87 with the SHA-256 thumbprint as kid", profileCNSA2, "cp2-sha384", algMLDSA87, m87, m87.key, kid(m87.key, profileDefault), nil, "", "kid-mismatch"),
+		mk("fail-cnsa2-ml-dsa-65", "CNSA 2.0 profile accepts ML-DSA-87 only", profileCNSA2, "cp2-sha384", algMLDSA65, m65, m65.key, kid(m65.key, profileCNSA2), nil, "", "alg-not-accepted"),
+		mk("fail-cnsa2-ed25519", "CNSA 2.0 profile accepts ML-DSA-87 only", profileCNSA2, "cp2-sha384", algEd25519, ed, ed.key, kid(ed.key, profileCNSA2), nil, "", "alg-not-accepted"),
+		mk("fail-cnsa2-sha256-log", "CNSA 2.0 profile, a valid ML-DSA-87 checkpoint over the MMR_SHA256 log: 32 bytes per peak, not 48", profileCNSA2, "cp2", algMLDSA87, m87, m87.key, kid(m87.key, profileCNSA2), nil, "", "commitment-length"),
+		mk("fail-default-sha384-log", "default profile, a valid ML-DSA-87 checkpoint over the MMR_SHA384 log: 48 bytes per peak, not 32", profileDefault, "cp2-sha384", algMLDSA87, m87, m87.key, kid(m87.key, profileDefault), nil, "", "commitment-length"),
+		mk("fail-cnsa2-mixed-hashes", "CNSA 2.0 profile, a valid ML-DSA-87 checkpoint whose commitment is MMR_SHA384 and prev_commitment MMR_SHA256", profileCNSA2, "cp2-mixed", algMLDSA87, m87, m87.key, kid(m87.key, profileCNSA2), nil, "", "commitment-length"),
 	)
 	for i := range cases {
 		c := &cases[i]
@@ -612,7 +696,8 @@ func build() map[string]any {
 			"signatures":   "deterministic: Ed25519; ML-DSA with rnd = 0 (Go crypto/mldsa SignDeterministic) and the empty context",
 			"kid":          "OKP: raw public key; AKP: COSE Key Thumbprint (RFC 9679) of {1: 7, 3: alg, -1: pub} (RFC 9964 Section 6), SHA-256, or SHA-384 under the cnsa2 profile",
 			"profiles":     map[string]any{profileDefault: []int64{algEd25519, algEdDSA, algMLDSA65, algMLDSA87}, profileCNSA2: []int64{algMLDSA87}},
-			"payloads":     "the wg-mmr39 log of ../mmr-profile-01-vectors/: cp1 at size 11, cp2 at size 39 with the 11 -> 39 consistency proof",
+			"payloads":     "cp1 at size 11 and cp2 at size 39 with the 11 -> 39 consistency proof: over the MMR_SHA256 wg-mmr39 log of ../mmr-profile-01-vectors/ (cp1, cp2) and the MMR_SHA384 sha384-mmr39 log of ../mmr-sha384-vectors/ (cp1-sha384, cp2-sha384); cp2-mixed is cp2-sha384 with the MMR_SHA256 prev_commitment of cp1",
+			"node_size":    nodeSize,
 		},
 		"rfc9964_kids": kats,
 		"payloads":     ps,

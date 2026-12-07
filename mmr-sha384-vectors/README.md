@@ -1,14 +1,13 @@
-# SHA-384 MMR vectors (scaffolding)
+# MMR_SHA384 vectors for draft-mih-scitt-checkpointed-local-log-03
 
-Known-answer vectors for the MMR of draft-ietf-scitt-receipts-mmr-profile-01
-with H = SHA-384, as a CNSA 2.0 log would use it. Section 3 of -01 lets
-another specification register a value with a different H. The table below
-gives the values that would need.
-
-**Status: scaffolding.** No registered or proposed identifier exists for a
-SHA-384 MMR yet, and no CLL text defines one. `identifier` in `vectors.json`
-is the placeholder `PLACEHOLDER-MMR-SHA384`. No implementation reads these
-vectors yet.
+Known-answer vectors for MMR_SHA384, the log hash of the CNSA 2.0 profile of
+CLL -03 (section "The Log Structure"): the MMR of
+draft-ietf-scitt-receipts-mmr-profile-01 with H = SHA-384 and 48-byte node
+values. CLL -03 defines MMR_SHA384 in text only. It has no value in the COSE
+Verifiable Data Structure Algorithms registry, so `identifier` is the name
+and `registry_value` is null. No implementation builds an MMR_SHA384 log
+yet. The CNSA 2.0 checkpoints over this log are in
+`../cll-03-signature-vectors/`.
 
 | | |
 |---|---|
@@ -70,9 +69,3 @@ the proof reaches the trusted accumulator (`inclusion-mismatch`,
 | `fail-sha256-leaf-under-sha384` | node-size |
 | `fail-sha256-inclusion-proof-under-sha384` | node-size |
 | `fail-sha384-tampered-leaf` | inclusion-mismatch |
-
-## Not yet here
-
-Checkpoint vectors (a CNSA 2.0 checkpoint signed with ML-DSA-87 over a
-SHA-384 log, and its negatives) depend on how CLL names and signals the hash.
-They follow once that is decided.

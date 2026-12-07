@@ -4,7 +4,9 @@ Known-answer vectors for the checkpoint signature profile of CLL -03
 (section "Signature Algorithms and Key Identifiers"): which COSE algorithms a
 verifier accepts, which key each needs, the `kid` each key has, and the
 signature length each algorithm fixes. The two profiles are the default and
-CNSA 2.0. The vectors are generated with the Go standard library
+CNSA 2.0. Each profile also fixes the log's hash, and so the commitment
+length of check 4 of "Checking a Checkpoint": MMR_SHA256 (32 bytes per peak)
+by default, MMR_SHA384 (48) under CNSA 2.0. The vectors are generated with the Go standard library
 (`crypto/mldsa`, `crypto/ed25519`) **without importing any of this
 repository's packages**, so the implementations are checked against them
 rather than producing them.
@@ -15,7 +17,7 @@ rather than producing them.
 | ML-DSA in COSE | RFC 9964: `kty` AKP = 7, ML-DSA-65 = -49, ML-DSA-87 = -50, AKP thumbprints (Section 6), sizes (Table 1) |
 | Ed25519 in COSE | RFC 9864: Ed25519 = -19; EdDSA = -8 (RFC 9053), which the IANA registry marks Deprecated |
 | Key thumbprint | RFC 9679 |
-| Payloads | the `wg-mmr39` log of `../mmr-profile-01-vectors/`, so node values are -03 node values |
+| Payloads | the MMR_SHA256 `wg-mmr39` log of `../mmr-profile-01-vectors/` and the MMR_SHA384 `sha384-mmr39` log of `../mmr-sha384-vectors/`, so node values are -03 node values |
 
 ## Files
 
@@ -66,17 +68,21 @@ case's `expect`.
 | `kid-mismatch` | `kid` is not the key's identifier under the profile |
 | `signature-length` | the signature is not 64, 3309 or 4627 bytes as `alg` fixes |
 | `signature-invalid` | the signature does not verify |
+| `commitment-length` | the signature checks pass, but `commitment` or `prev_commitment` is not the profile's node value size (32, or 48 under `cnsa2`) times the number of peaks of its size |
 
 ## Cases
 
 `cp1` is a first checkpoint (size 11). `cp2` follows it at size 39 and
-carries the 11 → 39 consistency proof. Each valid case is signed over both.
+carries the 11 → 39 consistency proof. Both are over the MMR_SHA256 log.
+`cp1-sha384` and `cp2-sha384` are the same chain over the MMR_SHA384 log, and
+`cp2-mixed` is `cp2-sha384` with the MMR_SHA256 `prev_commitment` of `cp1`.
+Each valid case is signed over both checkpoints of its log.
 
 | id | profile | alg | signature bytes | expect |
 |---|---|---|---|---|
 | `ml-dsa-65-cp1`, `-cp2` | default | -49 | 3309 | valid |
 | `ml-dsa-87-cp1`, `-cp2` | default | -50 | 4627 | valid |
-| `cnsa2-ml-dsa-87-cp1`, `-cp2` | cnsa2 | -50 | 4627 | valid |
+| `cnsa2-ml-dsa-87-cp1`, `-cp2` (over `cp1-sha384`, `cp2-sha384`) | cnsa2 | -50 | 4627 | valid |
 | `ed25519-19-cp1`, `-cp2` | default | -19 | 64 | valid |
 | `ed25519-8-cp1`, `-cp2` | default | -8 | 64 | valid |
 | `fail-ml-dsa-65-with-okp-key` | default | -49 | 64 | alg-key-mismatch |
@@ -95,17 +101,22 @@ carries the 11 → 39 consistency proof. Each valid case is signed over both.
 | `fail-cnsa2-kid-sha256` | cnsa2 | -50 | 4627 | kid-mismatch |
 | `fail-cnsa2-ml-dsa-65` | cnsa2 | -49 | 3309 | alg-not-accepted |
 | `fail-cnsa2-ed25519` | cnsa2 | -19 | 64 | alg-not-accepted |
+| `fail-cnsa2-sha256-log` | cnsa2 | -50 | 4627 | commitment-length |
+| `fail-default-sha384-log` | default | -50 | 4627 | commitment-length |
+| `fail-cnsa2-mixed-hashes` | cnsa2 | -50 | 4627 | commitment-length |
 
 `fail-akp-key-alg-label` carries a valid ML-DSA-65 signature. Its trusted key
 has the ML-DSA-65 `pub` but labels it `alg` -50, so only the label is wrong
 (RFC 9964 Section 7.4). `fail-ml-dsa-level-mismatch` uses a real ML-DSA-87
-key, which the `pub` length alone would also refuse.
+key, which the `pub` length alone would also refuse. The other `cnsa2`
+negatives are over `cp2-sha384`. The three `commitment-length` cases carry
+valid signatures, so only the log hash is wrong.
 
 ## Implementations
 
 | implementation | verifier | test |
 |---|---|---|
-| Go | `checkpoint.VerifySignatureProfile`, `checkpoint.KeyID` | `go/checkpoint/sigprofile_vectors_test.go` |
+| Go | `checkpoint.VerifySignatureProfile`, `checkpoint.KeyID`, `checkpoint.CheckCommitmentLengths` | `go/checkpoint/sigprofile_vectors_test.go` |
 | Python | `cll.checkpoint.sigprofile.verify_signature_profile`, `key_id` (default profile only; the `cnsa2` cases run through the same functions but the checkpoint verifiers do not take that profile) | `python/tests/checkpoint/test_sigprofile.py` |
 
 The Rust and TypeScript implementations do not yet verify ML-DSA
