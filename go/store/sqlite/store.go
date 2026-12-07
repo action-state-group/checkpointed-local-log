@@ -104,8 +104,12 @@ func open(path, logID string, initialize, validate bool) (*Store, error) {
 	}
 	key := filepath.Clean(absolute) + "\x00" + logID
 	lock := acquireShared(key)
-	lock.mu.Lock()
-	defer lock.mu.Unlock()
+	// Only Init writes. An open reads, so it must not wait behind a writer that
+	// is waiting for the database's write lock.
+	if initialize {
+		lock.mu.Lock()
+		defer lock.mu.Unlock()
+	}
 	mode := "rw"
 	if initialize {
 		mode = "rwc"
@@ -360,6 +364,20 @@ func runTransaction(ctx context.Context, db *sql.DB, begin string, operation fun
 	return nil
 }
 
+// seqColumn reads a stored sequence. SQLite columns are dynamically typed, and
+// database/sql would convert a BLOB or TEXT of digits into a number.
+type seqColumn uint64
+
+// Scan implements sql.Scanner.
+func (c *seqColumn) Scan(source any) error {
+	value, ok := source.(int64)
+	if !ok || value < 1 || uint64(value) > cll.MaxPortableInteger {
+		return fmt.Errorf("%w: stored entry sequence is invalid", cll.ErrCorrupt)
+	}
+	*c = seqColumn(value)
+	return nil
+}
+
 func validateEntries(ctx context.Context, q queryer, logID string) (resultErr error) {
 	rows, err := q.QueryContext(ctx, "SELECT seq,length(value),appended_at FROM cll_entries WHERE log_id=? ORDER BY seq", logID)
 	if err != nil {
@@ -368,13 +386,13 @@ func validateEntries(ctx context.Context, q queryer, logID string) (resultErr er
 	defer func() { resultErr = errors.Join(resultErr, rows.Close()) }()
 	expected := uint64(1)
 	for rows.Next() {
-		var seq uint64
+		var seq seqColumn
 		var width int
 		var timestamp string
 		if err := rows.Scan(&seq, &width, &timestamp); err != nil {
 			return err
 		}
-		if seq != expected || seq > cll.MaxPortableInteger || width != cll.EntryBytes {
+		if uint64(seq) != expected || width != cll.EntryBytes {
 			return fmt.Errorf("%w: stored entries are not dense and valid", cll.ErrCorrupt)
 		}
 		if _, err := portable.ParseTime(timestamp); err != nil {
@@ -483,12 +501,12 @@ func appendEntry(ctx context.Context, conn queryer, logID string, input cll.Appe
 	if len(input.Value) != cll.EntryBytes || portable.ValidateTime(input.AppendedAt) != nil {
 		return none, fmt.Errorf("%w: invalid append input", cll.ErrInvalid)
 	}
-	var seq uint64
+	var found seqColumn
 	var value []byte
 	var timestamp string
-	err := conn.QueryRowContext(ctx, "SELECT seq,value,appended_at FROM cll_entries WHERE log_id=? AND value=?", logID, input.Value).Scan(&seq, &value, &timestamp)
+	err := conn.QueryRowContext(ctx, "SELECT seq,value,appended_at FROM cll_entries WHERE log_id=? AND value=?", logID, input.Value).Scan(&found, &value, &timestamp)
 	if err == nil {
-		entry, err := entryFromRow(seq, value, timestamp)
+		entry, err := entryFromRow(uint64(found), value, timestamp)
 		if err != nil {
 			return none, err
 		}
@@ -501,7 +519,7 @@ func appendEntry(ctx context.Context, conn queryer, logID string, input cll.Appe
 	if err != nil {
 		return none, err
 	}
-	seq = count + 1
+	seq := count + 1
 	if seq > cll.MaxPortableInteger {
 		return none, fmt.Errorf("%w: entry sequence exceeds portable range", cll.ErrInvalid)
 	}
@@ -517,17 +535,12 @@ func appendEntry(ctx context.Context, conn queryer, logID string, input cll.Appe
 
 // lastSeq is the highest stored sequence, or zero for an empty log.
 func lastSeq(ctx context.Context, q queryer, logID string) (uint64, error) {
-	var maximum sql.NullInt64
-	if err := q.QueryRowContext(ctx, "SELECT MAX(seq) FROM cll_entries WHERE log_id=?", logID).Scan(&maximum); err != nil {
-		return 0, err
-	}
-	if !maximum.Valid {
+	var last seqColumn
+	err := q.QueryRowContext(ctx, "SELECT seq FROM cll_entries WHERE log_id=? ORDER BY seq DESC LIMIT 1", logID).Scan(&last)
+	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	}
-	if maximum.Int64 < 1 || uint64(maximum.Int64) > cll.MaxPortableInteger {
-		return 0, fmt.Errorf("%w: stored entry sequence is out of range", cll.ErrCorrupt)
-	}
-	return uint64(maximum.Int64), nil
+	return uint64(last), err
 }
 
 func entryFromRow(seq uint64, value []byte, timestamp string) (cll.Entry, error) {
@@ -546,7 +559,7 @@ func (s *Store) GetEntry(ctx context.Context, identity []byte) (result cll.Entry
 		if len(identity) != cll.EntryBytes {
 			return fmt.Errorf("%w: entry value has wrong width", cll.ErrInvalid)
 		}
-		var seq uint64
+		var seq seqColumn
 		var value []byte
 		var timestamp string
 		err := q.QueryRowContext(ctx, "SELECT seq,value,appended_at FROM cll_entries WHERE log_id=? AND value=?", s.logID, identity).Scan(&seq, &value, &timestamp)
@@ -556,7 +569,7 @@ func (s *Store) GetEntry(ctx context.Context, identity []byte) (result cll.Entry
 		if err != nil {
 			return err
 		}
-		result, err = entryFromRow(seq, value, timestamp)
+		result, err = entryFromRow(uint64(seq), value, timestamp)
 		return err
 	})
 	return result, err
@@ -573,13 +586,13 @@ func (s *Store) ScanEntries(ctx context.Context, afterSeq uint64, limit int) (re
 		}
 		defer func() { scanErr = errors.Join(scanErr, rows.Close()) }()
 		for rows.Next() {
-			var seq uint64
+			var seq seqColumn
 			var value []byte
 			var timestamp string
 			if err := rows.Scan(&seq, &value, &timestamp); err != nil {
 				return err
 			}
-			entry, err := entryFromRow(seq, value, timestamp)
+			entry, err := entryFromRow(uint64(seq), value, timestamp)
 			if err != nil {
 				return err
 			}
@@ -723,8 +736,9 @@ func (s *Store) CommitWitness(ctx context.Context, expectedAttempts uint32, next
 		if err := backend.ValidateWitness(next); err != nil {
 			return err
 		}
+		var attempts uint32
 		var encodedCurrent []byte
-		err := conn.QueryRowContext(ctx, "SELECT witness FROM cll_witnesses WHERE log_id=? AND witness_id=? AND checkpoint_size=?", s.logID, next.WitnessID, fmt.Sprintf("%d", next.CheckpointSize)).Scan(&encodedCurrent)
+		err := conn.QueryRowContext(ctx, "SELECT attempts,witness FROM cll_witnesses WHERE log_id=? AND witness_id=? AND checkpoint_size=?", s.logID, next.WitnessID, fmt.Sprintf("%d", next.CheckpointSize)).Scan(&attempts, &encodedCurrent)
 		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("%w: witness state changed", cll.ErrContention)
 		}
@@ -734,6 +748,9 @@ func (s *Store) CommitWitness(ctx context.Context, expectedAttempts uint32, next
 		current, err := backend.UnmarshalWitness(encodedCurrent)
 		if err != nil {
 			return err
+		}
+		if current.Attempts != attempts || current.WitnessID != next.WitnessID || current.CheckpointSize != next.CheckpointSize {
+			return fmt.Errorf("%w: witness index disagrees with JSON", cll.ErrCorrupt)
 		}
 		updated, err := backend.ApplyWitness(cll.State{Witnesses: []cll.WitnessState{current}}, expectedAttempts, next)
 		if err != nil {
@@ -768,9 +785,7 @@ func (s *Store) Close() error {
 	if s.inTx {
 		return fmt.Errorf("%w: a transaction is open on this store", cll.ErrInvalid)
 	}
-	s.shared.mu.Lock()
 	err := s.db.Close()
-	s.shared.mu.Unlock()
 	s.closed = true
 	releaseShared(s.lockKey)
 	return err

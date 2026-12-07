@@ -2,6 +2,7 @@ package mysql
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"errors"
 	"testing"
@@ -26,6 +27,25 @@ func TestTransactions(t *testing.T) {
 		OpenUnvalidated: func(logID string) (sqltxtest.Store, error) { return OpenUnvalidated(t.Context(), dsn, logID) },
 		DB:              db,
 	})
+
+	// Begin's deadline ends the wait for the row lock, and the store recovers.
+	blocked, err := Open(t.Context(), dsn, "default")
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, blocked.Close()) })
+	holder, err := db.BeginTx(t.Context(), nil)
+	require.NoError(t, err)
+	_, err = holder.ExecContext(t.Context(), "SELECT 1 FROM cll_meta WHERE log_id='default' FOR UPDATE")
+	require.NoError(t, err)
+	deadline, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	start := time.Now()
+	_, err = blocked.Begin(deadline)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.Less(t, time.Since(start), 10*time.Second)
+	require.NoError(t, holder.Rollback())
+	recovered, err := blocked.Begin(t.Context())
+	require.NoError(t, err)
+	require.NoError(t, recovered.Rollback())
 
 	// A DSN that turns autocommit off must not hide an ended transaction.
 	store, err := Open(t.Context(), dsn+"?autocommit=0&completion_type=%27CHAIN%27", "default")

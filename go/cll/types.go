@@ -163,10 +163,12 @@ type SQLHandle interface {
 type Transaction interface {
 	Append(context.Context, AppendInput) (AppendResult, error)
 	CommitCLL(context.Context, uint64, []byte, State) error
-	// Handle runs the application's own statements in the transaction. Use it
-	// and the other methods one at a time, close every result set before
-	// Commit or Rollback, and never end the transaction or change the session
-	// through it.
+	// Handle runs the application's own statements in the transaction, which
+	// the backend does not watch. Use it and the other methods one at a time
+	// and close every result set before Commit or Rollback. Run only statements
+	// a rollback undoes (never COMMIT, ROLLBACK or, on MySQL, one that commits
+	// implicitly, such as DDL), do not change the session's settings, and roll
+	// the transaction back when a statement of yours fails.
 	Handle() SQLHandle
 	// Commit makes every write visible together. It rolls back and returns an
 	// error when the transaction cannot commit.
@@ -178,7 +180,8 @@ type Transaction interface {
 
 // TransactionalStore is the optional transaction capability of a SQL backend.
 // While a transaction is open, every other operation on the same store,
-// another Begin and Close return ErrInvalid. The context bounds Begin only.
+// another Begin and Close return ErrInvalid. The context bounds Begin only; a
+// Begin queued behind other writers of the same process waits its turn.
 type TransactionalStore interface {
 	Begin(context.Context) (Transaction, error)
 }

@@ -221,6 +221,21 @@ func Run(t *testing.T, fixture Fixture) {
 		require.ErrorIs(t, err, cll.ErrCorrupt)
 	})
 
+	t.Run("a witness row that disagrees with its index is corrupt", func(t *testing.T) {
+		store := open(t, "witness-index")
+		next := state()
+		witness := cll.WitnessState{WitnessID: "primary", CheckpointSize: 1, Checkpoint: []byte("checkpoint-1"), NextAttemptAt: at}
+		next.Witnesses = []cll.WitnessState{witness}
+		require.NoError(t, store.CommitCLL(t.Context(), 0, nil, next))
+		_, err := fixture.DB.ExecContext(t.Context(), "UPDATE cll_witnesses SET attempts=1 WHERE log_id='witness-index'")
+		require.NoError(t, err)
+		skipping, err := fixture.OpenUnvalidated("witness-index")
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, skipping.Close()) })
+		witness.Attempts = 1
+		require.ErrorIs(t, skipping.CommitWitness(t.Context(), 0, witness), cll.ErrCorrupt)
+	})
+
 	t.Run("a bad last sequence is corrupt", func(t *testing.T) {
 		require.NoError(t, fixture.Init("bad-last"))
 		_, err := fixture.DB.ExecContext(t.Context(), "INSERT INTO cll_entries(log_id,seq,value,appended_at) VALUES('bad-last',0,?,'2026-09-01T12:00:00.000Z')", value(9))
