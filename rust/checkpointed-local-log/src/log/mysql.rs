@@ -10,14 +10,22 @@
 //! compare-and-set instead. A duplicate key, lock wait timeout or deadlock
 //! is `contention`.
 //!
+//! [`MysqlStore`] is [`Transactional`]: [`MysqlTransaction`] commits the
+//! application's rows together with the log.
+//!
 //! The target is a `mysql://user:password@host:port/database` URL.
+
+/// The driver whose transaction [`MysqlTransaction::connection`] returns. Its
+/// major version is part of this crate's public API.
+pub use ::mysql;
 
 use super::engine;
 use super::sql::{self, WitnessRow};
+use super::txn::{self, Owner};
 use super::{
     validate_identifier, AppendInput, AppendOutcome, AppendResult, Backend, CheckpointStateStore,
-    Entry, EntryCounter, EntrySource, EntryStore, Error, ErrorCode, Result, State, StateAppend,
-    Timestamp, WitnessState, WitnessStateStore,
+    Entry, EntryCounter, EntrySource, EntryStore, Error, ErrorCode, LogTransaction, Result, State,
+    StateAppend, Timestamp, Transactional, WitnessState, WitnessStateStore,
 };
 use ::mysql::consts::CapabilityFlags;
 use ::mysql::prelude::FromRow;
@@ -26,7 +34,7 @@ use ::mysql::{
     AccessMode, IsolationLevel, Opts, OptsBuilder, Params, Pool, PoolConstraints, PoolOpts, Row,
     TxOpts,
 };
-use std::sync::RwLock;
+use std::sync::{RwLock, RwLockWriteGuard};
 
 /// The shared MySQL DDL (docs/backend-contract.md, "Relational schema"), one
 /// statement per element.
@@ -67,6 +75,7 @@ const MAX_CONNECTIONS: usize = 8;
 #[derive(Debug)]
 pub struct MysqlStore {
     pool: RwLock<Option<Pool>>,
+    owner: Owner,
     log_id: String,
 }
 
@@ -88,6 +97,8 @@ fn connect(url: &str, log_id: &str) -> Result<Pool> {
     let opts =
         Opts::from_url(url).map_err(|e| Error::with_source(ErrorCode::Invalid, "MySQL URL", e))?;
     let constraints = PoolConstraints::new(0, MAX_CONNECTIONS).expect("0 <= max");
+    // These replace the URL's pool options, so a returned connection is always
+    // reset and no session setting outlives its use.
     let opts = OptsBuilder::from_opts(opts)
         .pool_opts(PoolOpts::default().with_constraints(constraints))
         // Report matched rather than changed rows, so a witness commit that
@@ -111,27 +122,42 @@ impl MysqlStore {
         )
         .map_err(classify)?;
         drop(conn);
-        Self::validated(pool, log_id)?.close()
+        Self::checked(pool, log_id, true)?.close()
     }
 
     /// Opens and validates an existing log without DDL or data writes.
     /// Reads need only SELECT; writes need the matching grants.
     pub fn open(url: &str, log_id: &str) -> Result<Self> {
-        Self::validated(connect(url, log_id)?, log_id)
+        Self::checked(connect(url, log_id)?, log_id, true)
     }
 
-    fn validated(pool: Pool, log_id: &str) -> Result<Self> {
+    /// Opens an existing log, for reading and appending, without validating
+    /// its complete state: it checks only the tables and the log's metadata
+    /// row. Every operation still rejects as `corrupt` a malformed row it
+    /// reads, but a gap or a bad old row it does not read goes unreported. The
+    /// CLL state is still checked whenever `load_cll` or `commit_cll` reads it.
+    pub fn open_unvalidated(url: &str, log_id: &str) -> Result<Self> {
+        Self::checked(connect(url, log_id)?, log_id, false)
+    }
+
+    fn checked(pool: Pool, log_id: &str, validate: bool) -> Result<Self> {
         let store = Self {
             pool: RwLock::new(Some(pool)),
+            owner: Owner::default(),
             log_id: log_id.to_owned(),
         };
         store.read(|conn, _| check_schema(conn))?;
-        store.read(validate_entries)?;
-        store.load_cll()?;
+        if validate {
+            store.read(validate_entries)?;
+            store.load_cll()?;
+        } else {
+            store.read(|conn, log_id| metadata(conn, log_id).map(drop))?;
+        }
         Ok(store)
     }
 
     fn pool(&self) -> Result<std::sync::RwLockReadGuard<'_, Option<Pool>>> {
+        self.owner.check_free()?;
         let guard = self.pool.read().unwrap_or_else(|e| e.into_inner());
         if guard.is_none() {
             return Err(Error::closed());
@@ -152,7 +178,7 @@ impl MysqlStore {
 
     /// Runs `operation` in a transaction, committing on success. Dropping an
     /// uncommitted transaction rolls it back.
-    fn transaction<T>(
+    fn run<T>(
         &self,
         options: TxOpts,
         operation: impl FnOnce(&mut ::mysql::Transaction<'static>, &str) -> Result<T>,
@@ -169,7 +195,7 @@ impl MysqlStore {
         &self,
         operation: impl FnOnce(&mut ::mysql::Transaction<'static>, &str) -> Result<T>,
     ) -> Result<T> {
-        self.transaction(TxOpts::default(), operation)
+        self.run(TxOpts::default(), operation)
     }
 }
 
@@ -271,11 +297,15 @@ fn witness_row_values(rows: Vec<(String, String, i64, Vec<u8>)>) -> Vec<WitnessR
         .collect()
 }
 
-fn load_state(conn: &mut impl Queryable, log_id: &str, metadata: Option<Vec<u8>>) -> Result<State> {
-    let metadata = match metadata {
-        Some(metadata) => metadata,
-        None => first::<Vec<u8>>(conn, "SELECT state FROM cll_meta WHERE log_id=?", (log_id,))?
-            .ok_or_else(|| Error::corrupt("missing CLL metadata; call init"))?,
+fn metadata(conn: &mut impl Queryable, log_id: &str) -> Result<Vec<u8>> {
+    first::<Vec<u8>>(conn, "SELECT state FROM cll_meta WHERE log_id=?", (log_id,))?
+        .ok_or_else(|| Error::corrupt("missing CLL metadata; call init"))
+}
+
+fn load_state(conn: &mut impl Queryable, log_id: &str, locked: Option<Vec<u8>>) -> Result<State> {
+    let metadata = match locked {
+        Some(locked) => locked,
+        None => metadata(conn, log_id)?,
     };
     let nodes: Vec<(u64, Vec<u8>)> = all(
         conn,
@@ -318,6 +348,85 @@ fn find_witness(
     .transpose()
 }
 
+fn append_in(tx: &mut impl Queryable, log_id: &str, input: &AppendInput) -> Result<AppendResult> {
+    engine::validate_append(input)?;
+    lock_metadata(tx, log_id)?;
+    if let Some(entry) = find_entry(tx, log_id, &input.value)? {
+        return Ok(AppendResult {
+            entry,
+            outcome: AppendOutcome::Idempotent,
+        });
+    }
+    // The next seq comes from the entry rows, never the MMR size.
+    let last: Option<u64> = first::<Option<u64>>(
+        tx,
+        "SELECT MAX(seq) FROM cll_entries WHERE log_id=?",
+        (log_id,),
+    )?
+    .flatten();
+    let seq = sql::entry_count(last.map(i128::from))? + 1;
+    if seq > super::MAX_PORTABLE_INTEGER {
+        return Err(Error::invalid("entry sequence exceeds the portable range"));
+    }
+    tx.exec_drop(
+        "INSERT INTO cll_entries(log_id,seq,value,appended_at) VALUES(?,?,?,?)",
+        (
+            log_id,
+            seq,
+            &input.value,
+            input.appended_at.to_iso_string()?,
+        ),
+    )
+    .map_err(classify)?;
+    Ok(AppendResult {
+        entry: Entry {
+            seq,
+            value: input.value.clone(),
+            appended_at: input.appended_at,
+        },
+        outcome: AppendOutcome::Inserted,
+    })
+}
+
+fn commit_cll_in(
+    tx: &mut impl Queryable,
+    log_id: &str,
+    expected_size: u64,
+    expected_checkpoint: Option<&[u8]>,
+    next: &State,
+) -> Result<()> {
+    let metadata = lock_metadata(tx, log_id)?;
+    let current = load_state(tx, log_id, Some(metadata))?;
+    let updated = engine::apply_cll(&current, expected_size, expected_checkpoint, next)?;
+    tx.exec_drop(
+        "UPDATE cll_meta SET state=? WHERE log_id=?",
+        (sql::metadata_json(&updated)?, log_id),
+    )
+    .map_err(classify)?;
+    let (nodes, witnesses) = sql::added_rows(&current, &updated);
+    for (offset, node) in nodes.iter().enumerate() {
+        tx.exec_drop(
+            "INSERT INTO cll_nodes(log_id,position,node) VALUES(?,?,?)",
+            (log_id, (current.nodes.len() + offset) as u64, node),
+        )
+        .map_err(classify)?;
+    }
+    for row in witnesses {
+        tx.exec_drop(
+            "INSERT INTO cll_witnesses(log_id,witness_id,checkpoint_size,attempts,witness) VALUES(?,?,?,?,?)",
+            (
+                log_id,
+                &row.witness_id,
+                row.checkpoint_size.to_string(),
+                row.attempts,
+                sql::witness_json(row)?,
+            ),
+        )
+        .map_err(classify)?;
+    }
+    Ok(())
+}
+
 /// Sequences are dense, so the last one is the count, and the primary key
 /// answers it without a scan.
 impl EntryCounter for MysqlStore {
@@ -352,45 +461,7 @@ impl EntrySource for MysqlStore {
 
 impl EntryStore for MysqlStore {
     fn append(&self, input: &AppendInput) -> Result<AppendResult> {
-        self.write(|tx, log_id| {
-            engine::validate_append(input)?;
-            lock_metadata(tx, log_id)?;
-            if let Some(entry) = find_entry(tx, log_id, &input.value)? {
-                return Ok(AppendResult {
-                    entry,
-                    outcome: AppendOutcome::Idempotent,
-                });
-            }
-            // The next seq comes from the entry rows, never the MMR size.
-            let last: Option<u64> = first::<Option<u64>>(
-                tx,
-                "SELECT MAX(seq) FROM cll_entries WHERE log_id=?",
-                (log_id,),
-            )?
-            .flatten();
-            let seq = last.map_or(1, |last| last + 1);
-            if seq > super::MAX_PORTABLE_INTEGER {
-                return Err(Error::invalid("entry sequence exceeds the portable range"));
-            }
-            tx.exec_drop(
-                "INSERT INTO cll_entries(log_id,seq,value,appended_at) VALUES(?,?,?,?)",
-                (
-                    log_id,
-                    seq,
-                    &input.value,
-                    input.appended_at.to_iso_string()?,
-                ),
-            )
-            .map_err(classify)?;
-            Ok(AppendResult {
-                entry: Entry {
-                    seq,
-                    value: input.value.clone(),
-                    appended_at: input.appended_at,
-                },
-                outcome: AppendOutcome::Inserted,
-            })
-        })
+        self.write(|tx, log_id| append_in(tx, log_id, input))
     }
 
     fn get_entry(&self, value: &[u8]) -> Result<Entry> {
@@ -409,7 +480,7 @@ impl CheckpointStateStore for MysqlStore {
         let options = TxOpts::default()
             .set_isolation_level(Some(IsolationLevel::RepeatableRead))
             .set_access_mode(Some(AccessMode::ReadOnly));
-        self.transaction(options, |tx, log_id| load_state(tx, log_id, None))
+        self.run(options, |tx, log_id| load_state(tx, log_id, None))
     }
 
     fn commit_cll(
@@ -418,38 +489,7 @@ impl CheckpointStateStore for MysqlStore {
         expected_checkpoint: Option<&[u8]>,
         next: &State,
     ) -> Result<()> {
-        self.write(|tx, log_id| {
-            let metadata = lock_metadata(tx, log_id)?;
-            let current = load_state(tx, log_id, Some(metadata))?;
-            let updated = engine::apply_cll(&current, expected_size, expected_checkpoint, next)?;
-            tx.exec_drop(
-                "UPDATE cll_meta SET state=? WHERE log_id=?",
-                (sql::metadata_json(&updated)?, log_id),
-            )
-            .map_err(classify)?;
-            let (nodes, witnesses) = sql::added_rows(&current, &updated);
-            for (offset, node) in nodes.iter().enumerate() {
-                tx.exec_drop(
-                    "INSERT INTO cll_nodes(log_id,position,node) VALUES(?,?,?)",
-                    (log_id, (current.nodes.len() + offset) as u64, node),
-                )
-                .map_err(classify)?;
-            }
-            for row in witnesses {
-                tx.exec_drop(
-                    "INSERT INTO cll_witnesses(log_id,witness_id,checkpoint_size,attempts,witness) VALUES(?,?,?,?,?)",
-                    (
-                        log_id,
-                        &row.witness_id,
-                        row.checkpoint_size.to_string(),
-                        row.attempts,
-                        sql::witness_json(row)?,
-                    ),
-                )
-                .map_err(classify)?;
-            }
-            Ok(())
-        })
+        self.write(|tx, log_id| commit_cll_in(tx, log_id, expected_size, expected_checkpoint, next))
     }
 
     /// Reads the metadata row and the rows for the keys in `update` only, so
@@ -562,10 +602,140 @@ impl WitnessStateStore for MysqlStore {
     }
 }
 
+/// A [`LogTransaction`] on a [`MysqlStore`]: `READ COMMITTED`, holding the
+/// log's `cll_meta` row lock. It holds the handle until it ends, and stays on
+/// the thread that began it.
+pub struct MysqlTransaction<'a> {
+    store: &'a MysqlStore,
+    /// `None` once the transaction has ended. The driver's transaction comes
+    /// first, so it is rolled back before the handle is released.
+    open: Option<(
+        ::mysql::Transaction<'static>,
+        RwLockWriteGuard<'a, Option<Pool>>,
+    )>,
+    failed: bool,
+}
+
+impl std::fmt::Debug for MysqlTransaction<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MysqlTransaction")
+            .field("log_id", &self.store.log_id)
+            .field("ended", &self.open.is_none())
+            .field("failed", &self.failed)
+            .finish()
+    }
+}
+
+impl Transactional for MysqlStore {
+    type Transaction<'a> = MysqlTransaction<'a>;
+
+    fn transaction(&self) -> Result<MysqlTransaction<'_>> {
+        self.owner.check_free()?;
+        let guard = self.pool.write().unwrap_or_else(|e| e.into_inner());
+        let options = TxOpts::default().set_isolation_level(Some(IsolationLevel::ReadCommitted));
+        let tx = guard
+            .as_ref()
+            .ok_or_else(Error::closed)?
+            .start_transaction(options)
+            .map_err(classify)?;
+        self.owner.claim();
+        let mut transaction = MysqlTransaction {
+            store: self,
+            open: Some((tx, guard)),
+            failed: false,
+        };
+        // Dropping the transaction on failure rolls it back.
+        transaction.operation(|tx, log_id| lock_metadata(tx, log_id).map(drop))?;
+        Ok(transaction)
+    }
+}
+
+/// Whether the session is still in its transaction. The driver exposes no
+/// server status, so this asks for something the server refuses inside one
+/// (ER_CANT_CHANGE_TX_CHARACTERISTICS) and that changes neither the
+/// transaction nor its savepoints.
+fn in_transaction(conn: &mut impl Queryable) -> Result<bool> {
+    match conn.query_drop("SET TRANSACTION ISOLATION LEVEL READ COMMITTED") {
+        Ok(()) => Ok(false),
+        Err(::mysql::Error::MySqlError(e)) if e.code == 1568 => Ok(true),
+        Err(error) => Err(classify(error)),
+    }
+}
+
+impl MysqlTransaction<'_> {
+    /// The driver's transaction, for the application's own writes to the same
+    /// database; `invalid` once the transaction has ended.
+    ///
+    /// The backend does not watch these statements. Run only statements a
+    /// rollback undoes (never `COMMIT`, `ROLLBACK` or one that commits
+    /// implicitly, such as DDL), do not change the isolation level or
+    /// autocommit, and let a failed statement roll the transaction back
+    /// instead of continuing.
+    pub fn connection(&mut self) -> Result<&mut ::mysql::Transaction<'static>> {
+        self.open.as_mut().map(|(tx, _)| tx).ok_or_else(txn::ended)
+    }
+
+    fn operation<T>(
+        &mut self,
+        operation: impl FnOnce(&mut ::mysql::Transaction<'static>, &str) -> Result<T>,
+    ) -> Result<T> {
+        let failed = self.failed;
+        let log_id = &self.store.log_id;
+        let (tx, _guard) = self.open.as_mut().ok_or_else(txn::ended)?;
+        let result = txn::check(failed, || in_transaction(tx)).and_then(|()| operation(tx, log_id));
+        self.failed |= result.is_err();
+        result
+    }
+}
+
+impl LogTransaction for MysqlTransaction<'_> {
+    fn append(&mut self, input: &AppendInput) -> Result<AppendResult> {
+        self.operation(|tx, log_id| append_in(tx, log_id, input))
+    }
+
+    fn commit_cll(
+        &mut self,
+        expected_size: u64,
+        expected_checkpoint: Option<&[u8]>,
+        next: &State,
+    ) -> Result<()> {
+        self.operation(|tx, log_id| {
+            commit_cll_in(tx, log_id, expected_size, expected_checkpoint, next)
+        })
+    }
+
+    fn commit(&mut self) -> Result<()> {
+        let ready = self.operation(|_, _| Ok(()));
+        let (tx, _guard) = self.open.take().ok_or_else(txn::ended)?;
+        self.store.owner.release();
+        if let Err(error) = ready {
+            // Rolls back while `_guard` still holds the handle.
+            drop(tx);
+            return Err(error);
+        }
+        tx.commit().map_err(classify)
+    }
+
+    fn rollback(&mut self) -> Result<()> {
+        let (tx, _guard) = self.open.take().ok_or_else(txn::ended)?;
+        self.store.owner.release();
+        tx.rollback().map_err(classify)
+    }
+}
+
+impl Drop for MysqlTransaction<'_> {
+    fn drop(&mut self) {
+        if self.open.is_some() {
+            let _ = self.rollback();
+        }
+    }
+}
+
 impl Backend for MysqlStore {
     /// Waits for operations on this handle, then closes its connections.
     /// Repeating it succeeds.
     fn close(&self) -> Result<()> {
+        self.owner.check_free()?;
         drop(self.pool.write().unwrap_or_else(|e| e.into_inner()).take());
         Ok(())
     }

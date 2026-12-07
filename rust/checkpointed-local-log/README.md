@@ -41,7 +41,10 @@ use cll::mmr::{add_leaf, MemoryNodeStore};
 - `log`: the storage interfaces shared with the Go, TypeScript and Python
   implementations (entry log, checkpoint state, witness state), with
   `memory` and `jsonl` backends, `sqlite` and `mysql` backends behind Cargo
-  features of the same names, and a conformance runner for any backend.
+  features of the same names, and a conformance runner for any backend. The
+  SQLite and MySQL backends also offer a transaction, in which an application
+  commits its own rows in the same database together with the log, and
+  `open_unvalidated`, which skips the full validation.
 
 ```toml
 checkpointed-local-log = { version = "0.6", features = ["sqlite"] }
