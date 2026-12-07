@@ -148,8 +148,11 @@ export class TransactionSubject {
     try {
       await this.rollback();
     } finally {
-      await this.writer.close();
-      await this.reader.close();
+      try {
+        await this.writer.close();
+      } finally {
+        await this.reader.close();
+      }
     }
   }
 }

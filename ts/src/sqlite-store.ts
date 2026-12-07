@@ -44,8 +44,10 @@ import {
   type WitnessState,
 } from "./types.js";
 
+/** What this process's handles on one database file share. */
 interface SharedLock {
-  tail: Promise<void>;
+  /** Settles when the open transaction ends; set while one is open. */
+  transaction: Promise<void> | undefined;
   references: number;
 }
 
@@ -60,10 +62,14 @@ export class SqliteStore
   implements CllBackend, EntryCounter, TransactionStore<Database.Database>
 {
   private static memories = 0;
-  /** Writers in this process queue per database file. */
   private static readonly locks = new Map<string, SharedLock>();
-  private queue: Promise<void> = Promise.resolve();
+  /** Settles when this handle's open transaction ends. */
+  private own: Promise<void> | undefined;
+  private readonly inFlight = new Set<Promise<unknown>>();
   private closed = false;
+  private closing: Promise<void> | undefined;
+  /** A transaction that could not be rolled back still uses the connection. */
+  private broken = false;
 
   private constructor(
     private readonly db: Database.Database,
@@ -88,7 +94,8 @@ export class SqliteStore
       db.pragma("synchronous = FULL");
       if (validate) SqliteStore.provision(db, logId);
       else SqliteStore.requireLog(db, logId);
-      return SqliteStore.attach(db, path, logId, validate);
+      // The driver trims the file name, so the lock key does too.
+      return SqliteStore.attach(db, path.trim(), logId, validate);
     } catch (error) {
       db.close();
       throw error;
@@ -109,7 +116,8 @@ export class SqliteStore
   }
 
   private static provision(db: Database.Database, logId: string): void {
-    db.exec(`
+    classified(() => {
+      db.exec(`
       CREATE TABLE IF NOT EXISTS cll_meta (
         log_id TEXT PRIMARY KEY,
         state BLOB NOT NULL
@@ -137,16 +145,22 @@ export class SqliteStore
         PRIMARY KEY(log_id, witness_id, checkpoint_size)
       );
     `);
-    const empty = cllToWire({
-      size: 0n,
-      nodes: [],
-      indexedSeq: 0n,
-      witnesses: [],
+      // Insert only a missing log: even an ignored INSERT takes the write
+      // lock, which a transaction in this process cannot release meanwhile.
+      const present = db
+        .prepare("SELECT 1 AS present FROM cll_meta WHERE log_id=?")
+        .get(logId);
+      if (present !== undefined) return;
+      const empty = cllToWire({
+        size: 0n,
+        nodes: [],
+        indexedSeq: 0n,
+        witnesses: [],
+      });
+      db.prepare(
+        "INSERT OR IGNORE INTO cll_meta(log_id,state) VALUES(?,?)",
+      ).run(logId, JSON.stringify(empty));
     });
-    db.prepare("INSERT OR IGNORE INTO cll_meta(log_id,state) VALUES(?,?)").run(
-      logId,
-      JSON.stringify(empty),
-    );
   }
 
   private static attach(
@@ -161,7 +175,7 @@ export class SqliteStore
       : realpathSync(path);
     let sharedLock = SqliteStore.locks.get(lockKey);
     if (sharedLock === undefined) {
-      sharedLock = { tail: Promise.resolve(), references: 0 };
+      sharedLock = { transaction: undefined, references: 0 };
       SqliteStore.locks.set(lockKey, sharedLock);
     }
     sharedLock.references += 1;
@@ -181,7 +195,8 @@ export class SqliteStore
   }
 
   private ensureOpen(): void {
-    if (this.closed) throw new CllError("closed", "backend is closed");
+    if (this.closed || this.broken)
+      throw new CllError("closed", "backend is closed");
   }
 
   private runTransaction<T>(
@@ -200,45 +215,42 @@ export class SqliteStore
   }
 
   /**
-   * Runs `operation` alone on this handle, and with `write` alone among this
-   * process's writers of the database.
+   * Runs `operation` once no transaction is in its way: for a read, one on
+   * this handle; for a write, any on this database in this process. Nothing
+   * else waits, because every other operation is synchronous.
    */
   private async exclusive<T>(
     write: boolean,
     operation: () => T | Promise<T>,
   ): Promise<T> {
+    this.ensureOpen();
+    if (this.closing !== undefined)
+      throw new CllError("closed", "backend is closed");
     // Waiting for a transaction from inside its own callback never ends.
     const inside = held();
-    if (inside.some((item) => item.store === this)) {
+    if (inside.some((item) => item.store === this)) throw insideTransaction();
+    if (write && inside.some((item) => item.database === this.lockKey))
+      throw new CllError(
+        "contention",
+        "the enclosing transaction holds the database's write lock",
+      );
+    const run = async (): Promise<T> => {
+      const blocker = (): Promise<void> | undefined =>
+        write ? this.sharedLock.transaction : this.own;
+      // Yield first, so a call never runs before its caller continues. No
+      // await may follow the last look at the blocker.
+      await undefined;
+      while (blocker() !== undefined) await blocker();
       this.ensureOpen();
-      throw insideTransaction();
-    }
-    if (inside.some((item) => item.database === this.lockKey)) {
-      this.ensureOpen();
-      if (write)
-        throw new CllError(
-          "contention",
-          "the enclosing transaction holds the database's write lock",
-        );
-      // This handle may have a write queued behind that transaction.
       return operation();
-    }
-    const prior = write
-      ? Promise.all([this.queue, this.sharedLock.tail])
-      : this.queue;
-    let release!: () => void;
-    const pending = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    this.queue = pending;
-    if (write) this.sharedLock.tail = pending;
-    await prior;
-    try {
-      this.ensureOpen();
-      return await operation();
-    } finally {
-      release();
-    }
+    };
+    const result = run();
+    this.inFlight.add(result);
+    const cleanup = (): void => {
+      this.inFlight.delete(result);
+    };
+    void result.then(cleanup, cleanup);
+    return result;
   }
 
   private read<T>(operation: () => T): Promise<T> {
@@ -259,32 +271,59 @@ export class SqliteStore
     run: (transaction: CllTransaction<Database.Database>) => Promise<T>,
   ): Promise<T> {
     return this.exclusive(true, async () => {
-      const transaction = new SqlTransaction(this.db, {
-        append: async (input) => classified(() => this.appendDirect(input)),
-        commitCll: async (expectedSize, expectedCheckpoint, next) =>
-          classified(() =>
-            this.commitCllDirect(expectedSize, expectedCheckpoint, next),
-          ),
-        active: async () => this.db.inTransaction,
+      let release!: () => void;
+      const ended = new Promise<void>((resolve) => {
+        release = resolve;
       });
-      const item: Held = { store: this, database: this.lockKey, done: false };
-      classified(() => this.db.exec("BEGIN IMMEDIATE"));
+      this.own = this.sharedLock.transaction = ended;
       try {
-        classified(() => SqliteStore.requireLog(this.db, this.logId));
-        let result: T;
-        try {
-          result = await runHeld(item, () => run(transaction));
-        } finally {
-          await transaction.settle();
-        }
-        await transaction.check();
-        classified(() => this.db.exec("COMMIT"));
-        return result;
+        return await this.runOpenTransaction(run);
       } finally {
-        item.done = true;
-        if (this.db.inTransaction) this.db.exec("ROLLBACK");
+        this.own = this.sharedLock.transaction = undefined;
+        release();
       }
     });
+  }
+
+  private async runOpenTransaction<T>(
+    run: (transaction: CllTransaction<Database.Database>) => Promise<T>,
+  ): Promise<T> {
+    const transaction = new SqlTransaction(this.db, {
+      append: async (input) => classified(() => this.appendDirect(input)),
+      commitCll: async (expectedSize, expectedCheckpoint, next) =>
+        classified(() =>
+          this.commitCllDirect(expectedSize, expectedCheckpoint, next),
+        ),
+      active: async () => this.db.inTransaction,
+    });
+    const item: Held = { store: this, database: this.lockKey, done: false };
+    classified(() => this.db.exec("BEGIN IMMEDIATE"));
+    try {
+      classified(() => SqliteStore.requireLog(this.db, this.logId));
+      let result: T;
+      try {
+        result = await runHeld(item, () => run(transaction));
+      } finally {
+        await transaction.settle();
+      }
+      await transaction.check();
+      classified(() => this.db.exec("COMMIT"));
+      return result;
+    } finally {
+      item.done = true;
+      this.rollback();
+    }
+  }
+
+  /** Never throws, so the failure that ended the transaction survives. */
+  private rollback(): void {
+    if (!this.db.inTransaction) return;
+    try {
+      this.db.exec("ROLLBACK");
+    } catch {
+      // The driver refuses while an iterator of the caller's is open.
+      this.broken = true;
+    }
   }
 
   private validateEntries(): void {
@@ -566,20 +605,30 @@ export class SqliteStore
     });
   }
 
-  public async close(): Promise<void> {
-    if (this.closed) return;
+  /** Waits for the operations already admitted. */
+  public close(): Promise<void> {
+    if (this.closing !== undefined) return this.closing;
     const inside = held();
-    if (inside.some((item) => item.store === this)) throw insideTransaction();
-    // Inside another handle's transaction, a write queued here waits for that
+    if (inside.some((item) => item.store === this))
+      return Promise.reject(insideTransaction());
+    // Inside another handle's transaction, a write waiting here waits for that
     // transaction: waiting for it would never end, so it fails `closed`.
-    if (!inside.some((item) => item.database === this.lockKey))
-      await this.queue;
-    if (this.closed) return;
-    this.closed = true;
-    this.db.close();
-    this.sharedLock.references -= 1;
-    if (this.sharedLock.references === 0)
-      SqliteStore.locks.delete(this.lockKey);
+    const admitted = inside.some((item) => item.database === this.lockKey)
+      ? []
+      : this.inFlight;
+    this.closing = Promise.allSettled(admitted).then(() => {
+      try {
+        this.db.close();
+      } catch (error) {
+        this.closing = undefined;
+        throw error;
+      }
+      this.closed = true;
+      this.sharedLock.references -= 1;
+      if (this.sharedLock.references === 0)
+        SqliteStore.locks.delete(this.lockKey);
+    });
+    return this.closing;
   }
 }
 

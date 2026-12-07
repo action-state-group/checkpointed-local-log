@@ -59,7 +59,13 @@ export function countFromMaximum(
   maximum: number | string | bigint | null,
 ): bigint {
   if (maximum === null) return 0n;
-  const count = BigInt(maximum);
+  let count: bigint;
+  try {
+    count = BigInt(maximum);
+  } catch (error) {
+    // SQLite stores a fraction or text in an INTEGER column.
+    throw corrupt("stored entry sequence is not an integer", error);
+  }
   if (count < 1n || count > BigInt(Number.MAX_SAFE_INTEGER))
     throw corrupt("stored entry sequence is outside the portable range");
   return count;

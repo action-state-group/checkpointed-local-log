@@ -282,6 +282,8 @@ export class MysqlStore
       await classified(async () => {
         // A server default of CHAIN would open a transaction after COMMIT.
         await connection.query("SET SESSION completion_type='NO_CHAIN'");
+        // Under CHAIN an earlier COMMIT left this connection in a transaction.
+        await connection.rollback();
         // Applies to the next transaction only.
         await connection.query(
           "SET TRANSACTION ISOLATION LEVEL READ COMMITTED",

@@ -189,6 +189,68 @@ describe("SQLite transaction", () => {
     await expect(queued).resolves.toMatchObject({ entry: { seq: 2n } });
   });
 
+  it("never makes an outside read wait behind a waiting write", async () => {
+    const { file, store } = provisioned();
+    const other = handle(file);
+    let leave!: () => void;
+    const left = new Promise<void>((resolve) => (leave = resolve));
+    const run = store.transaction(async () => left);
+    const waiting = other.append(entry(2));
+    await expect(other.entryCount()).resolves.toBe(0n);
+    leave();
+    await run;
+    await expect(waiting).resolves.toMatchObject({ entry: { seq: 1n } });
+  });
+
+  it("opens an existing log while a transaction is open", async () => {
+    const { file, store } = provisioned();
+    await store.transaction(async (tx) => {
+      await tx.append(entry(1));
+      await expect(handle(file).entryCount()).resolves.toBe(0n);
+      expect(() => SqliteStore.open(file, "new-log")).toThrow(
+        expect.objectContaining(code("contention")),
+      );
+    });
+  }, 20_000);
+
+  it("keeps the cause and retires a handle that cannot roll back", async () => {
+    const { store } = provisioned();
+    let rows!: IterableIterator<unknown>;
+    await expect(
+      store.transaction(async (tx) => {
+        await tx.append(entry(1));
+        await Promise.resolve();
+        rows = tx.connection.prepare("SELECT 1").iterate();
+        rows.next();
+        throw new Error("caller");
+      }),
+    ).rejects.toThrow("caller");
+    await expect(store.entryCount()).rejects.toMatchObject(code("closed"));
+    rows.return!();
+    await store.close();
+  });
+
+  it("closes after the operations already admitted", async () => {
+    const { file, store } = provisioned();
+    const other = handle(file);
+    let leave!: () => void;
+    const left = new Promise<void>((resolve) => (leave = resolve));
+    const run = store.transaction(async () => left);
+    const waiting = other.append(entry(2));
+    const closed = other.close();
+    await expect(other.entryCount()).rejects.toMatchObject(code("closed"));
+    leave();
+    await Promise.all([run, closed]);
+    await expect(waiting).resolves.toMatchObject({ entry: { seq: 1n } });
+  });
+
+  it("accepts a path the driver trims", async () => {
+    const file = path();
+    const store = handle(`${file} `);
+    await store.append(entry(1));
+    await expect(handle(file).entryCount()).resolves.toBe(1n);
+  });
+
   it("closes another handle with a queued write from inside", async () => {
     const { file, store } = provisioned();
     const other = handle(file);
@@ -244,11 +306,11 @@ describe("SQLite open without validation", () => {
     );
   });
 
-  it("refuses to extend a bad last sequence", async () => {
+  it.each([-1, 1.5])("refuses to extend the sequence %s", async (seq) => {
     const { file, reader } = provisioned();
     reader
-      .prepare("INSERT INTO cll_entries VALUES('log',-1,?,'bad')")
-      .run(new Uint8Array(32).fill(9));
+      .prepare("INSERT INTO cll_entries VALUES('log',?,?,'bad')")
+      .run(seq, new Uint8Array(32).fill(9));
     const unvalidated = SqliteStore.open(file, "log", { validate: false });
     open.push(unvalidated);
     await expect(unvalidated.append(entry(1))).rejects.toMatchObject(

@@ -141,7 +141,18 @@ describe("MySQL backend", () => {
   it("holds the log lock under READ COMMITTED", async () => {
     const { uri, store, connection } = await provisioned("transaction-lock");
     try {
-      await connection.query("SET SESSION innodb_lock_wait_timeout=1");
+      const root = await mysql.createConnection({
+        host: container.getHost(),
+        port: container.getPort(),
+        user: "root",
+        password: container.getRootPassword(),
+      });
+      // Sessions opened from here on wait one second for a row lock.
+      await root.query("SET GLOBAL innodb_lock_wait_timeout=1");
+      const other = await MysqlStore.open(uri, "transaction-lock");
+      open.push(other);
+      await root.query("SET GLOBAL innodb_lock_wait_timeout=DEFAULT");
+      await root.end();
       await store.transaction(async (tx) => {
         // A read before another connection commits does not pin a snapshot.
         const seen = async () => {
@@ -155,21 +166,14 @@ describe("MySQL backend", () => {
           "INSERT INTO caller_rows VALUES('transaction-lock')",
         );
         expect(await seen()).toBe(1);
-        await connection.beginTransaction();
         await expect(
-          connection.execute(
-            "SELECT state FROM cll_meta WHERE log_id=? FOR UPDATE",
-            ["transaction-lock"],
-          ),
-        ).rejects.toMatchObject({ errno: 1205 });
-        await connection.rollback();
+          other.transaction(async () => undefined),
+        ).rejects.toMatchObject({ code: "contention" });
         await tx.append(entry(1));
       });
-      const other = await MysqlStore.open(uri, "transaction-lock");
-      open.push(other);
-      await expect(other.append(entry(2))).resolves.toMatchObject({
-        entry: { seq: 2n },
-      });
+      await expect(
+        other.transaction((tx) => tx.append(entry(2))),
+      ).resolves.toMatchObject({ entry: { seq: 2n } });
     } finally {
       await connection.end();
     }
@@ -207,6 +211,31 @@ describe("MySQL backend", () => {
       expect(await counts()).toEqual([0, 0]);
     } finally {
       await connection.end();
+    }
+  }, 60_000);
+
+  it("runs a transaction under a server default of CHAIN", async () => {
+    const root = await mysql.createConnection({
+      host: container.getHost(),
+      port: container.getPort(),
+      user: "root",
+      password: container.getRootPassword(),
+    });
+    try {
+      await root.query("SET GLOBAL completion_type='CHAIN'");
+      // One connection, so the transaction reuses the one open() committed on.
+      const store = await MysqlStore.open(
+        { uri: container.getConnectionUri(), connectionLimit: 1 },
+        "transaction-chain",
+      );
+      open.push(store);
+      await expect(
+        store.transaction((tx) => tx.append(entry(1))),
+      ).resolves.toMatchObject({ entry: { seq: 1n } });
+      await expect(store.entryCount()).resolves.toBe(1n);
+    } finally {
+      await root.query("SET GLOBAL completion_type=DEFAULT");
+      await root.end();
     }
   }, 60_000);
 

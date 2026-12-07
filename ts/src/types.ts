@@ -140,7 +140,9 @@ export interface CllBackend
  * it only inside the callback and never while an operation of the transaction
  * is pending; do not change its settings; run only statements a rollback
  * undoes (no `COMMIT`, `ROLLBACK` or implicit commit); and let a failed
- * statement reject the callback.
+ * statement reject the callback. With `better-sqlite3`, close every statement
+ * iterator before the callback ends: a handle that cannot roll back is
+ * `closed` from then on.
  */
 export interface CllTransaction<Connection> {
   readonly connection: Connection;
@@ -169,7 +171,8 @@ export interface SqlOpenOptions {
   /**
    * False opens an existing log without validating its complete state, and
    * creates nothing: only the log's metadata must exist (`corrupt`
-   * otherwise), and each operation still rejects a malformed row it reads.
+   * otherwise; a missing database is the driver's own error), and each
+   * operation still rejects a malformed row it reads.
    * Defaults to true, which also provisions a missing log.
    */
   readonly validate?: boolean;
