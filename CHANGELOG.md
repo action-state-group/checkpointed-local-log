@@ -9,6 +9,31 @@ are documented here. The format follows
 
 ### Added
 
+- **ML-DSA checkpoint signing** in Go (COSE `-49` ML-DSA-65 and `-50`
+  ML-DSA-87): `checkpoint.NewMLDSASigner` writes them,
+  `checkpoint.ParseRecord` reads them and `Record.VerifySignatureWith` checks
+  one against a trusted key. The default is still Ed25519 under -8: ML-DSA is
+  used only when the host chooses that signer. What to configure
+  (checkpointed-local-log#190, "Sign with ML-DSA" in `go/README.md`):
+  - build each trusted key, bound to its log ID, with
+    `checkpoint.NewTrustedSigner` (or `MLDSASigner.TrustedSigner`);
+  - after a key or algorithm change on an existing log, list the earlier keys
+    in `RunnerConfig.PriorSigners`;
+  - for witness delivery, give the same signers to
+    `DeliveryConfig.TrustedSigners`, to `WithTrustedSigners` on the submitting
+    client (`witness.Client` or `witness.SCRAPIClient`) and to
+    `ReceiptVerifier.WithTrustedSigners`. Once any signer is configured, a key
+    not listed for the log is not accepted, an Ed25519 key included.
+- **CLL -03 draft: SCRAPI registration.** `POST /entries` of
+  draft-ietf-scitt-scrapi is named as the interoperable transport for
+  registering a checkpoint: a producer SHOULD support it and MAY support others
+  (checkpointed-local-log#165).
+- **CLL -03 draft: checkpoint signature algorithms.** A verifier MUST verify
+  Ed25519, ML-DSA-65 and ML-DSA-87, a signer SHOULD use ML-DSA-65, and a CNSA
+  2.0 profile uses ML-DSA-87 with a SHA-384 key thumbprint
+  (checkpointed-local-log#189). The implementations here do not all do this
+  yet: only Go signs or verifies ML-DSA, and every default writer signs with
+  Ed25519.
 - **Transaction capability** in the backend contract, with `transaction/*`
   conformance cases: one database transaction that holds the log's write lock,
   for `append`, `commit_cll` and the application's own writes. Python SQLite
@@ -35,14 +60,22 @@ are documented here. The format follows
   `checkpoint.VerifySignatureProfile` and `checkpoint.KeyID` check a
   checkpoint COSE_Sign1 against a trusted key under the default profile
   (Ed25519 under -19 or -8, ML-DSA-65 -49, ML-DSA-87 -50) or the CNSA 2.0
-  profile (ML-DSA-87 only, SHA-384 AKP key thumbprint). Nothing existing
-  changes; the checkpoint writers still sign with Ed25519 under -8.
+  profile (ML-DSA-87 only, SHA-384 AKP key thumbprint). The default checkpoint
+  writers still sign with Ed25519 under -8; Go can choose ML-DSA (above).
 - **`cll-03-signature-vectors/`**: ML-DSA-65, ML-DSA-87, Ed25519 and CNSA 2.0
   checkpoint signature vectors with a negative case for each rejection rule,
   generated with Go 1.27 `crypto/mldsa` and checked against the key
   identifiers of RFC 9964 Appendix A.
 - CLL -03 adopts the -01 leaf value. The default append path still writes
   the -02 leaf value (`SHA-256(0x00 || entry)`) in every implementation.
+
+### Changed
+
+- **The Rust HTTP clients move from ureq 2 to ureq 3** (rustls on
+  aws-lc-rs), so the crate no longer builds or links `ring`; `Cargo.lock` may
+  still list it as an unused optional dependency. No public API changes; the
+  behavior differences are in `rust/checkpointed-local-log/CHANGELOG.md`
+  (checkpointed-local-log#191).
 
 ## Go module 0.4.0 (`go/v0.4.0`) — 2026-11-16
 

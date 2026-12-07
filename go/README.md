@@ -181,8 +181,9 @@ For a server, construct the runner once and call `runner.Run(serverContext)` in
 a host-owned goroutine. `runner.Notify()` reduces latency after an append;
 durable cursors and polling recover lost notifications and restarts.
 
-Checkpoint COSE records remain byte-compatible with the TypeScript and Python
-CLL implementations.
+Ed25519 checkpoint COSE records, the default, remain byte-compatible with the
+TypeScript and Python CLL implementations. Of the implementations in this
+repository, only Go signs and verifies ML-DSA checkpoints.
 
 The `mmr` and `checkpoint` packages expose the same core inspection capabilities
 as the TypeScript package. `mmr.CommitmentObject` returns the canonical CBOR
@@ -193,6 +194,49 @@ emits that optional maximum interval in seconds while the existing `Signer`
 interface and `SignCheckpoint` path remain compatible.
 Names and error handling remain idiomatic to Go rather than mirroring TypeScript
 signatures literally.
+
+### Sign with ML-DSA
+
+`checkpoint.NewMLDSASigner` signs with ML-DSA-65 (COSE `-49`) or ML-DSA-87
+(`-50`); `checkpoint.ProfileCNSA2` takes ML-DSA-87 only. An ML-DSA checkpoint
+names its key by thumbprint, so every reader needs the public key from you, as
+a trusted signer bound to the log ID. Continuing the Ed25519 log above under an
+ML-DSA key keeps its log ID and MMR, and the runner needs the old public key in
+`PriorSigners` to read the checkpoint already stored:
+
+```go
+mldsaKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
+if err != nil {
+	return err
+}
+mldsaSigner, err := checkpoint.NewMLDSASigner(mldsaKey, checkpoint.ProfileDefault)
+if err != nil {
+	return err
+}
+current, err := mldsaSigner.TrustedSigner("orders-prod")
+if err != nil {
+	return err
+}
+previous, err := checkpoint.NewTrustedSigner("orders-prod", checkpoint.TrustedKey{
+	Kty: checkpoint.KeyTypeOKP,
+	Crv: checkpoint.CurveEd25519,
+	Pub: privateKey.Public().(ed25519.PublicKey),
+}, checkpoint.ProfileDefault)
+if err != nil {
+	return err
+}
+
+config.PriorSigners = []checkpoint.TrustedSigner{previous}
+runner, err = checkpoint.NewRunner(config, store, mldsaSigner)
+if err != nil {
+	return err
+}
+changed, err = runner.RunOnce(ctx, time.Now().UTC())
+```
+
+A log that starts with ML-DSA needs no `PriorSigners`. Delivering ML-DSA
+checkpoints to a witness needs the trusted signers too (see
+[External witnesses](#external-witnesses)).
 
 ## External witnesses
 
@@ -220,6 +264,35 @@ if err != nil {
 }
 _, err = delivery.RunOnce(ctx, time.Now().UTC(), cll.MaxWitnesses)
 ```
+
+An ML-DSA checkpoint is verified three times on its way to a witness: by the
+delivery runner, the submitting client and the receipt verifier. Give all three
+the same trusted signers, here `previous` and `current` from
+[Sign with ML-DSA](#sign-with-ml-dsa):
+
+```go
+trusted := []checkpoint.TrustedSigner{previous, current}
+deliveryConfig := witness.DefaultDeliveryConfig()
+deliveryConfig.TrustedSigners = trusted
+
+delivery, err = witness.NewDeliveryRunner(
+	deliveryConfig,
+	store,
+	map[string]witness.Submitter{"witness.example": client.WithTrustedSigners(trusted...)},
+	map[string]witness.Verifier{"witness.example": verifier.WithTrustedSigners(trusted...)},
+)
+if err != nil {
+	return err
+}
+_, err = delivery.RunOnce(ctx, time.Now().UTC(), cll.MaxWitnesses)
+```
+
+Once any signer is configured, a checkpoint signed by a key that is not listed
+for its log is not accepted, an Ed25519 key included, so keep each earlier key
+in the list while its checkpoints are still queued. A missing signer leaves the
+row retryable. With no signers configured, only Ed25519 checkpoints verify,
+against the key they carry. `SCRAPIClient` takes the same
+`WithTrustedSigners`.
 
 `RunOnce` delivers a witness's checkpoints in chain order, reading at most
 `limit` due rows per witness: a checkpoint is sent only once that witness's
