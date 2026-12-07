@@ -81,8 +81,8 @@ ALL_STEPS = [
     "python 3.12: test", "rust: test", "rust: cross-language vectors",
     "crate packaging", "same-revision interoperability", "research vectors",
     "storage interlock: jsonl", "storage interlock: sqlite",
-    "storage interlock: mysql", "neutrality scanner self-test",
-    "neutrality dependency allowlist",
+    "storage interlock: mysql", "storage interlock: postgres",
+    "neutrality scanner self-test", "neutrality dependency allowlist",
 ]
 
 pytestmark = pytest.mark.skipif(BASH is None, reason="needs bash")

@@ -30,7 +30,7 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        backend: [jsonl, sqlite, mysql]
+        backend: [jsonl, sqlite, mysql, postgres]
     services:
       mysql:
         image: mysql:8.4
@@ -44,9 +44,22 @@ jobs:
           --health-interval=2s
           --health-timeout=5s
           --health-retries=30
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: interop
+          POSTGRES_DB: cll
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -h 127.0.0.1 -U postgres -d cll"
+          --health-interval=2s
+          --health-timeout=5s
+          --health-retries=30
     env:
       CLL_MYSQL_DSN: root:interop@tcp(127.0.0.1:3306)/cll
       CLL_MYSQL_URL: mysql://root:interop@127.0.0.1:3306/cll
+      CLL_POSTGRES_URL: postgresql://postgres:interop@127.0.0.1:5432/cll
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Go
@@ -75,13 +88,14 @@ jobs:
           toolchain: stable
       - name: Build the Rust driver
         working-directory: rust
-        run: cargo build -p checkpointed-local-log --features sqlite,mysql --example storage_interop
+        run: cargo build -p checkpointed-local-log --features sqlite,mysql,postgres --example storage_interop
 
       - name: Go conformance vectors
         working-directory: go
         run: |
           case "${{ matrix.backend }}" in
             mysql) go test -count=1 -run 'TestContractAndCrossHandle' ./store/mysql ;;
+            postgres) go test -count=1 -run 'TestContractAndCrossHandle' ./store/postgres ;;
             *) go test -count=1 -run 'TestConformanceVectors' "./store/${{ matrix.backend }}" ;;
           esac
       - name: TypeScript conformance vectors
@@ -91,16 +105,25 @@ jobs:
             jsonl) npx vitest run test/conformance.test.ts -t "conformance vectors: JSONL" ;;
             sqlite) npx vitest run test/conformance.test.ts -t "conformance vectors: SQLite" ;;
             mysql) npx vitest run test/mysql.test.ts -t "conformance vectors" ;;
+            postgres) npx vitest run test/postgres.test.ts -t "conformance vectors" ;;
           esac
       - name: Install Python
-        run: python -m pip install './python[dev,mysql]'
+        run: python -m pip install './python[dev,mysql,postgres]'
       - name: Python conformance vectors
         working-directory: python
-        # Test IDs are <backend>/<case>; the CLL_MYSQL_URL above serves mysql.
-        run: python -m pytest -q tests/log/test_conformance.py -k "${{ matrix.backend }}"
+        # Test IDs are <backend>/<case>; the URLs above serve mysql and postgres.
+        run: |
+          case "${{ matrix.backend }}" in
+            postgres) python -m pytest -q tests/postgres/test_conformance.py ;;
+            *) python -m pytest -q tests/log/test_conformance.py -k "${{ matrix.backend }}" ;;
+          esac
       - name: Rust conformance vectors
         working-directory: rust
-        run: cargo test -p checkpointed-local-log --features sqlite,mysql --test log_conformance -- --exact "${{ matrix.backend }}_with_reopen"
+        run: |
+          case "${{ matrix.backend }}" in
+            postgres) cargo test -p checkpointed-local-log --features postgres --lib -- --exact log::postgres::tests::conformance_with_reopen ;;
+            *) cargo test -p checkpointed-local-log --features sqlite,mysql --test log_conformance -- --exact "${{ matrix.backend }}_with_reopen" ;;
+          esac
 
       - name: Every language writes, every other reads and verifies
         run: bash go/scripts/check-storage-interop.sh "${{ matrix.backend }}"

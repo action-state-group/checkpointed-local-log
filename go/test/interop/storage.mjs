@@ -12,7 +12,7 @@ if (
   logId === undefined
 )
   throw new Error(
-    "usage: storage.mjs <advance|verify|summary|hold|expect-contention> <jsonl|sqlite|mysql> <target> <log-id> [argument]",
+    "usage: storage.mjs <advance|verify|summary|hold|expect-contention> <jsonl|sqlite|mysql|postgres> <target> <log-id> [argument]",
   );
 
 const dist = process.env.CLL_TS_DIST;
@@ -34,6 +34,8 @@ const openBackend = async () => {
       return backendModule.SqliteStore.open(target, logId);
     case "mysql":
       return backendModule.MysqlStore.open(target, logId);
+    case "postgres":
+      return backendModule.PostgresStore.open(target, logId);
     default:
       throw new Error(`unsupported backend ${backendName}`);
   }
