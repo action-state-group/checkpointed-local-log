@@ -28,16 +28,26 @@ normative:
   RFC8392:
   RFC8949:
   RFC9052:
+  RFC9053:
   RFC9597:
   RFC9942:
   I-D.ietf-scitt-receipts-mmr-profile:
   RFC9943:
+  RFC9679:
+  RFC9864:
+  RFC9964:
   I-D.ietf-scitt-scrapi:
 
 informative:
   RFC9162:
-  RFC9864:
   I-D.mih-sokolov-scitt-payload-binding:
+  I-D.mih-scitt-agent-action-capsule:
+  CNSA2:
+    title: "The Commercial National Security Algorithm Suite 2.0 and Quantum Computing FAQ"
+    author:
+      org: National Security Agency
+    target: https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF
+    date: 2024-12
   CLL-VECTORS:
     title: "draft-mih-scitt-checkpointed-local-log-02 test vectors"
     target: https://github.com/action-state-group/checkpointed-local-log/tree/main/cll-02-vectors
@@ -45,6 +55,10 @@ informative:
   MMR01-VECTORS:
     title: "draft-ietf-scitt-receipts-mmr-profile-01 leaf and root vectors"
     target: https://github.com/action-state-group/checkpointed-local-log/tree/main/mmr-profile-01-vectors
+    date: 2026-12
+  CLL03-SIG-VECTORS:
+    title: "draft-mih-scitt-checkpointed-local-log-03 checkpoint signature vectors"
+    target: https://github.com/action-state-group/checkpointed-local-log/tree/main/cll-03-signature-vectors
     date: 2026-12
 
 --- abstract
@@ -257,14 +271,91 @@ deterministically ({{Section 4.2.1 of RFC8949}}), with the following claims:
 | `cadence` | uint | OPTIONAL: declared maximum seconds between checkpoints ({{constraints}}) |
 {: #claims-table title="Checkpoint claims"}
 
-The protected header carries the signature algorithm, the key identifier of
-the log's signing identity, and the CWT_Claims of {{registration}}.
+The protected header carries the signature algorithm and the key identifier
+of the log's signing identity ({{signature}}), and the CWT_Claims of
+{{registration}}.
 Additional claims MAY be present; verifiers MUST ignore claims they do not
 understand.
 
 `log_size` and `prev_size` are tree sizes in the sense of the MMR profile.
 They count nodes, not entries. A producer that wants to state the entry count
 carries it in `leaf_count`, never in `log_size`.
+
+## Signature Algorithms and Key Identifiers {#signature}
+
+The `alg` header parameter takes its value from the IANA "COSE Algorithms"
+registry. A verifier MUST support verifying checkpoints signed with each
+algorithm of {{alg-table}}.
+
+| Algorithm | `alg` | Key | Signature length (bytes) |
+|---|---|---|---|
+| Ed25519 {{RFC9864}} | -19 | OKP, `crv` Ed25519 | 64 |
+| EdDSA {{RFC9053}} | -8 | OKP, `crv` Ed25519 | 64 |
+| ML-DSA-65 {{RFC9964}} | -49 | AKP, `alg` -49 | 3309 |
+| ML-DSA-87 {{RFC9964}} | -50 | AKP, `alg` -50 | 4627 |
+{: #alg-table title="Checkpoint signature algorithms"}
+
+A signer SHOULD use ML-DSA-65 (-49); this is the default of this document. A
+signer that uses Ed25519 SHOULD identify it with -19. The registry marks -8
+Deprecated in favor of fully specified identifiers {{RFC9864}}; verifiers
+accept it so that logs whose checkpoints already use it can still be
+checked.
+
+A verifier holding the key it trusts for the log's signing identity MUST
+reject the checkpoint, in this order, when:
+
+1. `alg` is not in {{alg-table}} (or, under the CNSA 2.0 profile below, is
+   not -50);
+2. the key does not fit `alg`: -19 and -8 need an OKP key with `crv`
+   Ed25519, and -49 and -50 need an AKP key whose `alg` parameter equals the
+   header's `alg` and whose `pub` has the length {{Section 5 of RFC9964}}
+   gives for it (see {{Section 7.4 of RFC9964}} on mismatched parameters);
+3. `kid` is not the key identifier of that key (below);
+4. the signature's length is not the length {{alg-table}} gives for `alg`;
+   or
+5. the signature does not verify. ML-DSA signatures use the empty context
+   string ({{Section 5 of RFC9964}}); HashML-DSA is not used
+   ({{Section 7.2 of RFC9964}}).
+
+**Key identifier.** `kid` identifies the log's signing key:
+
+- for an OKP key, it is the 32-byte public key, as in -02;
+- for an AKP key, it is the COSE Key Thumbprint {{RFC9679}} of the public
+  key, computed over the parameters {{Section 6 of RFC9964}} requires
+  (`kty`, `alg` and `pub`), with SHA-256: 32 bytes.
+
+`kid` names a key; it does not make the key trusted. A verifier compares it
+with the identifier of the key it already trusts for the log identity.
+
+**Key discovery.** An ML-DSA public key (1952 or 2592 bytes) is not carried
+in a checkpoint. A verifier obtains the public key for a log identity and
+`kid` by a means outside this document, such as its own configuration or a
+key set the producer publishes, and MUST check that the identifier of the key
+it obtains equals `kid` before relying on it. This document defines no
+discovery protocol.
+
+**CNSA 2.0 profile.** A deployment that follows {{CNSA2}} uses this profile.
+The signer uses ML-DSA-87 (-50) only, and the AKP `kid` is the COSE Key
+Thumbprint computed with SHA-384 (48 bytes) in place of SHA-256, which
+{{Section 3 of RFC9679}} permits. A verifier applying the profile MUST reject
+any other `alg`, and any `kid` that is not the SHA-384 thumbprint. The profile
+covers the checkpoint signature and its key identifier only. The log's node
+values and commitment remain MMR_SHA256, which
+{{I-D.ietf-scitt-receipts-mmr-profile}} fixes; whether such a log meets a
+deployment's CNSA 2.0 obligations is outside this document.
+
+**Changing the signing key or algorithm.** The log identity is (`iss`,
+`sub`), not the key. A producer that moves a log to a new key or algorithm,
+for example from Ed25519 to ML-DSA, continues the log: the first checkpoint
+signed with the new key carries the `log_size` and `commitment` of the last
+checkpoint signed with the old one as its `prev_size` and `prev_commitment`,
+and passes {{checkpoint-checks}} against the new key. How a relying party
+comes to trust the new key is outside this document. Extending the
+evidential life of checkpoints registered under an algorithm that no longer
+holds is re-anchoring. This document defines no re-anchoring mechanism;
+{{Section 5.4.2 of I-D.mih-scitt-agent-action-capsule}} specifies one for
+registered Agent Action Capsules, and a deployment can apply the same
+pattern to registered checkpoints.
 
 ## Commitment Encoding {#commitment}
 
@@ -314,7 +405,7 @@ Policy needs in the Signed Statement it registers.
 A verifier holding a checkpoint and the public key of the log's signing
 identity MUST reject the checkpoint unless all of the following hold:
 
-1. The COSE_Sign1 signature verifies, and the protected header carries
+1. The COSE_Sign1 signature verifies under {{signature}}, and the protected header carries
    CWT_Claims with text-string `iss` and `sub` ({{registration}}).
 2. `kind` is `"cll-checkpoint"`, and `log_size`, `prev_size`, `commitment`,
    `prev_commitment` and `issued_at` are present with the types of
@@ -656,6 +747,15 @@ same leaf inputs as a set of published RFC 6962 vectors. Each
 implementation's consistency proof maps onto the MMR profile's
 `consistency-proof` without loss.
 
+The Go implementation also verifies checkpoint signatures under
+{{signature}}, for both profiles, and passes the vectors
+{{CLL03-SIG-VECTORS}}. Those vectors are generated with the Go standard
+library's ML-DSA without using the implementation, reproduce the key
+identifiers of {{RFC9964}} Appendix A, and cover ML-DSA-65 and ML-DSA-87,
+Ed25519 under -19 and -8, the CNSA 2.0 profile, and a negative case for each
+rejection rule. The four implementations still sign checkpoints with Ed25519
+under -8 only.
+
 As of this revision, all four still append with the leaf value of -02
 (`SHA-256(0x00 || entry)`) by default, and still emit the checkpoint wire
 form of -01: the commitment as a CBOR array of node values, a consistency
@@ -713,12 +813,22 @@ inconsistent with a registered predecessor fails the Consistency Registration
 Policy. Each Transparency Service's append-only log retains every registered
 checkpoint, which is part of the security function.
 
-**Signature algorithm.** This document defines no signature algorithm. New
-deployments using Ed25519 should identify it with the fully specified
-algorithm identifier of {{RFC9864}}.
+**Signature algorithm.** A checkpoint signed with Ed25519 can be forged by
+an attacker able to compute discrete logarithms, which a cryptographically
+relevant quantum computer could do; one signed with ML-DSA is not exposed to
+that attack. A verifier that still accepts Ed25519 for a log accepts
+checkpoints such an attacker could forge, so a verifier SHOULD stop
+accepting Ed25519 for a log once its producer has moved the log to ML-DSA
+({{signature}}). Registered checkpoints keep their registration-time
+evidence only to the extent the Transparency Service's own Receipt algorithm
+holds, which re-anchoring addresses ({{signature}}). The verifier checks of
+{{signature}} reject an `alg` that does not fit the key, a key whose
+parameters do not fit its `alg`, and a signature of the wrong length before
+any signature is computed.
 
-**Cryptographic agility.** This revision defines checkpoints for logs using
-MMR_SHA256 only. The node value size, and therefore the commitment length
+**Cryptographic agility.** The signature algorithm and the verifiable data
+structure are independent: {{signature}} sets the first, and this revision
+defines checkpoints for logs using MMR_SHA256 only. The node value size, and therefore the commitment length
 rule of {{checkpoint-checks}}, follows from that identifier. A log using
 another verifiable data structure algorithm registered for the MMR profile in
 the future would need a claim naming it; this document does not define one.
@@ -796,6 +906,14 @@ Wire change (a break from -02 for producers and verifiers):
   the consistency proof, the checkpoint claims and the checkpoint checks do
   not. A log begun under -02 cannot be continued under -03 with leaves that
   verify under one rule.
+* {{signature}} sets the checkpoint signature algorithms: a verifier MUST
+  verify Ed25519 (-19, and -8 with an Ed25519 key), ML-DSA-65 (-49) and
+  ML-DSA-87 (-50); a signer SHOULD use ML-DSA-65; the signature length
+  follows `alg`; `kid` is the raw key for OKP and the SHA-256 COSE Key
+  Thumbprint for AKP; and a CNSA 2.0 profile uses ML-DSA-87 with a SHA-384
+  thumbprint. -02 defined no signature algorithm. A checkpoint signed with
+  Ed25519 and a raw-key `kid` verifies as before; a verifier that supports
+  Ed25519 only rejects an ML-DSA checkpoint.
 
 Other changes:
 
@@ -808,6 +926,13 @@ Other changes:
 * An inclusion proof follows {{Section 5 of
   I-D.ietf-scitt-receipts-mmr-profile}}; for a CLL leaf it never carries
   ts-leaf-data.
+* {{signature}} cites the cross-algorithm re-anchoring of
+  {{I-D.mih-scitt-agent-action-capsule}} for checkpoints registered under an
+  algorithm that no longer holds, and a new security consideration on the
+  signature algorithm.
+* Added {{RFC9053}}, {{RFC9679}} and {{RFC9964}} as normative references,
+  moved {{RFC9864}} to normative, and added {{CNSA2}}.
+* New checkpoint signature vectors {{CLL03-SIG-VECTORS}}.
 * New leaf and root vectors {{MMR01-VECTORS}}. The checkpoint vectors
   {{CLL-VECTORS}} still exercise every check of {{checkpoint-checks}}; their
   node values are -02 node values.

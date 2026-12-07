@@ -1,0 +1,226 @@
+package checkpoint
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"crypto/mldsa"
+	"crypto/sha256"
+	"crypto/sha512"
+	"errors"
+	"fmt"
+
+	"github.com/action-state-group/checkpointed-local-log/go/internal/ed25519strict"
+	"github.com/fxamacker/cbor/v2"
+)
+
+// This file is the checkpoint signature profile of -03 ("Signature Algorithms
+// and Key Identifiers"): which COSE algorithms a verifier accepts, which key
+// each needs, the key identifier each key has, and the signature length each
+// algorithm fixes. It checks a COSE_Sign1 against a key the verifier already
+// trusts; it does not parse the claims. The vectors in
+// cll-03-signature-vectors/ pin every rule.
+
+// COSE algorithm identifiers of the -03 verify set (IANA COSE Algorithms).
+const (
+	AlgEdDSA   int64 = -8  // EdDSA (RFC 9053), with an OKP Ed25519 key
+	AlgEd25519 int64 = -19 // Ed25519, fully specified (RFC 9864)
+	AlgMLDSA65 int64 = -49 // ML-DSA-65 (RFC 9964)
+	AlgMLDSA87 int64 = -50 // ML-DSA-87 (RFC 9964)
+)
+
+// COSE key types and the OKP curve the verify set uses.
+const (
+	KeyTypeOKP   int64 = 1 // RFC 9053
+	KeyTypeAKP   int64 = 7 // RFC 9964
+	CurveEd25519 int64 = 6
+)
+
+// SignatureProfile selects the algorithms a verifier accepts and the hash of
+// an AKP key identifier.
+type SignatureProfile int
+
+const (
+	// ProfileDefault accepts -19, -8, -49 and -50; AKP kids use SHA-256.
+	ProfileDefault SignatureProfile = iota
+	// ProfileCNSA2 accepts -50 only; AKP kids use SHA-384.
+	ProfileCNSA2
+)
+
+// TrustedKey is the public key a verifier trusts for a log's signing
+// identity: an OKP Ed25519 key (Crv set, Alg zero) or an AKP key (Alg set).
+type TrustedKey struct {
+	Kty int64
+	Alg int64
+	Crv int64
+	Pub []byte
+}
+
+// SignatureError names the rule a checkpoint signature broke. Code is one of
+// cose-malformed, alg-not-accepted, alg-key-mismatch, kid-mismatch,
+// signature-length, signature-invalid.
+type SignatureError struct{ Code string }
+
+func (e *SignatureError) Error() string { return "checkpoint signature: " + e.Code }
+
+func sigErr(code string) error { return &SignatureError{Code: code} }
+
+// SignatureLength is the signature length alg fixes: RFC 8032 for Ed25519 and
+// RFC 9964 Table 1 for ML-DSA. It is 0 for an algorithm outside the verify set.
+func SignatureLength(alg int64) int {
+	switch alg {
+	case AlgEdDSA, AlgEd25519:
+		return ed25519.SignatureSize
+	case AlgMLDSA65:
+		return 3309
+	case AlgMLDSA87:
+		return 4627
+	}
+	return 0
+}
+
+// KeyID is the key identifier -03 assigns to key under profile: the raw
+// public key for OKP, and for AKP the COSE Key Thumbprint (RFC 9679) over
+// {1: 7, 3: alg, -1: pub} (RFC 9964 Section 6), with SHA-256, or SHA-384
+// under ProfileCNSA2.
+func KeyID(key TrustedKey, profile SignatureProfile) ([]byte, error) {
+	switch key.Kty {
+	case KeyTypeOKP:
+		return append([]byte(nil), key.Pub...), nil
+	case KeyTypeAKP:
+		encoded, err := canonicalCBOR.Marshal(map[int64]any{1: KeyTypeAKP, 3: key.Alg, -1: key.Pub})
+		if err != nil {
+			return nil, err
+		}
+		if profile == ProfileCNSA2 {
+			sum := sha512.Sum384(encoded)
+			return sum[:], nil
+		}
+		sum := sha256.Sum256(encoded)
+		return sum[:], nil
+	}
+	return nil, fmt.Errorf("key type %d has no -03 key identifier", key.Kty)
+}
+
+type sign1 struct {
+	_           struct{} `cbor:",toarray"`
+	Protected   []byte
+	Unprotected map[any]any
+	Payload     []byte
+	Signature   []byte
+}
+
+type sigStructure struct {
+	_           struct{} `cbor:",toarray"`
+	Context     string
+	Protected   []byte
+	ExternalAAD []byte
+	Payload     []byte
+}
+
+var strictDecode = func() cbor.DecMode {
+	mode, err := cbor.DecOptions{DupMapKey: cbor.DupMapKeyEnforcedAPF, IndefLength: cbor.IndefLengthForbidden}.DecMode()
+	if err != nil {
+		panic(err)
+	}
+	return mode
+}()
+
+// VerifySignatureProfile checks a checkpoint COSE_Sign1 against key under
+// profile, in the order -03 gives: the algorithm is accepted, the key fits the
+// algorithm, the kid is the key's identifier, the signature has the
+// algorithm's length, and the signature verifies (ML-DSA with the empty
+// context). It returns the payload, or a *SignatureError.
+func VerifySignatureProfile(statement []byte, key TrustedKey, profile SignatureProfile) ([]byte, error) {
+	if len(statement) == 0 || len(statement) > MaxEncodedBytes {
+		return nil, sigErr("cose-malformed")
+	}
+	var tag cbor.RawTag
+	if err := strictDecode.Unmarshal(statement, &tag); err != nil || tag.Number != 18 {
+		return nil, sigErr("cose-malformed")
+	}
+	var message sign1
+	if err := strictDecode.Unmarshal(tag.Content, &message); err != nil || message.Protected == nil || message.Payload == nil || message.Signature == nil {
+		return nil, sigErr("cose-malformed")
+	}
+	var header map[int64]any
+	if err := strictDecode.Unmarshal(message.Protected, &header); err != nil {
+		return nil, sigErr("cose-malformed")
+	}
+	if encoded, err := canonicalCBOR.Marshal(header); err != nil || !bytes.Equal(encoded, message.Protected) {
+		return nil, sigErr("cose-malformed")
+	}
+	alg, ok := header[1].(int64)
+	if !ok || !acceptedAlg(alg, profile) {
+		return nil, sigErr("alg-not-accepted")
+	}
+	if !keyFitsAlg(key, alg) {
+		return nil, sigErr("alg-key-mismatch")
+	}
+	want, err := KeyID(key, profile)
+	if err != nil {
+		return nil, sigErr("alg-key-mismatch")
+	}
+	if kid, ok := header[4].([]byte); !ok || !bytes.Equal(kid, want) {
+		return nil, sigErr("kid-mismatch")
+	}
+	if len(message.Signature) != SignatureLength(alg) {
+		return nil, sigErr("signature-length")
+	}
+	toBeSigned, err := canonicalCBOR.Marshal(sigStructure{Context: "Signature1", Protected: message.Protected, ExternalAAD: []byte{}, Payload: message.Payload})
+	if err != nil {
+		return nil, err
+	}
+	if !verifyAlg(alg, key.Pub, toBeSigned, message.Signature) {
+		return nil, sigErr("signature-invalid")
+	}
+	return message.Payload, nil
+}
+
+func acceptedAlg(alg int64, profile SignatureProfile) bool {
+	if profile == ProfileCNSA2 {
+		return alg == AlgMLDSA87
+	}
+	return alg == AlgEd25519 || alg == AlgEdDSA || alg == AlgMLDSA65 || alg == AlgMLDSA87
+}
+
+func keyFitsAlg(key TrustedKey, alg int64) bool {
+	switch alg {
+	case AlgEd25519, AlgEdDSA:
+		return key.Kty == KeyTypeOKP && key.Crv == CurveEd25519 && key.Alg == 0 && len(key.Pub) == ed25519.PublicKeySize
+	case AlgMLDSA65, AlgMLDSA87:
+		return key.Kty == KeyTypeAKP && key.Alg == alg && len(key.Pub) == akpPublicKeyLength(alg)
+	}
+	return false
+}
+
+// akpPublicKeyLength is the ML-DSA public key length (RFC 9964 Table 1).
+func akpPublicKeyLength(alg int64) int {
+	if alg == AlgMLDSA87 {
+		return 2592
+	}
+	return 1952
+}
+
+func verifyAlg(alg int64, pub, message, signature []byte) bool {
+	switch alg {
+	case AlgEd25519, AlgEdDSA:
+		return ed25519strict.Verify(pub, message, signature)
+	case AlgMLDSA65, AlgMLDSA87:
+		params := mldsa.MLDSA65()
+		if alg == AlgMLDSA87 {
+			params = mldsa.MLDSA87()
+		}
+		pk, err := mldsa.NewPublicKey(params, pub)
+		if err != nil {
+			return false
+		}
+		return mldsa.Verify(pk, message, signature, nil) == nil
+	}
+	return false
+}
+
+// IsSignatureError reports whether err is a *SignatureError with code.
+func IsSignatureError(err error, code string) bool {
+	var e *SignatureError
+	return errors.As(err, &e) && e.Code == code
+}
