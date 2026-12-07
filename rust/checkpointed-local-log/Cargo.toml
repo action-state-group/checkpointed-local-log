@@ -39,6 +39,7 @@ base64 = "0.22"
 # Database drivers stay optional: default features load none of them.
 rusqlite = { version = "0.40", features = ["bundled"], optional = true }
 mysql = { version = "28", default-features = false, features = ["minimal-rust"], optional = true }
+postgres = { version = "0.19", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 # flock(2) on the JSONL journal descriptor (`cll::log::jsonl`).
@@ -62,6 +63,8 @@ python-interop-tests = []
 sqlite = ["dep:rusqlite"]
 # `cll::log::mysql`: the shared relational schema on MySQL 8.
 mysql = ["dep:mysql"]
+# `cll::log::postgres`: the shared relational schema on PostgreSQL.
+postgres = ["dep:postgres"]
 
 [[test]]
 name = "scitt_cose_receipt_interop"
@@ -70,4 +73,4 @@ required-features = ["python-interop-tests"]
 # The storage-interop driver for go/scripts/check-storage-interop.sh.
 [[example]]
 name = "storage_interop"
-required-features = ["sqlite", "mysql"]
+required-features = ["sqlite", "mysql", "postgres"]

@@ -28,6 +28,8 @@
 //! - [`jsonl`] (Unix): one log per JSONL v4 journal file.
 //! - `sqlite` (Cargo feature `sqlite`): the shared relational schema on SQLite.
 //! - `mysql` (Cargo feature `mysql`): the shared relational schema on MySQL 8.
+//! - `postgres` (Cargo feature `postgres`): the shared relational schema on
+//!   PostgreSQL.
 //!
 //! The log stores opaque 32-byte identities and does not know what they name.
 //!
@@ -42,12 +44,14 @@ pub mod jsonl;
 pub mod memory;
 #[cfg(feature = "mysql")]
 pub mod mysql;
-#[cfg(any(feature = "sqlite", feature = "mysql"))]
+#[cfg(feature = "postgres")]
+pub mod postgres;
+#[cfg(any(feature = "sqlite", feature = "mysql", feature = "postgres"))]
 mod sql;
 #[cfg(feature = "sqlite")]
 pub mod sqlite;
 mod time;
-#[cfg(any(feature = "sqlite", feature = "mysql"))]
+#[cfg(any(feature = "sqlite", feature = "mysql", feature = "postgres"))]
 mod txn;
 pub mod wire;
 
