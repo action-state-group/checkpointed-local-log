@@ -6,8 +6,10 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import threading
 from contextlib import closing
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 
@@ -160,14 +162,48 @@ def test_append_refuses_a_connection_that_would_misread_or_misplace_the_log(path
         assert counts(connection) == (0, 0)
 
 
-def test_append_uses_only_the_main_database(tmp_path, path):
-    other = str(tmp_path / "no-log.db")
-    with closing(connect(other)) as connection:
-        connection.execute("ATTACH DATABASE ? AS logs", (path,))
+def test_append_refuses_a_main_database_missing_a_table(tmp_path, path):
+    other = str(tmp_path / "attached.db")
+    sqlite.init(other, LOG)
+    with closing(connect(path)) as connection:
+        connection.execute("DROP TABLE cll_entries")
+        connection.execute("ATTACH DATABASE ? AS other", (other,))
         connection.execute("BEGIN IMMEDIATE")
-        with pytest.raises(sqlite.sqlite3.OperationalError):
+        with pytest.raises(CorruptError):
             sqlite.append_in_transaction(connection, LOG, entry(1))
-        connection.execute("ROLLBACK")
+        connection.execute("COMMIT")
+        assert connection.execute("SELECT COUNT(*) FROM other.cll_entries").fetchone()[0] == 0
+
+
+def test_append_ignores_the_callers_converters(path):
+    converters = dict(sqlite.sqlite3.converters)
+    try:
+        for declared in ("INTEGER", "BLOB", "TEXT"):
+            sqlite.sqlite3.register_converter(declared, lambda raw: "converted")
+        with closing(connect(path, detect_types=sqlite.sqlite3.PARSE_DECLTYPES)) as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            first = sqlite.append_in_transaction(connection, LOG, entry(1))
+            again = sqlite.append_in_transaction(connection, LOG, entry(1))
+            connection.execute("COMMIT")
+    finally:
+        sqlite.sqlite3.converters.clear()
+        sqlite.sqlite3.converters.update(converters)
+    assert (again.entry, again.outcome) == (first.entry, IDEMPOTENT)
+
+
+@pytest.mark.parametrize("seq", [-1, 1.5])
+def test_a_bad_last_seq_is_corrupt_without_a_full_verification(path, seq):
+    with closing(connect(path)) as connection:
+        connection.execute(
+            "INSERT INTO cll_entries VALUES(?,?,?,?)", (LOG, seq, bytes(32), "2026-09-01T12:00:00.000Z")
+        )
+        connection.execute("BEGIN IMMEDIATE")
+        with pytest.raises(CorruptError):
+            sqlite.append_in_transaction(connection, LOG, entry(1))
+        connection.execute("COMMIT")
+        assert counts(connection) == (0, 1)
+    with closing(sqlite.open_read_only(path, LOG)) as reader, pytest.raises(CorruptError):
+        reader.entry_count()
 
 
 def test_read_only_reads_committed_data_during_a_write(path):
@@ -257,12 +293,21 @@ def test_read_only_opens_a_copy_on_read_only_media(path, lock_directory):
         assert reader.entry_count() == 1
 
 
-def test_immutable_is_refused_beside_a_wal_file(path):
+def test_immutable_is_refused_beside_a_wal_file(tmp_path, path):
+    link = tmp_path / "link.db"
+    link.symlink_to(path)
     with closing(sqlite.open(path, LOG)) as store:
         store.append(entry(1))
         assert os.path.exists(path + "-wal")
-        with pytest.raises(InvalidError):
-            sqlite.open_read_only(path, LOG, immutable=True)
+        for database in (path, link):
+            with pytest.raises(InvalidError):
+                sqlite.open_read_only(database, LOG, immutable=True)
+
+
+def test_immutable_is_refused_beside_a_journal_file(path):
+    Path(path + "-journal").touch()
+    with pytest.raises(InvalidError):
+        sqlite.open_read_only(path, LOG, immutable=True)
 
 
 _CHILD = """
@@ -286,6 +331,9 @@ def test_two_processes_write_in_turns(path):
     child = subprocess.Popen(
         [sys.executable, "-c", _CHILD, path, LOG], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
     )
+    # A child that never answers ends the readline below instead of hanging it.
+    watchdog = threading.Timer(60, child.kill)
+    watchdog.start()
     try:
         seqs = []
         with closing(sqlite.open(path, LOG)) as store:
@@ -297,7 +345,10 @@ def test_two_processes_write_in_turns(path):
         child.stdin.close()
         assert child.wait(timeout=30) == 0
     finally:
+        watchdog.cancel()
         child.kill()
+        child.wait()
+        child.stdin.close()
         child.stdout.close()
     assert seqs == [1, 2, 3, 4, 5, 6]
     with closing(sqlite.open(path, LOG)) as store:

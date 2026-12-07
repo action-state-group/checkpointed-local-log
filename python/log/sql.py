@@ -174,9 +174,7 @@ def append(cursor: Any, log_id: str, input: AppendInput, lock: bool = False) -> 
     found = _find_entry(cursor, log_id, value)
     if found is not None:
         return AppendResult(found, IDEMPOTENT)
-    cursor.execute("SELECT MAX(seq) FROM cll_entries WHERE log_id=?", (log_id,))
-    maximum = cursor.fetchone()[0]
-    seq = 1 if maximum is None else int(maximum) + 1
+    seq = entry_count(cursor, log_id) + 1
     if seq > MAX_PORTABLE_INTEGER:
         raise InvalidError("entry sequence exceeds the portable range")
     cursor.execute(
@@ -187,7 +185,13 @@ def append(cursor: Any, log_id: str, input: AppendInput, lock: bool = False) -> 
 
 
 def _find_entry(cursor: Any, log_id: str, value: bytes) -> Entry | None:
-    cursor.execute("SELECT seq,value,appended_at FROM cll_entries WHERE log_id=? AND value=?", (log_id, value))
+    # Expressions have no declared type, so converters on a caller's SQLite
+    # connection (``detect_types``) leave the stored values as they are.
+    cursor.execute(
+        "SELECT COALESCE(seq,seq),COALESCE(value,value),COALESCE(appended_at,appended_at) "
+        "FROM cll_entries WHERE log_id=? AND value=?",
+        (log_id, value),
+    )
     row = cursor.fetchone()
     return None if row is None else entry_from_row(*row)
 
@@ -206,10 +210,9 @@ def entry_count(cursor: Any, log_id: str) -> int:
     maximum = cursor.fetchone()[0]
     if maximum is None:
         return 0
-    count = int(maximum)
-    if count < 1 or count > MAX_PORTABLE_INTEGER:
+    if not isinstance(maximum, int) or not 0 < maximum <= MAX_PORTABLE_INTEGER:
         raise CorruptError("stored entry sequence is outside the portable range")
-    return count
+    return maximum
 
 
 def scan_entries(cursor: Any, log_id: str, after_seq: int, limit: int) -> list:

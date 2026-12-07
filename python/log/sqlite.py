@@ -99,17 +99,20 @@ def open_read_only(path: str | os.PathLike, log_id: str, *, immutable: bool = Fa
     connection holds a write transaction, and take no writer lock. Every write
     operation raises ``UnsupportedError``.
 
-    A database in WAL mode on read-only media cannot be opened with
-    ``mode=ro`` alone. Pass ``immutable=True`` for such a copy: it is your
-    promise that nothing changes the file while the handle is open, because
-    SQLite then neither locks nor detects changes and may return wrong results.
-    It is ``invalid`` when a ``-wal`` file exists, whose commits it would
-    hide."""
+    SQLite cannot open a WAL database that has no ``-wal`` and ``-shm`` files
+    in a directory this process cannot write, such as a copy on read-only
+    media. Pass ``immutable=True`` for such a copy: it is your promise that
+    nothing changes the file while the handle is open, because SQLite then
+    neither locks nor detects changes and may return wrong results. It is
+    ``invalid`` when a ``-wal`` or ``-journal`` file exists, which it would
+    ignore."""
     absolute = _absolute(path, log_id)
     query = "mode=ro"
     if immutable:
-        if os.path.exists(absolute + "-wal"):
-            raise InvalidError("an immutable open would ignore the -wal file")
+        # SQLite names those files after the target of a symbolic link.
+        absolute = os.path.realpath(absolute)
+        if any(os.path.exists(absolute + suffix) for suffix in ("-wal", "-journal")):
+            raise InvalidError("an immutable open would ignore the -wal or -journal file")
         query += "&immutable=1"
     connection = _connect(absolute, query)
     store = SqliteStore(connection, log_id)
@@ -136,9 +139,9 @@ def append_in_transaction(connection: sqlite3.Connection, log_id: str, input: Ap
     there first. After ``ContentionError``, roll back and retry the whole
     transaction. The result is durable only once the caller commits.
 
-    The log is the one in the connection's ``main`` database. A temporary table
-    that hides its tables, or a ``text_factory`` other than ``str``, is
-    ``invalid``."""
+    The log is the one in the connection's ``main`` database: without its
+    tables there it is ``corrupt``. A temporary table that hides them, or a
+    ``text_factory`` other than ``str``, is ``invalid``."""
     if not validate_identifier(log_id):
         raise InvalidError("log ID is invalid")
     check_append(input)
@@ -156,6 +159,14 @@ def append_in_transaction(connection: sqlite3.Connection, log_id: str, input: Ap
             )
             if cursor.fetchone() is not None:
                 raise InvalidError("a temporary table hides the CLL tables")
+            # With both in main and neither in temp, unqualified names mean
+            # main's tables, never an attached database's.
+            cursor.execute(
+                "SELECT COUNT(*) FROM main.sqlite_master "
+                "WHERE type='table' AND lower(name) IN ('cll_meta','cll_entries')"
+            )
+            if cursor.fetchone()[0] != 2:
+                raise CorruptError("missing CLL tables")
             _require_log(cursor, log_id)
             return sql.append(cursor, log_id, input)
         finally:

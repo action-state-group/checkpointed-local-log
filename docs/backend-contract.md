@@ -482,7 +482,8 @@ caller's other writes to that database.
   commits.
 - With no active transaction it is `invalid`; it never autocommits.
 - The log must already exist in the connection's `main` database (`init`).
-  A missing metadata row is `corrupt`, and nothing is written.
+  Missing tables or a missing metadata row there are `corrupt`, and nothing is
+  written.
 - A temporary table that hides the CLL tables, or a `text_factory` other than
   `str`, is `invalid`.
 - Contention is `contention`: roll back and retry the whole transaction. Begin
@@ -498,10 +499,12 @@ SQLite `mode=ro`.
 - It reads committed data, also while another connection holds a write
   transaction, and takes no writer lock.
 - Every write operation is `unsupported`.
-- A WAL database on read-only media needs `immutable=True`. That is the
-  caller's promise that nothing changes the file while the handle is open;
-  SQLite then neither locks nor detects changes. It is `invalid` when a `-wal`
-  file exists, whose commits it would hide.
+- SQLite cannot open a WAL database that has no `-wal` and `-shm` files in a
+  directory the process cannot write, such as a copy on read-only media. That
+  copy needs `immutable=True`, the caller's promise that nothing changes the
+  file while the handle is open; SQLite then neither locks nor detects changes.
+  It is `invalid` when a `-wal` or `-journal` file exists, which it would
+  ignore.
 
 ## Checks outside the vectors
 
