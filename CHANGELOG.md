@@ -9,11 +9,12 @@ are documented here. The format follows
 
 ### Added
 
-- **Python SQLite extension** (`cll.log.sqlite`, not part of the backend
-  contract): `append_in_transaction(connection, log_id, input)` appends inside
-  a transaction on the caller's own connection, and
-  `open_read_only(path, log_id)` reads a log with SQLite `mode=ro` without
-  verifying it first.
+- **Transaction capability** in the backend contract, with `transaction/*`
+  conformance cases: one database transaction that holds the log's write lock,
+  for `append`, `commit_cll` and the application's own writes. Python SQLite
+  and MySQL implement it (`store.transaction()`).
+- **Open without full verification** (`open(..., validate=False)` for Python
+  SQLite and MySQL), and `cll.log.sqlite.open_read_only`.
 - `cll.__version__`: the installed distribution's version, read from its
   metadata (`"0+unknown"` when `cll` is imported from a source tree that was
   never installed).

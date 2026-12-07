@@ -281,6 +281,50 @@ and `open`, and `MemoryStore::new`. Rust's JSONL backend is Unix-only, because
 the writer lock is `flock(2)`; on Unix targets without it (Solaris, newlib,
 NuttX) opening a journal is `unsupported`.
 
+## Transaction capability
+
+A SQL backend may offer one database transaction that holds the log's write
+lock, so an application commits its own rows in the same database together with
+the log. It is optional: a backend without it is still a `Backend`. The SQLite
+and MySQL backends offer it in Python (`SqliteStore.transaction()` and
+`MysqlStore.transaction()`, context managers); the other languages do not yet.
+
+| Operation or condition | Result |
+|---|---|
+| begin | Start a transaction and take the log's write lock before any read: `BEGIN IMMEDIATE` (SQLite); `READ COMMITTED` and `SELECT ... FOR UPDATE` on the log's `cll_meta` row (MySQL). Contention left after the bounded wait is `contention`. |
+| `append`, `commitCll` in the transaction | The rules of [`append`](#entry-log) and [`commitCll`](#checkpoint-state), not yet visible to other connections |
+| commit | Every write becomes visible and durable together, the application's included |
+| rollback | No write remains |
+| an operation after one failed | `invalid`; the transaction can only roll back |
+| commit after an operation failed | `invalid`, and the transaction is rolled back |
+| an operation or commit after the database ended the transaction itself (a deadlock victim, for one) | `contention`; nothing is written |
+| an operation after commit or rollback | `invalid` |
+
+The transaction gives the application its connection for its own writes; the
+application never commits or rolls that connection back itself. While it is
+open, every other operation on the same backend handle is `invalid`. The
+backend never retries: after `contention` the application reruns the whole
+transaction.
+
+## Opening without full verification
+
+A persistent SQL backend may open an existing log without validating its
+complete state, for reading and for appending. It checks that the log's
+metadata exists, and every operation still rejects a malformed row it reads as
+`corrupt`. Opening with the full verification stays available and is the
+default. Python: `open(..., validate=False)` for SQLite and MySQL.
+
+Python also has `cll.log.sqlite.open_read_only(path, log_id, *,
+immutable=False)`, which no other backend has to provide. It opens with SQLite
+`mode=ro` without the full verification, takes no writer lock, reads committed
+data while another connection writes, and reports every write as `unsupported`.
+SQLite cannot open a WAL database that has no `-wal` and `-shm` files in a
+directory the process cannot write, such as a copy on read-only media. That
+copy needs `immutable=True`, the caller's promise that nothing changes the file
+while the handle is open; SQLite then neither locks nor detects changes. With
+`immutable=True` it is `invalid` when a `-wal` or `-journal` file exists, which
+it would ignore.
+
 ## Capabilities
 
 A store that implements `EntryStore` but cannot accept a bare identity, for
@@ -453,7 +497,8 @@ CREATE TABLE IF NOT EXISTS cll_witnesses (
   string. Witness JSON repeats `checkpointSize` and `attempts`; opening a log
   rejects disagreement with the indexed columns as `corrupt`.
 - Opening a log validates its complete state: dense entries from 1, distinct
-  values, contiguous node positions and valid metadata.
+  values, contiguous node positions and valid metadata (unless the caller
+  [opens without full verification](#opening-without-full-verification)).
 - Append, `getEntry`, `scanEntries`, `getWitness` and `commitWitness` use
   targeted indexed queries. `loadCll` reads metadata, nodes and witnesses but
   never entries. Commits insert only new nodes and new witness rows.
@@ -465,46 +510,6 @@ CREATE TABLE IF NOT EXISTS cll_witnesses (
 - Other tables in the same database belong to the application and are never
   read, changed or used to classify the database. An existing `cll_*` table
   with an incompatible shape is an error.
-
-## Python SQLite extension (non-normative)
-
-This section describes a Python-only reference extension of the SQLite backend
-(`cll.log.sqlite`). It is not part of the contract: no backend in any language,
-Python's included, has to provide it, and the conformance vectors do not cover
-it. The stored tables are the [relational schema](#relational-schema).
-
-`append_in_transaction(connection, log_id, input)` applies the
-[`append`](#entry-log) rules inside the transaction open on the caller's own
-`sqlite3.Connection`, so the entry commits or rolls back together with the
-caller's other writes to that database.
-
-- It never begins, commits or rolls back. The result holds only once the caller
-  commits.
-- With no active transaction it is `invalid`; it never autocommits.
-- The log must already exist in the connection's `main` database (`init`).
-  Missing tables or a missing metadata row there are `corrupt`, and nothing is
-  written.
-- A temporary table that hides the CLL tables, or a `text_factory` other than
-  `str`, is `invalid`.
-- A lock conflict is `contention`: roll back and retry the whole transaction. Begin
-  with `BEGIN IMMEDIATE`, because a deferred transaction that has already read
-  fails this way when another writer commits first.
-
-`open_read_only(path, log_id, *, immutable=False)` opens an existing log with
-SQLite `mode=ro`.
-
-- It checks only that the log's metadata row exists. Unlike `open`, it does not
-  validate the entries or load the MMR nodes, so it is not a verification of
-  the log. Each read still rejects a malformed row it returns.
-- It reads committed data, also while another connection holds a write
-  transaction, and takes no writer lock.
-- Every write operation is `unsupported`.
-- SQLite cannot open a WAL database that has no `-wal` and `-shm` files in a
-  directory the process cannot write, such as a copy on read-only media. That
-  copy needs `immutable=True`, the caller's promise that nothing changes the
-  file while the handle is open; SQLite then neither locks nor detects changes.
-  With `immutable=True` it is `invalid` when a `-wal` or `-journal` file
-  exists, which it would ignore.
 
 ## Checks outside the vectors
 

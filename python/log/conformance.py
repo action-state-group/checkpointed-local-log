@@ -23,7 +23,8 @@ closes ``current`` and opens the same durable state again; leave it ``None``
 for a backend without durable state. ``digest_append=False`` declares a store
 whose ``append`` refuses identities it does not already hold. ``interfaces``
 names what the backend implements (``entries``, ``checkpoint``, ``witness``,
-``count``, ``close``); cases needing more are skipped. The default is a full
+``count``, ``close``, ``transaction``); cases needing more are skipped. For
+``transaction``, ``open`` returns a ``TransactionSubject``. The default is a full
 ``Backend``; add ``count`` for a backend that also implements
 ``cll.log.counter.EntryCounter``.
 
@@ -49,7 +50,7 @@ from .wire import (
     witness_to_wire,
 )
 
-__all__ = ["Case", "cases", "load_vectors", "INTERFACES", "BACKEND_INTERFACES"]
+__all__ = ["Case", "TransactionSubject", "cases", "load_vectors", "INTERFACES", "BACKEND_INTERFACES"]
 
 #: Interface names the vectors use, and the operations each requires.
 INTERFACES = {
@@ -58,10 +59,59 @@ INTERFACES = {
     "witness": ("pending_witnesses", "pending_witnesses_for", "get_witness", "commit_witness"),
     "count": ("entry_count",),
     "close": ("close",),
+    "transaction": ("tx_begin", "tx_append", "tx_commit_cll", "tx_commit", "tx_rollback"),
 }
 
 #: The interfaces of a full ``Backend``, the default for ``cases``.
 BACKEND_INTERFACES = ("entries", "checkpoint", "witness", "close")
+
+
+class _RolledBack(Exception):
+    pass
+
+
+class TransactionSubject:
+    """The subject for the ``transaction`` cases: two handles on one log.
+    Transactions run on ``writer``; every other operation goes to ``reader``,
+    which therefore sees only committed data."""
+
+    def __init__(self, reader: Any, writer: Any) -> None:
+        self._reader = reader
+        self._writer = writer
+        self._context = None
+        self._transaction = None
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._reader, name)
+
+    def tx_begin(self) -> None:
+        self._context = self._writer.transaction()
+        self._transaction = self._context.__enter__()
+
+    def tx_append(self, input: AppendInput) -> Any:
+        return self._transaction.append(input)
+
+    def tx_commit_cll(self, expected_size: int, expected_checkpoint: bytes | None, next: Any) -> None:
+        self._transaction.commit_cll(expected_size, expected_checkpoint, next)
+
+    def tx_commit(self) -> None:
+        context, self._context = self._context, None
+        context.__exit__(None, None, None)
+
+    def tx_rollback(self) -> None:
+        context, self._context = self._context, None
+        if context is not None:
+            try:
+                context.__exit__(_RolledBack, _RolledBack(), None)
+            except _RolledBack:
+                pass
+
+    def close(self) -> None:
+        try:
+            self.tx_rollback()
+        finally:
+            self._writer.close()
+            self._reader.close()
 
 
 @dataclass(frozen=True)
@@ -189,6 +239,20 @@ def _execute(subject: Any, step: dict) -> Any:
         return None
     if op == "close":
         subject.close()
+        return None
+    if op in ("begin", "commit", "rollback"):
+        getattr(subject, f"tx_{op}")()
+        return None
+    if op == "txAppend":
+        argument = step["input"]
+        value = decode_bytes(argument["value"], InvalidError)
+        result = subject.tx_append(AppendInput(value, parse_time(argument["appendedAt"], InvalidError)))
+        return {"entry": entry_to_wire(result.entry), "outcome": result.outcome}
+    if op == "txCommitCll":
+        expected_size = parse_decimal(step["expectedSize"], InvalidError)
+        expected = step.get("expectedCheckpoint")
+        expected_checkpoint = None if expected is None else decode_bytes(expected, InvalidError)
+        subject.tx_commit_cll(expected_size, expected_checkpoint, state_from_wire(step["next"], InvalidError))
         return None
     raise AssertionError(f"unknown conformance op {op!r}")
 
