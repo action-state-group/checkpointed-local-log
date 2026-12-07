@@ -109,5 +109,10 @@ func TestConformanceVectors(t *testing.T) {
 			paths[store] = path
 			return store
 		},
+		SecondHandle: func(t *testing.T, current any) any {
+			store, err := Open(paths[current], "conformance")
+			require.NoError(t, err)
+			return store
+		},
 	})
 }

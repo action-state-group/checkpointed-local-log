@@ -56,6 +56,11 @@ func TestContractAndCrossHandle(t *testing.T) {
 			logs[store] = logID
 			return store
 		},
+		SecondHandle: func(t *testing.T, current any) any {
+			store, err := Open(t.Context(), dsn, logs[current])
+			require.NoError(t, err)
+			return store
+		},
 	})
 }
 

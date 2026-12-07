@@ -2,6 +2,7 @@ package cll
 
 import (
 	"context"
+	"database/sql"
 	"time"
 )
 
@@ -145,6 +146,41 @@ type CheckpointStore interface {
 	EntrySource
 	CheckpointStateStore
 	WitnessStateStore
+}
+
+// SQLHandle runs an application's own statements inside a Transaction.
+type SQLHandle interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+// Transaction is one database transaction that holds the log's write lock, so
+// an application commits its own rows together with the log. A failed Append or
+// CommitCLL leaves it able only to roll back (later calls return ErrInvalid).
+// A transaction the database ended itself, such as a deadlock victim, returns
+// ErrContention and writes nothing. It is never retried by the backend.
+type Transaction interface {
+	Append(context.Context, AppendInput) (AppendResult, error)
+	CommitCLL(context.Context, uint64, []byte, State) error
+	// Handle runs the application's own statements in the transaction. Use it
+	// and the other methods one at a time, close every result set before
+	// Commit or Rollback, and never end the transaction or change the session
+	// through it.
+	Handle() SQLHandle
+	// Commit makes every write visible together. It rolls back and returns an
+	// error when the transaction cannot commit.
+	Commit() error
+	// Rollback discards every write. After the transaction ended it does
+	// nothing, so it is safe to defer.
+	Rollback() error
+}
+
+// TransactionalStore is the optional transaction capability of a SQL backend.
+// While a transaction is open, every other operation on the same store,
+// another Begin and Close return ErrInvalid. The context bounds Begin only.
+type TransactionalStore interface {
+	Begin(context.Context) (Transaction, error)
 }
 
 // Backend is the complete generic persistence contract.
