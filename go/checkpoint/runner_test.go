@@ -159,7 +159,6 @@ func TestRunnerCutsSignsPersistsAndRereadsMLDSACheckpoints(t *testing.T) {
 	}{
 		{"ml-dsa-65", mldsa.MLDSA65(), checkpoint.ProfileDefault, checkpoint.AlgMLDSA65, 64},
 		{"ml-dsa-87", mldsa.MLDSA87(), checkpoint.ProfileDefault, checkpoint.AlgMLDSA87, 64},
-		{"cnsa2", mldsa.MLDSA87(), checkpoint.ProfileCNSA2, checkpoint.AlgMLDSA87, 96},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			store := memory.New()
@@ -200,6 +199,24 @@ func TestRunnerCutsSignsPersistsAndRereadsMLDSACheckpoints(t *testing.T) {
 			require.NoError(t, secondRecord.VerifySignatureWith(trusted))
 		})
 	}
+}
+
+// The runner's trees are MMR_SHA256, and a CNSA 2.0 log is MMR_SHA384, so a
+// runner with a CNSA 2.0 signer cuts no checkpoint and stores nothing.
+func TestRunnerWithCNSA2SignerCutsNoCheckpointOverMMRSHA256(t *testing.T) {
+	store := memory.New()
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	started := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	config := checkpoint.DefaultRunnerConfig("cnsa-log")
+	config.Cadence.CadenceEntries = 1
+	runner, err := checkpoint.NewRunner(config, store, mldsaSigner(t, mldsa.MLDSA87(), checkpoint.ProfileCNSA2))
+	require.NoError(t, err)
+	appendEntries(t, store, started, 1)
+	_, err = runner.RunOnce(t.Context(), started)
+	require.True(t, checkpoint.IsSignatureError(err, "commitment-length"), "got %v", err)
+	state, err := store.LoadCLL(t.Context())
+	require.NoError(t, err)
+	require.Nil(t, state.Checkpoint, "no checkpoint is stored")
 }
 
 // A log's signing key and algorithm may change: the identity (LogID) and the

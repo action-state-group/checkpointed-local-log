@@ -245,7 +245,10 @@ signatures literally.
 ### Sign with ML-DSA
 
 `checkpoint.NewMLDSASigner` signs with ML-DSA-65 (COSE `-49`) or ML-DSA-87
-(`-50`); `checkpoint.ProfileCNSA2` takes ML-DSA-87 only. An ML-DSA checkpoint
+(`-50`). `checkpoint.ProfileCNSA2` takes ML-DSA-87 only, and its log is
+MMR_SHA384 (48-byte node values, CLL -03), which this module does not build
+yet: a CNSA 2.0 signer refuses this module's MMR_SHA256 trees, and the read
+paths refuse a CNSA 2.0 checkpoint over one. An ML-DSA checkpoint
 names its key by thumbprint, so every reader needs the public key from you, as
 a trusted signer bound to the log ID. Continuing the Ed25519 log above under an
 ML-DSA key keeps its log ID and MMR, and the runner needs the old public key in

@@ -168,6 +168,12 @@ its own section.
 - **MySQL backends** in every language refuse, as `corrupt`, a log in which
   one of the four CLL tables is not on InnoDB (a view included), when the log is
   opened or initialized (checkpointed-local-log#212).
+- **Go `MLDSASigner` under `checkpoint.ProfileCNSA2` no longer signs this
+  module's MMR_SHA256 trees**, and `Record.VerifySignatureWith` and
+  `MLDSASigner.VerifyCheckpoint` refuse a CNSA 2.0 checkpoint whose peaks are
+  not 48 bytes (`commitment-length`, `checkpoint.CheckNodeValues`). CLL -03
+  makes a CNSA 2.0 log MMR_SHA384, which Go does not build yet. Default-profile
+  ML-DSA and Ed25519 signing are unchanged.
 - **SQLite backends** in every language set `synchronous=FULL`
   (checkpointed-local-log#196, #203, #206, #207).
 - **`append` on the SQLite and MySQL backends** in every language reports a

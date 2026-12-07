@@ -61,7 +61,7 @@ func TestPlainClientSubmitsMLDSACheckpointAndVerifiesItsReceipt(t *testing.T) {
 		profile checkpoint.SignatureProfile
 	}{
 		{"ml-dsa-65", mldsa.MLDSA65(), checkpoint.ProfileDefault},
-		{"cnsa2", mldsa.MLDSA87(), checkpoint.ProfileCNSA2},
+		{"ml-dsa-87", mldsa.MLDSA87(), checkpoint.ProfileDefault},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			signer := newMLDSASigner(t, test.params, test.profile)
