@@ -28,6 +28,12 @@ type RunnerConfig struct {
 	ScanLimit    int
 	PollInterval time.Duration
 	WitnessIDs   []string
+	// PriorSigners are the keys the caller trusts for this log's earlier
+	// checkpoints, for a log whose signing key or algorithm changed. They are
+	// bound to LogID (NewTrustedSigner's log must be LogID); a stored checkpoint
+	// signed by any other key than the current signer or one of these is
+	// refused and nothing is appended. Build each with NewTrustedSigner.
+	PriorSigners []TrustedSigner
 }
 
 // DefaultRunnerConfig returns the interoperable initial cadence.
@@ -54,6 +60,12 @@ func NewRunner(config RunnerConfig, store cll.CheckpointStore, signer Signer) (*
 	}
 	if len(config.WitnessIDs) > cll.MaxWitnesses {
 		return nil, fmt.Errorf("%w: too many witnesses", cll.ErrInvalid)
+	}
+	config.PriorSigners = append([]TrustedSigner(nil), config.PriorSigners...)
+	for _, prior := range config.PriorSigners {
+		if _, err := prior.KeyID(); err != nil || prior.LogID() != config.LogID {
+			return nil, fmt.Errorf("%w: invalid prior signer", cll.ErrInvalid)
+		}
 	}
 	seen := make(map[string]struct{}, len(config.WitnessIDs))
 	for _, id := range config.WitnessIDs {
@@ -244,7 +256,7 @@ func (r *Runner) verifyCheckpoint(state cll.State, tree *mmr.Tree) (Record, erro
 		return Record{}, fmt.Errorf("%w: stored checkpoint peaks mismatch", cll.ErrCorrupt)
 	}
 	record, err := ParseRecord(checkpoint.Bytes)
-	if err != nil || record.LogID != r.config.LogID || record.KeyID != r.signer.KeyID() || record.MMRSize != checkpoint.Size || !samePeaks(record.NewPeaks, checkpoint.Peaks) {
+	if err != nil || record.LogID != r.config.LogID || record.MMRSize != checkpoint.Size || !samePeaks(record.NewPeaks, checkpoint.Peaks) {
 		return Record{}, fmt.Errorf("%w: stored checkpoint metadata mismatch", cll.ErrCorrupt)
 	}
 	root, err := treeRootAt(tree, checkpoint.Size)
@@ -252,10 +264,25 @@ func (r *Runner) verifyCheckpoint(state cll.State, tree *mmr.Tree) (Record, erro
 		return Record{}, fmt.Errorf("%w: stored checkpoint root mismatch", cll.ErrCorrupt)
 	}
 	payload, err := record.Payload().CanonicalJSON()
-	if err != nil || r.signer.VerifyCheckpoint(payload, checkpoint.Bytes) != nil {
+	if err != nil || r.verifySignature(record, payload, checkpoint.Bytes) != nil {
 		return Record{}, fmt.Errorf("%w: stored checkpoint signature mismatch", cll.ErrCorrupt)
 	}
 	return record, nil
+}
+
+// verifySignature accepts a stored checkpoint signed by the current signer, or
+// by a prior signer the caller trusts for this log. The record's own kid only
+// selects among the caller's keys; it is never itself the trust.
+func (r *Runner) verifySignature(record Record, payload, statement []byte) error {
+	if record.KeyID == r.signer.KeyID() {
+		return r.signer.VerifyCheckpoint(payload, statement)
+	}
+	for _, prior := range r.config.PriorSigners {
+		if id, err := prior.KeyID(); err == nil && id == record.KeyID {
+			return record.VerifySignatureWith(prior)
+		}
+	}
+	return fmt.Errorf("checkpoint key %s is not trusted for this log", record.KeyID)
 }
 
 func treeRootAt(tree *mmr.Tree, size uint64) ([]byte, error) {

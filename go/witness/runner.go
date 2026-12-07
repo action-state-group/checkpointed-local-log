@@ -29,6 +29,10 @@ type DeliveryConfig struct {
 	BaseBackoff  time.Duration
 	MaxBackoff   time.Duration
 	Jitter       bool
+	// TrustedSigners are the keys the caller trusts for the checkpoints it
+	// delivers, one per key a log has signed with that is still queued; they
+	// verify ML-DSA checkpoints before submission (see Client.WithTrustedSigners).
+	TrustedSigners []checkpoint.TrustedSigner
 }
 
 // DefaultDeliveryConfig returns bounded exponential retry defaults.
@@ -50,6 +54,12 @@ type DeliveryRunner struct {
 func NewDeliveryRunner(config DeliveryConfig, store cll.WitnessStateStore, clients map[string]Submitter, verifiers map[string]Verifier) (*DeliveryRunner, error) {
 	if config.PollInterval <= 0 || config.BaseBackoff <= 0 || config.MaxBackoff < config.BaseBackoff || store == nil || len(clients) == 0 || len(clients) > cll.MaxWitnesses || len(verifiers) != len(clients) {
 		return nil, fmt.Errorf("%w: invalid witness delivery configuration", cll.ErrInvalid)
+	}
+	config.TrustedSigners = append([]checkpoint.TrustedSigner(nil), config.TrustedSigners...)
+	for _, signer := range config.TrustedSigners {
+		if _, err := signer.KeyID(); err != nil {
+			return nil, fmt.Errorf("%w: invalid trusted signer", cll.ErrInvalid)
+		}
 	}
 	clientCopy := make(map[string]Submitter, len(clients))
 	verifierCopy := make(map[string]Verifier, len(verifiers))
@@ -158,9 +168,16 @@ func (r *DeliveryRunner) deliver(ctx context.Context, now time.Time, id string, 
 		return false, false, fmt.Errorf("%w: no configured client and verifier for witness %q", cll.ErrInvalid, id)
 	}
 	record, err := checkpoint.ParseRecord(item.Checkpoint)
-	if err != nil || record.VerifySignature() != nil {
+	if err != nil {
 		next := failedWitness(item, now, true, "stored checkpoint failed verification", r.backoff(item.Attempts))
 		return false, false, r.store.CommitWitness(ctx, item.Attempts, next)
+	}
+	if err := verifyCheckpointSignature(record, r.config.TrustedSigners); err != nil {
+		// A key the host has not configured is the host's to fix, so the row
+		// stays retryable; any other failure is a bad signature.
+		untrusted := errors.Is(err, ErrSignerNotTrusted)
+		next := failedWitness(item, now, !untrusted, "stored checkpoint failed verification: "+err.Error(), r.backoff(item.Attempts))
+		return false, untrusted, r.store.CommitWitness(ctx, item.Attempts, next)
 	}
 	if record.PrevSize > 0 {
 		predecessor, err := r.store.GetWitness(ctx, id, record.PrevSize)
@@ -176,13 +193,16 @@ func (r *DeliveryRunner) deliver(ctx context.Context, now time.Time, id string, 
 		return false, false, ctxErr
 	}
 	if err != nil {
-		retryable := IsRetryable(err)
+		// A client without the trusted signer is the host's configuration to
+		// fix, so the row stays retryable like any other transient failure.
+		retryable := IsRetryable(err) || errors.Is(err, ErrSignerNotTrusted)
 		next := failedWitness(item, now, !retryable, err.Error(), r.backoff(item.Attempts))
 		return false, retryable, r.store.CommitWitness(ctx, item.Attempts, next)
 	}
 	if err := verifier.Verify(item.Checkpoint, receipt); err != nil {
-		next := failedWitness(item, now, true, err.Error(), r.backoff(item.Attempts))
-		return false, false, r.store.CommitWitness(ctx, item.Attempts, next)
+		untrusted := errors.Is(err, ErrSignerNotTrusted)
+		next := failedWitness(item, now, !untrusted, err.Error(), r.backoff(item.Attempts))
+		return false, untrusted, r.store.CommitWitness(ctx, item.Attempts, next)
 	}
 	leafIndex, treeSize := receipt.LeafIndex, receipt.TreeSize
 	next := item

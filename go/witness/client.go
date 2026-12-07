@@ -20,6 +20,28 @@ import (
 	"github.com/action-state-group/checkpointed-local-log/go/cll"
 )
 
+// ErrSignerNotTrusted reports a checkpoint whose signature key the caller has
+// not given the witness code to trust: an ML-DSA checkpoint needs a trusted
+// signer whose key identifier it names.
+var ErrSignerNotTrusted = errors.New("checkpoint signer is not trusted")
+
+// verifyCheckpointSignature is the signature step after ParseRecord, which does
+// not verify. With trusted signers configured, the record must be signed by
+// one trusted for its log whose key identifier its kid names: a key the caller
+// has not listed, an Ed25519 key included, does not vouch for it. With none
+// configured, only an Ed25519 record verifies, against the key it carries.
+func verifyCheckpointSignature(record checkpoint.Record, trusted []checkpoint.TrustedSigner) error {
+	for _, signer := range trusted {
+		if id, err := signer.KeyID(); err == nil && id == record.KeyID && signer.LogID() == record.LogID {
+			return record.VerifySignatureWith(signer)
+		}
+	}
+	if len(trusted) == 0 && record.Alg == checkpoint.AlgEdDSA {
+		return record.VerifySignature()
+	}
+	return fmt.Errorf("%w: algorithm %d key %s", ErrSignerNotTrusted, record.Alg, record.KeyID)
+}
+
 // DefaultMaxResponseBytes is the shared portable witness-response limit.
 const DefaultMaxResponseBytes = cll.MaxWitnessResponseBytes
 
@@ -62,6 +84,20 @@ type Client struct {
 	endpoint string
 	http     *http.Client
 	maxBytes int64
+	trusted  []checkpoint.TrustedSigner
+}
+
+// WithTrustedSigners returns a copy of the client that verifies a checkpoint
+// against signers, the keys and profiles the caller trusts for the log it
+// submits (each built for that log). Once any signer is configured, a
+// checkpoint signed by a key not listed for its log is refused, an Ed25519
+// key included, so list a key a rotation leaves queued. Without signers only
+// an Ed25519 (-8) checkpoint verifies, against the key it carries; ML-DSA
+// checkpoints (-49, -50) always need a trusted signer.
+func (c *Client) WithTrustedSigners(signers ...checkpoint.TrustedSigner) *Client {
+	next := *c
+	next.trusted = append([]checkpoint.TrustedSigner(nil), signers...)
+	return &next
 }
 
 // NewClient constructs a redirect-rejecting, response-bounded client.
@@ -95,7 +131,7 @@ func (c *Client) Submit(ctx context.Context, signedCheckpoint []byte) (Receipt, 
 	if err != nil {
 		return Receipt{}, err
 	}
-	if err := record.VerifySignature(); err != nil {
+	if err := verifyCheckpointSignature(record, c.trusted); err != nil {
 		return Receipt{}, err
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(signedCheckpoint))
