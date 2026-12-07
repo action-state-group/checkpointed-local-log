@@ -286,8 +286,14 @@ NuttX) opening a journal is `unsupported`.
 A SQL backend may offer one database transaction that holds the log's write
 lock, so an application commits its own rows in the same database together with
 the log. It is optional: a backend without it is still a `Backend`. The SQLite
-and MySQL backends offer it in Python (`SqliteStore.transaction()` and
-`MysqlStore.transaction()`, context managers); the other languages do not yet.
+and MySQL backends offer it in every language:
+
+| Language | Begin | Ending it |
+|---|---|---|
+| Go | `Begin(ctx)` (`cll.TransactionalStore`), returning a `cll.Transaction` | `Commit`, `Rollback` |
+| Rust | `transaction()` (`log::Transactional`), returning a `LogTransaction` | `commit`, `rollback`; drop rolls back |
+| Python | `transaction()`, a context manager | commits when the block ends, rolls back when it raises |
+| TypeScript | `transaction(callback)` (`TransactionStore`) | commits when the callback resolves, rolls back when it rejects |
 
 | Operation or condition | Result |
 |---|---|
@@ -315,12 +321,15 @@ backend does not watch those statements, so the application:
   catching the error and continuing.
 
 While the transaction is open, no other operation on the same backend handle
-runs: it is `invalid` from the thread that holds the transaction, and in Python
-from any other thread it waits until the transaction ends. The backend never retries: after `contention`
-the application reruns the whole transaction.
+runs. One from whoever holds the transaction (the thread in Python and Rust, the
+callback in TypeScript) is `invalid`; one from elsewhere waits until the
+transaction ends. Go cannot tell its callers apart, so every one is `invalid`
+there. In TypeScript, a SQLite write to the same database through another handle
+waits too, and is `contention` from inside the callback. The backend never
+retries: after `contention` the application reruns the whole transaction.
 
-A commit is durable under `synchronous=FULL`, which the Python SQLite backend
-sets, and on MySQL under the server settings
+A commit is durable under `synchronous=FULL`, which the SQLite backends set,
+and on MySQL under the server settings
 `innodb_flush_log_at_trx_commit=1` and, with replication, `sync_binlog=1`.
 
 ## Opening without full validation
@@ -332,8 +341,10 @@ it reads. The full validation reads every entry (sequence numbers dense from
 1, value length, appended time) and the CLL state; without it, a gap or a bad
 old row that an operation does not read goes unreported by that operation. The
 CLL state is still checked whenever `loadCll` or `commitCll` reads it. Opening
-with the full validation stays available and is the default. Python:
-`open(..., validate=False)` for SQLite and MySQL.
+with the full validation stays available and is the default. Without it:
+`open(..., validate=False)` in Python, `open(..., { validate: false })` in
+TypeScript, `OpenUnvalidated` in Go and `open_unvalidated` in Rust, each for
+SQLite and MySQL.
 
 Python also has `cll.log.sqlite.open_read_only(path, log_id, *,
 immutable=False)`, which no other backend has to provide. It opens with SQLite
