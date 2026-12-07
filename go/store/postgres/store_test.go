@@ -164,6 +164,40 @@ func TestSchema(t *testing.T) {
 	require.Equal(t, 3, tables())
 	_, err = OpenUnvalidated(t.Context(), dsn, "log-0")
 	require.ErrorIs(t, err, cll.ErrCorrupt)
+
+	// Tables split across the search path would be locked by different rows.
+	for _, statement := range []string{
+		"ALTER TABLE set_aside RENAME TO cll_witnesses",
+		"CREATE SCHEMA first",
+		"CREATE TABLE first.cll_meta (LIKE cll_meta INCLUDING ALL)",
+	} {
+		_, err = db.Exec(statement)
+		require.NoError(t, err)
+	}
+	_, err = OpenUnvalidated(t.Context(), dsn+"&search_path=first,public", "log-0")
+	require.ErrorIs(t, err, cll.ErrCorrupt)
+}
+
+func TestBadInputAndRows(t *testing.T) {
+	_, err := Open(t.Context(), "host=localhost password = synthetic-secret port=nope", "log")
+	require.ErrorIs(t, err, cll.ErrInvalid)
+	require.NotContains(t, err.Error(), "synthetic-secret")
+
+	dsn := startPostgres(t)
+	store := initOpen(t, dsn, "bad-rows")
+	_, err = store.Append(t.Context(), entry(1))
+	require.NoError(t, err)
+	db := connect(t, dsn)
+	_, err = db.Exec("INSERT INTO cll_witnesses VALUES('bad-rows','primary','1',0,'not json')")
+	require.NoError(t, err)
+	_, err = store.PendingWitnesses(t.Context(), time.Now(), 0)
+	require.ErrorIs(t, err, cll.ErrInvalid)
+	_, err = store.PendingWitnessesFor(t.Context(), "bad id", time.Now(), 1)
+	require.ErrorIs(t, err, cll.ErrInvalid)
+	_, err = db.Exec("UPDATE cll_entries SET seq=-1 WHERE log_id='bad-rows'")
+	require.NoError(t, err)
+	_, err = Open(t.Context(), dsn, "bad-rows")
+	require.ErrorIs(t, err, cll.ErrCorrupt)
 }
 
 func TestSelectOnlyOpen(t *testing.T) {

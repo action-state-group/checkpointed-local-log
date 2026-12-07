@@ -413,11 +413,11 @@ storage_interlock() {
       esac) &&
       python -m pip install -q -e "./python[dev,mysql,postgres]" &&
       (cd python && case "$backend" in
-        postgres) python -m pytest -q tests/postgres/test_conformance.py ;;
+        postgres) python -m pytest -q tests/postgres ;;
         *) python -m pytest -q tests/log/test_conformance.py -k "$backend" ;;
       esac) &&
       (cd rust && case "$backend" in
-        postgres) cargo test -p checkpointed-local-log --features postgres --lib -- --exact log::postgres::tests::conformance_with_reopen ;;
+        postgres) cargo test -p checkpointed-local-log --features postgres --lib log::postgres ;;
         *) cargo test -p checkpointed-local-log --features sqlite,mysql --test log_conformance -- --exact "${backend}_with_reopen" ;;
       esac) &&
       bash go/scripts/check-storage-interop.sh "$backend"

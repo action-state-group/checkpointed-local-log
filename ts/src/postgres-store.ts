@@ -105,19 +105,24 @@ const entryFromRow = (row: PostgresEntryRow): CllEntry =>
 /**
  * How many `cll_*` tables the search path resolves. A view has no row to lock
  * and PostgreSQL empties an unlogged table after a crash, so either is
- * `corrupt`.
+ * `corrupt`, as are tables in different schemas, where two search paths would
+ * lock different rows.
  */
 async function checkSchema(query: Pool | PoolClient): Promise<number> {
   const { rows } = await query.query(
-    "SELECT t.name,c.relkind::text AS kind,c.relpersistence::text AS persistence" +
+    "SELECT t.name,c.relkind::text AS kind,c.relpersistence::text AS persistence,c.relnamespace::text AS namespace" +
       " FROM (VALUES ('cll_meta'),('cll_entries'),('cll_nodes'),('cll_witnesses')) AS t(name)" +
       " JOIN pg_catalog.pg_class c ON c.oid=to_regclass(t.name)",
   );
-  for (const row of rows as {
+  const found = rows as {
     name: string;
     kind: string;
     persistence: string;
-  }[])
+    namespace: string;
+  }[];
+  if (new Set(found.map((row) => row.namespace)).size > 1)
+    throw new CllError("corrupt", "the CLL tables are in different schemas");
+  for (const row of found)
     if (row.kind !== "r" || row.persistence !== "p")
       throw new CllError(
         "corrupt",
@@ -478,12 +483,16 @@ export class PostgresStore
       `SELECT witness_id AS "witnessId",checkpoint_size AS "checkpointSize",attempts::text AS attempts,witness FROM cll_witnesses WHERE ${filters.join(" AND ")} ORDER BY checkpoint_size,witness_id`,
       values,
     );
-    // The column is a BIGINT; a value outside the contract's range cannot
-    // agree with the row's JSON, which the decoder reports as corrupt.
-    return (rows as Array<SqlWitnessRow & { attempts: string }>).map((row) => ({
-      ...row,
-      attempts: Number(row.attempts),
-    }));
+    // The column is a BIGINT, wider than the contract's attempts.
+    return (rows as Array<SqlWitnessRow & { attempts: string }>).map((row) => {
+      const attempts = Number(row.attempts);
+      if (attempts < 0 || attempts > 0xffffffff)
+        throw new CllError(
+          "corrupt",
+          "stored witness attempts is out of range",
+        );
+      return { ...row, attempts };
+    });
   }
 
   public append(input: AppendInput): Promise<AppendResult> {
@@ -623,13 +632,15 @@ export class PostgresStore
     now: Date,
     limit: number,
   ): Promise<readonly WitnessState[]> {
-    return this.read(async (query) =>
-      selectPendingWitnesses(
+    return this.read(async (query) => {
+      // The arguments are checked before the stored rows are read.
+      selectPendingWitnesses([], now, limit);
+      return selectPendingWitnesses(
         (await this.witnessRows(query)).map(witnessFromSqlRow),
         now,
         limit,
-      ),
-    );
+      );
+    });
   }
 
   public pendingWitnessesFor(

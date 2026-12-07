@@ -302,6 +302,16 @@ describe("PostgreSQL backend", () => {
     await expect(writer.getWitness("primary", 1n)).rejects.toMatchObject({
       code: "corrupt",
     });
+    // Also when the row's JSON agrees with the column.
+    await admin.query(
+      "UPDATE cll_witnesses SET attempts=4294967296,witness=convert_to(replace(convert_from(witness,'UTF8'),'4294967295','4294967296'),'UTF8') WHERE log_id='attempts'",
+    );
+    await expect(writer.getWitness("primary", 1n)).rejects.toMatchObject({
+      code: "corrupt",
+    });
+    await expect(writer.pendingWitnesses(new Date(), 0)).rejects.toMatchObject({
+      code: "invalid",
+    });
   }, 60_000);
 
   it("provisions all tables or none", async () => {
@@ -337,6 +347,13 @@ describe("PostgreSQL backend", () => {
       await database.query("ALTER TABLE cll_witnesses RENAME TO set_aside");
       await refused();
       expect(await tables()).toBe(3);
+      await database.query("ALTER TABLE set_aside RENAME TO cll_witnesses");
+      await database.query("CREATE SCHEMA first");
+      await database.query(
+        "CREATE TABLE first.cll_meta (LIKE cll_meta INCLUDING ALL)",
+      );
+      own.searchParams.set("options", "-c search_path=first,public");
+      await refused({ validate: false });
     } finally {
       await database.end();
     }

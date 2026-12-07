@@ -575,10 +575,11 @@ CREATE TABLE IF NOT EXISTS cll_witnesses (
 );
 ```
 
-A PostgreSQL log's tables are the ones the connection's `search_path` resolves,
-and all four are ordinary logged tables: every open and initialization refuses a
+A PostgreSQL log's tables are the ones the connection's `search_path` resolves.
+All four are in one schema and are ordinary logged tables: every open and initialization refuses a
 view, a partitioned or foreign table, or an unlogged or temporary table (which
-PostgreSQL can empty) as `corrupt`. PostgreSQL DDL is transactional, so
+PostgreSQL can empty), or tables resolved from different schemas, as
+`corrupt`. PostgreSQL DDL is transactional, so
 initialization creates all four tables in one transaction or none, and treats a
 database that holds only some of them as `corrupt`. Initializers, in every
 language, serialize on `pg_advisory_xact_lock(1668050015)`.

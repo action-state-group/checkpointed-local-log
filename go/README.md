@@ -131,8 +131,9 @@ return tx.Commit()
 On MySQL, the application's tables must use a transactional engine such as
 InnoDB: a rollback does not undo a write to a MyISAM table.
 
-`Begin`'s context does not cut short its wait behind other writers of the same
-process.
+On SQLite, `Begin`'s context does not cut short its wait behind other writers
+of the same process. Your own statements use the driver's placeholders: `$1`,
+not `?`, on PostgreSQL.
 
 While the transaction is open, other operations on the same store return
 `cll.ErrInvalid`; read through another handle. `cll.ErrContention` means nothing

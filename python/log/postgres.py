@@ -107,14 +107,17 @@ def open(url: str, log_id: str, *, validate: bool = True) -> PostgresStore:
 def _check_schema(cursor: Any) -> int:
     """How many cll_* tables the search path resolves. A view has no row to
     lock and PostgreSQL empties an unlogged table after a crash, so either is
-    ``corrupt``."""
+    ``corrupt``, as are tables in different schemas, where two search paths
+    would lock different rows."""
     cursor.execute(
-        "SELECT t.name,c.relkind::text,c.relpersistence::text"
+        "SELECT t.name,c.relkind::text,c.relpersistence::text,c.relnamespace::bigint"
         " FROM (VALUES ('cll_meta'),('cll_entries'),('cll_nodes'),('cll_witnesses')) AS t(name)"
         " JOIN pg_catalog.pg_class c ON c.oid=to_regclass(t.name)"
     )
     rows = cursor.fetchall()
-    for name, kind, persistence in rows:
+    if len({row[3] for row in rows}) > 1:
+        raise CorruptError("the CLL tables are in different schemas")
+    for name, kind, persistence, _ in rows:
         if kind != "r" or persistence != "p":
             raise CorruptError(f"{name} is not an ordinary logged table")
     return len(rows)

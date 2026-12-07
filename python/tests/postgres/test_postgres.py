@@ -218,6 +218,7 @@ def empty_database(log):
 def test_schema(empty_database):
     import psycopg
     from cll.log import postgres
+    from psycopg.conninfo import make_conninfo
 
     url = empty_database
     with psycopg.connect(url, autocommit=True) as admin:
@@ -254,6 +255,12 @@ def test_schema(empty_database):
         with pytest.raises(CorruptError):
             postgres.init(url, "log")
         assert tables() == 3
+
+        admin.execute("ALTER TABLE set_aside RENAME TO cll_witnesses")
+        admin.execute("CREATE SCHEMA first")
+        admin.execute("CREATE TABLE first.cll_meta (LIKE cll_meta INCLUDING ALL)")
+        with pytest.raises(CorruptError, match="different schemas"):
+            postgres.open(make_conninfo(url, options="-c search_path=first,public"), "log")
 
 
 def test_a_bad_connection_string_does_not_echo_the_password():

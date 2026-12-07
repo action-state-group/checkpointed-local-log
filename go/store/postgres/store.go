@@ -179,21 +179,28 @@ func open(ctx context.Context, dsn, logID string) (*Store, error) {
 }
 
 // checkSchema counts the cll_* tables the search path resolves, and refuses one
-// that is not an ordinary logged table: a view has no row to lock, and
-// PostgreSQL empties an unlogged table after a crash.
+// that is not an ordinary logged table (a view has no row to lock, and
+// PostgreSQL empties an unlogged table after a crash) or tables that resolve to
+// different schemas, where two search paths would lock different rows.
 func checkSchema(ctx context.Context, q queryer) (found int, resultErr error) {
-	rows, err := q.QueryContext(ctx, "SELECT t.name,c.relkind::text,c.relpersistence::text"+
+	rows, err := q.QueryContext(ctx, "SELECT t.name,c.relkind::text,c.relpersistence::text,c.relnamespace::bigint"+
 		" FROM (VALUES ('cll_meta'),('cll_entries'),('cll_nodes'),('cll_witnesses')) AS t(name)"+
 		" JOIN pg_catalog.pg_class c ON c.oid=to_regclass(t.name)")
 	if err != nil {
 		return 0, err
 	}
 	defer func() { resultErr = errors.Join(resultErr, rows.Close()) }()
+	var schema int64
 	for rows.Next() {
 		var name, kind, persistence string
-		if err := rows.Scan(&name, &kind, &persistence); err != nil {
+		var namespace int64
+		if err := rows.Scan(&name, &kind, &persistence, &namespace); err != nil {
 			return 0, err
 		}
+		if found > 0 && namespace != schema {
+			return 0, fmt.Errorf("%w: the CLL tables are in different schemas", cll.ErrCorrupt)
+		}
+		schema = namespace
 		if kind != "r" || persistence != "p" {
 			return 0, fmt.Errorf("%w: %s is not an ordinary logged table", cll.ErrCorrupt, name)
 		}
@@ -218,7 +225,8 @@ func openDatabase(ctx context.Context, dsn, logID string) (*sql.DB, error) {
 	}
 	config, err := pgx.ParseConfig(dsn)
 	if err != nil {
-		return nil, fmt.Errorf("%w: DSN: %v", cll.ErrInvalid, err)
+		// The driver's parse error is dropped: it may quote the password.
+		return nil, fmt.Errorf("%w: invalid PostgreSQL connection string", cll.ErrInvalid)
 	}
 	db := stdlib.OpenDB(*config)
 	if err := db.PingContext(ctx); err != nil {
@@ -245,7 +253,7 @@ func validateEntries(ctx context.Context, q queryer, logID string) (resultErr er
 		var width int
 		var timestamp string
 		if err := rows.Scan(&seq, &width, &timestamp); err != nil {
-			return err
+			return classify(err) // a negative seq, for one
 		}
 		if seq != expected || seq > cll.MaxPortableInteger || width != cll.EntryBytes {
 			return fmt.Errorf("%w: stored entries are not dense and valid", cll.ErrCorrupt)
@@ -723,6 +731,10 @@ func commitState(ctx context.Context, tx queryer, logID string, expectedSize uin
 
 func (s *Store) PendingWitnesses(ctx context.Context, now time.Time, limit int) (result []cll.WitnessState, err error) {
 	err = s.read(ctx, func(q queryer) error {
+		// The arguments are checked before the stored rows are read.
+		if _, err := backend.New().PendingWitnesses(now, limit); err != nil {
+			return err
+		}
 		witnesses, err := loadWireWitnesses(ctx, q, s.logID, "")
 		if err != nil {
 			return err
@@ -743,6 +755,10 @@ func (s *Store) PendingWitnesses(ctx context.Context, now time.Time, limit int) 
 
 func (s *Store) PendingWitnessesFor(ctx context.Context, witnessID string, now time.Time, limit int) (result []cll.WitnessState, err error) {
 	err = s.read(ctx, func(q queryer) error {
+		// The arguments are checked before the stored rows are read.
+		if _, err := backend.New().PendingWitnessesFor(witnessID, now, limit); err != nil {
+			return err
+		}
 		witnesses, err := loadWireWitnesses(ctx, q, s.logID, witnessID)
 		if err != nil {
 			return err

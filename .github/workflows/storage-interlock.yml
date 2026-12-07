@@ -109,19 +109,21 @@ jobs:
           esac
       - name: Install Python
         run: python -m pip install './python[dev,mysql,postgres]'
+      # Pull request CI has no PostgreSQL service, so the Python and Rust
+      # PostgreSQL tests all run here, not only the vectors.
       - name: Python conformance vectors
         working-directory: python
         # Test IDs are <backend>/<case>; the URLs above serve mysql and postgres.
         run: |
           case "${{ matrix.backend }}" in
-            postgres) python -m pytest -q tests/postgres/test_conformance.py ;;
+            postgres) python -m pytest -q tests/postgres ;;
             *) python -m pytest -q tests/log/test_conformance.py -k "${{ matrix.backend }}" ;;
           esac
       - name: Rust conformance vectors
         working-directory: rust
         run: |
           case "${{ matrix.backend }}" in
-            postgres) cargo test -p checkpointed-local-log --features postgres --lib -- --exact log::postgres::tests::conformance_with_reopen ;;
+            postgres) cargo test -p checkpointed-local-log --features postgres --lib log::postgres ;;
             *) cargo test -p checkpointed-local-log --features sqlite,mysql --test log_conformance -- --exact "${{ matrix.backend }}_with_reopen" ;;
           esac
 

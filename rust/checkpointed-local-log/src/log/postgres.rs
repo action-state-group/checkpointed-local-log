@@ -152,19 +152,25 @@ fn column<T: FromSqlOwned>(row: &Row, index: usize) -> Result<T> {
 
 /// How many `cll_*` tables the search path resolves. A view has no row to lock
 /// and PostgreSQL empties an unlogged table after a crash, so either is
-/// `corrupt`.
+/// `corrupt`, as are tables in different schemas, where two search paths would
+/// lock different rows.
 fn check_schema(client: &mut impl GenericClient) -> Result<usize> {
     let rows = client
         .query(
-            "SELECT t.name,c.relkind::text,c.relpersistence::text \
+            "SELECT t.name,c.relkind::text,c.relpersistence::text,c.relnamespace::bigint \
              FROM (VALUES ('cll_meta'),('cll_entries'),('cll_nodes'),('cll_witnesses')) AS t(name) \
              JOIN pg_catalog.pg_class c ON c.oid=to_regclass(t.name)",
             &[],
         )
         .map_err(classify)?;
+    let mut schema = None;
     for row in &rows {
         let (name, kind, persistence): (String, String, String) =
             (column(row, 0)?, column(row, 1)?, column(row, 2)?);
+        let namespace: i64 = column(row, 3)?;
+        if *schema.get_or_insert(namespace) != namespace {
+            return Err(Error::corrupt("the CLL tables are in different schemas"));
+        }
         if kind != "r" || persistence != "p" {
             return Err(Error::corrupt(format!(
                 "{name} is not an ordinary logged table"
@@ -442,6 +448,7 @@ impl PostgresStore {
         let config = parse(url, log_id)?;
         let mut session = connect(&config)?;
         provision(&mut session.client, log_id)?;
+        drop(session);
         Self::checked(config, log_id, true)?.close()
     }
 
@@ -1223,6 +1230,44 @@ mod tests {
         );
     }
 
+    /// The `append_cll` override, which the conformance vectors do not call.
+    #[test]
+    fn append_cll_adds_only_the_change() {
+        let Some(url) = url() else { return };
+        let id = log_id("append-cll");
+        let store = open_new(&url, &id);
+        let full = checkpointed();
+        let update = StateAppend {
+            nodes: full.nodes.clone(),
+            indexed_seq: 1,
+            checkpoint: full.checkpoint.clone(),
+            witnesses: vec![WitnessState {
+                witness_id: "primary".into(),
+                checkpoint_size: 1,
+                checkpoint: b"checkpoint-1".to_vec(),
+                attempts: 0,
+                next_attempt_at: input(1).appended_at,
+                receipt: None,
+                permanent: false,
+                last_error: None,
+            }],
+            ..StateAppend::default()
+        };
+        store.append_cll(0, None, &update).unwrap();
+        assert_eq!(
+            code(store.append_cll(0, None, &update)),
+            ErrorCode::Contention
+        );
+        let checkpoint = full.checkpoint.as_ref().unwrap().bytes.as_slice();
+        let mut conflicting = update.clone();
+        conflicting.nodes.clear();
+        conflicting.witnesses[0].checkpoint = b"other".to_vec();
+        assert!(store.append_cll(1, Some(checkpoint), &conflicting).is_err());
+        let loaded = PostgresStore::open(&url, &id).unwrap().load_cll().unwrap();
+        assert_eq!(loaded.nodes, full.nodes);
+        assert_eq!(loaded.witnesses, update.witnesses);
+    }
+
     #[test]
     fn schema() {
         let Some(url) = url() else { return };
@@ -1268,6 +1313,14 @@ mod tests {
             .unwrap();
         assert_eq!(code(PostgresStore::init(&own, "log")), ErrorCode::Corrupt);
         assert_eq!(tables(), 3);
+        change
+            .batch_execute(
+                "ALTER TABLE set_aside RENAME TO cll_witnesses; CREATE SCHEMA first; \
+                 CREATE TABLE first.cll_meta (LIKE cll_meta INCLUDING ALL)",
+            )
+            .unwrap();
+        let split = format!("{own}?options=-c%20search_path%3Dfirst%2Cpublic");
+        assert_eq!(code(PostgresStore::open(&split, "log")), ErrorCode::Corrupt);
         drop((database, change));
         root.batch_execute(&format!("DROP DATABASE {name} WITH (FORCE)"))
             .unwrap();
