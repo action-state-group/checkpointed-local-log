@@ -790,7 +790,9 @@ mod tests {
         admin
             .query_drop(format!("CREATE DATABASE `{name}`"))
             .unwrap();
-        let _drop = DropDatabase(&server, &name);
+        // One connection creates, kills and drops, so a one-connection pool
+        // cannot block the cleanup.
+        let mut admin = DropDatabase(admin, name.clone());
         let (base, _) = url.rsplit_once('/').unwrap();
         let pool = Pool::new(format!("{base}/{name}").as_str()).unwrap();
         let mut conn = pool.get_conn().unwrap();
@@ -804,6 +806,7 @@ mod tests {
 
         // A failed metadata query is a driver error, not corruption.
         admin
+            .0
             .query_drop(format!("KILL {}", conn.connection_id()))
             .unwrap();
         let error = check_schema(&mut conn, true).unwrap_err();
@@ -811,13 +814,11 @@ mod tests {
         assert_eq!(error.code(), ErrorCode::Storage);
     }
 
-    struct DropDatabase<'a>(&'a Pool, &'a str);
+    struct DropDatabase(::mysql::PooledConn, String);
 
-    impl Drop for DropDatabase<'_> {
+    impl Drop for DropDatabase {
         fn drop(&mut self) {
-            if let Ok(mut conn) = self.0.get_conn() {
-                let _ = conn.query_drop(format!("DROP DATABASE `{}`", self.1));
-            }
+            let _ = self.0.query_drop(format!("DROP DATABASE `{}`", self.1));
         }
     }
 }
