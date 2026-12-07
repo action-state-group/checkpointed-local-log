@@ -20,17 +20,21 @@ are documented here. The format follows
   - after a key or algorithm change on an existing log, list the earlier keys
     in `RunnerConfig.PriorSigners`;
   - for witness delivery, give the same signers to
-    `DeliveryConfig.TrustedSigners`, to `WithTrustedSigners` on the submitting
-    client (`witness.Client` or `witness.SCRAPIClient`) and to
-    `ReceiptVerifier.WithTrustedSigners`. Once any signer is configured, a key
-    not listed for the log is not accepted, an Ed25519 key included.
+    `DeliveryConfig.TrustedSigners` and to `WithTrustedSigners` on the
+    submitting client. With `witness.Client`, also give them to
+    `ReceiptVerifier.WithTrustedSigners`. `witness.SCRAPIClient` receipts are
+    not checked by `ReceiptVerifier`; pair that client with a `Verifier` for
+    its receipt form. Once any signer is configured, a key not listed for the
+    log is not accepted, an Ed25519 key included.
 - **CLL -03 draft: SCRAPI registration.** `POST /entries` of
   draft-ietf-scitt-scrapi is named as the interoperable transport for
-  registering a checkpoint: a producer SHOULD support it and MAY support others
-  (checkpointed-local-log#165).
+  registering a checkpoint: a producer SHOULD support it and MAY support
+  others, and a Transparency Service applying a Consistency Registration
+  Policy SHOULD accept it (checkpointed-local-log#165).
 - **CLL -03 draft: checkpoint signature algorithms.** A verifier MUST verify
   Ed25519, ML-DSA-65 and ML-DSA-87, a signer SHOULD use ML-DSA-65, and a CNSA
-  2.0 profile uses ML-DSA-87 with a SHA-384 key thumbprint
+  2.0 profile uses ML-DSA-87 with a SHA-384 key thumbprint. A signer that
+  uses Ed25519 SHOULD use -19; a verifier still accepts -8
   (checkpointed-local-log#189). The implementations here do not all do this
   yet: only Go signs or verifies ML-DSA, and every default writer signs with
   Ed25519.

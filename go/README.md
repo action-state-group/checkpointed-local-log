@@ -202,7 +202,12 @@ signatures literally.
 names its key by thumbprint, so every reader needs the public key from you, as
 a trusted signer bound to the log ID. Continuing the Ed25519 log above under an
 ML-DSA key keeps its log ID and MMR, and the runner needs the old public key in
-`PriorSigners` to read the checkpoint already stored:
+`PriorSigners` to read the checkpoint already stored.
+
+The order matters. Deliver the Ed25519 checkpoints first, with the first
+example under [External witnesses](#external-witnesses). Then append enough new
+entries to reach the cadence (100 in the example above), or the runner signs
+nothing, and rotate:
 
 ```go
 mldsaKey, err := mldsa.GenerateKey(mldsa.MLDSA65())
@@ -235,8 +240,10 @@ changed, err = runner.RunOnce(ctx, time.Now().UTC())
 ```
 
 A log that starts with ML-DSA needs no `PriorSigners`. Delivering ML-DSA
-checkpoints to a witness needs the trusted signers too (see
-[External witnesses](#external-witnesses)).
+checkpoints to a witness needs the trusted signers too: use the second example
+under [External witnesses](#external-witnesses) from here on. A delivery runner
+without them records a failed attempt on the ML-DSA row and retries it only
+after a backoff.
 
 ## External witnesses
 
@@ -265,9 +272,9 @@ if err != nil {
 _, err = delivery.RunOnce(ctx, time.Now().UTC(), cll.MaxWitnesses)
 ```
 
-An ML-DSA checkpoint is verified three times on its way to a witness: by the
-delivery runner, the submitting client and the receipt verifier. Give all three
-the same trusted signers, here `previous` and `current` from
+An ML-DSA checkpoint sent with `witness.Client` is verified three times: by the
+delivery runner, the client and the receipt verifier. Give all three the same
+trusted signers, here `previous` and `current` from
 [Sign with ML-DSA](#sign-with-ml-dsa):
 
 ```go
@@ -292,7 +299,7 @@ for its log is not accepted, an Ed25519 key included, so keep each earlier key
 in the list while its checkpoints are still queued. A missing signer leaves the
 row retryable. With no signers configured, only Ed25519 checkpoints verify,
 against the key they carry. `SCRAPIClient` takes the same
-`WithTrustedSigners`.
+`WithTrustedSigners`, but not `ReceiptVerifier` (see below).
 
 `RunOnce` delivers a witness's checkpoints in chain order, reading at most
 `limit` due rows per witness: a checkpoint is sent only once that witness's
