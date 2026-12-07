@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -396,6 +397,8 @@ func (s *Store) Begin(ctx context.Context) (cll.Transaction, error) {
 	return transaction, nil
 }
 
+// begin runs the transaction's statements on one connection, not through
+// sql.Tx, which would end the transaction when Begin's context does.
 func (s *Store) begin(ctx context.Context) (cll.Transaction, error) {
 	var random [8]byte
 	if _, err := rand.Read(random[:]); err != nil {
@@ -407,58 +410,61 @@ func (s *Store) begin(ctx context.Context) (cll.Transaction, error) {
 	if err != nil {
 		return nil, classify(err)
 	}
-	// database/sql rolls a transaction back when its context ends, so the
-	// transaction gets its own, which ctx cancels only until the begin is done.
-	lifetime, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	stop := context.AfterFunc(ctx, cancel)
-	defer stop()
-	// A begin the caller's context cut short reports that context's error.
-	failed := func(err error) error {
-		cancel()
-		return errors.Join(ctx.Err(), classify(err), conn.Close())
-	}
-	tx, err := conn.BeginTx(lifetime, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
-	if err != nil {
-		return nil, failed(err)
-	}
-	err = requireMetadata(ctx, tx, "SELECT 1 FROM cll_meta WHERE log_id=? FOR UPDATE", s.logID)
-	if !stop() && err == nil {
-		err = ctx.Err()
-	}
-	if err != nil {
-		// A cancelled wait closes the connection, so rollback may report that.
-		_ = tx.Rollback()
-		return nil, failed(err)
+	if err := lockLog(ctx, conn, s.logID); err != nil {
+		// A cancelled statement closes the connection, so rollback may too.
+		_ = rollbackConn(conn)
+		return nil, classify(err)
 	}
 	return sqltx.New(sqltx.Dialect{
-		Handle: tx,
-		Alive:  func(ctx context.Context) error { return alive(ctx, tx, savepoint) },
+		Handle: conn,
+		Alive:  func(ctx context.Context) error { return alive(ctx, conn, savepoint) },
 		Append: func(ctx context.Context, input cll.AppendInput) (cll.AppendResult, error) {
-			return appendEntry(ctx, tx, s.logID, input, false)
+			return appendEntry(ctx, conn, s.logID, input, false)
 		},
 		CommitCLL: func(ctx context.Context, size uint64, checkpoint []byte, next cll.State) error {
-			return commitState(ctx, tx, s.logID, size, checkpoint, next)
+			return commitState(ctx, conn, s.logID, size, checkpoint, next)
 		},
 		Commit: func() error {
-			defer cancel()
-			return errors.Join(tx.Commit(), conn.Close())
+			if _, err := conn.ExecContext(context.Background(), "COMMIT"); err != nil {
+				return errors.Join(err, rollbackConn(conn))
+			}
+			return conn.Close()
 		},
-		Rollback: func() error {
-			defer cancel()
-			return errors.Join(tx.Rollback(), conn.Close())
-		},
+		Rollback: func() error { return rollbackConn(conn) },
 		Classify: classify,
 		Done:     s.release,
 	}), nil
 }
 
-// alive reports whether tx is still a transaction on the server: outside one,
+// lockLog starts a READ COMMITTED transaction and locks the log's row.
+func lockLog(ctx context.Context, conn *sql.Conn, logID string) error {
+	// SET TRANSACTION applies to the next transaction only.
+	for _, statement := range []string{"SET TRANSACTION ISOLATION LEVEL READ COMMITTED", "START TRANSACTION"} {
+		if _, err := conn.ExecContext(ctx, statement); err != nil {
+			return err
+		}
+	}
+	return requireMetadata(ctx, conn, "SELECT 1 FROM cll_meta WHERE log_id=? FOR UPDATE", logID)
+}
+
+// rollbackConn rolls back and returns conn to the pool. A connection whose
+// rollback cannot be confirmed is discarded instead.
+func rollbackConn(conn *sql.Conn) error {
+	_, err := conn.ExecContext(context.Background(), "ROLLBACK")
+	if err == nil {
+		return conn.Close()
+	}
+	_ = conn.Raw(func(any) error { return driver.ErrBadConn }) // closes it
+	return err
+}
+
+// alive reports whether conn is still a transaction on the server: outside one,
 // the savepoint is gone as soon as its statement ends.
-func alive(ctx context.Context, tx *sql.Tx, savepoint string) error {
-	if _, err := tx.ExecContext(ctx, "SAVEPOINT "+savepoint); err != nil {
+func alive(ctx context.Context, conn *sql.Conn, savepoint string) error {
+	if _, err := conn.ExecContext(ctx, "SAVEPOINT "+savepoint); err != nil {
 		return classify(err)
 	}
-	_, err := tx.ExecContext(ctx, "RELEASE SAVEPOINT "+savepoint)
+	_, err := conn.ExecContext(ctx, "RELEASE SAVEPOINT "+savepoint)
 	var mysqlErr *mysqldriver.MySQLError
 	if errors.As(err, &mysqlErr) && mysqlErr.Number == 1305 {
 		return fmt.Errorf("%w: the database already ended the transaction", cll.ErrContention)
@@ -466,7 +472,7 @@ func alive(ctx context.Context, tx *sql.Tx, savepoint string) error {
 	return classify(err)
 }
 
-func lockMetadata(ctx context.Context, tx *sql.Tx, logID string) error {
+func lockMetadata(ctx context.Context, tx queryer, logID string) error {
 	var ignored []byte
 	return tx.QueryRowContext(ctx, "SELECT state FROM cll_meta WHERE log_id=? FOR UPDATE", logID).Scan(&ignored)
 }
@@ -481,7 +487,7 @@ func (s *Store) Append(ctx context.Context, input cll.AppendInput) (result cll.A
 
 // appendEntry appends inside the caller's write transaction. lock first takes
 // the log's cll_meta row lock, after validating input.
-func appendEntry(ctx context.Context, tx *sql.Tx, logID string, input cll.AppendInput, lock bool) (cll.AppendResult, error) {
+func appendEntry(ctx context.Context, tx queryer, logID string, input cll.AppendInput, lock bool) (cll.AppendResult, error) {
 	var none cll.AppendResult
 	if len(input.Value) != cll.EntryBytes || portable.ValidateTime(input.AppendedAt) != nil {
 		return none, fmt.Errorf("%w: invalid append input", cll.ErrInvalid)
@@ -609,7 +615,7 @@ func (s *Store) CommitCLL(ctx context.Context, expectedSize uint64, expectedChec
 }
 
 // commitState is CommitCLL inside the caller's write transaction.
-func commitState(ctx context.Context, tx *sql.Tx, logID string, expectedSize uint64, expectedCheckpoint []byte, next cll.State) error {
+func commitState(ctx context.Context, tx queryer, logID string, expectedSize uint64, expectedCheckpoint []byte, next cll.State) error {
 	current, err := loadState(ctx, tx, logID, true)
 	if err != nil {
 		return err

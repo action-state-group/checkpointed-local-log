@@ -41,6 +41,7 @@ func TestTransactions(t *testing.T) {
 	start := time.Now()
 	_, err = blocked.Begin(deadline)
 	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.NotErrorIs(t, err, context.Canceled)
 	require.Less(t, time.Since(start), 10*time.Second)
 	require.NoError(t, holder.Rollback())
 	recovered, err := blocked.Begin(t.Context())
@@ -58,9 +59,11 @@ func TestTransactions(t *testing.T) {
 		Checkpoint: &cll.CheckpointState{Bytes: []byte("c"), Size: 1, IndexedSeq: 1, Peaks: [][]byte{node}},
 		Witnesses:  []cll.WitnessState{witness}}))
 	witness.WitnessID, witness.Attempts = "PRIMARY", 1
-	err = witnesses.CommitWitness(t.Context(), 0, witness)
-	require.Error(t, err)
-	require.NotErrorIs(t, err, cll.ErrCorrupt)
+	require.ErrorIs(t, witnesses.CommitWitness(t.Context(), 0, witness), cll.ErrContention)
+	// JSON that names the other case is damage, even for a request that does too.
+	_, err = db.ExecContext(t.Context(), "UPDATE cll_witnesses SET witness=REPLACE(CAST(witness AS CHAR),'\"primary\"','\"PRIMARY\"') WHERE log_id='collation'")
+	require.NoError(t, err)
+	require.ErrorIs(t, witnesses.CommitWitness(t.Context(), 0, witness), cll.ErrCorrupt)
 
 	// A DSN that turns autocommit off must not hide an ended transaction.
 	store, err := Open(t.Context(), dsn+"?autocommit=0&completion_type=%27CHAIN%27", "default")

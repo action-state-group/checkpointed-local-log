@@ -130,7 +130,7 @@ is specific to Go.
 - The SQLite and MySQL stores implement the contract's transaction capability
   as `cll.TransactionalStore`: `Begin` returns a `cll.Transaction` with
   `Append`, `CommitCLL`, `Commit`, `Rollback` and `Handle`, the `*sql.Conn`
-  (SQLite) or `*sql.Tx` (MySQL) for the application's own statements. The
+  the transaction runs on, for the application's own statements. The
   application uses it and the transaction's methods one at a time and closes
   every result set before ending the transaction. `Begin`'s context bounds only
   the begin. While a transaction is open, every other operation on that store,
