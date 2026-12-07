@@ -300,11 +300,23 @@ and MySQL backends offer it in Python (`SqliteStore.transaction()` and
 | an operation or commit after the database ended the transaction itself (a deadlock victim, for one) | `contention`; nothing is written |
 | an operation after commit or rollback | `invalid` |
 
-The transaction gives the application its connection for its own writes; the
-application never commits or rolls that connection back itself. While it is
-open, every other operation on the same backend handle is `invalid`. The
-backend never retries: after `contention` the application reruns the whole
-transaction.
+The transaction gives the application its connection for its own writes. The
+backend does not watch those statements, so the application:
+
+- uses the connection only until the transaction ends;
+- runs only statements a rollback undoes, never `COMMIT`, `ROLLBACK` or, on
+  MySQL, a statement that commits implicitly (DDL, for one);
+- lets a failed statement of its own roll the transaction back, instead of
+  catching the error and continuing.
+
+While the transaction is open, no other operation on the same backend handle
+runs: it is `invalid` from the thread that holds the transaction, and in Python
+it waits from any other thread. The backend never retries: after `contention`
+the application reruns the whole transaction.
+
+A commit is durable under `synchronous=FULL`, which the Python SQLite backend
+sets, and on MySQL under the server settings
+`innodb_flush_log_at_trx_commit=1` and, with replication, `sync_binlog=1`.
 
 ## Opening without full verification
 

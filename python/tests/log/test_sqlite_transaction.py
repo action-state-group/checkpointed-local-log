@@ -149,6 +149,21 @@ def test_open_without_validation_appends_to_a_log_the_verification_rejects(path)
         sqlite.open(path, "other", validate=False)
 
 
+def test_writable_handles_use_synchronous_full(store):
+    with store.transaction() as transaction:
+        assert transaction.connection.execute("PRAGMA synchronous").fetchone() == (2,)
+
+
+def test_text_that_is_not_utf8_is_corrupt_on_read(path):
+    with closing(sqlite.open(path, LOG)) as store:
+        store.append(entry(1))
+    with closing(connect(path)) as connection:
+        connection.execute("UPDATE cll_entries SET appended_at=CAST(x'ff' AS TEXT)")
+    with closing(sqlite.open(path, LOG, validate=False)) as store:
+        with pytest.raises(CorruptError):
+            store.get_entry(entry(1).value)
+
+
 @pytest.mark.parametrize("seq", [-1, 1.5])
 def test_a_bad_last_seq_is_corrupt_without_a_full_verification(path, seq):
     with closing(connect(path)) as connection:

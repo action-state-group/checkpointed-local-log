@@ -118,3 +118,28 @@ def test_open_without_validation_skips_the_verification(log, store):
         assert unvalidated.append(entry(4)).entry.seq == 4
     with pytest.raises(CorruptError):
         mysql.open(url, "never-provisioned", validate=False)
+
+
+def test_a_stale_status_flag_is_refreshed_before_writing(store):
+    # PyMySQL keeps the old flag after an error packet such as a deadlock.
+    from pymysql.constants import SERVER_STATUS
+
+    with pytest.raises(ContentionError):
+        with store.transaction() as transaction:
+            query(transaction.connection, "ROLLBACK")
+            transaction.connection.server_status |= SERVER_STATUS.SERVER_STATUS_IN_TRANS
+            transaction.append(entry(1))
+    assert store.entry_count() == 0
+
+
+def test_a_failed_probe_is_not_reported_as_an_ended_transaction(store):
+    import pymysql
+
+    with pytest.raises(pymysql.MySQLError):
+        with store.transaction() as transaction:
+            transaction.connection.close()
+            transaction.append(entry(1))
+
+
+def test_the_session_never_chains_transactions(store):
+    assert query(store._connection, "SELECT @@session.completion_type")[0][0] == "NO_CHAIN"

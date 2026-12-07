@@ -164,6 +164,9 @@ class MysqlStore:
                 # UPDATE reports matched rows, so committing an unchanged
                 # witness row still satisfies the compare-and-set.
                 client_flag=CLIENT.FOUND_ROWS,
+            # A server default of CHAIN would open a transaction after every
+            # commit, and RELEASE would drop the connection.
+            init_command="SET SESSION completion_type='NO_CHAIN'",
             )
 
         store = cls(connect, log_id)
@@ -232,7 +235,8 @@ class MysqlStore:
         """Begin a ``READ COMMITTED`` transaction that holds the log's
         ``cll_meta`` row lock, commit it when the block ends and roll it back
         when the block raises. Write anything else that must commit with the
-        log through ``transaction.connection``."""
+        log through ``transaction.connection``, only inside the block, and let
+        a failed statement of yours propagate out of it."""
         with self._lock:
             self._check_usable()
             with self._classified():
@@ -271,11 +275,9 @@ class MysqlStore:
 
     def _server_in_transaction(self) -> bool:
         """PyMySQL's status flag is stale after an error packet, so ask first."""
-        try:
+        with self._classified():
             with self._connection.cursor() as cursor:
                 cursor.execute("DO 0")
-        except pymysql.MySQLError:
-            return False
         return bool(self._connection.server_status & SERVER_STATUS.SERVER_STATUS_IN_TRANS)
 
     def _ensure_connected(self) -> None:

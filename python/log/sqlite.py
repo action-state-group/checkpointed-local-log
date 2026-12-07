@@ -151,6 +151,8 @@ def _classified() -> Iterator[None]:
     except sqlite3.Error as exc:
         if _contention(exc):
             raise ContentionError(f"SQLite database is busy: {exc}") from exc
+        if isinstance(exc, sqlite3.OperationalError) and str(exc).startswith("Could not decode to UTF-8"):
+            raise CorruptError(f"stored text is not UTF-8: {exc}") from exc
         raise
 
 
@@ -177,6 +179,9 @@ class SqliteStore:
         store = cls(connection, log_id)
         try:
             connection.execute("PRAGMA foreign_keys=ON")
+            # A returned commit survives power loss; builds differ in the
+            # default for WAL, and it cannot change inside a transaction.
+            connection.execute("PRAGMA synchronous=FULL")
             connection.execute(f"PRAGMA busy_timeout={int(BUSY_TIMEOUT * 1000)}")
             if initialize:
                 with _classified():
@@ -224,7 +229,8 @@ class SqliteStore:
         """Begin a transaction that holds the database's write lock
         (``BEGIN IMMEDIATE``), commit it when the block ends and roll it back
         when the block raises. Write anything else that must commit with the
-        log through ``transaction.connection``."""
+        log through ``transaction.connection``, only inside the block, and let
+        a failed statement of yours propagate out of it."""
         with self._lock:
             self._check_usable(write=True)
             connection = self._connection
