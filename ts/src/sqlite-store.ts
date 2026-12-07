@@ -87,7 +87,6 @@ export class SqliteStore
     const validate = options.validate !== false;
     const db = new Database(path, { fileMustExist: !validate });
     try {
-      if (validate) db.pragma("journal_mode = WAL");
       db.pragma("foreign_keys = ON");
       db.pragma("busy_timeout = 5000");
       // A returned commit survives power loss; WAL defaults to NORMAL here.
@@ -95,8 +94,10 @@ export class SqliteStore
       // The driver trims the file name, so the lock key does too.
       const file = path.trim();
       if (!validate) SqliteStore.requireLog(db, logId);
-      else if (!SqliteStore.writeLocked(db, file))
+      else if (!SqliteStore.writeLocked(db, file)) {
+        db.pragma("journal_mode = WAL");
         SqliteStore.provision(db, logId);
+      }
       // Provisioning would block the very transaction that holds the lock.
       else if (!SqliteStore.hasLog(db, logId))
         throw new CllError(

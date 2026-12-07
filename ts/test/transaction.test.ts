@@ -216,6 +216,18 @@ describe("SQLite transaction", () => {
     });
   }, 20_000);
 
+  it("keeps the journal mode while a transaction is open", async () => {
+    const { file, store, reader } = provisioned();
+    await store.close();
+    reader.pragma("journal_mode = DELETE");
+    const writer = SqliteStore.open(file, "log", { validate: false });
+    open.push(writer);
+    await writer.transaction(async (tx) => {
+      await tx.append(entry(1));
+      await expect(handle(file).entryCount()).resolves.toBe(0n);
+    });
+  }, 20_000);
+
   it("never provisions under an open transaction", async () => {
     const { file, store, reader } = provisioned();
     reader.exec("DROP TABLE cll_witnesses");
