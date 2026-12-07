@@ -336,11 +336,12 @@ and on MySQL under the server settings
 
 A persistent SQL backend may open an existing log without validating its
 complete state, for reading and for appending. It checks that the log's
-metadata exists (on MySQL also [the tables](#relational-schema)), and every operation still rejects as `corrupt` a malformed row
-it reads. The full validation reads every entry (sequence numbers dense from
-1, value length, appended time) and the CLL state; without it, a gap or a bad
-old row that an operation does not read goes unreported by that operation. The
-CLL state is still checked whenever `loadCll` or `commitCll` reads it. Opening
+metadata exists (on MySQL also
+[the four tables and their engine](#relational-schema)), and every operation
+still rejects as `corrupt` a malformed row it reads. The full validation reads
+every entry (sequence numbers dense from 1, value length, appended time) and
+the CLL state; without it, a gap or a bad old row that an operation does not
+read goes unreported by that operation. The CLL state is still checked whenever `loadCll` or `commitCll` reads it. Opening
 with the full validation stays available and is the default. Without it:
 `open(..., validate=False)` in Python, `open(..., { validate: false })` in
 TypeScript, `OpenUnvalidated` in Go and `open_unvalidated` in Rust, each for
@@ -523,11 +524,13 @@ CREATE TABLE IF NOT EXISTS cll_witnesses (
 ```
 
 A MySQL log requires all four tables on the InnoDB engine, which its
-transaction guarantees rest on. Opening a log refuses a missing table or
-another engine as `corrupt`. Initialization, TypeScript's default `open`
-included, creates missing tables, but refuses an existing table of another
-engine before it creates or writes anything. The check is made when a log is
-opened or initialized, not afterwards.
+transaction guarantees rest on, and a database user who can see all four. An
+open that does not create tables refuses a table that is missing (or not
+visible) as `corrupt`, and every open refuses another engine, or a view, the
+same way. Initialization, TypeScript's default `open` included, creates missing
+tables, but refuses an existing table of another engine before it creates or
+writes anything. The check is made when a log is opened or initialized, not
+afterwards.
 
 - `cll_meta.state` holds the state JSON with empty `nodes` and `witnesses`;
   `init` writes `{"size":"0","indexedSeq":"0","nodes":[],"witnesses":[]}`.
