@@ -341,8 +341,9 @@ metadata exists (on MySQL also
 still rejects as `corrupt` a malformed row it reads. The full validation reads
 every entry (sequence numbers dense from 1, value length, appended time) and
 the CLL state; without it, a gap or a bad old row that an operation does not
-read goes unreported by that operation. The CLL state is still checked whenever `loadCll` or `commitCll` reads it. Opening
-with the full validation stays available and is the default. Without it:
+read goes unreported by that operation. The CLL state is still checked
+whenever `loadCll` or `commitCll` reads it. Opening with the full validation
+stays available and is the default. Without it:
 `open(..., validate=False)` in Python, `open(..., { validate: false })` in
 TypeScript, `OpenUnvalidated` in Go and `open_unvalidated` in Rust, each for
 SQLite and MySQL.
@@ -529,8 +530,9 @@ open that does not create tables refuses a table that is missing (or not
 visible) as `corrupt`, and every open refuses another engine, or a view, the
 same way. Initialization, TypeScript's default `open` included, creates missing
 tables, but refuses an existing table of another engine before it creates or
-writes anything. The check is made when a log is opened or initialized, not
-afterwards.
+writes anything. The check is made when a log is opened or initialized; a table
+whose engine is changed while the log is open is not detected until the next
+open.
 
 - `cll_meta.state` holds the state JSON with empty `nodes` and `witnesses`;
   `init` writes `{"size":"0","indexedSeq":"0","nodes":[],"witnesses":[]}`.
