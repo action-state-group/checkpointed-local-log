@@ -26,6 +26,13 @@ import {
   type SqlWitnessRow,
 } from "./sql-state.js";
 import {
+  SqlTransaction,
+  held,
+  insideTransaction,
+  runHeld,
+  type Held,
+} from "./transaction.js";
+import {
   CllError,
   validateIdentifier,
   type AppendInput,
@@ -34,8 +41,18 @@ import {
   type EntryCounter,
   type CllEntry,
   type CllState,
+  type CllTransaction,
+  type SqlOpenOptions,
+  type TransactionStore,
   type WitnessState,
 } from "./types.js";
+
+/** `SERVER_STATUS_IN_TRANS` in an OK packet. */
+const inTransaction = 0x0001;
+/** Duplicate key, lock wait timeout, deadlock. */
+const contentionErrors: ReadonlySet<unknown> = new Set([1062, 1205, 1213]);
+/** `ER_NO_SUCH_TABLE`. */
+const noSuchTable = 1146;
 
 interface MysqlEntryRow {
   readonly seq: string | number;
@@ -44,8 +61,12 @@ interface MysqlEntryRow {
 }
 
 /** MySQL 8 backend with one log-scoped metadata row lock per write. */
-export class MysqlStore implements CllBackend, EntryCounter {
+export class MysqlStore
+  implements CllBackend, EntryCounter, TransactionStore<PoolConnection>
+{
   private closed = false;
+  /** Settles when no transaction of this handle is open. */
+  private gate: Promise<unknown> = Promise.resolve();
   private closing: Promise<void> | undefined;
 
   // Close/in-flight contract: every backend operation registers its promise in
@@ -66,6 +87,7 @@ export class MysqlStore implements CllBackend, EntryCounter {
   public static async open(
     options: PoolOptions | string,
     logId = "default",
+    openOptions: SqlOpenOptions = {},
   ): Promise<MysqlStore> {
     validateIdentifier(logId);
     // mysql2 declares createPool with two non-union overloads (string and
@@ -75,13 +97,42 @@ export class MysqlStore implements CllBackend, EntryCounter {
         ? mysql.createPool(options)
         : mysql.createPool(options);
     try {
-      await pool.execute(`
+      const backend = new MysqlStore(pool, logId);
+      if (openOptions.validate === false) await backend.requireLog();
+      else {
+        await MysqlStore.provision(pool, logId);
+        await backend.validateSnapshot();
+      }
+      return backend;
+    } catch (error) {
+      await pool.end();
+      throw error;
+    }
+  }
+
+  private async requireLog(): Promise<void> {
+    let found: unknown;
+    try {
+      const [rows] = await this.pool.execute(
+        "SELECT 1 FROM cll_meta WHERE log_id=?",
+        [this.logId],
+      );
+      found = (rows as unknown[])[0];
+    } catch (error) {
+      if ((error as { errno?: unknown }).errno !== noSuchTable) throw error;
+    }
+    if (found === undefined)
+      throw new CllError("corrupt", "missing CLL metadata");
+  }
+
+  private static async provision(pool: Pool, logId: string): Promise<void> {
+    await pool.execute(`
         CREATE TABLE IF NOT EXISTS cll_meta (
           log_id VARCHAR(191) PRIMARY KEY,
           state LONGBLOB NOT NULL
         ) ENGINE=InnoDB
       `);
-      await pool.execute(`
+    await pool.execute(`
         CREATE TABLE IF NOT EXISTS cll_entries (
           log_id VARCHAR(191) NOT NULL,
           seq BIGINT UNSIGNED NOT NULL,
@@ -91,7 +142,7 @@ export class MysqlStore implements CllBackend, EntryCounter {
           UNIQUE KEY uq_cll_entry(log_id, value)
         ) ENGINE=InnoDB
       `);
-      await pool.execute(`
+    await pool.execute(`
         CREATE TABLE IF NOT EXISTS cll_nodes (
           log_id VARCHAR(191) NOT NULL,
           position BIGINT UNSIGNED NOT NULL,
@@ -99,7 +150,7 @@ export class MysqlStore implements CllBackend, EntryCounter {
           PRIMARY KEY(log_id, position)
         ) ENGINE=InnoDB
       `);
-      await pool.execute(`
+    await pool.execute(`
         CREATE TABLE IF NOT EXISTS cll_witnesses (
           log_id VARCHAR(191) NOT NULL,
           witness_id VARCHAR(191) NOT NULL,
@@ -109,23 +160,16 @@ export class MysqlStore implements CllBackend, EntryCounter {
           PRIMARY KEY(log_id, witness_id, checkpoint_size)
         ) ENGINE=InnoDB
       `);
-      const empty = cllToWire({
-        size: 0n,
-        nodes: [],
-        indexedSeq: 0n,
-        witnesses: [],
-      });
-      await pool.execute(
-        "INSERT IGNORE INTO cll_meta(log_id,state) VALUES(?,?)",
-        [logId, JSON.stringify(empty)],
-      );
-      const backend = new MysqlStore(pool, logId);
-      await backend.validateSnapshot();
-      return backend;
-    } catch (error) {
-      await pool.end();
-      throw error;
-    }
+    const empty = cllToWire({
+      size: 0n,
+      nodes: [],
+      indexedSeq: 0n,
+      witnesses: [],
+    });
+    await pool.execute(
+      "INSERT IGNORE INTO cll_meta(log_id,state) VALUES(?,?)",
+      [logId, JSON.stringify(empty)],
+    );
   }
 
   private ensureOpen(): void {
@@ -166,8 +210,17 @@ export class MysqlStore implements CllBackend, EntryCounter {
     // synchronously when this async function is called, so a concurrent
     // `close()` cannot slip in before the operation is tracked. `async` here
     // only turns an ensureOpen() rejection into a rejected promise.
+    this.admit();
+    return this.register(this.gate.then(start));
+  }
+
+  private admit(): void {
     this.ensureOpen();
-    const promise = start();
+    // Waiting for a transaction from inside its own callback never ends.
+    if (held().some((item) => item.store === this)) throw insideTransaction();
+  }
+
+  private register<T>(promise: Promise<T>): Promise<T> {
     this.inFlight.add(promise);
     const cleanup = (): void => {
       this.inFlight.delete(promise);
@@ -191,15 +244,93 @@ export class MysqlStore implements CllBackend, EntryCounter {
   ): Promise<T> {
     return this.track(() =>
       this.withConnection(false, async (connection) => {
-        const [metadata] = await connection.execute(
-          "SELECT state FROM cll_meta WHERE log_id=? FOR UPDATE",
-          [this.logId],
-        );
-        if ((metadata as unknown[]).length !== 1)
-          throw new CllError("corrupt", "missing CLL metadata");
+        await this.lockLog(connection);
         return operation(connection);
       }),
     );
+  }
+
+  private async lockLog(connection: PoolConnection): Promise<void> {
+    const [metadata] = await connection.execute(
+      "SELECT state FROM cll_meta WHERE log_id=? FOR UPDATE",
+      [this.logId],
+    );
+    if ((metadata as unknown[]).length !== 1)
+      throw new CllError("corrupt", "missing CLL metadata");
+  }
+
+  /** `READ COMMITTED`, with the log's `cll_meta` row locked before any read. */
+  public async transaction<T>(
+    run: (transaction: CllTransaction<PoolConnection>) => Promise<T>,
+  ): Promise<T> {
+    // A refused call must leave the open transaction's gate in place.
+    this.admit();
+    // Operations admitted earlier finish first, so none runs beside it.
+    const earlier = Promise.allSettled(this.inFlight);
+    const result = this.register(earlier.then(() => this.runTransaction(run)));
+    this.gate = result.catch(() => undefined);
+    return result;
+  }
+
+  private async runTransaction<T>(
+    run: (transaction: CllTransaction<PoolConnection>) => Promise<T>,
+  ): Promise<T> {
+    const connection = await this.pool.getConnection();
+    const item: Held = { store: this, database: "", done: false };
+    let committed = false;
+    try {
+      await classified(async () => {
+        // A server default of CHAIN would open a transaction after COMMIT.
+        await connection.query("SET SESSION completion_type='NO_CHAIN'");
+        // Applies to the next transaction only.
+        await connection.query(
+          "SET TRANSACTION ISOLATION LEVEL READ COMMITTED",
+        );
+        await connection.beginTransaction();
+        await this.lockLog(connection);
+      });
+      const transaction = new SqlTransaction(connection, {
+        append: (input) =>
+          classified(() => this.appendDirect(connection, input)),
+        commitCll: (expectedSize, expectedCheckpoint, next) =>
+          classified(() =>
+            this.commitCllDirect(
+              connection,
+              expectedSize,
+              expectedCheckpoint,
+              next,
+            ),
+          ),
+        active: () =>
+          classified(async () => {
+            // The status of the last packet is stale after an error one.
+            const [status] = await connection.query("DO 0");
+            const { serverStatus } = status as { serverStatus: number };
+            return (serverStatus & inTransaction) !== 0;
+          }),
+      });
+      let result: T;
+      try {
+        result = await runHeld(item, () => run(transaction));
+      } finally {
+        await transaction.settle();
+      }
+      await transaction.check();
+      await classified(() => connection.commit());
+      committed = true;
+      return result;
+    } finally {
+      item.done = true;
+      let reusable = true;
+      // A rollback that fails must not hide the cause; dropping the
+      // connection makes the server roll back.
+      if (!committed)
+        await connection.rollback().catch(() => {
+          reusable = false;
+        });
+      if (reusable) connection.release();
+      else connection.destroy();
+    }
   }
 
   private async validateSnapshot(): Promise<void> {
@@ -267,44 +398,49 @@ export class MysqlStore implements CllBackend, EntryCounter {
   }
 
   public append(input: AppendInput): Promise<AppendResult> {
-    return this.write(async (connection) => {
-      validateAppendInput(input);
-      const [currentRows] = await connection.execute(
-        "SELECT seq,value,appended_at FROM cll_entries WHERE log_id=? AND value=?",
-        [this.logId, Buffer.from(input.value)],
-      );
-      const current = (currentRows as MysqlEntryRow[])[0];
-      if (current !== undefined)
-        return {
-          entry: entryFromSqlRow({
-            seq: current.seq,
-            value: current.value,
-            appendedAt: current.appended_at,
-          }),
-          outcome: "idempotent",
-        };
-      const [maximumRows] = await connection.execute(
-        "SELECT MAX(seq) AS maximum FROM cll_entries WHERE log_id=?",
-        [this.logId],
-      );
-      const maximum = (
-        maximumRows as Array<{ maximum: string | number | null }>
-      )[0]?.maximum;
-      const seq = BigInt(maximum ?? 0) + 1n;
-      if (seq > BigInt(Number.MAX_SAFE_INTEGER))
-        throw new CllError("invalid", "entry sequence exceeds portable range");
-      const entry: CllEntry = {
-        seq,
-        value: Uint8Array.from(input.value),
-        appendedAt: new Date(Math.trunc(input.appendedAt.valueOf())),
+    return this.write((connection) => this.appendDirect(connection, input));
+  }
+
+  private async appendDirect(
+    connection: PoolConnection,
+    input: AppendInput,
+  ): Promise<AppendResult> {
+    validateAppendInput(input);
+    const [currentRows] = await connection.execute(
+      "SELECT seq,value,appended_at FROM cll_entries WHERE log_id=? AND value=?",
+      [this.logId, Buffer.from(input.value)],
+    );
+    const current = (currentRows as MysqlEntryRow[])[0];
+    if (current !== undefined)
+      return {
+        entry: entryFromSqlRow({
+          seq: current.seq,
+          value: current.value,
+          appendedAt: current.appended_at,
+        }),
+        outcome: "idempotent",
       };
-      const wire = entryToWire(entry);
-      await connection.execute(
-        "INSERT INTO cll_entries(log_id,seq,value,appended_at) VALUES(?,?,?,?)",
-        [this.logId, String(seq), Buffer.from(entry.value), wire.appendedAt],
-      );
-      return { entry, outcome: "inserted" };
-    });
+    const [maximumRows] = await connection.execute(
+      "SELECT MAX(seq) AS maximum FROM cll_entries WHERE log_id=?",
+      [this.logId],
+    );
+    const maximum = (
+      maximumRows as Array<{ maximum: string | number | null }>
+    )[0]?.maximum;
+    const seq = countFromMaximum(maximum ?? null) + 1n;
+    if (seq > BigInt(Number.MAX_SAFE_INTEGER))
+      throw new CllError("invalid", "entry sequence exceeds portable range");
+    const entry: CllEntry = {
+      seq,
+      value: Uint8Array.from(input.value),
+      appendedAt: new Date(Math.trunc(input.appendedAt.valueOf())),
+    };
+    const wire = entryToWire(entry);
+    await connection.execute(
+      "INSERT INTO cll_entries(log_id,seq,value,appended_at) VALUES(?,?,?,?)",
+      [this.logId, String(seq), Buffer.from(entry.value), wire.appendedAt],
+    );
+    return { entry, outcome: "inserted" };
   }
 
   public getEntry(value: Uint8Array): Promise<CllEntry> {
@@ -365,38 +501,44 @@ export class MysqlStore implements CllBackend, EntryCounter {
     expectedCheckpoint: Uint8Array | undefined,
     next: CllState,
   ): Promise<void> {
-    return this.write(async (connection) => {
-      const current = await this.loadCllDirect(connection);
-      const updated = applyCll(current, expectedSize, expectedCheckpoint, next);
-      const metadata = cllToWire({ ...updated, nodes: [], witnesses: [] });
-      await connection.execute("UPDATE cll_meta SET state=? WHERE log_id=?", [
-        JSON.stringify(metadata),
-        this.logId,
-      ]);
-      for (
-        let position = current.nodes.length;
-        position < updated.nodes.length;
-        position += 1
-      )
-        await connection.execute(
-          "INSERT INTO cll_nodes(log_id,position,node) VALUES(?,?,?)",
-          [this.logId, String(position), Buffer.from(updated.nodes[position]!)],
-        );
-      for (const witness of addedWitnesses(
-        current.witnesses,
-        updated.witnesses,
-      ))
-        await connection.execute(
-          "INSERT INTO cll_witnesses(log_id,witness_id,checkpoint_size,attempts,witness) VALUES(?,?,?,?,?)",
-          [
-            this.logId,
-            witness.witnessId,
-            String(witness.checkpointSize),
-            witness.attempts,
-            JSON.stringify(witnessToWire(witness)),
-          ],
-        );
-    });
+    return this.write((connection) =>
+      this.commitCllDirect(connection, expectedSize, expectedCheckpoint, next),
+    );
+  }
+
+  private async commitCllDirect(
+    connection: PoolConnection,
+    expectedSize: bigint,
+    expectedCheckpoint: Uint8Array | undefined,
+    next: CllState,
+  ): Promise<void> {
+    const current = await this.loadCllDirect(connection);
+    const updated = applyCll(current, expectedSize, expectedCheckpoint, next);
+    const metadata = cllToWire({ ...updated, nodes: [], witnesses: [] });
+    await connection.execute("UPDATE cll_meta SET state=? WHERE log_id=?", [
+      JSON.stringify(metadata),
+      this.logId,
+    ]);
+    for (
+      let position = current.nodes.length;
+      position < updated.nodes.length;
+      position += 1
+    )
+      await connection.execute(
+        "INSERT INTO cll_nodes(log_id,position,node) VALUES(?,?,?)",
+        [this.logId, String(position), Buffer.from(updated.nodes[position]!)],
+      );
+    for (const witness of addedWitnesses(current.witnesses, updated.witnesses))
+      await connection.execute(
+        "INSERT INTO cll_witnesses(log_id,witness_id,checkpoint_size,attempts,witness) VALUES(?,?,?,?,?)",
+        [
+          this.logId,
+          witness.witnessId,
+          String(witness.checkpointSize),
+          witness.attempts,
+          JSON.stringify(witnessToWire(witness)),
+        ],
+      );
   }
 
   public pendingWitnesses(
@@ -484,6 +626,8 @@ export class MysqlStore implements CllBackend, EntryCounter {
   }
 
   public close(): Promise<void> {
+    if (held().some((item) => item.store === this))
+      return Promise.reject(insideTransaction());
     // Idempotent and safe under concurrent calls: the first call admits no new
     // operations and starts a single drain-then-end sequence; every caller
     // awaits that same promise, so no caller returns before the pool is
@@ -501,5 +645,16 @@ export class MysqlStore implements CllBackend, EntryCounter {
       })();
     }
     return this.closing;
+  }
+}
+
+/** Reports MySQL lock conflicts as `contention`. */
+async function classified<T>(operation: () => Promise<T>): Promise<T> {
+  try {
+    return await operation();
+  } catch (error) {
+    if (contentionErrors.has((error as { errno?: unknown }).errno))
+      throw new CllError("contention", "MySQL contention", { cause: error });
+    throw error;
   }
 }

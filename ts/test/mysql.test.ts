@@ -8,7 +8,7 @@ import {
 } from "../src/index.js";
 import type { CllBackend } from "../src/index.js";
 import { MysqlStore } from "../src/mysql.js";
-import { conformanceCases } from "../src/conformance.js";
+import { conformanceCases, TransactionSubject } from "../src/conformance.js";
 import { backendContract, crossHandleContract } from "./backend-contract.js";
 
 describe("MySQL backend", () => {
@@ -65,6 +65,229 @@ describe("MySQL backend", () => {
     }))
       it.skipIf(item.skip !== undefined)(item.name, item.run, 60_000);
   });
+
+  describe("transaction conformance vectors", () => {
+    let count = 0;
+    const cases = conformanceCases({
+      interfaces: ["entries", "checkpoint", "transaction"],
+      open: async () => {
+        count += 1;
+        const uri = container.getConnectionUri();
+        const logId = `transaction-vectors-${count}`;
+        return new TransactionSubject(
+          await MysqlStore.open(uri, logId),
+          await MysqlStore.open(uri, logId),
+        );
+      },
+    }).filter((item) => item.name.startsWith("transaction/"));
+    it("runs all four", () => {
+      expect(cases.filter((item) => item.skip === undefined)).toHaveLength(4);
+    });
+    for (const item of cases) it(item.name, item.run, 60_000);
+  });
+
+  const entry = (n: number) => ({
+    value: new Uint8Array(32).fill(n),
+    appendedAt: new Date("2026-09-01T12:00:00Z"),
+  });
+
+  /** A store, an independent connection, and a table of the application's. */
+  async function provisioned(logId: string) {
+    const uri = container.getConnectionUri();
+    const store = await MysqlStore.open(uri, logId);
+    open.push(store);
+    const connection = await mysql.createConnection(uri);
+    await connection.query(
+      "CREATE TABLE IF NOT EXISTS caller_rows (log_id VARCHAR(191) NOT NULL)",
+    );
+    const count = async (table: "caller_rows" | "cll_entries") => {
+      const [rows] = await connection.execute(
+        `SELECT COUNT(*) AS n FROM ${table} WHERE log_id=?`,
+        [logId],
+      );
+      return Number((rows as { n: number }[])[0]!.n);
+    };
+    const counts = async () => [
+      await count("caller_rows"),
+      await count("cll_entries"),
+    ];
+    return { uri, store, connection, counts };
+  }
+
+  it.each([false, true])(
+    "commits or rolls back the caller's row with the log (fail %s)",
+    async (fail) => {
+      const logId = `transaction-rows-${fail}`;
+      const { store, connection, counts } = await provisioned(logId);
+      try {
+        const run = store.transaction(async (tx) => {
+          await tx.connection.execute("INSERT INTO caller_rows VALUES(?)", [
+            logId,
+          ]);
+          await tx.append(entry(1));
+          expect(await counts()).toEqual([0, 0]);
+          if (fail) throw new Error("caller");
+        });
+        if (fail) await expect(run).rejects.toThrow("caller");
+        else await run;
+        expect(await counts()).toEqual(fail ? [0, 0] : [1, 1]);
+      } finally {
+        await connection.end();
+      }
+    },
+    60_000,
+  );
+
+  it("holds the log lock under READ COMMITTED", async () => {
+    const { uri, store, connection } = await provisioned("transaction-lock");
+    try {
+      await connection.query("SET SESSION innodb_lock_wait_timeout=1");
+      await store.transaction(async (tx) => {
+        // A read before another connection commits does not pin a snapshot.
+        const seen = async () => {
+          const [rows] = await tx.connection.query(
+            "SELECT log_id FROM caller_rows WHERE log_id='transaction-lock'",
+          );
+          return (rows as unknown[]).length;
+        };
+        expect(await seen()).toBe(0);
+        await connection.query(
+          "INSERT INTO caller_rows VALUES('transaction-lock')",
+        );
+        expect(await seen()).toBe(1);
+        await connection.beginTransaction();
+        await expect(
+          connection.execute(
+            "SELECT state FROM cll_meta WHERE log_id=? FOR UPDATE",
+            ["transaction-lock"],
+          ),
+        ).rejects.toMatchObject({ errno: 1205 });
+        await connection.rollback();
+        await tx.append(entry(1));
+      });
+      const other = await MysqlStore.open(uri, "transaction-lock");
+      open.push(other);
+      await expect(other.append(entry(2))).resolves.toMatchObject({
+        entry: { seq: 2n },
+      });
+    } finally {
+      await connection.end();
+    }
+  }, 60_000);
+
+  it("writes nothing after a deadlock the caller swallowed", async () => {
+    const { store, connection, counts } = await provisioned(
+      "transaction-deadlock",
+    );
+    try {
+      await connection.query(
+        "CREATE TABLE IF NOT EXISTS deadlock_rows (id INT PRIMARY KEY, n INT)",
+      );
+      const ids = Array.from({ length: 100 }, (_, index) => [index + 1, 0]);
+      await connection.query("INSERT IGNORE INTO deadlock_rows VALUES ?", [
+        ids,
+      ]);
+      await expect(
+        store.transaction(async (tx) => {
+          await tx.connection.query("UPDATE deadlock_rows SET n=1 WHERE id=1");
+          await connection.beginTransaction();
+          // The heavier transaction survives, so the backend's is the victim.
+          await connection.query("UPDATE deadlock_rows SET n=2 WHERE id>1");
+          const blocked = connection.query(
+            "UPDATE deadlock_rows SET n=2 WHERE id=1",
+          );
+          await expect(
+            tx.connection.query("UPDATE deadlock_rows SET n=1 WHERE id=2"),
+          ).rejects.toMatchObject({ errno: 1213 });
+          await blocked;
+          await connection.rollback();
+          await tx.append(entry(1));
+        }),
+      ).rejects.toMatchObject({ code: "contention" });
+      expect(await counts()).toEqual([0, 0]);
+    } finally {
+      await connection.end();
+    }
+  }, 60_000);
+
+  it("refuses its own handle inside and queues it outside", async () => {
+    const { store, connection } = await provisioned("transaction-handle");
+    await connection.end();
+    let enter!: () => void;
+    let leave!: () => void;
+    const entered = new Promise<void>((resolve) => (enter = resolve));
+    const left = new Promise<void>((resolve) => (leave = resolve));
+    const run = store.transaction(async (tx) => {
+      await tx.append(entry(1));
+      for (const operation of [
+        () => store.append(entry(2)),
+        () => store.entryCount(),
+        () => store.loadCll(),
+        () => store.close(),
+        () => store.transaction(async () => undefined),
+      ])
+        await expect(operation()).rejects.toMatchObject({ code: "invalid" });
+      enter();
+      await left;
+    });
+    await entered;
+    const count = store.entryCount();
+    const second = store.transaction(async (tx) => tx.append(entry(2)));
+    leave();
+    await run;
+    await expect(count).resolves.toBe(1n);
+    await expect(second).resolves.toMatchObject({ entry: { seq: 2n } });
+  }, 60_000);
+
+  it("opens without validation and creates nothing", async () => {
+    const { uri, store, connection } = await provisioned(
+      "transaction-unvalidated",
+    );
+    try {
+      for (const n of [1, 2, 3]) await store.append(entry(n));
+      await connection.execute(
+        "UPDATE cll_entries SET appended_at='bad' WHERE log_id=? AND seq=2",
+        ["transaction-unvalidated"],
+      );
+      await expect(
+        MysqlStore.open(uri, "transaction-unvalidated"),
+      ).rejects.toMatchObject({ code: "corrupt" });
+      const unvalidated = await MysqlStore.open(
+        uri,
+        "transaction-unvalidated",
+        { validate: false },
+      );
+      open.push(unvalidated);
+      await expect(unvalidated.append(entry(4))).resolves.toMatchObject({
+        entry: { seq: 4n },
+      });
+      await expect(unvalidated.scanEntries(0n, 10)).rejects.toMatchObject({
+        code: "corrupt",
+      });
+      await expect(
+        MysqlStore.open(uri, "never-provisioned", { validate: false }),
+      ).rejects.toMatchObject({ code: "corrupt" });
+      const [rows] = await connection.query(
+        "SELECT COUNT(*) AS n FROM cll_meta WHERE log_id='never-provisioned'",
+      );
+      expect(rows).toEqual([{ n: 0 }]);
+
+      const root = await mysql.createConnection(
+        `mysql://root:${container.getRootPassword()}@${container.getHost()}:${container.getPort()}`,
+      );
+      await root.query("CREATE DATABASE bare");
+      await root.end();
+      const bare = new URL(uri);
+      bare.pathname = "/bare";
+      bare.username = "root";
+      bare.password = container.getRootPassword();
+      await expect(
+        MysqlStore.open(bare.toString(), "log", { validate: false }),
+      ).rejects.toMatchObject({ code: "corrupt" });
+    } finally {
+      await connection.end();
+    }
+  }, 60_000);
 
   it("allocates dense sequences across handles", async () => {
     const first = await MysqlStore.open(container.getConnectionUri(), "shared");

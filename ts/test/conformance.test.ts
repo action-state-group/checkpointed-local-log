@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { conformanceCases } from "../src/conformance.js";
+import { conformanceCases, TransactionSubject } from "../src/conformance.js";
 import { MemoryStore } from "../src/index.js";
 import { JsonlStore } from "../src/jsonl.js";
 import { SqliteStore } from "../src/sqlite.js";
@@ -57,6 +57,32 @@ describe("conformance vectors: JSONL", () => {
     it.skipIf(item.skip !== undefined)(item.name, item.run);
 });
 
+const transactionCases = (open: () => TransactionSubject) =>
+  conformanceCases({
+    interfaces: ["entries", "checkpoint", "transaction"],
+    open,
+  }).filter((item) => item.name.startsWith("transaction/"));
+
+describe("conformance vectors: SQLite transaction", () => {
+  const cases = transactionCases(() => {
+    const path = temp("cll.sqlite");
+    return new TransactionSubject(
+      SqliteStore.open(path, "conformance"),
+      SqliteStore.open(path, "conformance"),
+    );
+  });
+  it("runs all four", () => {
+    expect(
+      cases.filter((item) => item.skip === undefined).map((item) => item.name),
+    ).toEqual(
+      ["commit", "rollback", "failure-dooms", "ended"].map(
+        (name) => `transaction/${name}`,
+      ),
+    );
+  });
+  for (const item of cases) it(item.name, item.run);
+});
+
 describe("conformance vectors: SQLite", () => {
   const paths = new WeakMap<object, string>();
   for (const item of conformanceCases({
@@ -101,7 +127,7 @@ it("skips exactly the cases a subset backend cannot run", () => {
   const runnable = cases.filter((item) => item.skip === undefined);
   expect(runnable.length).toBeGreaterThan(0);
   expect(runnable.every((item) => item.name.startsWith("entries/"))).toBe(true);
-  // No TypeScript backend implements the transaction capability yet.
+  // Only the SQL backends implement the transaction capability.
   const transaction = ["commit", "rollback", "failure-dooms", "ended"].map(
     (name) => `transaction/${name}`,
   );
