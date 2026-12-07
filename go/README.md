@@ -204,8 +204,11 @@ a trusted signer bound to the log ID. Continuing the Ed25519 log above under an
 ML-DSA key keeps its log ID and MMR, and the runner needs the old public key in
 `PriorSigners` to read the checkpoint already stored.
 
-The order matters. Deliver the Ed25519 checkpoints first, with the first
-example under [External witnesses](#external-witnesses). Then append enough new
+capsule-anchor does not accept ML-DSA checkpoints yet. Move a log you witness
+to ML-DSA only if its witness accepts them.
+
+This example delivers the Ed25519 checkpoints first, with the first example
+under [External witnesses](#external-witnesses). Then append enough new
 entries to reach the cadence (100 in the example above), or the runner signs
 nothing, and rotate:
 
@@ -294,12 +297,14 @@ if err != nil {
 _, err = delivery.RunOnce(ctx, time.Now().UTC(), cll.MaxWitnesses)
 ```
 
-Once any signer is configured, a checkpoint signed by a key that is not listed
-for its log is not accepted, an Ed25519 key included, so keep each earlier key
-in the list while its checkpoints are still queued. A missing signer leaves the
-row retryable. With no signers configured, only Ed25519 checkpoints verify,
-against the key they carry. `SCRAPIClient` takes the same
-`WithTrustedSigners`, but not `ReceiptVerifier` (see below).
+Once any signer is configured, a checkpoint whose key is not listed for its log
+is rejected, even an Ed25519 checkpoint that carries its own key, so keep each
+earlier key in the list while its checkpoints are still queued, and remove it
+afterwards: CLL -03 says a verifier SHOULD stop accepting Ed25519 for a log
+that has moved to ML-DSA. A missing signer leaves the row retryable. With no
+signers configured, only Ed25519 checkpoints verify, against the key they
+carry. `SCRAPIClient` takes the same `WithTrustedSigners`; `ReceiptVerifier`
+does not check its receipts (see below).
 
 `RunOnce` delivers a witness's checkpoints in chain order, reading at most
 `limit` due rows per witness: a checkpoint is sent only once that witness's

@@ -1,7 +1,7 @@
 # Changelog
 
-All notable changes to `checkpointed-local-log` (the `cll` Python package)
-are documented here. The format follows
+All notable changes to this repository's packages (Python, Rust, Go and
+TypeScript) and its drafts are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project uses
 [Semantic Versioning](https://semver.org/) once it reaches 1.0.
 
@@ -24,8 +24,11 @@ are documented here. The format follows
     submitting client. With `witness.Client`, also give them to
     `ReceiptVerifier.WithTrustedSigners`. `witness.SCRAPIClient` receipts are
     not checked by `ReceiptVerifier`; pair that client with a `Verifier` for
-    its receipt form. Once any signer is configured, a key not listed for the
-    log is not accepted, an Ed25519 key included.
+    its receipt form. Once any signer is configured, a checkpoint whose key is
+    not listed for its log is rejected, even an Ed25519 checkpoint that carries
+    its own key.
+  - capsule-anchor does not accept ML-DSA checkpoints yet: move a log you
+    witness to ML-DSA only if its witness accepts them.
 - **CLL -03 draft: SCRAPI registration.** `POST /entries` of
   draft-ietf-scitt-scrapi is named as the interoperable transport for
   registering a checkpoint: a producer SHOULD support it and MAY support
@@ -37,7 +40,7 @@ are documented here. The format follows
   uses Ed25519 SHOULD use -19; a verifier still accepts -8
   (checkpointed-local-log#189). The implementations here do not all do this
   yet: only Go signs or verifies ML-DSA, and every default writer signs with
-  Ed25519.
+  Ed25519 under -8.
 - **Transaction capability** in the backend contract, with `transaction/*`
   conformance cases: one database transaction that holds the log's write lock,
   for `append`, `commit_cll` and the application's own writes. Python SQLite
