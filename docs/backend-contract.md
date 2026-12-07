@@ -328,9 +328,9 @@ sets, and on MySQL under the server settings
 A persistent SQL backend may open an existing log without validating its
 complete state, for reading and for appending. It checks that the log's
 metadata exists, and every operation still rejects as `corrupt` a malformed row
-it reads. This is less than the full verification, which alone checks that all
-entries are dense from 1 and well formed: without it, a log with a gap or a bad
-old entry is appended to, after its last sequence number, with no error. The
+it reads. The full verification reads every entry (sequence numbers dense from
+1, value length, appended time) and the CLL state; without it, a gap or a bad
+old row that an operation does not read goes unreported by that operation. The
 CLL state is still checked whenever `loadCll` or `commitCll` reads it. Opening
 with the full verification stays available and is the default. Python:
 `open(..., validate=False)` for SQLite and MySQL.
