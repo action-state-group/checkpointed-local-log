@@ -6,6 +6,7 @@ export default defineConfig({
     "src/jsonl.ts",
     "src/sqlite.ts",
     "src/mysql.ts",
+    "src/postgres.ts",
     "src/conformance.ts",
   ],
   format: ["esm"],
