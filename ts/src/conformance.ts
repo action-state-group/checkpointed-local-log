@@ -17,8 +17,10 @@ import type {
   CheckpointStateStore,
   CllError,
   CllState,
+  CllTransaction,
   EntryCounter,
   EntryStore,
+  TransactionStore,
   WitnessState,
   WitnessStateStore,
 } from "./types.js";
@@ -46,13 +48,117 @@ export type ConformanceInterface =
   | "checkpoint"
   | "witness"
   | "count"
-  | "close";
+  | "close"
+  | "transaction";
 
 export interface ConformanceCase {
   readonly name: string;
   /** Set when the backend lacks an interface or capability the case needs. */
   readonly skip?: string;
   run(): Promise<void>;
+}
+
+const rolledBack = new Error("conformance rollback");
+
+/**
+ * The subject for the `transaction` cases: two handles on one log.
+ * Transactions run on `writer`; every other operation goes to `reader`, which
+ * therefore sees only committed data.
+ *
+ * ```ts
+ * conformanceCases({
+ *   interfaces: ["entries", "checkpoint", "transaction"],
+ *   open: () => new TransactionSubject(openHandle(), openHandle()),
+ * });
+ * ```
+ */
+export class TransactionSubject {
+  private transaction: CllTransaction<unknown> | undefined;
+  private finish: { commit(): void; rollback(): void } | undefined;
+  private done: Promise<void> = Promise.resolve();
+
+  public constructor(
+    private readonly reader: EntryStore &
+      CheckpointStateStore & { close(): Promise<void> },
+    private readonly writer: TransactionStore<unknown> & {
+      close(): Promise<void>;
+    },
+  ) {}
+
+  public append(input: Parameters<EntryStore["append"]>[0]) {
+    return this.reader.append(input);
+  }
+
+  public getEntry(value: Uint8Array) {
+    return this.reader.getEntry(value);
+  }
+
+  public scanEntries(afterSeq: bigint, limit: number) {
+    return this.reader.scanEntries(afterSeq, limit);
+  }
+
+  public loadCll() {
+    return this.reader.loadCll();
+  }
+
+  public commitCll(...args: Parameters<CheckpointStateStore["commitCll"]>) {
+    return this.reader.commitCll(...args);
+  }
+
+  public begin(): Promise<void> {
+    return new Promise((started, failed) => {
+      this.done = this.writer.transaction(
+        (transaction) =>
+          new Promise<void>((commit, reject) => {
+            this.transaction = transaction;
+            this.finish = { commit, rollback: () => reject(rolledBack) };
+            started();
+          }),
+      );
+      this.done.catch(failed);
+    });
+  }
+
+  public txAppend(input: Parameters<EntryStore["append"]>[0]) {
+    return this.transaction!.append(input);
+  }
+
+  public txCommitCll(...args: Parameters<CheckpointStateStore["commitCll"]>) {
+    return this.transaction!.commitCll(...args);
+  }
+
+  public async commit(): Promise<void> {
+    const finish = this.finish;
+    this.finish = undefined;
+    finish?.commit();
+    await this.done;
+  }
+
+  public async rollback(): Promise<void> {
+    const finish = this.finish;
+    if (finish === undefined) return;
+    this.finish = undefined;
+    finish.rollback();
+    await this.done.catch((error: unknown) => {
+      if (error !== rolledBack) throw error;
+    });
+  }
+
+  public async close(): Promise<void> {
+    // Every step runs, and the first failure is the one reported.
+    let failure: { error: unknown } | undefined;
+    for (const step of [
+      () => this.rollback(),
+      () => this.writer.close(),
+      () => this.reader.close(),
+    ])
+      try {
+        await step();
+      } catch (error) {
+        failure ??= { error };
+      }
+    if (failure !== undefined) throw failure.error;
+  }
 }
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -79,6 +185,7 @@ const operations: Record<string, readonly string[]> = {
   ],
   count: ["entryCount"],
   close: ["close"],
+  transaction: ["begin", "txAppend", "txCommitCll", "commit", "rollback"],
 };
 const backendInterfaces = ["entries", "checkpoint", "witness", "close"];
 
@@ -227,6 +334,31 @@ async function execute(
       return null;
     case "close":
       await (subject as { close(): Promise<void> }).close();
+      return null;
+    case "begin":
+    case "commit":
+    case "rollback":
+      await (subject as unknown as TransactionSubject)[step.op]();
+      return null;
+    case "txAppend": {
+      const input = step["input"] as { value: string; appendedAt: string };
+      const result = await (subject as unknown as TransactionSubject).txAppend({
+        value: bytes(input.value),
+        appendedAt: new Date(input.appendedAt),
+      });
+      return {
+        entry: { ...entryToWire(result.entry) },
+        outcome: result.outcome,
+      };
+    }
+    case "txCommitCll":
+      await (subject as unknown as TransactionSubject).txCommitCll(
+        BigInt(step["expectedSize"] as string),
+        step["expectedCheckpoint"] === undefined
+          ? undefined
+          : bytes(step["expectedCheckpoint"]),
+        stateInput(step["next"] as Record<string, Json>),
+      );
       return null;
     default:
       throw new Error(`unknown conformance op ${step.op}`);

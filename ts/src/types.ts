@@ -130,6 +130,54 @@ export interface CllBackend
   close(): Promise<void>;
 }
 
+/**
+ * One database transaction that holds the log's write lock: the transaction
+ * capability of docs/backend-contract.md. A backend begins it, commits it when
+ * the callback resolves and rolls it back when the callback rejects. After a
+ * failed operation it can only roll back.
+ *
+ * `connection` is for the application's own writes to the same database. Use
+ * it only inside the callback and never while an operation of the transaction
+ * is pending; do not change its settings; run only statements a rollback
+ * undoes (no `COMMIT`, `ROLLBACK` or implicit commit); and let a failed
+ * statement reject the callback. With `better-sqlite3`, close every statement
+ * iterator before the callback ends: a handle that cannot roll back is
+ * `closed` from then on.
+ */
+export interface CllTransaction<Connection> {
+  readonly connection: Connection;
+  append(input: AppendInput): Promise<AppendResult>;
+  commitCll(
+    expectedSize: bigint,
+    expectedCheckpoint: Uint8Array | undefined,
+    next: CllState,
+  ): Promise<void>;
+}
+
+/**
+ * A backend with the transaction capability. While a transaction is open, an
+ * operation on the same handle is `invalid` from inside the callback and
+ * waits for the transaction from anywhere else. Contention is never retried:
+ * rerun the whole transaction.
+ */
+export interface TransactionStore<Connection> {
+  transaction<T>(
+    run: (transaction: CllTransaction<Connection>) => Promise<T>,
+  ): Promise<T>;
+}
+
+/** Options of the SQL backends' `open`. */
+export interface SqlOpenOptions {
+  /**
+   * False opens an existing log without validating its complete state, and
+   * creates nothing: only the log's metadata must exist (`corrupt`
+   * otherwise; a missing database is the driver's own error), and each
+   * operation still rejects a malformed row it reads.
+   * Defaults to true, which also provisions a missing log.
+   */
+  readonly validate?: boolean;
+}
+
 export type CllErrorCode =
   | "not_found"
   | "invalid"
