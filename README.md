@@ -205,14 +205,15 @@ The build toolchain is [`kramdown-rfc`](https://github.com/cabo/kramdown-rfc)
 
 ```sh
 cd spec
-make DRAFT=draft-mih-scitt-checkpointed-local-log-02 \
+make DRAFT=draft-mih-scitt-checkpointed-local-log-03 \
      KDRFC=kramdown-rfc2629 \
      XML2RFC=xml2rfc \
-     draft-mih-scitt-checkpointed-local-log-02.xml \
-     draft-mih-scitt-checkpointed-local-log-02.txt
+     draft-mih-scitt-checkpointed-local-log-03.xml \
+     draft-mih-scitt-checkpointed-local-log-03.txt
 ```
 
-`spec/` holds `-00`, `-01` and `-02`; set `DRAFT` to the one you want.
+`spec/` holds `-00` to `-03`; `-03` is the in-tree revision and the
+Makefile's default. Set `DRAFT` to the one you want.
 `spec/.refcache/` is committed so the build never depends on `bib.ietf.org`
 being reachable. See comments in `spec/Makefile` for `rebuild` and
 `refresh-refs` targets.
