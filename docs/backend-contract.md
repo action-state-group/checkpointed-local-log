@@ -309,7 +309,8 @@ backend does not watch those statements, so the application:
 - does not change the connection's settings (`synchronous`, isolation level,
   autocommit);
 - runs only statements a rollback undoes, never `COMMIT`, `ROLLBACK` or, on
-  MySQL, a statement that commits implicitly (DDL, for one);
+  MySQL, a statement that commits implicitly (DDL, for one), nor a connection
+  method that commits on its own (`executescript` on Python's `sqlite3`);
 - lets a failed statement of its own roll the transaction back, instead of
   catching the error and continuing.
 

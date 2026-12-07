@@ -149,10 +149,11 @@ def _classified() -> Iterator[None]:
     try:
         yield
     except sqlite3.Error as exc:
-        if _contention(exc):
-            raise ContentionError(f"SQLite database is busy: {exc}") from exc
+        # First: this message quotes the stored bytes, which may say "busy".
         if isinstance(exc, sqlite3.OperationalError) and str(exc).startswith("Could not decode to UTF-8"):
             raise CorruptError(f"stored text is not UTF-8: {exc}") from exc
+        if _contention(exc):
+            raise ContentionError(f"SQLite database is busy: {exc}") from exc
         raise
 
 

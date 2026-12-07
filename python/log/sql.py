@@ -320,8 +320,8 @@ class Transaction:
 
     @contextmanager
     def _operation(self) -> Iterator[Any]:
-        self.check()
         try:
+            self.check()
             with self._cursor() as cursor:
                 yield cursor
         except BaseException:

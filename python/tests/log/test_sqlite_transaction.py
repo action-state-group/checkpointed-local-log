@@ -154,11 +154,12 @@ def test_writable_handles_use_synchronous_full(store):
         assert transaction.connection.execute("PRAGMA synchronous").fetchone() == (2,)
 
 
-def test_text_that_is_not_utf8_is_corrupt_on_read(path):
+@pytest.mark.parametrize("stored", ["ff", b"locked busy".hex() + "ff"])
+def test_text_that_is_not_utf8_is_corrupt_on_read(path, stored):
     with closing(sqlite.open(path, LOG)) as store:
         store.append(entry(1))
     with closing(connect(path)) as connection:
-        connection.execute("UPDATE cll_entries SET appended_at=CAST(x'ff' AS TEXT)")
+        connection.execute("UPDATE cll_entries SET appended_at=CAST(x'" + stored + "' AS TEXT)")
     with closing(sqlite.open(path, LOG, validate=False)) as store:
         with pytest.raises(CorruptError):
             store.get_entry(entry(1).value)

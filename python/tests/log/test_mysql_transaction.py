@@ -143,3 +143,19 @@ def test_a_failed_probe_is_not_reported_as_an_ended_transaction(store):
 
 def test_the_session_never_chains_transactions(store):
     assert query(store._connection, "SELECT @@session.completion_type")[0][0] == "NO_CHAIN"
+
+
+def test_a_probe_that_fails_dooms_a_live_transaction(store, monkeypatch):
+    import pymysql
+
+    with pytest.raises(InvalidError):
+        with store.transaction() as transaction:
+            transaction.append(entry(1))
+            with monkeypatch.context() as patch:
+                def fail():
+                    raise pymysql.err.OperationalError(2013, "lost")
+
+                patch.setattr(transaction, "_active", fail)
+                with pytest.raises(pymysql.MySQLError):
+                    transaction.append(entry(2))
+    assert store.entry_count() == 0
