@@ -122,7 +122,7 @@ For the other languages, see the [Go](go/README.md),
 ## What the Python package ships
 
 - **Storage backends** (`cll.log`): the storage contract shared with Go and
-  TypeScript and Rust, with memory, JSONL, SQLite and MySQL backends
+  TypeScript and Rust, with memory, JSONL, SQLite, MySQL and PostgreSQL backends
   ([`docs/backend-contract.md`](docs/backend-contract.md)).
 - **Merkle Mountain Range** (`cll.checkpoint.core`): position math,
   domain-separated hashing, and inclusion, consistency and range proofs.

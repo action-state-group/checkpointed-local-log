@@ -1,7 +1,9 @@
 # Changelog: checkpointed-local-log (Rust)
 
-## Unreleased
+## 0.6.3 — 2026-12-07
 
+- **MMR profile -01 leaf value and inclusion proof** in `cll::profile01`, added beside the existing API; the default append path still writes the -02 leaf value (checkpointed-local-log#184).
+- **The MySQL backend refuses, as `corrupt`, a log with a `cll_*` table that is not on InnoDB** (a view included), when the log is opened or initialized (checkpointed-local-log#212).
 - **PostgreSQL backend** (`postgres` feature, checkpointed-local-log#197): `log::postgres::PostgresStore`, with the transaction capability and `open_unvalidated`, on the shared relational schema that Go, Python and TypeScript use. Every write locks the log's `cll_meta` row at `READ COMMITTED` before it reads. It connects without TLS. The driver is re-exported as `log::postgres::postgres` (0.19), so its minor version is part of the public API.
 
 - **The SQLite and MySQL backends offer the contract's transaction capability** (checkpointed-local-log#195). `log::Transactional::transaction` takes the log's write lock before any read (on SQLite, the whole database's, so other logs and writers in that file wait or get `contention`) and returns a `log::LogTransaction` with `append`, `commit_cll`, `commit` and `rollback`; dropping it rolls back. `SqliteTransaction::connection` and `MysqlTransaction::connection` give the application the database connection, so its own rows commit together with the log. After a failed operation the transaction can only roll back, and an operation after the database ended the transaction itself (a deadlock victim, for one) is `contention`. While it is open, another operation on the same handle is `invalid` on the thread that holds the transaction and waits on any other thread.

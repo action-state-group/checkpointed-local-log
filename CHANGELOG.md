@@ -58,6 +58,11 @@ TypeScript) and its drafts are documented here. The format follows
   `open(..., { validate: false })` (checkpointed-local-log#207) and Go
   `OpenUnvalidated` (checkpointed-local-log#203). Python also has
   `cll.log.sqlite.open_read_only`.
+- **PostgreSQL backend** in Go (`store/postgres`), Python (`cll.log.postgres`,
+  extra `postgres`), Rust (feature `postgres`, which connects without TLS) and
+  TypeScript (`@action-state-group/cll/postgres`), with the transaction
+  capability, on the shared relational schema. It joins the storage interlock
+  (#197).
 - `cll.__version__`: the installed distribution's version, read from its
   metadata (`"0+unknown"` when `cll` is imported from a source tree that was
   never installed).
@@ -91,6 +96,9 @@ TypeScript) and its drafts are documented here. The format follows
 
 ### Changed
 
+- **MySQL backends** in every language refuse, as `corrupt`, a log with a
+  `cll_*` table that is not on InnoDB (a view included), when the log is opened
+  or initialized (checkpointed-local-log#212).
 - **SQLite backends** in every language set `synchronous=FULL`
   (checkpointed-local-log#196, #203, #206, #207).
 - **`append` on the SQLite and MySQL backends** in every language reports a
