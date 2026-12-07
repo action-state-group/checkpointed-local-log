@@ -84,9 +84,11 @@ fn sqlite_with_reopen() {
         cll::log::Backend::close(&store).unwrap();
         SqliteStore::open(&path, &current.borrow()).unwrap()
     })
-    .with_transactions(|| SqliteStore::open(&path, &current.borrow()).unwrap())
     .with_entry_counter();
-    check(&conformance::run(config), CASES - 1);
+    let report = conformance::run_with_transactions(config, || {
+        SqliteStore::open(&path, &current.borrow()).unwrap()
+    });
+    check(&report, CASES - 1);
 }
 
 /// `CLL_MYSQL_URL`, or `None` to skip locally. In CI (`CI` set) a missing
@@ -129,9 +131,11 @@ fn mysql_with_reopen() {
         cll::log::Backend::close(&store).unwrap();
         MysqlStore::open(&url, &current.borrow()).unwrap()
     })
-    .with_transactions(|| MysqlStore::open(&url, &current.borrow()).unwrap())
     .with_entry_counter();
-    check(&conformance::run(config), CASES - 1);
+    let report = conformance::run_with_transactions(config, || {
+        MysqlStore::open(&url, &current.borrow()).unwrap()
+    });
+    check(&report, CASES - 1);
 }
 
 /// An entry log that is not a full backend.

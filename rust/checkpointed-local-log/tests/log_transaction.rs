@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+
 //! The SQL backends' transaction capability and unvalidated open, beyond the
 //! shared `transaction/*` vectors (docs/backend-contract.md).
 
@@ -39,13 +41,16 @@ fn code<T: Debug>(result: Result<T>) -> ErrorCode {
 }
 
 /// `first` holds a transaction; nothing else on that handle may run on this
-/// thread, and `second` cannot write until it ends, before and without any
-/// log operation in it.
-fn excludes_other_writers<S>(first: &S, second: &S)
+/// thread, and `second` cannot write until it ends. `locked` tries, without
+/// waiting, to take the write lock on another connection, and says whether it
+/// is held: it is from the start, before any log operation.
+fn excludes_other_writers<S>(first: &S, second: &S, locked: impl Fn() -> bool)
 where
     S: Backend + Transactional + Sync,
 {
+    assert!(!locked());
     let transaction = first.transaction().unwrap();
+    assert!(locked());
     assert_eq!(code(first.append(&input(9))), ErrorCode::Invalid);
     assert_eq!(code(first.load_cll()), ErrorCode::Invalid);
     assert_eq!(code(first.transaction().map(drop)), ErrorCode::Invalid);
@@ -213,7 +218,21 @@ mod sqlite {
     fn the_write_lock_is_held_from_the_start() {
         let (_dir, path, store) = setup();
         let second = SqliteStore::open(&path, "log").unwrap();
-        excludes_other_writers(&store, &second);
+        let other = raw(&path);
+        other.busy_timeout(Duration::ZERO).unwrap();
+        excludes_other_writers(&store, &second, || {
+            let taken = other.execute_batch("BEGIN IMMEDIATE; ROLLBACK");
+            match taken {
+                Ok(()) => false,
+                Err(error) => {
+                    assert_eq!(
+                        error.sqlite_error_code(),
+                        Some(rusqlite::ErrorCode::DatabaseBusy)
+                    );
+                    true
+                }
+            }
+        });
         ends_once(&store);
     }
 
@@ -249,6 +268,17 @@ mod sqlite {
             .execute("UPDATE cll_entries SET seq=-seq", [])
             .unwrap();
         assert_eq!(code(store.append(&input(5))), ErrorCode::Corrupt);
+
+        // Opening and beginning check only that the metadata row exists.
+        raw(&path)
+            .execute_batch("DELETE FROM cll_entries; UPDATE cll_meta SET state=42")
+            .unwrap();
+        let store = SqliteStore::open_unvalidated(&path, "log").unwrap();
+        let mut transaction = store.transaction().unwrap();
+        transaction.append(&input(6)).unwrap();
+        transaction.commit().unwrap();
+        drop(transaction);
+        assert_eq!(code(store.load_cll()), ErrorCode::Corrupt);
 
         assert_eq!(
             code(SqliteStore::open_unvalidated(&path, "absent").map(drop)),
@@ -327,7 +357,17 @@ mod mysql {
 
     impl Drop for Setup {
         fn drop(&mut self) {
-            let _ = self.raw().query_drop(format!("DROP TABLE {}", self.table));
+            // Never panics: a failure here must not hide the test's own.
+            let Ok(mut conn) = Opts::from_url(&self.url)
+                .map_err(::mysql::Error::from)
+                .and_then(Conn::new)
+            else {
+                return;
+            };
+            let _ = conn.query_drop(format!("DROP TABLE {}", self.table));
+            for table in ["cll_meta", "cll_entries", "cll_nodes", "cll_witnesses"] {
+                let _ = conn.exec_drop(format!("DELETE FROM {table} WHERE log_id=?"), (&self.log,));
+            }
         }
     }
 
@@ -442,7 +482,18 @@ mod mysql {
             return;
         };
         let second = MysqlStore::open(&setup.url, &setup.log).unwrap();
-        excludes_other_writers(&setup.store, &second);
+        excludes_other_writers(&setup.store, &second, || {
+            let taken = setup.raw().exec_first::<u8, _, _>(
+                "SELECT 1 FROM cll_meta WHERE log_id=? FOR UPDATE NOWAIT",
+                (&setup.log,),
+            );
+            match taken {
+                Ok(_) => false,
+                // ER_LOCK_NOWAIT
+                Err(::mysql::Error::MySqlError(error)) if error.code == 3572 => true,
+                Err(error) => panic!("{error}"),
+            }
+        });
         ends_once(&setup.store);
     }
 

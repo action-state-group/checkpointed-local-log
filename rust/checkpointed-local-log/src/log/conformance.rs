@@ -10,8 +10,8 @@
 //! [`Target::entry_store`] alone and runs only the cases that need it. A store
 //! that also implements [`EntryCounter`] runs the `count` cases when its
 //! config says so with [`Config::with_entry_counter`]. A [`Transactional`]
-//! store runs the `transaction` cases when its config gives a second handle on
-//! the same log with [`Config::with_transactions`].
+//! store runs the `transaction` cases too under [`run_with_transactions`],
+//! which takes a second handle on the same log.
 //!
 //! ```
 //! use cll::log::{conformance, memory::MemoryStore};
@@ -81,19 +81,17 @@ pub type CountFn<'a, T> = Box<dyn Fn(&T) -> Result<u64> + 'a>;
 
 /// A [`Transactional`] store behind a trait object: the handle that writes in
 /// the `transaction` cases.
-pub trait TransactionWriter {
-    /// [`Transactional::transaction`].
+trait Writer {
     fn begin(&self) -> Result<Box<dyn LogTransaction + '_>>;
 }
 
-impl<S: Transactional> TransactionWriter for S {
+impl<S: Transactional> Writer for S {
     fn begin(&self) -> Result<Box<dyn LogTransaction + '_>> {
         Ok(Box::new(self.transaction()?))
     }
 }
 
-/// Opens the writing handle; see [`Config::transaction_writer`].
-pub type WriterFn<'a> = Box<dyn FnMut() -> Box<dyn TransactionWriter> + 'a>;
+type OpenWriter<'a> = dyn FnMut() -> Box<dyn Writer> + 'a;
 
 /// The store under test.
 pub struct Config<'a, T> {
@@ -109,10 +107,6 @@ pub struct Config<'a, T> {
     /// Reads the store's entry count (`count` cases). `None` for a store that
     /// does not implement [`EntryCounter`]; cases that need it are skipped.
     pub entry_count: Option<CountFn<'a, T>>,
-    /// Opens a second handle on the log of the store `open` last returned, to
-    /// hold the transaction while that store reads (`transaction` cases).
-    /// `None` for a store without the transaction capability.
-    pub transaction_writer: Option<WriterFn<'a>>,
 }
 
 impl<'a, T> Config<'a, T> {
@@ -123,7 +117,6 @@ impl<'a, T> Config<'a, T> {
             reopen: None,
             digest_append: true,
             entry_count: None,
-            transaction_writer: None,
         }
     }
 
@@ -139,16 +132,6 @@ impl<'a, T> Config<'a, T> {
         T: EntryCounter,
     {
         self.entry_count = Some(Box::new(|store: &T| store.entry_count()));
-        self
-    }
-
-    /// Declares the transaction capability; `writer` is
-    /// [`Config::transaction_writer`].
-    pub fn with_transactions<S: Transactional + 'static>(
-        mut self,
-        mut writer: impl FnMut() -> S + 'a,
-    ) -> Self {
-        self.transaction_writer = Some(Box::new(move || Box::new(writer())));
         self
     }
 
@@ -232,7 +215,25 @@ impl fmt::Display for Report {
 }
 
 /// Runs every case against the store `config` describes.
-pub fn run<T: Target>(mut config: Config<'_, T>) -> Report {
+pub fn run<T: Target>(config: Config<'_, T>) -> Report {
+    run_cases(config, None)
+}
+
+/// [`run`] for a store with the transaction capability. `writer` opens a
+/// second handle on the log of the store `config.open` last returned; it holds
+/// the transaction while that store reads.
+pub fn run_with_transactions<T: Target, S: Transactional + 'static>(
+    config: Config<'_, T>,
+    mut writer: impl FnMut() -> S,
+) -> Report {
+    let mut open = move || -> Box<dyn Writer> { Box::new(writer()) };
+    run_cases(config, Some(&mut open))
+}
+
+fn run_cases<T: Target>(
+    mut config: Config<'_, T>,
+    mut writer: Option<&mut OpenWriter<'_>>,
+) -> Report {
     let document: Value = serde_json::from_str(VECTORS).expect("pinned vectors are JSON");
     assert_eq!(
         document["version"], 1,
@@ -258,7 +259,7 @@ pub fn run<T: Target>(mut config: Config<'_, T>) -> Report {
             });
         let status = match skip {
             Some(reason) => Status::Skipped(reason),
-            None => run_case(&mut config, case),
+            None => run_case(&mut config, writer.as_deref_mut(), case),
         };
         report.cases.push(CaseOutcome { name, status });
     }
@@ -283,7 +284,11 @@ fn implements<T: Target>(subject: &T, interface: &str) -> bool {
     }
 }
 
-fn run_case<T: Target>(config: &mut Config<'_, T>, case: &Value) -> Status {
+fn run_case<T: Target>(
+    config: &mut Config<'_, T>,
+    open_writer: Option<&mut OpenWriter<'_>>,
+    case: &Value,
+) -> Status {
     let mut subject = (config.open)();
     let close = |subject: &T| {
         if subject.supports_close() {
@@ -293,7 +298,7 @@ fn run_case<T: Target>(config: &mut Config<'_, T>, case: &Value) -> Status {
         }
     };
     let counts = config.entry_count.is_some();
-    let transacts = config.transaction_writer.is_some();
+    let transacts = open_writer.is_some();
     if let Some(interface) = strings(&case["interfaces"]).find(|i| {
         !(*i == "count" && counts || *i == "transaction" && transacts || implements(&subject, i))
     }) {
@@ -302,7 +307,7 @@ fn run_case<T: Target>(config: &mut Config<'_, T>, case: &Value) -> Status {
     }
     let writer = strings(&case["interfaces"])
         .any(|i| i == "transaction")
-        .then(|| config.transaction_writer.as_mut().map(|open| open()))
+        .then(|| open_writer.map(|open| open()))
         .flatten();
     // Declared after `writer`, which it borrows, so it is dropped first.
     let mut transaction: Option<Box<dyn LogTransaction + '_>> = None;

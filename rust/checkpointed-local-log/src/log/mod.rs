@@ -485,6 +485,10 @@ pub trait LogTransaction {
 
     /// Makes every write visible and durable together, the application's
     /// included. The transaction has ended afterwards, also on failure.
+    ///
+    /// On MySQL, durability needs the server settings
+    /// `innodb_flush_log_at_trx_commit=1` and, with replication,
+    /// `sync_binlog=1`.
     fn commit(&mut self) -> Result<()>;
 
     /// Discards every write and ends the transaction.

@@ -158,7 +158,7 @@ impl SqliteStore {
                 validate_entries(tx, log_id)?;
                 load_state(tx, log_id).map(drop)
             } else {
-                metadata_row(tx, log_id).map(drop)
+                require_metadata(tx, log_id)
             }
         })?;
         Ok(store)
@@ -269,6 +269,19 @@ fn metadata_row(tx: &Connection, log_id: &str) -> Result<Vec<u8>> {
         "SELECT state FROM cll_meta WHERE log_id=?",
         [log_id],
         |row| bytes(row.get_ref(0)?),
+    )
+    .optional()
+    .map_err(classify)?
+    .ok_or_else(|| Error::corrupt("missing CLL metadata; call init"))
+}
+
+/// The log's metadata row exists. Its content is read, and rejected if
+/// malformed, only by the operations that use it.
+fn require_metadata(tx: &Connection, log_id: &str) -> Result<()> {
+    tx.query_row(
+        "SELECT 1 FROM cll_meta WHERE log_id=?",
+        [log_id],
+        |_| Ok(()),
     )
     .optional()
     .map_err(classify)?
@@ -632,7 +645,7 @@ impl Transactional for SqliteStore {
             failed: false,
         };
         // Dropping the transaction on failure rolls it back.
-        transaction.operation(|tx, log_id| metadata_row(tx, log_id).map(drop))?;
+        transaction.operation(require_metadata)?;
         Ok(transaction)
     }
 }
@@ -663,13 +676,20 @@ impl SqliteTransaction<'_> {
         result
     }
 
-    /// Rolls back what is still open and releases the handle.
+    /// Rolls back what is still open and releases the handle. A connection
+    /// that stays inside the transaction after a failed `ROLLBACK` is closed,
+    /// which discards the transaction, and the handle is then `closed`.
     fn end(&mut self) -> Result<()> {
-        let guard = self.guard.take().ok_or_else(txn::ended)?;
-        let rolled_back = match guard.as_ref() {
-            Some(conn) if !conn.is_autocommit() => conn.execute_batch("ROLLBACK").map_err(classify),
-            _ => Ok(()),
-        };
+        let mut guard = self.guard.take().ok_or_else(txn::ended)?;
+        let mut rolled_back = Ok(());
+        let mut stuck = false;
+        if let Some(conn) = guard.as_ref().filter(|conn| !conn.is_autocommit()) {
+            rolled_back = conn.execute_batch("ROLLBACK").map_err(classify);
+            stuck = !conn.is_autocommit();
+        }
+        if stuck {
+            drop(guard.take());
+        }
         self.store.owner.release();
         rolled_back
     }
@@ -707,7 +727,6 @@ impl LogTransaction for SqliteTransaction<'_> {
 
 impl Drop for SqliteTransaction<'_> {
     fn drop(&mut self) {
-        // Closing the connection rolls back what a failed ROLLBACK left.
         let _ = self.end();
     }
 }
@@ -721,5 +740,61 @@ impl Backend for SqliteStore {
             Some(conn) => conn.close().map_err(|(_, error)| classify(error)),
             None => Ok(()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rusqlite::ffi;
+    use std::ffi::{c_char, c_int, c_void, CStr};
+
+    /// An authorizer that refuses `ROLLBACK`.
+    unsafe extern "C" fn deny_rollback(
+        _: *mut c_void,
+        action: c_int,
+        argument: *const c_char,
+        _: *const c_char,
+        _: *const c_char,
+        _: *const c_char,
+    ) -> c_int {
+        // SAFETY: SQLite passes a NUL-terminated operation name for
+        // SQLITE_TRANSACTION.
+        if action == ffi::SQLITE_TRANSACTION
+            && unsafe { CStr::from_ptr(argument) }.to_bytes() == b"ROLLBACK"
+        {
+            ffi::SQLITE_DENY
+        } else {
+            ffi::SQLITE_OK
+        }
+    }
+
+    #[test]
+    fn a_failed_rollback_closes_the_connection() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("log.sqlite");
+        SqliteStore::init(&path, "log").unwrap();
+        let store = SqliteStore::open(&path, "log").unwrap();
+        let mut transaction = store.transaction().unwrap();
+        let input = AppendInput {
+            value: vec![1; 32],
+            appended_at: Timestamp::parse("2026-09-01T12:00:00.000Z").unwrap(),
+        };
+        transaction.append(&input).unwrap();
+        // SAFETY: the connection is open and the callback uses no user data.
+        unsafe {
+            ffi::sqlite3_set_authorizer(
+                transaction.connection().unwrap().handle(),
+                Some(deny_rollback),
+                std::ptr::null_mut(),
+            );
+        }
+        assert!(transaction.rollback().is_err());
+        drop(transaction);
+        assert_eq!(store.load_cll().unwrap_err().code(), ErrorCode::Closed,);
+        // Nothing was written, and the write lock is free.
+        let other = SqliteStore::open(&path, "log").unwrap();
+        assert_eq!(other.entry_count().unwrap(), 0);
+        other.append(&input).unwrap();
     }
 }

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+
 //! What the SQL backends' transactions share: the thread that holds a handle's
 //! transaction, and the state that decides whether it may still be used.
 
