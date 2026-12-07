@@ -1,13 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Deterministic generator for SHA-384 MMR vectors (scaffolding).
+"""Deterministic generator for the MMR_SHA384 vectors of CLL -03.
 
     python3 mmr-sha384-vectors/generate.py            # rewrite vectors.json and SHA256SUMS
     python3 mmr-sha384-vectors/generate.py --check    # exit 1 if any committed byte differs
 
-The MMR is the one of draft-ietf-scitt-receipts-mmr-profile-01 with H =
-SHA-384 (COSE algorithm -43) and 48-byte node values. Section 3 of -01 lets
-another specification register such a value. None is registered or proposed
-yet, so the identifier is the placeholder IDENTIFIER below.
+MMR_SHA384 is the MMR of draft-ietf-scitt-receipts-mmr-profile-01 with H =
+SHA-384 (COSE algorithm -43) and 48-byte node values, as
+draft-mih-scitt-checkpointed-local-log-03 ("The Log Structure") defines it in
+text. It has no value in the COSE Verifiable Data Structure Algorithms
+registry, so the vectors name it and carry no integer.
 
 Every value comes from the -01 python blocks as posted
 (``../mmr-profile-01-vectors/mmr01_profile.py``), loaded a second time with
@@ -27,8 +28,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 PROFILE01 = ROOT / "mmr-profile-01-vectors" / "mmr01_profile.py"
 
-# Placeholder until the identifier is decided; see README.md.
-IDENTIFIER = "PLACEHOLDER-MMR-SHA384"
+# The textual name CLL -03 gives the structure; no registry value exists.
+IDENTIFIER = "MMR_SHA384"
 NODE_SIZE = {"SHA-256": 32, "SHA-384": 48}
 
 
@@ -234,10 +235,11 @@ def build() -> dict:
         assert c["expect"] == want.get(c["id"], "node-size"), c["id"]
 
     return {
-        "description": "SHA-384 MMR vectors (scaffolding): the MMR of draft-ietf-scitt-receipts-mmr-profile-01 "
-                       "with H = SHA-384, and negatives that mix in SHA-256 material.",
-        "status": "scaffolding: the identifier is a placeholder and no specification text defines it yet",
+        "description": "MMR_SHA384 vectors for draft-mih-scitt-checkpointed-local-log-03: the MMR of "
+                       "draft-ietf-scitt-receipts-mmr-profile-01 with H = SHA-384, and negatives that mix in "
+                       "SHA-256 material.",
         "identifier": IDENTIFIER,
+        "registry_value": None,
         "hash": {"name": "SHA-384", "cose_alg": -43, "node_value_size": 48},
         "profile": "draft-ietf-scitt-receipts-mmr-profile-01, Section 3 (further values), python blocks as "
                    "posted, H bound to SHA-384",
@@ -257,6 +259,7 @@ def build() -> dict:
             "leaves": leaves,
             "nodes": [hx(x) for x in db.nodes],
             "mmr_size": mmr_size,
+            "leaf_count": len(leaves),
             "accumulator": [hx(a) for a in acc],
             "commitment": hx(b"".join(acc)),
             "inclusion": inclusion,
