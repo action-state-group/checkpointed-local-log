@@ -48,6 +48,8 @@ import {
 interface SharedLock {
   /** Settles when the open transaction ends; set while one is open. */
   transaction: Promise<void> | undefined;
+  /** The handle whose failed rollback still holds the write lock. */
+  stuck: object | undefined;
   references: number;
 }
 
@@ -92,10 +94,11 @@ export class SqliteStore
       db.pragma("busy_timeout = 5000");
       // A returned commit survives power loss; WAL defaults to NORMAL here.
       db.pragma("synchronous = FULL");
-      if (validate) SqliteStore.provision(db, logId);
-      else SqliteStore.requireLog(db, logId);
       // The driver trims the file name, so the lock key does too.
-      return SqliteStore.attach(db, path.trim(), logId, validate);
+      const file = path.trim();
+      if (validate) SqliteStore.provision(db, file, logId);
+      else SqliteStore.requireLog(db, logId);
+      return SqliteStore.attach(db, file, logId, validate);
     } catch (error) {
       db.close();
       throw error;
@@ -115,7 +118,11 @@ export class SqliteStore
       throw new CllError("corrupt", "missing CLL metadata");
   }
 
-  private static provision(db: Database.Database, logId: string): void {
+  private static provision(
+    db: Database.Database,
+    path: string,
+    logId: string,
+  ): void {
     classified(() => {
       db.exec(`
       CREATE TABLE IF NOT EXISTS cll_meta (
@@ -151,6 +158,15 @@ export class SqliteStore
         .prepare("SELECT 1 AS present FROM cll_meta WHERE log_id=?")
         .get(logId);
       if (present !== undefined) return;
+      // Waiting for the lock here would block the transaction that holds it.
+      const lock = db.memory
+        ? undefined
+        : SqliteStore.locks.get(realpathSync(path));
+      if (lock?.transaction !== undefined || lock?.stuck !== undefined)
+        throw new CllError(
+          "contention",
+          "a transaction in this process holds the database's write lock",
+        );
       const empty = cllToWire({
         size: 0n,
         nodes: [],
@@ -175,7 +191,11 @@ export class SqliteStore
       : realpathSync(path);
     let sharedLock = SqliteStore.locks.get(lockKey);
     if (sharedLock === undefined) {
-      sharedLock = { transaction: undefined, references: 0 };
+      sharedLock = {
+        transaction: undefined,
+        stuck: undefined,
+        references: 0,
+      };
       SqliteStore.locks.set(lockKey, sharedLock);
     }
     sharedLock.references += 1;
@@ -242,6 +262,11 @@ export class SqliteStore
       await undefined;
       while (blocker() !== undefined) await blocker();
       this.ensureOpen();
+      if (write && this.sharedLock.stuck !== undefined)
+        throw new CllError(
+          "contention",
+          "a transaction that failed to roll back holds the write lock",
+        );
       return operation();
     };
     const result = run();
@@ -323,6 +348,7 @@ export class SqliteStore
     } catch {
       // The driver refuses while an iterator of the caller's is open.
       this.broken = true;
+      this.sharedLock.stuck = this;
     }
   }
 
@@ -607,28 +633,33 @@ export class SqliteStore
 
   /** Waits for the operations already admitted. */
   public close(): Promise<void> {
-    if (this.closing !== undefined) return this.closing;
+    if (this.closed) return Promise.resolve();
     const inside = held();
     if (inside.some((item) => item.store === this))
       return Promise.reject(insideTransaction());
-    // Inside another handle's transaction, a write waiting here waits for that
-    // transaction: waiting for it would never end, so it fails `closed`.
-    const admitted = inside.some((item) => item.database === this.lockKey)
-      ? []
-      : this.inFlight;
-    this.closing = Promise.allSettled(admitted).then(() => {
-      try {
-        this.db.close();
-      } catch (error) {
-        this.closing = undefined;
-        throw error;
-      }
-      this.closed = true;
-      this.sharedLock.references -= 1;
-      if (this.sharedLock.references === 0)
-        SqliteStore.locks.delete(this.lockKey);
-    });
+    // Inside another handle's transaction, an operation waiting here may wait
+    // for that transaction, so close at once: the operation fails `closed`.
+    if (inside.some((item) => item.database === this.lockKey))
+      return Promise.resolve().then(() => this.release());
+    this.closing ??= Promise.allSettled(this.inFlight).then(() =>
+      this.release(),
+    );
     return this.closing;
+  }
+
+  private release(): void {
+    if (this.closed) return;
+    try {
+      this.db.close();
+    } catch (error) {
+      this.closing = undefined;
+      throw error;
+    }
+    this.closed = true;
+    if (this.sharedLock.stuck === this) this.sharedLock.stuck = undefined;
+    this.sharedLock.references -= 1;
+    if (this.sharedLock.references === 0)
+      SqliteStore.locks.delete(this.lockKey);
   }
 }
 

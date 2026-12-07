@@ -148,11 +148,16 @@ describe("MySQL backend", () => {
         password: container.getRootPassword(),
       });
       // Sessions opened from here on wait one second for a row lock.
-      await root.query("SET GLOBAL innodb_lock_wait_timeout=1");
-      const other = await MysqlStore.open(uri, "transaction-lock");
-      open.push(other);
-      await root.query("SET GLOBAL innodb_lock_wait_timeout=DEFAULT");
-      await root.end();
+      let other: MysqlStore;
+      try {
+        await root.query("SET GLOBAL innodb_lock_wait_timeout=1");
+        other = await MysqlStore.open(uri, "transaction-lock");
+        open.push(other);
+      } finally {
+        await root
+          .query("SET GLOBAL innodb_lock_wait_timeout=DEFAULT")
+          .finally(() => root.end());
+      }
       await store.transaction(async (tx) => {
         // A read before another connection commits does not pin a snapshot.
         const seen = async () => {

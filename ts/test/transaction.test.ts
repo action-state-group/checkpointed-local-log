@@ -207,14 +207,18 @@ describe("SQLite transaction", () => {
     await store.transaction(async (tx) => {
       await tx.append(entry(1));
       await expect(handle(file).entryCount()).resolves.toBe(0n);
+      const started = Date.now();
       expect(() => SqliteStore.open(file, "new-log")).toThrow(
         expect.objectContaining(code("contention")),
       );
+      // At once: the busy wait would block this very transaction.
+      expect(Date.now() - started).toBeLessThan(2_000);
     });
   }, 20_000);
 
   it("keeps the cause and retires a handle that cannot roll back", async () => {
-    const { store } = provisioned();
+    const { file, store } = provisioned();
+    const other = handle(file);
     let rows!: IterableIterator<unknown>;
     await expect(
       store.transaction(async (tx) => {
@@ -226,9 +230,43 @@ describe("SQLite transaction", () => {
       }),
     ).rejects.toThrow("caller");
     await expect(store.entryCount()).rejects.toMatchObject(code("closed"));
+    await expect(other.append(entry(2))).rejects.toMatchObject(
+      code("contention"),
+    );
     rows.return!();
     await store.close();
+    await expect(other.append(entry(2))).resolves.toMatchObject({
+      entry: { seq: 1n },
+    });
   });
+
+  it.each(["store", "other"])(
+    "never deadlocks on close() of %s while it is already closing",
+    async (target) => {
+      const { file, store } = provisioned();
+      const other = handle(file);
+      const subject = target === "store" ? store : other;
+      let enter!: () => void;
+      let closing!: () => void;
+      const entered = new Promise<void>((resolve) => (enter = resolve));
+      const waiting = new Promise<void>((resolve) => (closing = resolve));
+      const run = store.transaction(async () => {
+        enter();
+        await waiting;
+        if (subject === store)
+          await expect(subject.close()).rejects.toMatchObject(code("invalid"));
+        else await subject.close();
+      });
+      await entered;
+      const blocked =
+        subject === other
+          ? expect(other.append(entry(2))).rejects.toMatchObject(code("closed"))
+          : undefined;
+      const outside = subject.close();
+      closing();
+      await Promise.all([run, outside, blocked]);
+    },
+  );
 
   it("closes after the operations already admitted", async () => {
     const { file, store } = provisioned();

@@ -145,15 +145,19 @@ export class TransactionSubject {
   }
 
   public async close(): Promise<void> {
-    try {
-      await this.rollback();
-    } finally {
+    // Every step runs, and the first failure is the one reported.
+    let failure: { error: unknown } | undefined;
+    for (const step of [
+      () => this.rollback(),
+      () => this.writer.close(),
+      () => this.reader.close(),
+    ])
       try {
-        await this.writer.close();
-      } finally {
-        await this.reader.close();
+        await step();
+      } catch (error) {
+        failure ??= { error };
       }
-    }
+    if (failure !== undefined) throw failure.error;
   }
 }
 
