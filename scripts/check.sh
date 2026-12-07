@@ -17,9 +17,9 @@
 # running Docker daemon in any context (set DOCKER_HOST for a non-default one;
 # with Colima, testcontainers also needs
 # TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock). The Python, Rust
-# and interlock MySQL tests get a mysql:8.4 container from this script, as CI
-# gives them a service; the Go and TypeScript MySQL tests start their own
-# through testcontainers. --full also needs kramdown-rfc 1.7.43 and xml2rfc
+# and interlock MySQL and PostgreSQL tests get mysql:8.4 and postgres:17
+# containers from this script; the Go and TypeScript database tests start their
+# own through testcontainers. --full also needs kramdown-rfc 1.7.43 and xml2rfc
 # 3.34.1, the versions that built the committed spec/ files and that spec.yml
 # pins (another xml2rfc changes the generator line). DCO, leak lint and the neutrality scan need CI's secrets or PR range and are
 # not run (the neutrality scanner's self-test and its dependency allowlist
@@ -33,9 +33,9 @@
 # in sequence. A group's log is printed when the group ends; a line per step
 # reports progress meanwhile.
 #
-# Every step runs even after one fails, and a step whose MySQL container does
-# not start still runs and counts as failed (with CI set, its MySQL tests fail
-# without a server). The summary lists each step's result and the script exits
+# Every step runs even after one fails, and a step whose database container
+# does not start still runs and counts as failed (with CI set, its MySQL tests
+# fail without a server). The summary lists each step's result and the script exits
 # 1 when any failed, or when a group ended without reporting its steps. Ctrl-C
 # or a TERM stops every group. Containers it starts are named
 # $CLL_CHECK_CONTAINER_PREFIX-<step>-<pid> (default prefix cll-check) and
