@@ -466,6 +466,43 @@ CREATE TABLE IF NOT EXISTS cll_witnesses (
   read, changed or used to classify the database. An existing `cll_*` table
   with an incompatible shape is an error.
 
+## Python SQLite extension (non-normative)
+
+This section describes a Python-only reference extension of the SQLite backend
+(`cll.log.sqlite`). It is not part of the contract: no backend in any language,
+Python's included, has to provide it, and the conformance vectors do not cover
+it. The stored tables are the [relational schema](#relational-schema).
+
+`append_in_transaction(connection, log_id, input)` applies the
+[`append`](#entry-log) rules inside the transaction open on the caller's own
+`sqlite3.Connection`, so the entry commits or rolls back together with the
+caller's other writes to that database.
+
+- It never begins, commits or rolls back. The result holds only once the caller
+  commits.
+- With no active transaction it is `invalid`; it never autocommits.
+- The log must already exist in the connection's `main` database (`init`).
+  A missing metadata row is `corrupt`, and nothing is written.
+- A temporary table that hides the CLL tables, or a `text_factory` other than
+  `str`, is `invalid`.
+- Contention is `contention`: roll back and retry the whole transaction. Begin
+  with `BEGIN IMMEDIATE`, because a deferred transaction that has already read
+  fails this way when another writer commits first.
+
+`open_read_only(path, log_id, immutable=False)` opens an existing log with
+SQLite `mode=ro`.
+
+- It checks only that the log's metadata row exists. Unlike `open`, it does not
+  validate the entries or load the MMR nodes, so it is not a verification of
+  the log. Each read still rejects a malformed row it returns.
+- It reads committed data, also while another connection holds a write
+  transaction, and takes no writer lock.
+- Every write operation is `unsupported`.
+- A WAL database on read-only media needs `immutable=True`. That is the
+  caller's promise that nothing changes the file while the handle is open;
+  SQLite then neither locks nor detects changes. It is `invalid` when a `-wal`
+  file exists, whose commits it would hide.
+
 ## Checks outside the vectors
 
 The conformance vectors cover single-handle behavior. Each language's own

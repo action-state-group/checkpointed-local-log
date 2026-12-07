@@ -46,7 +46,7 @@ protocols, their values and error classes, and four backends.
 |---|---|---|
 | `cll.log.memory` | `MemoryStore`, in process | constructor |
 | `cll.log.jsonl` | JSONL v4 journal, single writer (POSIX `flock`) | `init(path)`, `open(path)` |
-| `cll.log.sqlite` | shared SQLite schema, stdlib `sqlite3` | `init(path, log_id)`, `open(path, log_id)` |
+| `cll.log.sqlite` | shared SQLite schema, stdlib `sqlite3` | `init(path, log_id)`, `open(path, log_id)`; Python-only extensions `open_read_only(path, log_id)` and `append_in_transaction(connection, log_id, input)` ([contract notes](https://github.com/action-state-group/checkpointed-local-log/blob/main/docs/backend-contract.md#python-sqlite-extension-non-normative)) |
 | `cll.log.mysql` | shared MySQL 8 schema, PyMySQL | `init(url, log_id)`, `open(url, log_id)` |
 
 ```python

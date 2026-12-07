@@ -9,6 +9,11 @@ are documented here. The format follows
 
 ### Added
 
+- **Python SQLite extension** (`cll.log.sqlite`, not part of the backend
+  contract): `append_in_transaction(connection, log_id, input)` appends inside
+  a transaction on the caller's own connection, and
+  `open_read_only(path, log_id)` reads a log with SQLite `mode=ro` without
+  verifying it first.
 - `cll.__version__`: the installed distribution's version, read from its
   metadata (`"0+unknown"` when `cll` is imported from a source tree that was
   never installed).

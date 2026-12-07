@@ -12,6 +12,11 @@ after the wait is ``contention``.
 log's metadata, preserving existing data. ``open(path, log_id)`` requires all
 of them and never writes. This is the only module of ``cll.log`` that imports
 ``sqlite3``.
+
+Two functions are a Python-only reference extension of the SQLite backend, not
+part of the backend contract: ``append_in_transaction`` appends inside a
+transaction on the caller's own connection, and ``open_read_only`` reads a log
+without write access and without validating it first.
 """
 from __future__ import annotations
 
@@ -29,14 +34,17 @@ from . import (
     ClosedError,
     CllState,
     ContentionError,
+    CorruptError,
     Entry,
     InvalidError,
+    UnsupportedError,
     WitnessState,
     validate_identifier,
 )
 from . import sql
+from .engine import check_append
 
-__all__ = ["SCHEMA", "SqliteStore", "init", "open"]
+__all__ = ["SCHEMA", "SqliteStore", "append_in_transaction", "init", "open", "open_read_only"]
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS cll_meta (
   log_id TEXT PRIMARY KEY,
@@ -80,6 +88,109 @@ def open(path: str | os.PathLike, log_id: str) -> SqliteStore:
     return SqliteStore._open(path, log_id, initialize=False)
 
 
+def open_read_only(path: str | os.PathLike, log_id: str, *, immutable: bool = False) -> SqliteStore:
+    """Open an existing log for reading only (SQLite ``mode=ro``). Python-only
+    reference extension.
+
+    Unlike ``open``, this does **not** verify the log: it checks only that the
+    log's metadata row exists, and neither validates the entries nor loads the
+    MMR nodes. Each read still rejects a malformed row it returns. Use ``open``
+    for the full verification. Reads see committed data, also while another
+    connection holds a write transaction, and take no writer lock. Every write
+    operation raises ``UnsupportedError``.
+
+    A database in WAL mode on read-only media cannot be opened with
+    ``mode=ro`` alone. Pass ``immutable=True`` for such a copy: it is your
+    promise that nothing changes the file while the handle is open, because
+    SQLite then neither locks nor detects changes and may return wrong results.
+    It is ``invalid`` when a ``-wal`` file exists, whose commits it would
+    hide."""
+    absolute = _absolute(path, log_id)
+    query = "mode=ro"
+    if immutable:
+        if os.path.exists(absolute + "-wal"):
+            raise InvalidError("an immutable open would ignore the -wal file")
+        query += "&immutable=1"
+    connection = _connect(absolute, query)
+    store = SqliteStore(connection, log_id)
+    store._read_only = True
+    try:
+        connection.execute(f"PRAGMA busy_timeout={int(BUSY_TIMEOUT * 1000)}")
+        with store._read() as cursor:
+            _require_log(cursor, log_id)
+    except BaseException:
+        connection.close()
+        raise
+    return store
+
+
+def append_in_transaction(connection: sqlite3.Connection, log_id: str, input: AppendInput) -> AppendResult:
+    """Append to ``log_id`` inside the transaction open on ``connection``, so
+    the entry commits or rolls back together with the caller's own writes.
+    Python-only reference extension.
+
+    The log must already exist in the database (``init``). This never begins,
+    commits or rolls back, and raises ``InvalidError`` when no transaction is
+    active. Begin with ``BEGIN IMMEDIATE``: a deferred transaction that has
+    already read can fail with ``ContentionError`` when another writer got
+    there first. After ``ContentionError``, roll back and retry the whole
+    transaction. The result is durable only once the caller commits.
+
+    The log is the one in the connection's ``main`` database. A temporary table
+    that hides its tables, or a ``text_factory`` other than ``str``, is
+    ``invalid``."""
+    if not validate_identifier(log_id):
+        raise InvalidError("log ID is invalid")
+    check_append(input)
+    if not connection.in_transaction:
+        raise InvalidError("append_in_transaction needs an active transaction")
+    if connection.text_factory is not str:
+        raise InvalidError("append_in_transaction needs the str text_factory")
+    with _classified():
+        cursor = connection.cursor()
+        try:
+            # The caller's row factory must not change what the queries return.
+            cursor.row_factory = None
+            cursor.execute(
+                "SELECT 1 FROM sqlite_temp_master WHERE lower(name) IN ('cll_meta','cll_entries')"
+            )
+            if cursor.fetchone() is not None:
+                raise InvalidError("a temporary table hides the CLL tables")
+            _require_log(cursor, log_id)
+            return sql.append(cursor, log_id, input)
+        finally:
+            cursor.close()
+
+
+def _absolute(path: str | os.PathLike, log_id: str) -> str:
+    if not os.fspath(path) or not validate_identifier(log_id):
+        raise InvalidError("database path and log ID are required")
+    return os.path.abspath(os.fspath(path))
+
+
+def _connect(absolute: str, query: str) -> sqlite3.Connection:
+    return sqlite3.connect(
+        f"file:{quote(absolute)}?{query}", uri=True, timeout=BUSY_TIMEOUT, isolation_level=None,
+        check_same_thread=False,
+    )
+
+
+def _require_log(cursor: sqlite3.Cursor, log_id: str) -> None:
+    cursor.execute("SELECT 1 FROM main.cll_meta WHERE log_id=?", (log_id,))
+    if cursor.fetchone() is None:
+        raise CorruptError("missing CLL metadata")
+
+
+@contextmanager
+def _classified() -> Iterator[None]:
+    try:
+        yield
+    except sqlite3.Error as exc:
+        if _contention(exc):
+            raise ContentionError(f"SQLite database is busy: {exc}") from exc
+        raise
+
+
 def _contention(exc: sqlite3.Error) -> bool:
     message = str(exc).lower()
     return isinstance(exc, sqlite3.OperationalError) and ("locked" in message or "busy" in message)
@@ -93,22 +204,18 @@ class SqliteStore:
         self._log_id = log_id
         self._lock = threading.RLock()
         self._closed = False
+        self._read_only = False
 
     @classmethod
     def _open(cls, path: str | os.PathLike, log_id: str, initialize: bool) -> SqliteStore:
-        if not os.fspath(path) or not validate_identifier(log_id):
-            raise InvalidError("database path and log ID are required")
-        mode = "rwc" if initialize else "rw"
-        uri = f"file:{quote(os.path.abspath(os.fspath(path)))}?mode={mode}"
-        connection = sqlite3.connect(
-            uri, uri=True, timeout=BUSY_TIMEOUT, isolation_level=None, check_same_thread=False
-        )
+        absolute = _absolute(path, log_id)
+        connection = _connect(absolute, "mode=rwc" if initialize else "mode=rw")
         store = cls(connection, log_id)
         try:
             connection.execute("PRAGMA foreign_keys=ON")
             connection.execute(f"PRAGMA busy_timeout={int(BUSY_TIMEOUT * 1000)}")
             if initialize:
-                with store._classified():
+                with _classified():
                     connection.execute("PRAGMA journal_mode=WAL")
                     connection.executescript(SCHEMA)
                     connection.execute(
@@ -124,20 +231,13 @@ class SqliteStore:
         return store
 
     @contextmanager
-    def _classified(self) -> Iterator[None]:
-        try:
-            yield
-        except sqlite3.Error as exc:
-            if _contention(exc):
-                raise ContentionError(f"SQLite database is busy: {exc}") from exc
-            raise
-
-    @contextmanager
     def _transaction(self, begin: str) -> Iterator[sqlite3.Cursor]:
         with self._lock:
             if self._closed:
                 raise ClosedError("backend is closed")
-            with self._classified():
+            if self._read_only and begin != "BEGIN":
+                raise UnsupportedError("backend is read-only")
+            with _classified():
                 cursor = self._connection.cursor()
                 cursor.execute(begin)
                 try:
