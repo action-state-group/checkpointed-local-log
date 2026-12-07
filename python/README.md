@@ -50,7 +50,8 @@ from cll.ledger import LedgerStore
 store = LedgerStore(path, candidate_keys=[cosekey.parse(cose_key_bytes)])
 ```
 
-Verifying them needs `cryptography>=48`. The keys are not stored: `reindex()`
+Verifying them needs `cryptography>=48` and an `agent-action-capsule` that has
+`cosekey` (on its main; not in release 0.19.0). The keys are not stored: `reindex()`
 or `recover()` without a record's key indexes it as `unsigned`, and
 `reindex()` with the key restores `signed`. `fetch()` and `scan()` return the
 grade recorded by the last append or rebuild; a `by_*` lookup answered by the

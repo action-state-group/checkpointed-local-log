@@ -54,6 +54,7 @@ case "$name $1 $2" in
   "python -m venv"|"python3 -m venv"|"python3.12 -m venv")
     mkdir -p "$3/bin" && ln -sf "$FAKE_BIN/fake" "$3/bin/python" ;;
   "node -v "*) echo "v24.0.0" ;;
+  "git ls-remote "*) printf '%040d\trefs/heads/main\n' 1 ;;
   "git merge-base "*) echo "0000000000000000000000000000000000000001" ;;
 esac
 exit 0
@@ -150,6 +151,23 @@ def assert_containers_removed(calls: list[str]) -> None:
     # the same name finds no container.
     assert all(r.startswith("docker rm -f -v ") for r in removals), removals
     assert started <= {r.split()[-1] for r in removals}, calls
+
+
+def test_only_the_python_test_environment_gets_aac_main(tree):
+    proc = run(tree)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    sha = "0" * 39 + "1"
+    assert f"agent-action-capsule@{sha}" in proc.stdout
+    calls = tree["log"].read_text()
+    assert f"agent-action-capsule@{sha}#subdirectory=python" in calls
+    assert (tree["root"] / ".venv-check-3.12-aac-main").is_dir()
+    assert (tree["root"] / ".venv-check-3.12").is_dir()
+
+
+def test_unresolved_aac_main_fails_the_python_test(tree):
+    proc = run(tree, FAKE_FAIL="^git ls-remote")
+    assert proc.returncode != 0
+    assert summary(proc.stdout)["python 3.12: test"] == "FAIL"
 
 
 def test_every_step_runs_and_passes(tree):

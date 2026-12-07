@@ -164,9 +164,9 @@ find_python() {
   fi
 }
 
-# A Python virtual environment under .venv-check-<version> (git-ignored).
+# A Python virtual environment under .venv-check-<version><suffix> (git-ignored).
 venv() {
-  local version=$1 dir="$root/.venv-check-$1" python
+  local version=$1 dir="$root/.venv-check-$1${2:-}" python
   if [[ ! -x "$dir/bin/python" ]]; then
     python=$(find_python "$version") || return 1
     "$python" -m venv "$dir" || return 1
@@ -274,6 +274,19 @@ ts_package_smoke() (
     node --conditions=browser -e 'const { checkpointMetadata } = await import("@action-state-group/cll"); const { readFileSync } = await import("node:fs"); const { cases } = JSON.parse(readFileSync(`${process.env.GITHUB_WORKSPACE}/checkpoint-conformance-vectors/cose-vectors.json`, "utf8")); for (const vector of cases) if ((await checkpointMetadata(Buffer.from(vector.cose_hex, "hex"))) === undefined) throw new Error(`browser entry refused ${vector.name}`)'
 )
 
+# Replaces the installed agent-action-capsule with its main, as python.yml does,
+# and logs which commit that was. Forced: main and the release can carry the
+# same version number.
+install_aac_main() {
+  local repo=https://github.com/action-state-group/agent-action-capsule sha spec
+  sha=$(git ls-remote "$repo" refs/heads/main | cut -f1)
+  [[ ${#sha} == 40 ]] || { echo "cannot resolve main of $repo" >&2; return 1; }
+  echo "agent-action-capsule: $repo@$sha"
+  spec="agent-action-capsule[envelope] @ git+$repo@$sha#subdirectory=python"
+  python -m pip install -q "$spec" &&
+    python -m pip install -q --force-reinstall --no-deps "$spec"
+}
+
 # --- Python CI (python.yml), one matrix version ------------------------------
 python_test() {
   local version=$1 bin
@@ -281,7 +294,8 @@ python_test() {
   # scan the python/ tree, so a copy left by an earlier run fails them. CI
   # always starts from a fresh checkout.
   rm -rf python/build
-  bin=$(venv "$version") || return 1
+  # Its own environment: later steps keep the published agent-action-capsule.
+  bin=$(venv "$version" -aac-main) || return 1
   local mysql=0
   start_mysql "python$version" python || mysql=1
   start_postgres "python$version" python || mysql=1
@@ -290,6 +304,7 @@ python_test() {
     cd python &&
       python -m pip install -q --upgrade pip &&
       python -m pip install -q -e ".[dev,mysql,postgres]" &&
+      install_aac_main &&
       python -m ruff check . &&
       python -m pytest -q &&
       python -c "import sys, cll, cll.log; loaded = [m for m in ('sqlite3', 'pymysql', 'psycopg') if m in sys.modules]; assert not loaded, loaded" &&

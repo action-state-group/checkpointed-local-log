@@ -184,8 +184,8 @@ def _verifies(capsule_id: str, env: ProducerEnvelope, keys: Sequence[cosekey.Key
     Ed25519 needs none. An unresolved ``kid`` or a runtime with no ML-DSA backend
     is not ``ok``, so it is never reported as verified. Malformed hex returns
     False. The verifier itself never raises on bad input, so anything it raises
-    (such as a release without ``keys``) propagates rather than grading every
-    record unsigned.
+    (such as a release without ``keys`` when keys were given) propagates rather
+    than grading records unsigned.
     """
     from agent_action_capsule.producer_envelope import verify_producer_envelope
 
@@ -194,12 +194,14 @@ def _verifies(capsule_id: str, env: ProducerEnvelope, keys: Sequence[cosekey.Key
         key_id = bytes.fromhex(env.key_id)
     except (ValueError, TypeError):
         return False
-    result = verify_producer_envelope(capsule_id, envelope, keys=keys)
+    # keys is passed only when there are some, so Ed25519 keeps working on a
+    # release that has no such argument (and no result.alg).
+    result = verify_producer_envelope(capsule_id, envelope, **({"keys": keys} if keys else {}))
     # ok first: the verifier fills kid in before it checks the signature.
     if not result.ok:
         return False
     # -8 is the only algorithm whose kid is the raw public key.
-    return key_id == (result.public_key if result.alg == _COSE_EDDSA else result.kid)
+    return key_id == (result.public_key if getattr(result, "alg", _COSE_EDDSA) == _COSE_EDDSA else result.kid)
 
 
 def resolve_admission(
