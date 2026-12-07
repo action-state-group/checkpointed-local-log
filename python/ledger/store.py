@@ -35,11 +35,11 @@ import os
 import re
 import sqlite3
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from agent_action_capsule import Finding, VerificationResult, compute_capsule_id
 from agent_action_capsule import verify as _verify_capsule
@@ -52,6 +52,7 @@ from .admission import (
     AdmissionRequest,
     ProducerEnvelope,
     resolve_admission,
+    _verifies,
 )
 from .api import LedgerAPI, ScanQuery
 from .lookup import LookupIndex, extract_correlation_ids
@@ -141,6 +142,9 @@ def _atomic_write_text(path: Path, text: str) -> None:
     finally:
         os.close(dir_fd)
 
+if TYPE_CHECKING:
+    from agent_action_capsule import cosekey
+
 _LOG = logging.getLogger(__name__)
 
 _SCHEMA = """
@@ -197,6 +201,7 @@ class LedgerStore(LedgerAPI):
         max_segment_bytes: int = DEFAULT_MAX_SEGMENT_BYTES,
         rotate_at_checkpoint: bool = False,
         correlation_fields: tuple[str, ...] = (),
+        candidate_keys: Sequence[cosekey.Key] = (),
     ):
         """``extra_findings`` -- optional store-level verification checks layered
         onto :meth:`verify` IN ADDITION to the default time-fenced key-revocation
@@ -285,6 +290,10 @@ class LedgerStore(LedgerAPI):
         # (manifest.json present) reads it but never writes: its record-count
         # rotation would touch a segment the manifest does not list.
         self._read_only_unmanaged = not self._rotate_at_checkpoint and self._manifest_path.exists()
+
+        # ML-DSA public keys that resolve an envelope's kid, at admission and at
+        # every re-grade. Not persisted: each opener supplies its own.
+        self._candidate_keys = tuple(candidate_keys)
 
         self._correlation_fields = self._resolve_correlation_fields(correlation_fields)
         try:
@@ -557,7 +566,7 @@ class LedgerStore(LedgerAPI):
 
         # Resolve the contract FIRST — a declared-signed submission that fails
         # authenticity must reject before we touch the segment or the index.
-        resolution = resolve_admission(capsule, admission)
+        resolution = resolve_admission(capsule, admission, self._candidate_keys)
 
         # For a signed entry, persist bundled: embed the first verifying envelope
         # in the preimage-excluded local-only fields, so the stored line carries
@@ -1042,8 +1051,7 @@ class LedgerStore(LedgerAPI):
 
     # -- read path --------------------------------------------------------
 
-    @staticmethod
-    def _reindex_authenticity(capsule: dict) -> str:
+    def _reindex_authenticity(self, capsule: dict) -> str:
         """Re-derive the recorded authenticity state of an already-admitted entry
         from the segment (the source of truth), for :meth:`reindex`.
 
@@ -1051,22 +1059,21 @@ class LedgerStore(LedgerAPI):
         entry was already admitted, and a signed entry was persisted bundled with
         a producer envelope that verified against its recomputed ``capsule_id``.
         Re-confirming that same envelope still verifies reconstructs the state
-        losslessly; anything else is ``unsigned``. Reuses the published aac
-        verifier — no hand-rolled COSE. Never raises.
+        losslessly; anything else is ``unsigned``. An ML-DSA envelope needs its
+        key among this store's ``candidate_keys``, so a rebuild without it
+        records ``unsigned`` until :meth:`reindex` runs with the key. Applies
+        admission's own rule. A record that does not verify never raises.
         """
         sig = capsule.get("signature")
         kid = capsule.get("key_id")
         if not (isinstance(sig, str) and isinstance(kid, str)):
             return AUTHENTICITY_UNSIGNED
-        from agent_action_capsule.producer_envelope import verify_producer_envelope
-
         try:
             capsule_id = compute_capsule_id(capsule)
-            result = verify_producer_envelope(capsule_id, bytes.fromhex(sig))
-            if result.ok and result.public_key == bytes.fromhex(kid):
-                return AUTHENTICITY_SIGNED
         except (ValueError, TypeError):
             return AUTHENTICITY_UNSIGNED
+        if _verifies(capsule_id, ProducerEnvelope(envelope=sig, key_id=kid), self._candidate_keys):
+            return AUTHENTICITY_SIGNED
         return AUTHENTICITY_UNSIGNED
 
     @staticmethod
@@ -1297,6 +1304,15 @@ class LedgerStore(LedgerAPI):
         capsule = json.loads(fh.readline())
         capsule_id = capsule.get("capsule_id") or compute_capsule_id(capsule)
         authenticity = self._reindex_authenticity(capsule)
+        # Never above what the records index says, so a lookup does not report
+        # signed for a record fetch() and scan() report unsigned.
+        if authenticity == AUTHENTICITY_SIGNED:
+            try:
+                row = self._record_row(capsule_id)
+            except sqlite3.DatabaseError:
+                row = None  # lookups stay useful with that index corrupt
+            if row is not None and row["authenticity"] == AUTHENTICITY_UNSIGNED:
+                authenticity = AUTHENTICITY_UNSIGNED
         return LedgerRecord(
             seq=seq,
             capsule_id=capsule_id,

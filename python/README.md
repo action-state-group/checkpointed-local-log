@@ -36,6 +36,23 @@ understand. Go also refuses that statement, and more broadly: it refuses any
 claim it does not define, which departs from the same sentence
 ([#99](https://github.com/action-state-group/checkpointed-local-log/issues/99)).
 
+## ML-DSA producer envelopes
+
+`cll.ledger.LedgerStore` verifies Ed25519 envelopes with no configuration. For
+ML-DSA-65 (COSE `-49`) and ML-DSA-87 (`-50`) the envelope names its key by
+thumbprint, so pass the public keys you trust and set each envelope's `key_id`
+to the hex of its `kid`:
+
+```python
+from agent_action_capsule import cosekey
+
+store = LedgerStore(path, candidate_keys=[cosekey.parse(cose_key_bytes)])
+```
+
+Verifying them needs `cryptography>=48`. The keys are not stored: `reindex()`
+or `recover()` without a record's key indexes it as `unsigned`, and
+`reindex()` with the key restores `signed`.
+
 ## CLL storage backends
 
 `cll.log` implements the [CLL backend contract](https://github.com/action-state-group/checkpointed-local-log/blob/main/docs/backend-contract.md)

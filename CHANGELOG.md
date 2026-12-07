@@ -9,6 +9,12 @@ TypeScript) and its drafts are documented here. The format follows
 
 ### Added
 
+- **ML-DSA producer envelopes in the Python ledger** (checkpointed-local-log#221):
+  `LedgerStore(..., candidate_keys=[...])` takes the ML-DSA public keys that
+  admission and every re-grade (`reindex`, `recover`, lookups) resolve an
+  envelope's `kid` against, and `key_id` is that `kid` for `-49` and `-50`.
+  Verifying them needs `cryptography>=48`. Checkpoint signatures in Python are
+  still Ed25519 only.
 - **ML-DSA checkpoint signing** in Go (COSE `-49` ML-DSA-65 and `-50`
   ML-DSA-87): `checkpoint.NewMLDSASigner` writes them,
   `checkpoint.ParseRecord` reads them and `Record.VerifySignatureWith` checks
