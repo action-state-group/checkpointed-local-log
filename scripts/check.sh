@@ -352,6 +352,7 @@ research_vectors() (
   python -m pip install -q -e "./python[dev]" &&
     python mmr-profile-vectors/generate.py --check &&
     python cll-02-vectors/generate.py --check &&
+    python mmr-profile-01-vectors/generate.py --check &&
     python backend-conformance-vectors/generate.py --check &&
     python checkpoint-conformance-vectors/generate_ed25519.py --check &&
     python checkpoint-conformance-vectors/generate_receipts.py --check &&

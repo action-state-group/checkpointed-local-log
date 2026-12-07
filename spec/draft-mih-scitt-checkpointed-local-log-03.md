@@ -2,7 +2,7 @@
 title: "The Checkpointed Local Log (CLL)"
 abbrev: "CLL"
 docname: draft-mih-scitt-checkpointed-local-log-03
-date: 2026-11-30
+date: 2026-12-03
 category: std
 ipr: trust200902
 area: Security
@@ -30,7 +30,7 @@ normative:
   RFC9052:
   RFC9597:
   RFC9942:
-  I-D.bryce-cose-receipts-mmr-profile:
+  I-D.ietf-scitt-receipts-mmr-profile:
   RFC9943:
   I-D.ietf-scitt-scrapi:
 
@@ -38,17 +38,14 @@ informative:
   RFC9162:
   RFC9864:
   I-D.mih-sokolov-scitt-payload-binding:
-  MMR-PROFILE-MAIN:
-    title: "COSE Receipts for MMRs, editors' copy"
-    target: https://github.com/robinbryce/draft-bryce-cose-receipts-mmr-profile/blob/f1320c0/draft-bryce-cose-receipts-mmr-profile.md
-    author:
-      - name: Robin Bryce
-      - name: Jon Geater
-    date: 2026-10
   CLL-VECTORS:
     title: "draft-mih-scitt-checkpointed-local-log-02 test vectors"
     target: https://github.com/action-state-group/checkpointed-local-log/tree/main/cll-02-vectors
     date: 2026-10
+  MMR01-VECTORS:
+    title: "draft-ietf-scitt-receipts-mmr-profile-01 leaf and root vectors"
+    target: https://github.com/action-state-group/checkpointed-local-log/tree/main/mmr-profile-01-vectors
+    date: 2026-12
 
 --- abstract
 
@@ -103,7 +100,7 @@ Registration Policy admits a checkpoint only when it is consistent with the
 one before is what removes "trust the producer" from existence and ordering
 claims.
 
-{{I-D.bryce-cose-receipts-mmr-profile}} (the "MMR profile") defines the
+{{I-D.ietf-scitt-receipts-mmr-profile}} (the "MMR profile") defines the
 Merkle Mountain Range (MMR) structure, its accumulator, and the COSE Receipts
 {{RFC9942}} that prove inclusion and consistency over it. An MMR suits a local
 log: appends are streaming and never restructure earlier entries, and proofs
@@ -121,9 +118,11 @@ Service.
 
 {::boilerplate bcp14-tagged}
 
-The terms tree size, accumulator, node value, consistency proof, Receipt of
-consistency, `add_leaf_hash`, `leaf_count`, `peaks` and `consistent_roots` are
-used as defined in {{I-D.bryce-cose-receipts-mmr-profile}}.
+The terms tree size, accumulator, node value, index, ts-leaf-data,
+entry-digest, inclusion proof, consistency proof, Receipt of consistency,
+`leaf_value`, `add_leaf_hash`, `included_root`, `leaf_count`, `peaks` and
+`consistent_roots` are used as defined in
+{{I-D.ietf-scitt-receipts-mmr-profile}}.
 
 **Entry:** a 32-byte value appended to the log, typically the SHA-256 digest
 of a signed record produced by the operator or received from another party.
@@ -207,20 +206,33 @@ existed, since the checkpoint chain already proves it did.
 
 # The Log Structure {#log-structure}
 
-A CLL is an MMR as specified by {{I-D.bryce-cose-receipts-mmr-profile}}, with
+A CLL is an MMR as specified by {{I-D.ietf-scitt-receipts-mmr-profile}}, with
 verifiable data structure algorithm MMR_SHA256: SHA-256 node values,
-interior nodes formed by `hash_pospair64`, and nodes added by
-`add_leaf_hash`. This document changes none of that. It fixes only what the
-profile leaves to the application, the leaf value:
+interior nodes formed by `hash_pospair64`, leaf values formed by
+`leaf_value`, and nodes added by `add_leaf_hash`. This document changes none
+of that. It fixes only the two inputs of `leaf_value` that the profile leaves
+to the application ({{Section 4 of I-D.ietf-scitt-receipts-mmr-profile}}):
 
-    leaf value = SHA-256(0x00 || entry)
+* **entry-digest** is the entry. An entry is already a 32-byte digest, so it
+  is used as the profile's entry-digest unchanged. When the entry is the
+  SHA-256 digest of a record, as it typically is, the record is the
+  profile's entry ({{Section 4.1 of I-D.ietf-scitt-receipts-mmr-profile}},
+  other applications), and the leaf is the one the profile computes for that
+  record at the same index with empty ts-leaf-data.
+* **ts-leaf-data** is the empty byte string. A producer commits nothing
+  beyond the entry in a leaf; the time a CLL claims for an entry comes from
+  registration of a checkpoint ({{claims}}), not from the leaf.
 
-where `entry` is exactly 32 bytes. The leaf value is the input `f` to
-`add_leaf_hash`. The leaf pre-image is therefore 33 bytes beginning with
-0x00, which no interior pre-image (72 bytes, beginning with a position) can
-equal. This is the leaf commitment the MMR profile's Security Considerations
-recommend for applications that need leaves distinguishable from interior
-nodes.
+The leaf at index `i` is therefore
+
+    leaf value = SHA-256(0x00 || pos || SHA-256("") || entry)
+
+where `pos` is `i + 1` as 8 bytes big-endian. The leaf value is the input `f`
+to `add_leaf_hash`, and `i` is the log size before the append. Because the
+leaf commits its position, the same entry appended twice gives two different
+leaf values. Inclusion proofs for CLL leaves never carry ts-leaf-data, because
+the profile omits it when empty
+({{Section 5 of I-D.ietf-scitt-receipts-mmr-profile}}).
 
 The log size is always a complete MMR size: `add_leaf_hash` returns one after
 every append, and a checkpoint is only ever taken between appends. The
@@ -263,8 +275,8 @@ combination. For MMR_SHA256 each node value is 32 bytes, so the encoding is
 32 times the number of peaks long, and the empty log (size 0) has a
 zero-length commitment.
 
-These are exactly the bytes {{MMR-PROFILE-MAIN}} specifies as the detached
-payload of a Receipt of consistency for that size. A verifier recovers the
+These are exactly the bytes {{Section 7 of I-D.ietf-scitt-receipts-mmr-profile}}
+specifies as the detached payload of a Receipt of consistency for that size. A verifier recovers the
 accumulator by splitting the value into 32-byte node values; the number of
 node values is fixed by the size and MUST match it.
 
@@ -286,7 +298,7 @@ When 0 < `prev_size` < `log_size`, the checkpoint MUST carry
       right-peaks: [ * hash ]
     ]
 
-as defined in {{I-D.bryce-cose-receipts-mmr-profile}}. It is the same proof
+as defined in {{I-D.ietf-scitt-receipts-mmr-profile}}. It is the same proof
 a Receipt of consistency carries in its unprotected header, here carried
 inside the signed payload. When `prev_size` is 0, or when `prev_size` equals
 `log_size` (the log did not grow between checkpoints), `consistency_proof`
@@ -435,7 +447,7 @@ producer must present a consistent history to every one of them
 # Relationship to the MMR Profile {#relationship}
 
 This section is non-normative. It states how a CLL relates to
-{{I-D.bryce-cose-receipts-mmr-profile}}, what a checkpoint gives a relying
+{{I-D.ietf-scitt-receipts-mmr-profile}}, what a checkpoint gives a relying
 party and what it does not, and how a CLL's entries can later receive full
 Registration at a Transparency Service.
 
@@ -444,7 +456,7 @@ Registration at a Transparency Service.
 | | MMR profile | This document |
 |---|---|---|
 | Tree, node values, `add_leaf_hash` | defines | uses unchanged |
-| Leaf pre-image | leaves to the application | `0x00 || entry` ({{log-structure}}) |
+| Leaf value | defines `leaf_value`; entry-digest and ts-leaf-data are the application's | entry-digest is the entry, ts-leaf-data is empty ({{log-structure}}) |
 | Tree size | defines (node count) | `log_size`, `prev_size` |
 | Accumulator and its encoding | defines | `commitment`, `prev_commitment` |
 | Consistency proof format and verification | defines | `consistency_proof`, step 8 of {{checkpoint-checks}} |
@@ -548,26 +560,31 @@ before it, so a relying party's earlier verification remains valid.
 
 ## Profile Revisions
 
-This document cites {{I-D.bryce-cose-receipts-mmr-profile}} at its current
-revision, -03. The editors' copy of the profile {{MMR-PROFILE-MAIN}} differs
-from -03 in ways this document depends on: it specifies the detached payload
-of a Receipt of consistency as the accumulator's node values concatenated in
-descending height order (the encoding {{commitment}} uses), it adds a
-protected tree-size-2 header to the Receipt of consistency, and it states
-`consistent_roots` with the exact proof shape checks step 8 of
-{{checkpoint-checks}} relies on. This document follows the editors' copy and
-will track the next published revision of the profile. The checkpoint
-carries its tree size in the signed payload, so it does not depend on the
-protected tree-size-2 header.
+This document cites {{I-D.ietf-scitt-receipts-mmr-profile}} at -01, the
+working group revision that succeeds draft-bryce-cose-receipts-mmr-profile.
+Every part of the profile this document depends on is in -01: the leaf value
+(Section 4), the inclusion proof with its optional ts-leaf-data (Section 5),
+the detached payload of a Receipt of consistency as the accumulator's node
+values concatenated in descending height order (Section 7, the encoding
+{{commitment}} uses), and `consistent_roots` with the exact proof shape
+checks step 8 of {{checkpoint-checks}} relies on (Section 8.1.1). -02 of this
+document followed an editors' copy that predates the -01 leaf value; the
+change is listed under "Changes since -02". The checkpoint carries its tree
+size in the signed payload, so it does not depend on the protected
+tree-size-2 header of a Receipt of consistency.
 
 # Verification {#verification}
 
 Given a checkpoint that passes {{checkpoint-checks}}, a verifier can check,
-using only the proof formats of {{I-D.bryce-cose-receipts-mmr-profile}}:
+using only the proof formats of {{I-D.ietf-scitt-receipts-mmr-profile}}:
 
 - **Inclusion:** a given entry is committed at a given position under
-  `commitment`: the leaf value of {{log-structure}} and an MMR profile
-  inclusion proof reach one of the accumulator's node values.
+  `commitment`: the verifier computes the leaf value of {{log-structure}}
+  from the entry and the index of the inclusion proof, and `included_root`
+  applied to it and the proof's inclusion-path reaches one of the
+  accumulator's node values. The verifier computes the leaf value itself; a
+  leaf value taken from the presenter shows only that some node is in the
+  log ({{Section 12.1 of I-D.ietf-scitt-receipts-mmr-profile}}).
 - **Consistency:** a later checkpoint's log extends an earlier
   checkpoint's log without modification: step 8 of {{checkpoint-checks}},
   applied across one or more consecutive checkpoints.
@@ -628,19 +645,37 @@ This section records the status of known implementations at the time of
 writing. It is not a conformance statement.
 
 Four implementations (Python, Go, TypeScript, and Rust) maintained in one
-repository build the log of {{log-structure}} and agree, node for node, with
-the test vectors published with this revision {{CLL-VECTORS}}, which are
-generated from the editors' copy of the MMR profile without using any of
-them. Each implementation's consistency proof maps onto the MMR profile's
-`consistency-proof` without loss. As of this revision, all four still emit
-the checkpoint wire form of the previous revision: the commitment as a CBOR
-array of node values, a consistency proof in an implementation-specific
-form, and a `sub` that varies per checkpoint. The vectors include tests that
-detect when each implementation adopts the form specified here.
+repository each provide the profile's `leaf_value`, `included_root` and
+inclusion proof encoding, and reproduce, byte for byte, the leaf values,
+node values, accumulators, inclusion proofs and consistency proofs of the
+vectors {{MMR01-VECTORS}}. Those vectors are generated from the python
+blocks of {{I-D.ietf-scitt-receipts-mmr-profile}} as posted, without using
+any of the implementations; they reproduce the profile's Appendix A and the
+working group repository's known answers, and include logs built from the
+same leaf inputs as a set of published RFC 6962 vectors. Each
+implementation's consistency proof maps onto the MMR profile's
+`consistency-proof` without loss.
+
+As of this revision, all four still append with the leaf value of -02
+(`SHA-256(0x00 || entry)`) by default, and still emit the checkpoint wire
+form of -01: the commitment as a CBOR array of node values, a consistency
+proof in an implementation-specific form, and a `sub` that varies per
+checkpoint. The checkpoint vectors {{CLL-VECTORS}} include tests that detect
+when each implementation adopts the checkpoint form specified here. Every
+check of {{checkpoint-checks}} reads only accumulators and proofs, never a
+leaf, so those vectors apply to this revision; their logs were built with
+the -02 leaf value, so their node values are not those of a log built as
+{{log-structure}} specifies.
 
 # Security Considerations {#security}
 
-The security considerations of {{I-D.bryce-cose-receipts-mmr-profile}} apply.
+The security considerations of {{I-D.ietf-scitt-receipts-mmr-profile}} apply.
+
+**Leaf and interior values.** A CLL leaf pre-image is 73 bytes and an
+interior pre-image 72 bytes, so a leaf value equal to an interior node value
+is a SHA-256 collision, and every node value commits its position
+({{Section 12.1 of I-D.ietf-scitt-receipts-mmr-profile}}). An inclusion
+proof for an entry therefore cannot be replayed at another position.
 
 **Equivocation.** A producer maintaining two divergent logs under one log
 identity must present each Transparency Service a consistent view. With k
@@ -694,7 +729,7 @@ A checkpoint reveals the log's size and cadence and nothing else; entries
 are digests, and content never leaves the producer. Deployments for which
 entry *count* is sensitive MAY pad with reserved entries; this document does
 not define a padding scheme. The privacy considerations of
-{{I-D.bryce-cose-receipts-mmr-profile}} on low-entropy leaf pre-images apply
+{{I-D.ietf-scitt-receipts-mmr-profile}} on low-entropy leaf pre-images apply
 to entries: an entry that is the digest of a guessable record can be
 confirmed by anyone who obtains an inclusion proof for it.
 
@@ -721,7 +756,7 @@ Canonicalization algorithm:
 Byte-boundary selector:
 : the value of the `commitment` claim of a checkpoint ({{commitment}} of this
   document): the accumulator at `log_size`, which
-  {{I-D.bryce-cose-receipts-mmr-profile}} names the detached payload of a
+  {{I-D.ietf-scitt-receipts-mmr-profile}} names the detached payload of a
   Receipt of consistency.
 
 Hash function and representation:
@@ -749,8 +784,33 @@ example log (`commitment_sha256`).
   accepts". The transport changes nothing about the checks, the continuity
   check, or the meaning of the Receipt.
 * Added {{I-D.ietf-scitt-scrapi}} as a normative reference.
-* No change to the checkpoint format. The test vectors {{CLL-VECTORS}} apply
-  unchanged.
+
+Wire change (a break from -02 for producers and verifiers):
+
+* The leaf value is the `leaf_value` of
+  {{I-D.ietf-scitt-receipts-mmr-profile}} -01 with entry-digest = the entry
+  and empty ts-leaf-data: `SHA-256(0x00 || pos || SHA-256("") || entry)`,
+  73 bytes of pre-image. -02 specified `SHA-256(0x00 || entry)`, 33 bytes,
+  which the profile then left to the application. Every leaf value, and
+  every node value above it, changes; tree sizes, the accumulator encoding,
+  the consistency proof, the checkpoint claims and the checkpoint checks do
+  not. A log begun under -02 cannot be continued under -03 with leaves that
+  verify under one rule.
+
+Other changes:
+
+* Cite {{I-D.ietf-scitt-receipts-mmr-profile}} -01, the working group
+  revision, in place of draft-bryce-cose-receipts-mmr-profile-03 and its
+  editors' copy, which -01 supersedes.
+* {{log-structure}} states both application inputs of `leaf_value`;
+  {{verification}} states that a verifier computes the leaf value itself;
+  new security consideration on leaf and interior values.
+* An inclusion proof follows {{Section 5 of
+  I-D.ietf-scitt-receipts-mmr-profile}}; for a CLL leaf it never carries
+  ts-leaf-data.
+* New leaf and root vectors {{MMR01-VECTORS}}. The checkpoint vectors
+  {{CLL-VECTORS}} still exercise every check of {{checkpoint-checks}}; their
+  node values are -02 node values.
 
 # Changes since -01
 {:removeinrfc="true"}
@@ -822,5 +882,5 @@ Other changes:
 {:numbered="false"}
 
 The Merkle Mountain Range structure and its COSE proof formats are the work
-of the authors of {{I-D.bryce-cose-receipts-mmr-profile}}; this document
+of the authors of {{I-D.ietf-scitt-receipts-mmr-profile}}; this document
 exists because that structure makes streaming local commitment practical.

@@ -4,8 +4,8 @@
 
 SCITT                                                             S. Mih
 Internet-Draft                                        Action State Group
-Intended status: Standards Track                        30 November 2026
-Expires: 3 June 2027
+Intended status: Standards Track                         3 December 2026
+Expires: 6 June 2027
 
 
                     The Checkpointed Local Log (CLL)
@@ -45,7 +45,7 @@ Status of This Memo
    time.  It is inappropriate to use Internet-Drafts as reference
    material or to cite them other than as "work in progress."
 
-   This Internet-Draft will expire on 3 June 2027.
+   This Internet-Draft will expire on 6 June 2027.
 
 
 
@@ -53,9 +53,9 @@ Status of This Memo
 
 
 
-Mih                        Expires 3 June 2027                  [Page 1]
+Mih                        Expires 6 June 2027                  [Page 1]
 
-Internet-Draft                     CLL                     November 2026
+Internet-Draft                     CLL                     December 2026
 
 
 Copyright Notice
@@ -79,42 +79,42 @@ Table of Contents
      1.2.  Relation to SCITT Terms . . . . . . . . . . . . . . . . .   5
    2.  The Log Discipline  . . . . . . . . . . . . . . . . . . . . .   5
    3.  The Log Structure . . . . . . . . . . . . . . . . . . . . . .   6
-   4.  The Checkpoint  . . . . . . . . . . . . . . . . . . . . . . .   6
+   4.  The Checkpoint  . . . . . . . . . . . . . . . . . . . . . . .   7
      4.1.  Commitment Encoding . . . . . . . . . . . . . . . . . . .   8
      4.2.  Consistency Proof . . . . . . . . . . . . . . . . . . . .   8
      4.3.  Checking a Checkpoint . . . . . . . . . . . . . . . . . .   9
-     4.4.  Required Constraints — Elected Once, Then Binding . . . .   9
-     4.5.  Checkpoint Registration . . . . . . . . . . . . . . . . .  10
+     4.4.  Required Constraints — Elected Once, Then Binding . . . .  10
+     4.5.  Checkpoint Registration . . . . . . . . . . . . . . . . .  11
    5.  Relationship to the MMR Profile . . . . . . . . . . . . . . .  12
      5.1.  What Each Document Defines  . . . . . . . . . . . . . . .  12
      5.2.  A Checkpoint and a Receipt of Consistency . . . . . . . .  13
      5.3.  What a Checkpoint Establishes . . . . . . . . . . . . . .  14
      5.4.  What a Checkpoint Does Not Establish  . . . . . . . . . .  14
-     5.5.  The Path to Full Registration . . . . . . . . . . . . . .  14
-     5.6.  Profile Revisions . . . . . . . . . . . . . . . . . . . .  15
-   6.  Verification  . . . . . . . . . . . . . . . . . . . . . . . .  15
-   7.  What a CLL Does and Does Not Establish  . . . . . . . . . . .  16
+     5.5.  The Path to Full Registration . . . . . . . . . . . . . .  15
+     5.6.  Profile Revisions . . . . . . . . . . . . . . . . . . . .  16
+   6.  Verification  . . . . . . . . . . . . . . . . . . . . . . . .  16
+   7.  What a CLL Does and Does Not Establish  . . . . . . . . . . .  17
    8.  Implementation Status . . . . . . . . . . . . . . . . . . . .  17
-   9.  Security Considerations . . . . . . . . . . . . . . . . . . .  17
-   10. Privacy Considerations  . . . . . . . . . . . . . . . . . . .  18
-   11. IANA Considerations . . . . . . . . . . . . . . . . . . . . .  19
-     11.1.  Artifact Type Declaration for Payload Binding  . . . . .  19
-   12. References  . . . . . . . . . . . . . . . . . . . . . . . . .  19
-     12.1.  Normative References . . . . . . . . . . . . . . . . . .  19
-     12.2.  Informative References . . . . . . . . . . . . . . . . .  21
-   Appendix A.  Changes since -02  . . . . . . . . . . . . . . . . .  21
-   Appendix B.  Changes since -01  . . . . . . . . . . . . . . . . .  22
-   Appendix C.  Changes since -00  . . . . . . . . . . . . . . . . .  23
-   Acknowledgments . . . . . . . . . . . . . . . . . . . . . . . . .  24
+   9.  Security Considerations . . . . . . . . . . . . . . . . . . .  18
+   10. Privacy Considerations  . . . . . . . . . . . . . . . . . . .  20
+   11. IANA Considerations . . . . . . . . . . . . . . . . . . . . .  20
+     11.1.  Artifact Type Declaration for Payload Binding  . . . . .  20
+   12. References  . . . . . . . . . . . . . . . . . . . . . . . . .  20
+     12.1.  Normative References . . . . . . . . . . . . . . . . . .  20
+     12.2.  Informative References . . . . . . . . . . . . . . . . .  22
+   Appendix A.  Changes since -02  . . . . . . . . . . . . . . . . .  22
+   Appendix B.  Changes since -01  . . . . . . . . . . . . . . . . .  23
+   Appendix C.  Changes since -00  . . . . . . . . . . . . . . . . .  25
+   Acknowledgments . . . . . . . . . . . . . . . . . . . . . . . . .  25
 
 
 
-Mih                        Expires 3 June 2027                  [Page 2]
+Mih                        Expires 6 June 2027                  [Page 2]
 
-Internet-Draft                     CLL                     November 2026
+Internet-Draft                     CLL                     December 2026
 
 
-   Author's Address  . . . . . . . . . . . . . . . . . . . . . . . .  24
+   Author's Address  . . . . . . . . . . . . . . . . . . . . . . . .  25
 
 1.  Introduction
 
@@ -154,7 +154,7 @@ Internet-Draft                     CLL                     November 2026
    before is what removes "trust the producer" from existence and
    ordering claims.
 
-   [I-D.bryce-cose-receipts-mmr-profile] (the "MMR profile") defines the
+   [I-D.ietf-scitt-receipts-mmr-profile] (the "MMR profile") defines the
    Merkle Mountain Range (MMR) structure, its accumulator, and the COSE
    Receipts [RFC9942] that prove inclusion and consistency over it.  An
    MMR suits a local log: appends are streaming and never restructure
@@ -165,9 +165,9 @@ Internet-Draft                     CLL                     November 2026
 
 
 
-Mih                        Expires 3 June 2027                  [Page 3]
+Mih                        Expires 6 June 2027                  [Page 3]
 
-Internet-Draft                     CLL                     November 2026
+Internet-Draft                     CLL                     December 2026
 
 
    a checkpoint that carries the profile's accumulator and consistency
@@ -185,10 +185,11 @@ Internet-Draft                     CLL                     November 2026
    BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all
    capitals, as shown here.
 
-   The terms tree size, accumulator, node value, consistency proof,
-   Receipt of consistency, add_leaf_hash, leaf_count, peaks and
-   consistent_roots are used as defined in
-   [I-D.bryce-cose-receipts-mmr-profile].
+   The terms tree size, accumulator, node value, index, ts-leaf-data,
+   entry-digest, inclusion proof, consistency proof, Receipt of
+   consistency, leaf_value, add_leaf_hash, included_root, leaf_count,
+   peaks and consistent_roots are used as defined in
+   [I-D.ietf-scitt-receipts-mmr-profile].
 
    *Entry:* a 32-byte value appended to the log, typically the SHA-256
    digest of a signed record produced by the operator or received from
@@ -220,10 +221,9 @@ Internet-Draft                     CLL                     November 2026
 
 
 
-
-Mih                        Expires 3 June 2027                  [Page 4]
+Mih                        Expires 6 June 2027                  [Page 4]
 
-Internet-Draft                     CLL                     November 2026
+Internet-Draft                     CLL                     December 2026
 
 
    *Log identity:* the pair (iss, sub) carried in the checkpoint's
@@ -277,9 +277,9 @@ Internet-Draft                     CLL                     November 2026
 
 
 
-Mih                        Expires 3 June 2027                  [Page 5]
+Mih                        Expires 6 June 2027                  [Page 5]
 
-Internet-Draft                     CLL                     November 2026
+Internet-Draft                     CLL                     December 2026
 
 
    format; the only checkpoint-relevant discipline is that any segment
@@ -300,20 +300,43 @@ Internet-Draft                     CLL                     November 2026
 3.  The Log Structure
 
    A CLL is an MMR as specified by
-   [I-D.bryce-cose-receipts-mmr-profile], with verifiable data structure
+   [I-D.ietf-scitt-receipts-mmr-profile], with verifiable data structure
    algorithm MMR_SHA256: SHA-256 node values, interior nodes formed by
-   hash_pospair64, and nodes added by add_leaf_hash.  This document
-   changes none of that.  It fixes only what the profile leaves to the
-   application, the leaf value:
+   hash_pospair64, leaf values formed by leaf_value, and nodes added by
+   add_leaf_hash.  This document changes none of that.  It fixes only
+   the two inputs of leaf_value that the profile leaves to the
+   application (Section 4 of [I-D.ietf-scitt-receipts-mmr-profile]):
 
-   leaf value = SHA-256(0x00 || entry)
+   *  *entry-digest* is the entry.  An entry is already a 32-byte
+      digest, so it is used as the profile's entry-digest unchanged.
+      When the entry is the SHA-256 digest of a record, as it typically
+      is, the record is the profile's entry (Section 4.1 of
+      [I-D.ietf-scitt-receipts-mmr-profile], other applications), and
+      the leaf is the one the profile computes for that record at the
+      same index with empty ts-leaf-data.
 
-   where entry is exactly 32 bytes.  The leaf value is the input f to
-   add_leaf_hash.  The leaf pre-image is therefore 33 bytes beginning
-   with 0x00, which no interior pre-image (72 bytes, beginning with a
-   position) can equal.  This is the leaf commitment the MMR profile's
-   Security Considerations recommend for applications that need leaves
-   distinguishable from interior nodes.
+   *  *ts-leaf-data* is the empty byte string.  A producer commits
+      nothing beyond the entry in a leaf; the time a CLL claims for an
+      entry comes from registration of a checkpoint (Section 7), not
+      from the leaf.
+
+   The leaf at index i is therefore
+
+   leaf value = SHA-256(0x00 || pos || SHA-256("") || entry)
+
+   where pos is i + 1 as 8 bytes big-endian.  The leaf value is the
+   input f to add_leaf_hash, and i is the log size before the append.
+   Because the leaf commits its position, the same entry appended twice
+   gives two different leaf values.  Inclusion proofs for CLL leaves
+   never carry ts-leaf-data, because the profile omits it when empty
+   (Section 5 of [I-D.ietf-scitt-receipts-mmr-profile]).
+
+
+
+Mih                        Expires 6 June 2027                  [Page 6]
+
+Internet-Draft                     CLL                     December 2026
+
 
    The log size is always a complete MMR size: add_leaf_hash returns one
    after every append, and a checkpoint is only ever taken between
@@ -326,17 +349,6 @@ Internet-Draft                     CLL                     November 2026
    payload is a CBOR map [RFC8949] with text-string keys, encoded
    deterministically (Section 4.2.1 of [RFC8949]), with the following
    claims:
-
-
-
-
-
-
-
-Mih                        Expires 3 June 2027                  [Page 6]
-
-Internet-Draft                     CLL                     November 2026
-
 
       +===================+======+==================================+
       | Claim             | Type | Description                      |
@@ -374,6 +386,14 @@ Internet-Draft                     CLL                     November 2026
 
                          Table 1: Checkpoint claims
 
+
+
+
+Mih                        Expires 6 June 2027                  [Page 7]
+
+Internet-Draft                     CLL                     December 2026
+
+
    The protected header carries the signature algorithm, the key
    identifier of the log's signing identity, and the CWT_Claims of
    Section 4.5.  Additional claims MAY be present; verifiers MUST ignore
@@ -382,17 +402,6 @@ Internet-Draft                     CLL                     November 2026
    log_size and prev_size are tree sizes in the sense of the MMR
    profile.  They count nodes, not entries.  A producer that wants to
    state the entry count carries it in leaf_count, never in log_size.
-
-
-
-
-
-
-
-Mih                        Expires 3 June 2027                  [Page 7]
-
-Internet-Draft                     CLL                     November 2026
-
 
 4.1.  Commitment Encoding
 
@@ -403,11 +412,12 @@ Internet-Draft                     CLL                     November 2026
    the encoding is 32 times the number of peaks long, and the empty log
    (size 0) has a zero-length commitment.
 
-   These are exactly the bytes [MMR-PROFILE-MAIN] specifies as the
-   detached payload of a Receipt of consistency for that size.  A
-   verifier recovers the accumulator by splitting the value into 32-byte
-   node values; the number of node values is fixed by the size and MUST
-   match it.
+   These are exactly the bytes Section 7 of
+   [I-D.ietf-scitt-receipts-mmr-profile] specifies as the detached
+   payload of a Receipt of consistency for that size.  A verifier
+   recovers the accumulator by splitting the value into 32-byte node
+   values; the number of node values is fixed by the size and MUST match
+   it.
 
    An implementation MAY additionally fold the accumulator into a single
    "bagged root" for its own fast comparisons between local log states.
@@ -428,7 +438,19 @@ Internet-Draft                     CLL                     November 2026
      right-peaks: [ * hash ]
    ]
 
-   as defined in [I-D.bryce-cose-receipts-mmr-profile].  It is the same
+
+
+
+
+
+
+
+Mih                        Expires 6 June 2027                  [Page 8]
+
+Internet-Draft                     CLL                     December 2026
+
+
+   as defined in [I-D.ietf-scitt-receipts-mmr-profile].  It is the same
    proof a Receipt of consistency carries in its unprotected header,
    here carried inside the signed payload.  When prev_size is 0, or when
    prev_size equals log_size (the log did not grow between checkpoints),
@@ -439,16 +461,6 @@ Internet-Draft                     CLL                     November 2026
    with the producer, and gives a Transparency Service everything its
    Consistency Registration Policy needs in the Signed Statement it
    registers.
-
-
-
-
-
-
-Mih                        Expires 3 June 2027                  [Page 8]
-
-Internet-Draft                     CLL                     November 2026
-
 
 4.3.  Checking a Checkpoint
 
@@ -486,6 +498,14 @@ Internet-Draft                     CLL                     November 2026
        right-peaks — yields an accumulator whose encoding (Section 4.1)
        equals commitment.
 
+
+
+
+Mih                        Expires 6 June 2027                  [Page 9]
+
+Internet-Draft                     CLL                     December 2026
+
+
    Step 8 is the step a Receipt of consistency verifier performs before
    checking its signature, with prev_commitment as the trusted
    accumulator.  It establishes that the log at log_size extends the log
@@ -498,13 +518,6 @@ Internet-Draft                     CLL                     November 2026
    Publishing checkpoints is OPTIONAL. *Once a producer elects to
    publish, the following are REQUIREMENTS*, because a checkpoint regime
    with discretionary gaps supports none of the claims in Section 7:
-
-
-
-Mih                        Expires 3 June 2027                  [Page 9]
-
-Internet-Draft                     CLL                     November 2026
-
 
    1.  *Declared cadence.* The producer MUST declare a maximum interval
        between checkpoints (and MAY declare a maximum entry lag).  The
@@ -538,6 +551,17 @@ Internet-Draft                     CLL                     November 2026
        relying party, exactly as strong as a log with no registered
        checkpoint.  Producers MUST NOT represent them otherwise.
 
+
+
+
+
+
+
+Mih                        Expires 6 June 2027                 [Page 10]
+
+Internet-Draft                     CLL                     December 2026
+
+
 4.5.  Checkpoint Registration
 
    The checkpoint's protected header MUST carry the CWT_Claims header
@@ -553,14 +577,6 @@ Internet-Draft                     CLL                     November 2026
    each checkpoint a new log identity, so a Transparency Service never
    finds a predecessor to check it against, and continuity is silently
    never enforced.
-
-
-
-
-Mih                        Expires 3 June 2027                 [Page 10]
-
-Internet-Draft                     CLL                     November 2026
-
 
    The checkpoint is registered as a Signed Statement per [RFC9943].
    The interoperable transport for registering it is the registration
@@ -594,6 +610,14 @@ Internet-Draft                     CLL                     November 2026
    the checkpoint is included in the Transparency Service's log, and the
    time of registration if and only if the Receipt carries a signed time
    claim.  A Receipt is an inclusion proof; it is not the service's
+
+
+
+Mih                        Expires 6 June 2027                 [Page 11]
+
+Internet-Draft                     CLL                     December 2026
+
+
    agreement with the checkpoint.  Continuity follows from the published
    Registration Policy: where that policy is a Consistency Registration
    Policy, inclusion under it shows the check passed.  A Transparency
@@ -610,14 +634,6 @@ Internet-Draft                     CLL                     November 2026
    of [RFC9943]).  A Consistency Registration Policy reads the log
    identity from the protected header's CWT_Claims and the claims of
    Section 4 from the payload.  This document does not copy those claims
-
-
-
-Mih                        Expires 3 June 2027                 [Page 11]
-
-Internet-Draft                     CLL                     November 2026
-
-
    into the protected header.  Because the consistency proof is carried
    in the checkpoint, the Signed Statement itself is the material
    Section 5.1.1.2 of [RFC9943] requires the service to make available
@@ -632,52 +648,62 @@ Internet-Draft                     CLL                     November 2026
 5.  Relationship to the MMR Profile
 
    This section is non-normative.  It states how a CLL relates to
-   [I-D.bryce-cose-receipts-mmr-profile], what a checkpoint gives a
+   [I-D.ietf-scitt-receipts-mmr-profile], what a checkpoint gives a
    relying party and what it does not, and how a CLL's entries can later
    receive full Registration at a Transparency Service.
 
 5.1.  What Each Document Defines
 
-    +=========================+===============+=======================+
-    |                         | MMR profile   | This document         |
-    +=========================+===============+=======================+
-    | Tree, node values,      | defines       | uses unchanged        |
-    | add_leaf_hash           |               |                       |
-    +-------------------------+---------------+-----------------------+
-    | Leaf pre-image          | leaves to the | 0x00 || entry         |
-    |                         | application   | (Section 3)           |
-    +-------------------------+---------------+-----------------------+
-    | Tree size               | defines (node | log_size, prev_size   |
-    |                         | count)        |                       |
-    +-------------------------+---------------+-----------------------+
-    | Accumulator and its     | defines       | commitment,           |
-    | encoding                |               | prev_commitment       |
-    +-------------------------+---------------+-----------------------+
-    | Consistency proof       | defines       | consistency_proof,    |
-    | format and verification |               | step 8 of Section 4.3 |
-    +-------------------------+---------------+-----------------------+
-    | Inclusion proof format  | defines       | used for entries      |
-    | and verification        |               | (Section 6)           |
-    +-------------------------+---------------+-----------------------+
-    | Who signs the           | the log, in a | the producer, in a    |
-    | accumulator             | Receipt       | Signed Statement      |
-    +-------------------------+---------------+-----------------------+
-    | Continuity across       | out of scope  | Registration under a  |
-    | signers and time        |               | Consistency           |
-    |                         |               | Registration Policy   |
-    +-------------------------+---------------+-----------------------+
+   +===============+============================+======================+
+   |               | MMR profile                | This document        |
+   +===============+============================+======================+
+   | Tree, node    | defines                    | uses unchanged       |
+   | values,       |                            |                      |
+   | add_leaf_hash |                            |                      |
+   +---------------+----------------------------+----------------------+
+   | Leaf value    | defines leaf_value; entry- | entry-digest is      |
+   |               | digest and ts-leaf-data    | the entry, ts-       |
+   |               | are the application's      | leaf-data is empty   |
+   |               |                            | (Section 3)          |
+   +---------------+----------------------------+----------------------+
 
 
 
-Mih                        Expires 3 June 2027                 [Page 12]
+Mih                        Expires 6 June 2027                 [Page 12]
 
-Internet-Draft                     CLL                     November 2026
+Internet-Draft                     CLL                     December 2026
 
 
-    | Append discipline,      | out of scope  | Section 2,            |
-    | cadence, claims         |               | Section 4.4,          |
-    |                         |               | Section 7             |
-    +-------------------------+---------------+-----------------------+
+   | Tree size     | defines (node count)       | log_size,            |
+   |               |                            | prev_size            |
+   +---------------+----------------------------+----------------------+
+   | Accumulator   | defines                    | commitment,          |
+   | and its       |                            | prev_commitment      |
+   | encoding      |                            |                      |
+   +---------------+----------------------------+----------------------+
+   | Consistency   | defines                    | consistency_proof,   |
+   | proof format  |                            | step 8 of            |
+   | and           |                            | Section 4.3          |
+   | verification  |                            |                      |
+   +---------------+----------------------------+----------------------+
+   | Inclusion     | defines                    | used for entries     |
+   | proof format  |                            | (Section 6)          |
+   | and           |                            |                      |
+   | verification  |                            |                      |
+   +---------------+----------------------------+----------------------+
+   | Who signs the | the log, in a Receipt      | the producer, in a   |
+   | accumulator   |                            | Signed Statement     |
+   +---------------+----------------------------+----------------------+
+   | Continuity    | out of scope               | Registration under   |
+   | across        |                            | a Consistency        |
+   | signers and   |                            | Registration         |
+   | time          |                            | Policy               |
+   +---------------+----------------------------+----------------------+
+   | Append        | out of scope               | Section 2,           |
+   | discipline,   |                            | Section 4.4,         |
+   | cadence,      |                            | Section 7            |
+   | claims        |                            |                      |
+   +---------------+----------------------------+----------------------+
 
                          Table 2: Division of labor
 
@@ -697,6 +723,13 @@ Internet-Draft                     CLL                     November 2026
       not a Receipt in the sense of [RFC9943], and it becomes
       transparent only by being registered.
 
+
+
+Mih                        Expires 6 June 2027                 [Page 13]
+
+Internet-Draft                     CLL                     December 2026
+
+
    *  *Placement.* The Receipt detaches its payload and carries the
       proof in the unprotected header.  The checkpoint attaches the
       accumulator and puts the proof, log_size and the previous state
@@ -715,20 +748,6 @@ Internet-Draft                     CLL                     November 2026
    a Receipt-issuing service can issue a Receipt of consistency over the
    same sizes, and a verifier that has checked one has checked the
    other's accumulator.  Nothing in this document requires that.
-
-
-
-
-
-
-
-
-
-
-Mih                        Expires 3 June 2027                 [Page 13]
-
-Internet-Draft                     CLL                     November 2026
-
 
 5.3.  What a Checkpoint Establishes
 
@@ -759,6 +778,14 @@ Internet-Draft                     CLL                     November 2026
    still requires the producer (or another holder) to present the entry
    and its inclusion proof.  A checkpoint says nothing about the truth
    of an entry's content, about whether the producer has other logs, or
+
+
+
+Mih                        Expires 6 June 2027                 [Page 14]
+
+Internet-Draft                     CLL                     December 2026
+
+
    about records the producer never appended (Section 7).  And a
    checkpoint is not a Receipt: a relying party that needs a
    Transparency Service's own signed proof about a specific record needs
@@ -778,14 +805,6 @@ Internet-Draft                     CLL                     November 2026
    2.  *Selected records registered.* When a record needs independent,
        per-record transparency — it is disclosed to a counterparty, or
        contested — the producer registers that record itself, as a
-
-
-
-Mih                        Expires 3 June 2027                 [Page 14]
-
-Internet-Draft                     CLL                     November 2026
-
-
        Signed Statement, with a Transparency Service (Section 6.3 of
        [RFC9943]).  The record gains its own Receipt and becomes a
        Transparent Statement.  Its CLL inclusion proof against an
@@ -808,39 +827,51 @@ Internet-Draft                     CLL                     November 2026
    step before it, so a relying party's earlier verification remains
    valid.
 
+
+
+
+
+
+
+
+
+
+
+Mih                        Expires 6 June 2027                 [Page 15]
+
+Internet-Draft                     CLL                     December 2026
+
+
 5.6.  Profile Revisions
 
-   This document cites [I-D.bryce-cose-receipts-mmr-profile] at its
-   current revision, -03.  The editors' copy of the profile
-   [MMR-PROFILE-MAIN] differs from -03 in ways this document depends on:
-   it specifies the detached payload of a Receipt of consistency as the
-   accumulator's node values concatenated in descending height order
-   (the encoding Section 4.1 uses), it adds a protected tree-size-2
-   header to the Receipt of consistency, and it states consistent_roots
-   with the exact proof shape checks step 8 of Section 4.3 relies on.
-   This document follows the editors' copy and will track the next
-   published revision of the profile.  The checkpoint carries its tree
+   This document cites [I-D.ietf-scitt-receipts-mmr-profile] at -01, the
+   working group revision that succeeds draft-bryce-cose-receipts-mmr-
+   profile.  Every part of the profile this document depends on is in
+   -01: the leaf value (Section 4), the inclusion proof with its
+   optional ts-leaf-data (Section 5), the detached payload of a Receipt
+   of consistency as the accumulator's node values concatenated in
+   descending height order (Section 7, the encoding Section 4.1 uses),
+   and consistent_roots with the exact proof shape checks step 8 of
+   Section 4.3 relies on (Section 8.1.1). -02 of this document followed
+   an editors' copy that predates the -01 leaf value; the change is
+   listed under "Changes since -02".  The checkpoint carries its tree
    size in the signed payload, so it does not depend on the protected
-   tree-size-2 header.
+   tree-size-2 header of a Receipt of consistency.
 
 6.  Verification
 
    Given a checkpoint that passes Section 4.3, a verifier can check,
    using only the proof formats of
-   [I-D.bryce-cose-receipts-mmr-profile]:
+   [I-D.ietf-scitt-receipts-mmr-profile]:
 
    *  *Inclusion:* a given entry is committed at a given position under
-      commitment: the leaf value of Section 3 and an MMR profile
-      inclusion proof reach one of the accumulator's node values.
-
-
-
-
-
-Mih                        Expires 3 June 2027                 [Page 15]
-
-Internet-Draft                     CLL                     November 2026
-
+      commitment: the verifier computes the leaf value of Section 3 from
+      the entry and the index of the inclusion proof, and included_root
+      applied to it and the proof's inclusion-path reaches one of the
+      accumulator's node values.  The verifier computes the leaf value
+      itself; a leaf value taken from the presenter shows only that some
+      node is in the log (Section 12.1 of
+      [I-D.ietf-scitt-receipts-mmr-profile]).
 
    *  *Consistency:* a later checkpoint's log extends an earlier
       checkpoint's log without modification: step 8 of Section 4.3,
@@ -857,6 +888,15 @@ Internet-Draft                     CLL                     November 2026
    does not trust the producer, to the extent the verifier trusts that
    the Transparency Services are independent of the producer and apply
    their published policy.
+
+
+
+
+
+Mih                        Expires 6 June 2027                 [Page 16]
+
+Internet-Draft                     CLL                     December 2026
+
 
 7.  What a CLL Does and Does Not Establish
 
@@ -890,14 +930,6 @@ Internet-Draft                     CLL                     November 2026
    of false records.  Whether a record's content is accurate, whether
    its signer was authorized, and whether any claimed real-world effect
    occurred are separate claims requiring separate evidence
-
-
-
-Mih                        Expires 3 June 2027                 [Page 16]
-
-Internet-Draft                     CLL                     November 2026
-
-
    (counterparty confirmation, external corroboration), outside this
    document's scope.  Producers and tools MUST NOT present registration
    of checkpoints as evidence of content accuracy.
@@ -913,25 +945,70 @@ Internet-Draft                     CLL                     November 2026
 
    This section is to be removed before publishing as an RFC.
 
+
+
+
+
+Mih                        Expires 6 June 2027                 [Page 17]
+
+Internet-Draft                     CLL                     December 2026
+
+
    This section records the status of known implementations at the time
    of writing.  It is not a conformance statement.
 
    Four implementations (Python, Go, TypeScript, and Rust) maintained in
-   one repository build the log of Section 3 and agree, node for node,
-   with the test vectors published with this revision [CLL-VECTORS],
-   which are generated from the editors' copy of the MMR profile without
-   using any of them.  Each implementation's consistency proof maps onto
-   the MMR profile's consistency-proof without loss.  As of this
-   revision, all four still emit the checkpoint wire form of the
-   previous revision: the commitment as a CBOR array of node values, a
+   one repository each provide the profile's leaf_value, included_root
+   and inclusion proof encoding, and reproduce, byte for byte, the leaf
+   values, node values, accumulators, inclusion proofs and consistency
+   proofs of the vectors [MMR01-VECTORS].  Those vectors are generated
+   from the python blocks of [I-D.ietf-scitt-receipts-mmr-profile] as
+   posted, without using any of the implementations; they reproduce the
+   profile's Appendix A and the working group repository's known
+   answers, and include logs built from the same leaf inputs as a set of
+   published RFC 6962 vectors.  Each implementation's consistency proof
+   maps onto the MMR profile's consistency-proof without loss.
+
+   As of this revision, all four still append with the leaf value of -02
+   (SHA-256(0x00 || entry)) by default, and still emit the checkpoint
+   wire form of -01: the commitment as a CBOR array of node values, a
    consistency proof in an implementation-specific form, and a sub that
-   varies per checkpoint.  The vectors include tests that detect when
-   each implementation adopts the form specified here.
+   varies per checkpoint.  The checkpoint vectors [CLL-VECTORS] include
+   tests that detect when each implementation adopts the checkpoint form
+   specified here.  Every check of Section 4.3 reads only accumulators
+   and proofs, never a leaf, so those vectors apply to this revision;
+   their logs were built with the -02 leaf value, so their node values
+   are not those of a log built as Section 3 specifies.
 
 9.  Security Considerations
 
-   The security considerations of [I-D.bryce-cose-receipts-mmr-profile]
+   The security considerations of [I-D.ietf-scitt-receipts-mmr-profile]
    apply.
+
+   *Leaf and interior values.* A CLL leaf pre-image is 73 bytes and an
+   interior pre-image 72 bytes, so a leaf value equal to an interior
+   node value is a SHA-256 collision, and every node value commits its
+   position (Section 12.1 of [I-D.ietf-scitt-receipts-mmr-profile]).  An
+   inclusion proof for an entry therefore cannot be replayed at another
+   position.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Mih                        Expires 6 June 2027                 [Page 18]
+
+Internet-Draft                     CLL                     December 2026
+
 
    *Equivocation.* A producer maintaining two divergent logs under one
    log identity must present each Transparency Service a consistent
@@ -945,14 +1022,6 @@ Internet-Draft                     CLL                     November 2026
    SHOULD require Receipts from more than one Transparency Service where
    the threat model includes collusion between the producer and a
    service operator.
-
-
-
-
-Mih                        Expires 3 June 2027                 [Page 17]
-
-Internet-Draft                     CLL                     November 2026
-
 
    *Log identity.* Continuity is enforced per (iss, sub).  A producer
    that changes sub between checkpoints, or registers a checkpoint under
@@ -990,25 +1059,23 @@ Internet-Draft                     CLL                     November 2026
    for the MMR profile in the future would need a claim naming it; this
    document does not define one.
 
+
+
+Mih                        Expires 6 June 2027                 [Page 19]
+
+Internet-Draft                     CLL                     December 2026
+
+
 10.  Privacy Considerations
 
    A checkpoint reveals the log's size and cadence and nothing else;
    entries are digests, and content never leaves the producer.
    Deployments for which entry _count_ is sensitive MAY pad with
    reserved entries; this document does not define a padding scheme.
-   The privacy considerations of [I-D.bryce-cose-receipts-mmr-profile]
+   The privacy considerations of [I-D.ietf-scitt-receipts-mmr-profile]
    on low-entropy leaf pre-images apply to entries: an entry that is the
    digest of a guessable record can be confirmed by anyone who obtains
    an inclusion proof for it.
-
-
-
-
-
-Mih                        Expires 3 June 2027                 [Page 18]
-
-Internet-Draft                     CLL                     November 2026
-
 
 11.  IANA Considerations
 
@@ -1029,7 +1096,7 @@ Internet-Draft                     CLL                     November 2026
 
    Byte-boundary selector:  the value of the commitment claim of a
       checkpoint (Section 4.1 of this document): the accumulator at
-      log_size, which [I-D.bryce-cose-receipts-mmr-profile] names the
+      log_size, which [I-D.ietf-scitt-receipts-mmr-profile] names the
       detached payload of a Receipt of consistency.
 
    Hash function and representation:  SHA-256; 64-character lowercase
@@ -1046,25 +1113,21 @@ Internet-Draft                     CLL                     November 2026
 
 12.1.  Normative References
 
-   [I-D.bryce-cose-receipts-mmr-profile]
-              Bryce, R. and J. Geater, "COSE Receipts for MMRs", Work in
-              Progress, Internet-Draft, draft-bryce-cose-receipts-mmr-
-              profile-03, 19 September 2026,
-              <https://datatracker.ietf.org/doc/html/draft-bryce-cose-
-              receipts-mmr-profile-03>.
 
 
 
 
-
-
-
-
-
-Mih                        Expires 3 June 2027                 [Page 19]
+Mih                        Expires 6 June 2027                 [Page 20]
 
-Internet-Draft                     CLL                     November 2026
+Internet-Draft                     CLL                     December 2026
 
+
+   [I-D.ietf-scitt-receipts-mmr-profile]
+              Bryce, R. and J. Geater, "COSE Receipts for MMRs", Work in
+              Progress, Internet-Draft, draft-ietf-scitt-receipts-mmr-
+              profile-01, 29 November 2026,
+              <https://datatracker.ietf.org/doc/html/draft-ietf-scitt-
+              receipts-mmr-profile-01>.
 
    [I-D.ietf-scitt-scrapi]
               Birkholz, H., Geater, J., and A. Delignat-Lavaud, "Supply
@@ -1105,22 +1168,20 @@ Internet-Draft                     CLL                     November 2026
               COSE Headers", RFC 9597, DOI 10.17487/RFC9597, June 2024,
               <https://www.rfc-editor.org/rfc/rfc9597>.
 
+
+
+
+
+
+Mih                        Expires 6 June 2027                 [Page 21]
+
+Internet-Draft                     CLL                     December 2026
+
+
    [RFC9942]  Steele, O., Birkholz, H., Delignat-Lavaud, A., and C.
               Fournet, "CBOR Object Signing and Encryption (COSE)
               Receipts", RFC 9942, DOI 10.17487/RFC9942, June 2026,
               <https://www.rfc-editor.org/rfc/rfc9942>.
-
-
-
-
-
-
-
-
-Mih                        Expires 3 June 2027                 [Page 20]
-
-Internet-Draft                     CLL                     November 2026
-
 
    [RFC9943]  Birkholz, H., Delignat-Lavaud, A., Fournet, C., Deshpande,
               Y., and S. Lasker, "An Architecture for Trustworthy and
@@ -1142,11 +1203,11 @@ Internet-Draft                     CLL                     November 2026
               September 2026, <https://datatracker.ietf.org/doc/html/
               draft-mih-sokolov-scitt-payload-binding-05>.
 
-   [MMR-PROFILE-MAIN]
-              Bryce, R. and J. Geater, "COSE Receipts for MMRs, editors'
-              copy", October 2026, <https://github.com/robinbryce/draft-
-              bryce-cose-receipts-mmr-profile/blob/f1320c0/draft-bryce-
-              cose-receipts-mmr-profile.md>.
+   [MMR01-VECTORS]
+              "draft-ietf-scitt-receipts-mmr-profile-01 leaf and root
+              vectors", December 2026, <https://github.com/action-state-
+              group/checkpointed-local-log/tree/main/mmr-profile-
+              01-vectors>.
 
    [RFC9162]  Laurie, B., Messeri, E., and R. Stradling, "Certificate
               Transparency Version 2.0", RFC 9162, DOI 10.17487/RFC9162,
@@ -1165,23 +1226,52 @@ Appendix A.  Changes since -02
    *  Section 4.5 names the registration endpoint of the SCITT Reference
       APIs (POST /entries) as the interoperable transport for
       registering a checkpoint: a producer SHOULD support it and MAY
+
+
+
+Mih                        Expires 6 June 2027                 [Page 22]
+
+Internet-Draft                     CLL                     December 2026
+
+
       support others, and a Transparency Service applying a Consistency
       Registration Policy SHOULD accept it. -02 said only "by any
       transport the Transparency Service accepts".  The transport
       changes nothing about the checks, the continuity check, or the
       meaning of the Receipt.
 
-
-
-Mih                        Expires 3 June 2027                 [Page 21]
-
-Internet-Draft                     CLL                     November 2026
-
-
    *  Added [I-D.ietf-scitt-scrapi] as a normative reference.
 
-   *  No change to the checkpoint format.  The test vectors
-      [CLL-VECTORS] apply unchanged.
+   Wire change (a break from -02 for producers and verifiers):
+
+   *  The leaf value is the leaf_value of
+      [I-D.ietf-scitt-receipts-mmr-profile] -01 with entry-digest = the
+      entry and empty ts-leaf-data: SHA-256(0x00 || pos || SHA-
+      256("") || entry), 73 bytes of pre-image. -02 specified SHA-
+      256(0x00 || entry), 33 bytes, which the profile then left to the
+      application.  Every leaf value, and every node value above it,
+      changes; tree sizes, the accumulator encoding, the consistency
+      proof, the checkpoint claims and the checkpoint checks do not.  A
+      log begun under -02 cannot be continued under -03 with leaves that
+      verify under one rule.
+
+   Other changes:
+
+   *  Cite [I-D.ietf-scitt-receipts-mmr-profile] -01, the working group
+      revision, in place of draft-bryce-cose-receipts-mmr-profile-03 and
+      its editors' copy, which -01 supersedes.
+
+   *  Section 3 states both application inputs of leaf_value; Section 6
+      states that a verifier computes the leaf value itself; new
+      security consideration on leaf and interior values.
+
+   *  An inclusion proof follows Section 5 of
+      [I-D.ietf-scitt-receipts-mmr-profile]; for a CLL leaf it never
+      carries ts-leaf-data.
+
+   *  New leaf and root vectors [MMR01-VECTORS].  The checkpoint vectors
+      [CLL-VECTORS] still exercise every check of Section 4.3; their
+      node values are -02 node values.
 
 Appendix B.  Changes since -01
 
@@ -1192,6 +1282,14 @@ Appendix B.  Changes since -01
    *  commitment and prev_commitment are the accumulator's node values
       concatenated in descending height order, the encoding the MMR
       profile's editors' copy specifies for the payload of a Receipt of
+
+
+
+Mih                        Expires 6 June 2027                 [Page 23]
+
+Internet-Draft                     CLL                     December 2026
+
+
       consistency. -01 said "canonical-CBOR-encoded exactly as the
       commitment object" of the profile, which no published revision of
       the profile defines.  A verifier reading -01 checkpoints sees a
@@ -1223,17 +1321,6 @@ Appendix B.  Changes since -01
    *  Section 4.5 states what a Consistency Registration Policy checks,
       and what a service does with a log identity it has not seen.
 
-
-
-
-
-
-
-Mih                        Expires 3 June 2027                 [Page 22]
-
-Internet-Draft                     CLL                     November 2026
-
-
    *  New Section 5: the division of labor with the MMR profile, a
       checkpoint compared with a Receipt of consistency, what a
       checkpoint does and does not establish, and the path to full
@@ -1248,6 +1335,16 @@ Internet-Draft                     CLL                     November 2026
       the multiple-witness text with registering the same checkpoint
       with more than one Transparency Service (Section 6.3 of
       [RFC9943]).
+
+
+
+
+
+
+Mih                        Expires 6 June 2027                 [Page 24]
+
+Internet-Draft                     CLL                     December 2026
+
 
    *  Removed the direct checkpoint countersignature form (RFC 9338),
       the "Stub Countersignatures — Future Work" section, and the IANA
@@ -1282,18 +1379,10 @@ Appendix C.  Changes since -00
 
    *  No checkpoint claim names were renamed.
 
-
-
-
-Mih                        Expires 3 June 2027                 [Page 23]
-
-Internet-Draft                     CLL                     November 2026
-
-
 Acknowledgments
 
    The Merkle Mountain Range structure and its COSE proof formats are
-   the work of the authors of [I-D.bryce-cose-receipts-mmr-profile];
+   the work of the authors of [I-D.ietf-scitt-receipts-mmr-profile];
    this document exists because that structure makes streaming local
    commitment practical.
 
@@ -1308,37 +1397,4 @@ Author's Address
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-Mih                        Expires 3 June 2027                 [Page 24]
+Mih                        Expires 6 June 2027                 [Page 25]
