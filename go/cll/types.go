@@ -166,14 +166,15 @@ type Transaction interface {
 	// Handle runs the application's own statements in the transaction, which
 	// the backend does not watch. Use it and the other methods one at a time
 	// and close every result set before Commit or Rollback. Run only statements
-	// a rollback undoes (never COMMIT, ROLLBACK or, on MySQL, one that commits
-	// implicitly, such as DDL), do not change the session's settings, and roll
-	// the transaction back when a statement of yours fails.
+	// a rollback undoes (never COMMIT, ROLLBACK, on PostgreSQL PREPARE
+	// TRANSACTION, or on MySQL one that commits implicitly, such as DDL), do
+	// not change the session's settings, and roll the transaction back when a
+	// statement of yours fails.
 	Handle() SQLHandle
 	// Commit makes every write visible together. It rolls back and returns an
-	// error when the transaction cannot commit. On MySQL durability depends on
-	// the server's innodb_flush_log_at_trx_commit=1 and, with replication,
-	// sync_binlog=1.
+	// error when the transaction cannot commit. Durability depends on the
+	// server: on MySQL innodb_flush_log_at_trx_commit=1 and, with replication,
+	// sync_binlog=1; on PostgreSQL fsync=on and synchronous_commit=on.
 	Commit() error
 	// Rollback discards every write. After the transaction ended it does
 	// nothing, so it is safe to defer.
