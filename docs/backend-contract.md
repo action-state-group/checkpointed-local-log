@@ -290,7 +290,7 @@ and MySQL backends offer it in every language:
 
 | Language | Begin | Ending it |
 |---|---|---|
-| Go | `Begin(ctx)` (`cll.TransactionalStore`), returning a `cll.Transaction` | `Commit`, `Rollback` |
+| Go | `Begin(ctx)` (`cll.TransactionalStore`), returning a `cll.Transaction` | `Commit`, `Rollback`; `Rollback` after the end does nothing |
 | Rust | `transaction()` (`log::Transactional`), returning a `LogTransaction` | `commit`, `rollback`; drop rolls back |
 | Python | `transaction()`, a context manager | commits when the block ends, rolls back when it raises |
 | TypeScript | `transaction(callback)` (`TransactionStore`) | commits when the callback resolves, rolls back when it rejects |

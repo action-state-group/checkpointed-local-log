@@ -171,7 +171,9 @@ type Transaction interface {
 	// the transaction back when a statement of yours fails.
 	Handle() SQLHandle
 	// Commit makes every write visible together. It rolls back and returns an
-	// error when the transaction cannot commit.
+	// error when the transaction cannot commit. On MySQL durability depends on
+	// the server's innodb_flush_log_at_trx_commit=1 and, with replication,
+	// sync_binlog=1.
 	Commit() error
 	// Rollback discards every write. After the transaction ended it does
 	// nothing, so it is safe to defer.
@@ -180,8 +182,8 @@ type Transaction interface {
 
 // TransactionalStore is the optional transaction capability of a SQL backend.
 // While a transaction is open, every other operation on the same store,
-// another Begin and Close return ErrInvalid. The context bounds Begin only; a
-// Begin queued behind other writers of the same process waits its turn.
+// another Begin and Close return ErrInvalid. The context applies to Begin only,
+// and does not cut short its wait behind other writers of the same process.
 type TransactionalStore interface {
 	Begin(context.Context) (Transaction, error)
 }

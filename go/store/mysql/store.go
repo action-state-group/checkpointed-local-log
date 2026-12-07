@@ -106,8 +106,8 @@ func Open(ctx context.Context, dsn, logID string) (*Store, error) {
 }
 
 // OpenUnvalidated is Open without the full validation of the stored state: it
-// checks only that the log's metadata exists. Each operation still rejects as
-// corrupt a malformed row it reads.
+// checks only that the log's metadata exists. Operations still check the rows
+// they read, but a gap, or a bad row that none reads, goes unnoticed.
 func OpenUnvalidated(ctx context.Context, dsn, logID string) (*Store, error) {
 	db, err := openDatabase(ctx, dsn, logID)
 	if err != nil {

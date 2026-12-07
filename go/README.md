@@ -130,7 +130,9 @@ InnoDB: a rollback does not undo a write to a MyISAM table.
 
 While the transaction is open, other operations on the same store return
 `cll.ErrInvalid`; read through another handle. `cll.ErrContention` means nothing
-was committed: roll the transaction back and rerun the whole of it.
+was committed: roll the transaction back and rerun the whole of it. On MySQL a
+commit is durable under `innodb_flush_log_at_trx_commit=1` and, with
+replication, `sync_binlog=1`.
 
 `sqlite.OpenUnvalidated` and `mysql.OpenUnvalidated` open an existing log
 without the validation of all of it that `Open` runs. Operations still check the
