@@ -402,6 +402,7 @@ research_vectors() (
     python cll-02-vectors/generate.py --check &&
     python mmr-profile-01-vectors/generate.py --check &&
     python receipt-continuity-vectors/generate.py --check &&
+    python mmr-sha384-vectors/generate.py --check &&
     go run cll-03-signature-vectors/generate.go -check &&
     python backend-conformance-vectors/generate.py --check &&
     python checkpoint-conformance-vectors/generate_ed25519.py --check &&

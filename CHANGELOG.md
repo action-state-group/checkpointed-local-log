@@ -149,6 +149,11 @@ its own section.
 - CLL -03 adopts the -01 leaf value. The default append path still writes
   the -02 leaf value (`SHA-256(0x00 || entry)`) in every implementation
   (checkpointed-local-log#184).
+- **`mmr-sha384-vectors/`** (scaffolding): the MMR of
+  draft-ietf-scitt-receipts-mmr-profile-01 with H = SHA-384 (48-byte node
+  values) for a 21-leaf log, with inclusion and consistency proofs, and
+  negatives that mix SHA-256 material into a SHA-384 check. The identifier
+  is a placeholder; no specification text or implementation uses it yet.
 
 ### Changed
 
