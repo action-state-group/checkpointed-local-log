@@ -509,8 +509,9 @@ MMR profile's "empty tree as trusted state" case, applied per log identity.
 Checkpoints for one log identity can be submitted at the same time. For each
 log identity, a Transparency Service applying a Consistency Registration
 Policy MUST, as one atomic step, determine the state it holds, or that it
-holds none, apply the corresponding rule above, and, if it accepts the
-checkpoint, register it and update the state. Each submission is therefore
+holds none, apply the check above, or the rule for a log identity it holds
+no state for, and, if it accepts the checkpoint, register it and update the
+state. Each submission is therefore
 checked against the state left by the one accepted before it. The service
 MUST NOT issue a Receipt for a checkpoint before both its registration and
 the state update are committed. Without this, two forks of one predecessor,
@@ -905,10 +906,10 @@ example log (`commitment_sha256`).
   accepts". The transport changes nothing about the checks, the continuity
   check, or the meaning of the Receipt.
 * Added {{I-D.ietf-scitt-scrapi}} as a normative reference.
-* {{registration}} requires reading the state for a log identity, applying
-  the continuity check and, for an accepted checkpoint, registering it and
-  updating the state to be one atomic step, with no Receipt before both are
-  committed. -02 did not say how concurrent submissions are handled.
+* {{registration}}: under a Consistency Registration Policy, reading the
+  state, the check, registration and the state update are one atomic step per
+  log identity, with no Receipt before they are committed. -02 did not say
+  how concurrent submissions are handled.
 
 Wire change (a break from -02 for producers and verifiers):
 
