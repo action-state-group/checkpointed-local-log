@@ -9,7 +9,8 @@ whose ``execute`` takes ``?`` placeholders (MySQL's adapter rewrites them).
 from __future__ import annotations
 
 import json
-from typing import Any
+from contextlib import contextmanager
+from typing import Any, Callable, Iterator
 
 from . import (
     ENTRY_BYTES,
@@ -174,9 +175,7 @@ def append(cursor: Any, log_id: str, input: AppendInput, lock: bool = False) -> 
     found = _find_entry(cursor, log_id, value)
     if found is not None:
         return AppendResult(found, IDEMPOTENT)
-    cursor.execute("SELECT MAX(seq) FROM cll_entries WHERE log_id=?", (log_id,))
-    maximum = cursor.fetchone()[0]
-    seq = 1 if maximum is None else int(maximum) + 1
+    seq = entry_count(cursor, log_id) + 1
     if seq > MAX_PORTABLE_INTEGER:
         raise InvalidError("entry sequence exceeds the portable range")
     cursor.execute(
@@ -206,10 +205,9 @@ def entry_count(cursor: Any, log_id: str) -> int:
     maximum = cursor.fetchone()[0]
     if maximum is None:
         return 0
-    count = int(maximum)
-    if count < 1 or count > MAX_PORTABLE_INTEGER:
+    if not isinstance(maximum, int) or not 0 < maximum <= MAX_PORTABLE_INTEGER:
         raise CorruptError("stored entry sequence is outside the portable range")
-    return count
+    return maximum
 
 
 def scan_entries(cursor: Any, log_id: str, after_seq: int, limit: int) -> list:
@@ -277,3 +275,55 @@ def commit_witness(cursor: Any, log_id: str, expected_attempts: int, next: Witne
     )
     if cursor.rowcount != 1:
         raise ContentionError("witness compare-and-set failed")
+
+
+class Transaction:
+    """The contract's transaction capability: one database transaction that
+    holds the log's write lock. A backend's ``transaction()`` begins and ends
+    it. ``connection`` is the DB-API connection it runs on, for the caller's
+    own writes to the same database; never commit or roll it back.
+
+    After a failed operation the transaction can only roll back."""
+
+    def __init__(self, connection: Any, log_id: str, cursor: Callable[[], Any], active: Callable[[], bool],
+                 for_update: bool) -> None:
+        self.connection = connection
+        self._log_id = log_id
+        self._cursor = cursor
+        self._active = active
+        self._for_update = for_update
+        self._failed = False
+        self._ended = False
+
+    def append(self, input: AppendInput) -> AppendResult:
+        with self._operation() as cursor:
+            return append(cursor, self._log_id, input)
+
+    def commit_cll(self, expected_size: int, expected_checkpoint: bytes | None, next: CllState) -> None:
+        with self._operation() as cursor:
+            commit_cll(cursor, self._log_id, expected_size, expected_checkpoint, next, self._for_update)
+
+    def check(self) -> None:
+        """Raise unless the transaction can still commit."""
+        if self._ended:
+            raise InvalidError("the transaction has ended")
+        if self._failed:
+            raise InvalidError("an operation failed; the transaction can only roll back")
+        # A database may end a transaction on its own (a deadlock victim, for
+        # one). Writing on would then commit each statement by itself.
+        if not self._active():
+            self._failed = True
+            raise ContentionError("the database already ended the transaction")
+
+    def end(self) -> None:
+        self._ended = True
+
+    @contextmanager
+    def _operation(self) -> Iterator[Any]:
+        try:
+            self.check()
+            with self._cursor() as cursor:
+                yield cursor
+        except BaseException:
+            self._failed = True
+            raise

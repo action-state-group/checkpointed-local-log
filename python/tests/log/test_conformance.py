@@ -48,6 +48,11 @@ class Durable:
         self.args[id(store)] = args
         return store
 
+    def transactional(self):
+        args = self.target()
+        self.module.init(*args)
+        return conformance.TransactionSubject(self.module.open(*args), self.module.open(*args))
+
     def reopen(self, current):
         args = self.args.pop(id(current))
         current.close()
@@ -65,6 +70,19 @@ def _ledger_store(tmp_path_factory):
 
 # Every built-in backend also implements EntryCounter.
 WITH_COUNT = (*conformance.BACKEND_INTERFACES, "count")
+
+
+def _transaction_cases(durable):
+    interfaces = ("entries", "checkpoint", "transaction")
+    return [case for case in conformance.cases(durable.transactional, interfaces=interfaces)
+            if case.name.startswith("transaction/")]
+
+
+def _sql_cases(durable):
+    """The backend's cases, with the transaction ones run on two handles."""
+    transaction = {case.name: case for case in _transaction_cases(durable)}
+    return [transaction.get(case.name, case)
+            for case in conformance.cases(durable.open, durable.reopen, interfaces=WITH_COUNT)]
 
 
 def _configs(tmp_path_factory):
@@ -87,8 +105,8 @@ def _configs(tmp_path_factory):
     return {
         "memory": lambda: conformance.cases(MemoryStore, interfaces=WITH_COUNT),
         "jsonl": lambda: conformance.cases(durable["jsonl"].open, durable["jsonl"].reopen, interfaces=WITH_COUNT),
-        "sqlite": lambda: conformance.cases(durable["sqlite"].open, durable["sqlite"].reopen, interfaces=WITH_COUNT),
-        "mysql": lambda: (lambda d: conformance.cases(d.open, d.reopen, interfaces=WITH_COUNT))(mysql_durable()),
+        "sqlite": lambda: _sql_cases(durable["sqlite"]),
+        "mysql": lambda: _sql_cases(mysql_durable()),
         "entry-only": lambda: conformance.cases(EntryOnly, interfaces=("entries",)),
         "ledger": lambda: conformance.cases(
             lambda: _ledger_store(tmp_path_factory), digest_append=False, interfaces=("entries",)
@@ -123,6 +141,8 @@ def test_expected_skips_are_exactly_the_documented_differences():
         "entries/digest-append-unsupported": "case applies only without capability digest-append",
         "lifecycle/reopen": "backend lacks capability reopen",
         "count/reopen": "backend lacks capability reopen",
+        **{f"transaction/{name}": "backend does not implement transaction"
+           for name in ("commit", "rollback", "failure-dooms", "ended")},
     }
     # The default is a full Backend, which need not implement EntryCounter.
     uncounted = {case.name for case in conformance.cases(MemoryStore) if case.skip == "backend does not implement count"}

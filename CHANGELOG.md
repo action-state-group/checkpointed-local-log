@@ -9,6 +9,12 @@ are documented here. The format follows
 
 ### Added
 
+- **Transaction capability** in the backend contract, with `transaction/*`
+  conformance cases: one database transaction that holds the log's write lock,
+  for `append`, `commit_cll` and the application's own writes. Python SQLite
+  and MySQL implement it (`store.transaction()`).
+- **Open without full validation** (`open(..., validate=False)` for Python
+  SQLite and MySQL), and `cll.log.sqlite.open_read_only`.
 - `cll.__version__`: the installed distribution's version, read from its
   metadata (`"0+unknown"` when `cll` is imported from a source tree that was
   never installed).

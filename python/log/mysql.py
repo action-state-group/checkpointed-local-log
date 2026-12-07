@@ -31,7 +31,7 @@ from typing import Any, Callable, Iterator
 from urllib.parse import unquote, urlsplit
 
 import pymysql
-from pymysql.constants import CLIENT
+from pymysql.constants import CLIENT, SERVER_STATUS
 
 from . import (
     AppendInput,
@@ -39,6 +39,7 @@ from . import (
     ClosedError,
     CllState,
     ContentionError,
+    CorruptError,
     Entry,
     InvalidError,
     WitnessState,
@@ -109,9 +110,12 @@ def init(url: str, log_id: str) -> None:
     MysqlStore._open(url, log_id, initialize=True).close()
 
 
-def open(url: str, log_id: str) -> MysqlStore:
-    """Open and validate an existing log without DDL or data writes."""
-    return MysqlStore._open(url, log_id, initialize=False)
+def open(url: str, log_id: str, *, validate: bool = True) -> MysqlStore:
+    """Open an existing log without DDL or data writes. ``validate`` runs the
+    full verification of the stored state; ``False`` checks only that the log's
+    metadata row exists, and each read still rejects a malformed row it
+    returns."""
+    return MysqlStore._open(url, log_id, initialize=False, validate=validate)
 
 
 class _Cursor:
@@ -143,9 +147,10 @@ class MysqlStore:
         self._log_id = log_id
         self._lock = threading.RLock()
         self._closed = False
+        self._in_transaction = False
 
     @classmethod
-    def _open(cls, url: str, log_id: str, initialize: bool) -> MysqlStore:
+    def _open(cls, url: str, log_id: str, initialize: bool, validate: bool = True) -> MysqlStore:
         if not validate_identifier(log_id):
             raise InvalidError("log ID is required")
         arguments = connect_args(url)
@@ -159,6 +164,9 @@ class MysqlStore:
                 # UPDATE reports matched rows, so committing an unchanged
                 # witness row still satisfies the compare-and-set.
                 client_flag=CLIENT.FOUND_ROWS,
+            # A server default of CHAIN would open a transaction after every
+            # commit, and RELEASE would drop the connection.
+            init_command="SET SESSION completion_type='NO_CHAIN'",
             )
 
         store = cls(connect, log_id)
@@ -174,8 +182,13 @@ class MysqlStore:
                             (log_id, sql.metadata(CllState())),
                         )
             with store._transaction("START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY") as cursor:
-                sql.validate_entries(cursor, log_id, "OCTET_LENGTH")
-                sql.load_state(cursor, log_id)
+                if validate:
+                    sql.validate_entries(cursor, log_id, "OCTET_LENGTH")
+                    sql.load_state(cursor, log_id)
+                else:
+                    cursor.execute("SELECT 1 FROM cll_meta WHERE log_id=?", (log_id,))
+                    if cursor.fetchone() is None:
+                        raise CorruptError("missing CLL metadata")
         except BaseException:
             connection.close()
             raise
@@ -194,8 +207,7 @@ class MysqlStore:
     def _transaction(self, begin: str | None) -> Iterator[_Cursor]:
         """``begin`` opens a transaction; ``None`` runs autocommit reads."""
         with self._lock:
-            if self._closed:
-                raise ClosedError("backend is closed")
+            self._check_usable()
             with self._classified():
                 self._ensure_connected()
                 with self._connection.cursor() as raw:
@@ -210,6 +222,63 @@ class MysqlStore:
                         self._rollback()
                         raise
                     self._connection.commit()
+
+    def _check_usable(self) -> None:
+        if self._closed:
+            raise ClosedError("backend is closed")
+        # START TRANSACTION would silently commit the open one.
+        if self._in_transaction:
+            raise InvalidError("this handle is inside transaction(); use the transaction or another handle")
+
+    @contextmanager
+    def transaction(self) -> Iterator[sql.Transaction]:
+        """Begin a ``READ COMMITTED`` transaction that holds the log's
+        ``cll_meta`` row lock, commit it when the block ends and roll it back
+        when the block raises. Write anything else that must commit with the
+        log through ``transaction.connection``, only inside the block, and let
+        a failed statement of yours propagate out of it."""
+        with self._lock:
+            self._check_usable()
+            with self._classified():
+                self._ensure_connected()
+                connection = self._connection
+                with connection.cursor() as cursor:
+                    # Applies to the next transaction only.
+                    cursor.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+                    cursor.execute("START TRANSACTION")
+            self._in_transaction = True
+            transaction = sql.Transaction(
+                connection, self._log_id, self._cursor, self._server_in_transaction, for_update=True
+            )
+            committed = False
+            try:
+                with self._cursor() as cursor:
+                    cursor.execute("SELECT 1 FROM cll_meta WHERE log_id=? FOR UPDATE", (self._log_id,))
+                    if cursor.fetchone() is None:
+                        raise CorruptError("missing CLL metadata")
+                yield transaction
+                transaction.check()
+                with self._classified():
+                    connection.commit()
+                committed = True
+            finally:
+                transaction.end()
+                self._in_transaction = False
+                if not committed:
+                    self._rollback()
+
+    @contextmanager
+    def _cursor(self) -> Iterator[_Cursor]:
+        with self._classified():
+            with self._connection.cursor() as raw:
+                yield _Cursor(raw)
+
+    def _server_in_transaction(self) -> bool:
+        """PyMySQL's status flag is stale after an error packet, so ask first."""
+        with self._classified():
+            with self._connection.cursor() as cursor:
+                cursor.execute("DO 0")
+        return bool(self._connection.server_status & SERVER_STATUS.SERVER_STATUS_IN_TRANS)
 
     def _ensure_connected(self) -> None:
         """Replace a connection the server dropped (idle timeout, restart)
@@ -283,6 +352,8 @@ class MysqlStore:
         with self._lock:
             if self._closed:
                 return
+            if self._in_transaction:
+                raise InvalidError("close() inside transaction()")
             self._closed = True
             try:
                 self._connection.close()

@@ -101,15 +101,19 @@ it("skips exactly the cases a subset backend cannot run", () => {
   const runnable = cases.filter((item) => item.skip === undefined);
   expect(runnable.length).toBeGreaterThan(0);
   expect(runnable.every((item) => item.name.startsWith("entries/"))).toBe(true);
+  // No TypeScript backend implements the transaction capability yet.
+  const transaction = ["commit", "rollback", "failure-dooms", "ended"].map(
+    (name) => `transaction/${name}`,
+  );
   // The default is a full CllBackend, which need not implement EntryCounter.
   expect(
     conformanceCases({ open: () => new MemoryStore() })
       .filter((item) => item.skip?.startsWith("backend does not implement"))
       .map((item) => item.name),
-  ).toEqual(["count/entries", "count/reopen", "count/closed"]);
+  ).toEqual(["count/entries", "count/reopen", "count/closed", ...transaction]);
   expect(
     conformanceCases({ interfaces: withCount, open: () => new MemoryStore() })
       .filter((item) => item.skip?.startsWith("backend does not implement"))
       .map((item) => item.name),
-  ).toEqual([]);
+  ).toEqual(transaction);
 });

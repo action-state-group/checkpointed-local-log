@@ -281,6 +281,71 @@ and `open`, and `MemoryStore::new`. Rust's JSONL backend is Unix-only, because
 the writer lock is `flock(2)`; on Unix targets without it (Solaris, newlib,
 NuttX) opening a journal is `unsupported`.
 
+## Transaction capability
+
+A SQL backend may offer one database transaction that holds the log's write
+lock, so an application commits its own rows in the same database together with
+the log. It is optional: a backend without it is still a `Backend`. The SQLite
+and MySQL backends offer it in Python (`SqliteStore.transaction()` and
+`MysqlStore.transaction()`, context managers); the other languages do not yet.
+
+| Operation or condition | Result |
+|---|---|
+| begin | Start a transaction and take the log's write lock before any read: `BEGIN IMMEDIATE` (SQLite); `READ COMMITTED` and `SELECT ... FOR UPDATE` on the log's `cll_meta` row (MySQL). Contention left after the bounded wait is `contention`. |
+| `append`, `commitCll` in the transaction | The rules of [`append`](#entry-log) and [`commitCll`](#checkpoint-state), not yet visible to other connections |
+| commit | Every write becomes visible and durable together, the application's included |
+| rollback | No write remains |
+| an operation after one failed | `invalid`; the transaction can only roll back |
+| commit after an operation failed | `invalid`, and the transaction is rolled back |
+| an operation or commit after the database ended the transaction itself (a deadlock victim, for one) | `contention`; nothing is written, the application's included |
+| an operation after commit or rollback | `invalid` |
+
+The transaction offers `append` and `commitCll` only; `commitWitness` and the
+reads are not part of it. It also gives the application its connection for its
+own writes. The
+backend does not watch those statements, so the application:
+
+- uses the connection only until the transaction ends;
+- does not change the connection's settings (`synchronous`, isolation level,
+  autocommit);
+- runs only statements a rollback undoes, never `COMMIT`, `ROLLBACK` or, on
+  MySQL, a statement that commits implicitly (DDL, for one), nor a connection
+  method that commits on its own (`executescript` on Python's `sqlite3`);
+- lets a failed statement of its own roll the transaction back, instead of
+  catching the error and continuing.
+
+While the transaction is open, no other operation on the same backend handle
+runs: it is `invalid` from the thread that holds the transaction, and in Python
+from any other thread it waits until the transaction ends. The backend never retries: after `contention`
+the application reruns the whole transaction.
+
+A commit is durable under `synchronous=FULL`, which the Python SQLite backend
+sets, and on MySQL under the server settings
+`innodb_flush_log_at_trx_commit=1` and, with replication, `sync_binlog=1`.
+
+## Opening without full validation
+
+A persistent SQL backend may open an existing log without validating its
+complete state, for reading and for appending. It checks that the log's
+metadata exists, and every operation still rejects as `corrupt` a malformed row
+it reads. The full validation reads every entry (sequence numbers dense from
+1, value length, appended time) and the CLL state; without it, a gap or a bad
+old row that an operation does not read goes unreported by that operation. The
+CLL state is still checked whenever `loadCll` or `commitCll` reads it. Opening
+with the full validation stays available and is the default. Python:
+`open(..., validate=False)` for SQLite and MySQL.
+
+Python also has `cll.log.sqlite.open_read_only(path, log_id, *,
+immutable=False)`, which no other backend has to provide. It opens with SQLite
+`mode=ro` without the full validation, takes no writer lock, reads committed
+data while another connection writes, and reports every write as `unsupported`.
+SQLite cannot open a WAL database that has no `-wal` and `-shm` files in a
+directory the process cannot write, such as a copy on read-only media. That
+copy needs `immutable=True`, the caller's promise that nothing changes the file
+while the handle is open; SQLite then neither locks nor detects changes. With
+`immutable=True`, opening is `invalid` when a `-wal` or `-journal` file exists,
+because SQLite would ignore it.
+
 ## Capabilities
 
 A store that implements `EntryStore` but cannot accept a bare identity, for
@@ -453,7 +518,8 @@ CREATE TABLE IF NOT EXISTS cll_witnesses (
   string. Witness JSON repeats `checkpointSize` and `attempts`; opening a log
   rejects disagreement with the indexed columns as `corrupt`.
 - Opening a log validates its complete state: dense entries from 1, distinct
-  values, contiguous node positions and valid metadata.
+  values, contiguous node positions and valid metadata (unless the caller
+  [opens without full validation](#opening-without-full-validation)).
 - Append, `getEntry`, `scanEntries`, `getWitness` and `commitWitness` use
   targeted indexed queries. `loadCll` reads metadata, nodes and witnesses but
   never entries. Commits insert only new nodes and new witness rows.

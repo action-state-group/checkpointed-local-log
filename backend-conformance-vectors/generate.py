@@ -537,6 +537,79 @@ def count_cases() -> list[dict]:
     ]
 
 
+def transaction_cases() -> list[dict]:
+    e1 = entry(1, 1, T0)
+    e2 = entry(2, 2, T1)
+    first = state(N[:1], 1, checkpoint(CP1, 1, 1, N[:1]), [witness("primary", 1, CP1)])
+
+    def tx_append(value: int, at: str, result: dict | None = None, *, error: str | None = None) -> dict:
+        arguments = {"input": {"value": v(value), "appendedAt": at}}
+        return fail("txAppend", error, **arguments) if error else step("txAppend", arguments, result)
+
+    def tx_commit_cll(expected_size: int, next: dict, *, error: str | None = None) -> dict:
+        arguments = {"expectedSize": str(expected_size), "next": next}
+        return fail("txCommitCll", error, **arguments) if error else step("txCommitCll", arguments, None)
+
+    writes = [
+        ok("begin"),
+        tx_append(1, T0, {"entry": e1, "outcome": "inserted"}),
+        tx_commit_cll(0, first),
+        fail("getEntry", "not_found", value=v(1)),
+        step("loadCll", {}, EMPTY),
+    ]
+    return [
+        {
+            "name": "transaction/commit",
+            "description": "An entry and checkpoint state become visible together, only at commit.",
+            "interfaces": ["entries", "checkpoint", "transaction"],
+            "requires": ["digest-append"],
+            "steps": [*writes, ok("commit"), step("getEntry", {"value": v(1)}, e1), step("loadCll", {}, first)],
+        },
+        {
+            "name": "transaction/rollback",
+            "description": "A rollback leaves neither the entry nor the checkpoint state.",
+            "interfaces": ["entries", "checkpoint", "transaction"],
+            "requires": ["digest-append"],
+            "steps": [
+                *writes,
+                ok("rollback"),
+                fail("getEntry", "not_found", value=v(1)),
+                step("loadCll", {}, EMPTY),
+                append(1, T0, {"entry": e1, "outcome": "inserted"}),
+            ],
+        },
+        {
+            "name": "transaction/failure-dooms",
+            "description": "After a failed operation the transaction refuses more work and cannot commit.",
+            "interfaces": ["entries", "checkpoint", "transaction"],
+            "requires": ["digest-append"],
+            "steps": [
+                append(1, T0, {"entry": e1, "outcome": "inserted"}),
+                ok("begin"),
+                tx_append(1, LATER, {"entry": e1, "outcome": "idempotent"}),
+                tx_append(2, T1, {"entry": e2, "outcome": "inserted"}),
+                tx_commit_cll(1, first, error="contention"),
+                tx_append(3, T2, error="invalid"),
+                fail("commit", "invalid"),
+                fail("getEntry", "not_found", value=v(2)),
+            ],
+        },
+        {
+            "name": "transaction/ended",
+            "description": "An ended transaction refuses every operation.",
+            "interfaces": ["entries", "checkpoint", "transaction"],
+            "requires": ["digest-append"],
+            "steps": [
+                ok("begin"),
+                ok("commit"),
+                tx_append(1, T0, error="invalid"),
+                tx_commit_cll(0, first, error="invalid"),
+                fail("getEntry", "not_found", value=v(1)),
+            ],
+        },
+    ]
+
+
 def lifecycle_cases() -> list[dict]:
     closed_steps = [
         fail("append", "closed", input={"value": v(8), "appendedAt": T0}),
@@ -596,13 +669,14 @@ def build() -> dict:
             "witness": "WitnessStateStore: pendingWitnesses, pendingWitnessesFor, getWitness, commitWitness",
             "count": "EntryCounter: entryCount",
             "close": "close",
+            "transaction": "the transaction capability: begin, txAppend, txCommitCll, commit, rollback; other steps read through a second handle",
         },
         "capabilities": {
             "digest-append": "append stores a bare 32-byte identity (absent: append of a new identity is unsupported)",
             "reopen": "the runner can close the backend and open the same durable state again (the reopen step)",
             "extended-years": "times outside years 0001..9999 are representable",
         },
-        "cases": entry_cases() + checkpoint_cases() + witness_cases() + count_cases() + lifecycle_cases(),
+        "cases": entry_cases() + checkpoint_cases() + witness_cases() + count_cases() + lifecycle_cases() + transaction_cases(),
     }
 
 

@@ -7,7 +7,8 @@
   "checkpoint": "CheckpointStateStore: loadCll, commitCll",
   "witness": "WitnessStateStore: pendingWitnesses, pendingWitnessesFor, getWitness, commitWitness",
   "count": "EntryCounter: entryCount",
-  "close": "close"
+  "close": "close",
+  "transaction": "the transaction capability: begin, txAppend, txCommitCll, commit, rollback; other steps read through a second handle"
  },
  "capabilities": {
   "digest-append": "append stores a bare 32-byte identity (absent: append of a new identity is unsupported)",
@@ -3813,6 +3814,459 @@
        "nextAttemptAt": "2026-09-01T13:00:00.000Z",
        "permanent": false
       }
+     }
+    }
+   ]
+  },
+  {
+   "name": "transaction/commit",
+   "description": "An entry and checkpoint state become visible together, only at commit.",
+   "interfaces": [
+    "entries",
+    "checkpoint",
+    "transaction"
+   ],
+   "requires": [
+    "digest-append"
+   ],
+   "steps": [
+    {
+     "op": "begin",
+     "expect": {
+      "result": null
+     }
+    },
+    {
+     "op": "txAppend",
+     "input": {
+      "value": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+      "appendedAt": "2026-09-01T12:00:00.000Z"
+     },
+     "expect": {
+      "result": {
+       "entry": {
+        "seq": "1",
+        "value": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+        "appendedAt": "2026-09-01T12:00:00.000Z"
+       },
+       "outcome": "inserted"
+      }
+     }
+    },
+    {
+     "op": "txCommitCll",
+     "expectedSize": "0",
+     "next": {
+      "size": "1",
+      "indexedSeq": "1",
+      "nodes": [
+       "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
+      ],
+      "checkpoint": "Y2hlY2twb2ludC0x",
+      "checkpointSize": "1",
+      "checkpointIndexedSeq": "1",
+      "checkpointPeaks": [
+       "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
+      ],
+      "witnesses": [
+       {
+        "witnessId": "primary",
+        "checkpointSize": "1",
+        "checkpoint": "Y2hlY2twb2ludC0x",
+        "attempts": 0,
+        "nextAttemptAt": "2026-09-01T12:00:00.000Z",
+        "permanent": false
+       }
+      ]
+     },
+     "expect": {
+      "result": null
+     }
+    },
+    {
+     "op": "getEntry",
+     "value": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+     "expect": {
+      "error": "not_found"
+     }
+    },
+    {
+     "op": "loadCll",
+     "expect": {
+      "result": {
+       "size": "0",
+       "indexedSeq": "0",
+       "nodes": [],
+       "witnesses": []
+      }
+     }
+    },
+    {
+     "op": "commit",
+     "expect": {
+      "result": null
+     }
+    },
+    {
+     "op": "getEntry",
+     "value": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+     "expect": {
+      "result": {
+       "seq": "1",
+       "value": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+       "appendedAt": "2026-09-01T12:00:00.000Z"
+      }
+     }
+    },
+    {
+     "op": "loadCll",
+     "expect": {
+      "result": {
+       "size": "1",
+       "indexedSeq": "1",
+       "nodes": [
+        "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
+       ],
+       "checkpoint": "Y2hlY2twb2ludC0x",
+       "checkpointSize": "1",
+       "checkpointIndexedSeq": "1",
+       "checkpointPeaks": [
+        "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
+       ],
+       "witnesses": [
+        {
+         "witnessId": "primary",
+         "checkpointSize": "1",
+         "checkpoint": "Y2hlY2twb2ludC0x",
+         "attempts": 0,
+         "nextAttemptAt": "2026-09-01T12:00:00.000Z",
+         "permanent": false
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "transaction/rollback",
+   "description": "A rollback leaves neither the entry nor the checkpoint state.",
+   "interfaces": [
+    "entries",
+    "checkpoint",
+    "transaction"
+   ],
+   "requires": [
+    "digest-append"
+   ],
+   "steps": [
+    {
+     "op": "begin",
+     "expect": {
+      "result": null
+     }
+    },
+    {
+     "op": "txAppend",
+     "input": {
+      "value": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+      "appendedAt": "2026-09-01T12:00:00.000Z"
+     },
+     "expect": {
+      "result": {
+       "entry": {
+        "seq": "1",
+        "value": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+        "appendedAt": "2026-09-01T12:00:00.000Z"
+       },
+       "outcome": "inserted"
+      }
+     }
+    },
+    {
+     "op": "txCommitCll",
+     "expectedSize": "0",
+     "next": {
+      "size": "1",
+      "indexedSeq": "1",
+      "nodes": [
+       "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
+      ],
+      "checkpoint": "Y2hlY2twb2ludC0x",
+      "checkpointSize": "1",
+      "checkpointIndexedSeq": "1",
+      "checkpointPeaks": [
+       "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
+      ],
+      "witnesses": [
+       {
+        "witnessId": "primary",
+        "checkpointSize": "1",
+        "checkpoint": "Y2hlY2twb2ludC0x",
+        "attempts": 0,
+        "nextAttemptAt": "2026-09-01T12:00:00.000Z",
+        "permanent": false
+       }
+      ]
+     },
+     "expect": {
+      "result": null
+     }
+    },
+    {
+     "op": "getEntry",
+     "value": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+     "expect": {
+      "error": "not_found"
+     }
+    },
+    {
+     "op": "loadCll",
+     "expect": {
+      "result": {
+       "size": "0",
+       "indexedSeq": "0",
+       "nodes": [],
+       "witnesses": []
+      }
+     }
+    },
+    {
+     "op": "rollback",
+     "expect": {
+      "result": null
+     }
+    },
+    {
+     "op": "getEntry",
+     "value": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+     "expect": {
+      "error": "not_found"
+     }
+    },
+    {
+     "op": "loadCll",
+     "expect": {
+      "result": {
+       "size": "0",
+       "indexedSeq": "0",
+       "nodes": [],
+       "witnesses": []
+      }
+     }
+    },
+    {
+     "op": "append",
+     "input": {
+      "value": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+      "appendedAt": "2026-09-01T12:00:00.000Z"
+     },
+     "expect": {
+      "result": {
+       "entry": {
+        "seq": "1",
+        "value": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+        "appendedAt": "2026-09-01T12:00:00.000Z"
+       },
+       "outcome": "inserted"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "transaction/failure-dooms",
+   "description": "After a failed operation the transaction refuses more work and cannot commit.",
+   "interfaces": [
+    "entries",
+    "checkpoint",
+    "transaction"
+   ],
+   "requires": [
+    "digest-append"
+   ],
+   "steps": [
+    {
+     "op": "append",
+     "input": {
+      "value": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+      "appendedAt": "2026-09-01T12:00:00.000Z"
+     },
+     "expect": {
+      "result": {
+       "entry": {
+        "seq": "1",
+        "value": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+        "appendedAt": "2026-09-01T12:00:00.000Z"
+       },
+       "outcome": "inserted"
+      }
+     }
+    },
+    {
+     "op": "begin",
+     "expect": {
+      "result": null
+     }
+    },
+    {
+     "op": "txAppend",
+     "input": {
+      "value": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+      "appendedAt": "2026-09-01T13:00:00.000Z"
+     },
+     "expect": {
+      "result": {
+       "entry": {
+        "seq": "1",
+        "value": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+        "appendedAt": "2026-09-01T12:00:00.000Z"
+       },
+       "outcome": "idempotent"
+      }
+     }
+    },
+    {
+     "op": "txAppend",
+     "input": {
+      "value": "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
+      "appendedAt": "2026-09-01T12:00:01.000Z"
+     },
+     "expect": {
+      "result": {
+       "entry": {
+        "seq": "2",
+        "value": "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
+        "appendedAt": "2026-09-01T12:00:01.000Z"
+       },
+       "outcome": "inserted"
+      }
+     }
+    },
+    {
+     "op": "txCommitCll",
+     "expectedSize": "1",
+     "next": {
+      "size": "1",
+      "indexedSeq": "1",
+      "nodes": [
+       "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
+      ],
+      "checkpoint": "Y2hlY2twb2ludC0x",
+      "checkpointSize": "1",
+      "checkpointIndexedSeq": "1",
+      "checkpointPeaks": [
+       "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
+      ],
+      "witnesses": [
+       {
+        "witnessId": "primary",
+        "checkpointSize": "1",
+        "checkpoint": "Y2hlY2twb2ludC0x",
+        "attempts": 0,
+        "nextAttemptAt": "2026-09-01T12:00:00.000Z",
+        "permanent": false
+       }
+      ]
+     },
+     "expect": {
+      "error": "contention"
+     }
+    },
+    {
+     "op": "txAppend",
+     "input": {
+      "value": "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=",
+      "appendedAt": "2026-09-01T12:00:02.000Z"
+     },
+     "expect": {
+      "error": "invalid"
+     }
+    },
+    {
+     "op": "commit",
+     "expect": {
+      "error": "invalid"
+     }
+    },
+    {
+     "op": "getEntry",
+     "value": "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
+     "expect": {
+      "error": "not_found"
+     }
+    }
+   ]
+  },
+  {
+   "name": "transaction/ended",
+   "description": "An ended transaction refuses every operation.",
+   "interfaces": [
+    "entries",
+    "checkpoint",
+    "transaction"
+   ],
+   "requires": [
+    "digest-append"
+   ],
+   "steps": [
+    {
+     "op": "begin",
+     "expect": {
+      "result": null
+     }
+    },
+    {
+     "op": "commit",
+     "expect": {
+      "result": null
+     }
+    },
+    {
+     "op": "txAppend",
+     "input": {
+      "value": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+      "appendedAt": "2026-09-01T12:00:00.000Z"
+     },
+     "expect": {
+      "error": "invalid"
+     }
+    },
+    {
+     "op": "txCommitCll",
+     "expectedSize": "0",
+     "next": {
+      "size": "1",
+      "indexedSeq": "1",
+      "nodes": [
+       "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
+      ],
+      "checkpoint": "Y2hlY2twb2ludC0x",
+      "checkpointSize": "1",
+      "checkpointIndexedSeq": "1",
+      "checkpointPeaks": [
+       "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
+      ],
+      "witnesses": [
+       {
+        "witnessId": "primary",
+        "checkpointSize": "1",
+        "checkpoint": "Y2hlY2twb2ludC0x",
+        "attempts": 0,
+        "nextAttemptAt": "2026-09-01T12:00:00.000Z",
+        "permanent": false
+       }
+      ]
+     },
+     "expect": {
+      "error": "invalid"
+     }
+    },
+    {
+     "op": "getEntry",
+     "value": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+     "expect": {
+      "error": "not_found"
      }
     }
    ]

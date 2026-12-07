@@ -12,6 +12,10 @@ after the wait is ``contention``.
 log's metadata, preserving existing data. ``open(path, log_id)`` requires all
 of them and never writes. This is the only module of ``cll.log`` that imports
 ``sqlite3``.
+
+``SqliteStore.transaction()`` is the contract's transaction capability.
+``open_read_only`` is a Python-only addition that reads a log without write
+access.
 """
 from __future__ import annotations
 
@@ -29,14 +33,16 @@ from . import (
     ClosedError,
     CllState,
     ContentionError,
+    CorruptError,
     Entry,
     InvalidError,
+    UnsupportedError,
     WitnessState,
     validate_identifier,
 )
 from . import sql
 
-__all__ = ["SCHEMA", "SqliteStore", "init", "open"]
+__all__ = ["SCHEMA", "SqliteStore", "init", "open", "open_read_only"]
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS cll_meta (
   log_id TEXT PRIMARY KEY,
@@ -75,9 +81,80 @@ def init(path: str | os.PathLike, log_id: str) -> None:
     SqliteStore._open(path, log_id, initialize=True).close()
 
 
-def open(path: str | os.PathLike, log_id: str) -> SqliteStore:
-    """Open and validate an existing log without schema or data writes."""
-    return SqliteStore._open(path, log_id, initialize=False)
+def open(path: str | os.PathLike, log_id: str, *, validate: bool = True) -> SqliteStore:
+    """Open an existing log without schema or data writes. ``validate`` runs the
+    full verification of the stored state; ``False`` checks only that the log's
+    metadata row exists, and each read still rejects a malformed row it
+    returns."""
+    return SqliteStore._open(path, log_id, initialize=False, validate=validate)
+
+
+def open_read_only(path: str | os.PathLike, log_id: str, *, immutable: bool = False) -> SqliteStore:
+    """Open an existing log for reading only (SQLite ``mode=ro``), without the
+    full verification (``open`` runs it). Python only.
+
+    Reads see committed data, also while another connection holds a write
+    transaction, and take no writer lock. Every write operation raises
+    ``UnsupportedError``.
+
+    SQLite cannot open a WAL database that has no ``-wal`` and ``-shm`` files
+    in a directory this process cannot write, such as a copy on read-only
+    media. Pass ``immutable=True`` for such a copy: it is your promise that
+    nothing changes the file while the handle is open, because SQLite then
+    neither locks nor detects changes and may return wrong results. It is
+    ``invalid`` when a ``-wal`` or ``-journal`` file exists, which it would
+    ignore."""
+    absolute = _absolute(path, log_id)
+    query = "mode=ro"
+    if immutable:
+        # SQLite names those files after the target of a symbolic link.
+        absolute = os.path.realpath(absolute)
+        if any(os.path.exists(absolute + suffix) for suffix in ("-wal", "-journal")):
+            raise InvalidError("an immutable open would ignore the -wal or -journal file")
+        query += "&immutable=1"
+    connection = _connect(absolute, query)
+    store = SqliteStore(connection, log_id)
+    store._read_only = True
+    try:
+        connection.execute(f"PRAGMA busy_timeout={int(BUSY_TIMEOUT * 1000)}")
+        with store._read() as cursor:
+            _require_log(cursor, log_id)
+    except BaseException:
+        connection.close()
+        raise
+    return store
+
+
+def _absolute(path: str | os.PathLike, log_id: str) -> str:
+    if not os.fspath(path) or not validate_identifier(log_id):
+        raise InvalidError("database path and log ID are required")
+    return os.path.abspath(os.fspath(path))
+
+
+def _connect(absolute: str, query: str) -> sqlite3.Connection:
+    return sqlite3.connect(
+        f"file:{quote(absolute)}?{query}", uri=True, timeout=BUSY_TIMEOUT, isolation_level=None,
+        check_same_thread=False,
+    )
+
+
+def _require_log(cursor: sqlite3.Cursor, log_id: str) -> None:
+    cursor.execute("SELECT 1 FROM cll_meta WHERE log_id=?", (log_id,))
+    if cursor.fetchone() is None:
+        raise CorruptError("missing CLL metadata")
+
+
+@contextmanager
+def _classified() -> Iterator[None]:
+    try:
+        yield
+    except sqlite3.Error as exc:
+        # First: this message quotes the stored bytes, which may say "busy".
+        if isinstance(exc, sqlite3.OperationalError) and str(exc).startswith("Could not decode to UTF-8"):
+            raise CorruptError(f"stored text is not UTF-8: {exc}") from exc
+        if _contention(exc):
+            raise ContentionError(f"SQLite database is busy: {exc}") from exc
+        raise
 
 
 def _contention(exc: sqlite3.Error) -> bool:
@@ -93,22 +170,22 @@ class SqliteStore:
         self._log_id = log_id
         self._lock = threading.RLock()
         self._closed = False
+        self._read_only = False
+        self._in_transaction = False
 
     @classmethod
-    def _open(cls, path: str | os.PathLike, log_id: str, initialize: bool) -> SqliteStore:
-        if not os.fspath(path) or not validate_identifier(log_id):
-            raise InvalidError("database path and log ID are required")
-        mode = "rwc" if initialize else "rw"
-        uri = f"file:{quote(os.path.abspath(os.fspath(path)))}?mode={mode}"
-        connection = sqlite3.connect(
-            uri, uri=True, timeout=BUSY_TIMEOUT, isolation_level=None, check_same_thread=False
-        )
+    def _open(cls, path: str | os.PathLike, log_id: str, initialize: bool, validate: bool = True) -> SqliteStore:
+        absolute = _absolute(path, log_id)
+        connection = _connect(absolute, "mode=rwc" if initialize else "mode=rw")
         store = cls(connection, log_id)
         try:
             connection.execute("PRAGMA foreign_keys=ON")
+            # A returned commit survives power loss; builds differ in the
+            # default for WAL, and it cannot change inside a transaction.
+            connection.execute("PRAGMA synchronous=FULL")
             connection.execute(f"PRAGMA busy_timeout={int(BUSY_TIMEOUT * 1000)}")
             if initialize:
-                with store._classified():
+                with _classified():
                     connection.execute("PRAGMA journal_mode=WAL")
                     connection.executescript(SCHEMA)
                     connection.execute(
@@ -116,28 +193,29 @@ class SqliteStore:
                         (log_id, sql.metadata(CllState())),
                     )
             with store._transaction("BEGIN") as cursor:
-                sql.validate_entries(cursor, log_id, "length")
-                sql.load_state(cursor, log_id)
+                if validate:
+                    sql.validate_entries(cursor, log_id, "length")
+                    sql.load_state(cursor, log_id)
+                else:
+                    _require_log(cursor, log_id)
         except BaseException:
             connection.close()
             raise
         return store
 
-    @contextmanager
-    def _classified(self) -> Iterator[None]:
-        try:
-            yield
-        except sqlite3.Error as exc:
-            if _contention(exc):
-                raise ContentionError(f"SQLite database is busy: {exc}") from exc
-            raise
+    def _check_usable(self, write: bool) -> None:
+        if self._closed:
+            raise ClosedError("backend is closed")
+        if self._in_transaction:
+            raise InvalidError("this handle is inside transaction(); use the transaction or another handle")
+        if write and self._read_only:
+            raise UnsupportedError("backend is read-only")
 
     @contextmanager
     def _transaction(self, begin: str) -> Iterator[sqlite3.Cursor]:
         with self._lock:
-            if self._closed:
-                raise ClosedError("backend is closed")
-            with self._classified():
+            self._check_usable(write=begin != "BEGIN")
+            with _classified():
                 cursor = self._connection.cursor()
                 cursor.execute(begin)
                 try:
@@ -146,6 +224,46 @@ class SqliteStore:
                     cursor.execute("ROLLBACK")
                     raise
                 cursor.execute("COMMIT")
+
+    @contextmanager
+    def transaction(self) -> Iterator[sql.Transaction]:
+        """Begin a transaction that holds the database's write lock
+        (``BEGIN IMMEDIATE``), commit it when the block ends and roll it back
+        when the block raises. Write anything else that must commit with the
+        log through ``transaction.connection``, only inside the block, and let
+        a failed statement of yours propagate out of it."""
+        with self._lock:
+            self._check_usable(write=True)
+            connection = self._connection
+            with _classified():
+                connection.execute("BEGIN IMMEDIATE")
+            self._in_transaction = True
+            transaction = sql.Transaction(
+                connection, self._log_id, self._cursor, lambda: connection.in_transaction, for_update=False
+            )
+            try:
+                with _classified():
+                    _require_log(connection.cursor(), self._log_id)
+                yield transaction
+                transaction.check()
+                with _classified():
+                    connection.execute("COMMIT")
+            finally:
+                transaction.end()
+                self._in_transaction = False
+                if connection.in_transaction:
+                    connection.execute("ROLLBACK")
+
+    @contextmanager
+    def _cursor(self) -> Iterator[sqlite3.Cursor]:
+        with _classified():
+            cursor = self._connection.cursor()
+            try:
+                # A row factory the caller set must not change the queries.
+                cursor.row_factory = None
+                yield cursor
+            finally:
+                cursor.close()
 
     def _read(self):
         return self._transaction("BEGIN")
@@ -198,5 +316,7 @@ class SqliteStore:
         with self._lock:
             if self._closed:
                 return
+            if self._in_transaction:
+                raise InvalidError("close() inside transaction()")
             self._closed = True
             self._connection.close()

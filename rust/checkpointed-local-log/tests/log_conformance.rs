@@ -9,7 +9,9 @@ use cll::log::{
 };
 use std::sync::Mutex;
 
-const CASES: usize = 27;
+const CASES: usize = 31;
+/// The `transaction/*` cases, which no Rust backend implements yet.
+const TRANSACTION_CASES: usize = 4;
 
 fn check(report: &Report, passed: usize) {
     report.assert_ok();
@@ -32,10 +34,11 @@ fn pinned_vectors_equal_the_repository_copy() {
 
 #[test]
 fn memory() {
-    // Everything except the two reopen cases and the no-digest-append case.
+    // Everything except the two reopen cases, the no-digest-append case and
+    // the transaction cases.
     check(
         &conformance::run(Config::new(MemoryStore::new).with_entry_counter()),
-        CASES - 3,
+        CASES - 3 - TRANSACTION_CASES,
     );
 }
 
@@ -58,7 +61,7 @@ fn jsonl_with_reopen() {
         JsonlStore::open(&*current.borrow()).unwrap()
     })
     .with_entry_counter();
-    check(&conformance::run(config), CASES - 1);
+    check(&conformance::run(config), CASES - 1 - TRANSACTION_CASES);
 }
 
 #[cfg(feature = "sqlite")]
@@ -82,7 +85,7 @@ fn sqlite_with_reopen() {
         SqliteStore::open(&path, &current.borrow()).unwrap()
     })
     .with_entry_counter();
-    check(&conformance::run(config), CASES - 1);
+    check(&conformance::run(config), CASES - 1 - TRANSACTION_CASES);
 }
 
 /// `CLL_MYSQL_URL`, or `None` to skip locally. In CI (`CI` set) a missing
@@ -126,7 +129,7 @@ fn mysql_with_reopen() {
         MysqlStore::open(&url, &current.borrow()).unwrap()
     })
     .with_entry_counter();
-    check(&conformance::run(config), CASES - 1);
+    check(&conformance::run(config), CASES - 1 - TRANSACTION_CASES);
 }
 
 /// An entry log that is not a full backend.
