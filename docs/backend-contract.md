@@ -486,11 +486,11 @@ caller's other writes to that database.
   written.
 - A temporary table that hides the CLL tables, or a `text_factory` other than
   `str`, is `invalid`.
-- Contention is `contention`: roll back and retry the whole transaction. Begin
+- A lock conflict is `contention`: roll back and retry the whole transaction. Begin
   with `BEGIN IMMEDIATE`, because a deferred transaction that has already read
   fails this way when another writer commits first.
 
-`open_read_only(path, log_id, immutable=False)` opens an existing log with
+`open_read_only(path, log_id, *, immutable=False)` opens an existing log with
 SQLite `mode=ro`.
 
 - It checks only that the log's metadata row exists. Unlike `open`, it does not
@@ -503,8 +503,8 @@ SQLite `mode=ro`.
   directory the process cannot write, such as a copy on read-only media. That
   copy needs `immutable=True`, the caller's promise that nothing changes the
   file while the handle is open; SQLite then neither locks nor detects changes.
-  It is `invalid` when a `-wal` or `-journal` file exists, which it would
-  ignore.
+  With `immutable=True` it is `invalid` when a `-wal` or `-journal` file
+  exists, which it would ignore.
 
 ## Checks outside the vectors
 
