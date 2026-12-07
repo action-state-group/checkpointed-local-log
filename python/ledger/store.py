@@ -558,7 +558,9 @@ class LedgerStore(LedgerAPI):
             segment write, so a rejected submission never reaches the ledger. The
             verifying envelope is persisted bundled with the capsule (in the
             preimage-excluded ``signature``/``key_id`` fields) so
-            re-verify-from-storage needs nothing but the stored record.
+            re-verify-from-storage needs nothing but the stored record (for
+            ML-DSA, also the public key in ``candidate_keys`` and a runtime that
+            can verify ML-DSA).
         """
         self._refuse_read_only_unmanaged("append")
         if admission is None:
@@ -1072,6 +1074,10 @@ class LedgerStore(LedgerAPI):
             capsule_id = compute_capsule_id(capsule)
         except (ValueError, TypeError):
             return AUTHENTICITY_UNSIGNED
+        # The record is read back under the id it carries, so a signature over
+        # other content does not sign it (append refuses the same mismatch).
+        if capsule.get("capsule_id") not in (None, capsule_id):
+            return AUTHENTICITY_UNSIGNED
         if _verifies(capsule_id, ProducerEnvelope(envelope=sig, key_id=kid), self._candidate_keys):
             return AUTHENTICITY_SIGNED
         return AUTHENTICITY_UNSIGNED
@@ -1297,6 +1303,10 @@ class LedgerStore(LedgerAPI):
         it is ledger-side bookkeeping, not part of the stored payload -- so
         this defaults it to ``True``, the same known limitation
         :meth:`reindex` already accepts for the same reason.
+
+        ``authenticity`` is verified now, with this store's ``candidate_keys``;
+        :meth:`fetch` and :meth:`scan` return the grade the records index holds
+        from the last append or rebuild.
         """
         self._require_mounted(segment)
         fh = self._get_fh(segment, mode="r")
@@ -1304,15 +1314,6 @@ class LedgerStore(LedgerAPI):
         capsule = json.loads(fh.readline())
         capsule_id = capsule.get("capsule_id") or compute_capsule_id(capsule)
         authenticity = self._reindex_authenticity(capsule)
-        # Never above what the records index says, so a lookup does not report
-        # signed for a record fetch() and scan() report unsigned.
-        if authenticity == AUTHENTICITY_SIGNED:
-            try:
-                row = self._record_row(capsule_id)
-            except sqlite3.DatabaseError:
-                row = None  # lookups stay useful with that index corrupt
-            if row is not None and row["authenticity"] == AUTHENTICITY_UNSIGNED:
-                authenticity = AUTHENTICITY_UNSIGNED
         return LedgerRecord(
             seq=seq,
             capsule_id=capsule_id,

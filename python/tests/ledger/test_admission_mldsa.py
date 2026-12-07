@@ -131,9 +131,32 @@ def test_keyless_reindex_downgrades_until_reindexed_with_keys(tmp_path):
     assert _grades(store, capsule_id) == {AUTHENTICITY_UNSIGNED}
     store.close()
     store = LedgerStore(tmp_path, candidate_keys=[key])
-    assert _grades(store, capsule_id) == {AUTHENTICITY_UNSIGNED}
+    assert store.fetch(capsule_id).authenticity == AUTHENTICITY_UNSIGNED  # recorded by that rebuild
+    assert store.by_digest(capsule_id).authenticity == AUTHENTICITY_SIGNED  # verified now
     store.reindex()
     assert _grades(store, capsule_id) == {AUTHENTICITY_SIGNED}
+    store.close()
+
+
+def test_keyless_open_before_any_rebuild(tmp_path):
+    capsule_id, _ = _admit_one(tmp_path)
+    store = LedgerStore(tmp_path)
+    assert store.fetch(capsule_id).authenticity == AUTHENTICITY_SIGNED  # recorded at append
+    assert store.by_digest(capsule_id).authenticity == AUTHENTICITY_UNSIGNED  # verified now
+    store.close()
+
+
+def test_signature_over_other_content_does_not_sign_a_record(tmp_path):
+    other = _capsule(1)
+    env, key = _sign(other)
+    # Carries one id, with content and an envelope that are another's.
+    claimed = _capsule(0)["capsule_id"]
+    line = {**other, "capsule_id": claimed, "signature": env.envelope, "key_id": env.key_id}
+    store = LedgerStore(tmp_path, candidate_keys=[key])
+    store.append(line)
+    assert store.by_digest(claimed).authenticity == AUTHENTICITY_UNSIGNED
+    store.reindex()
+    assert store.fetch(claimed).authenticity == AUTHENTICITY_UNSIGNED
     store.close()
 
 
