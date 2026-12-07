@@ -297,7 +297,7 @@ and MySQL backends offer it in Python (`SqliteStore.transaction()` and
 | rollback | No write remains |
 | an operation after one failed | `invalid`; the transaction can only roll back |
 | commit after an operation failed | `invalid`, and the transaction is rolled back |
-| an operation or commit after the database ended the transaction itself (a deadlock victim, for one) | `contention`; nothing is written |
+| an operation or commit after the database ended the transaction itself (a deadlock victim, for one) | `contention`; nothing is written, the application's included |
 | an operation after commit or rollback | `invalid` |
 
 The transaction offers `append` and `commitCll` only; `commitWitness` and the
@@ -323,28 +323,28 @@ A commit is durable under `synchronous=FULL`, which the Python SQLite backend
 sets, and on MySQL under the server settings
 `innodb_flush_log_at_trx_commit=1` and, with replication, `sync_binlog=1`.
 
-## Opening without full verification
+## Opening without full validation
 
 A persistent SQL backend may open an existing log without validating its
 complete state, for reading and for appending. It checks that the log's
 metadata exists, and every operation still rejects as `corrupt` a malformed row
-it reads. The full verification reads every entry (sequence numbers dense from
+it reads. The full validation reads every entry (sequence numbers dense from
 1, value length, appended time) and the CLL state; without it, a gap or a bad
 old row that an operation does not read goes unreported by that operation. The
 CLL state is still checked whenever `loadCll` or `commitCll` reads it. Opening
-with the full verification stays available and is the default. Python:
+with the full validation stays available and is the default. Python:
 `open(..., validate=False)` for SQLite and MySQL.
 
 Python also has `cll.log.sqlite.open_read_only(path, log_id, *,
 immutable=False)`, which no other backend has to provide. It opens with SQLite
-`mode=ro` without the full verification, takes no writer lock, reads committed
+`mode=ro` without the full validation, takes no writer lock, reads committed
 data while another connection writes, and reports every write as `unsupported`.
 SQLite cannot open a WAL database that has no `-wal` and `-shm` files in a
 directory the process cannot write, such as a copy on read-only media. That
 copy needs `immutable=True`, the caller's promise that nothing changes the file
 while the handle is open; SQLite then neither locks nor detects changes. With
-`immutable=True` it is `invalid` when a `-wal` or `-journal` file exists, which
-it would ignore.
+`immutable=True`, opening is `invalid` when a `-wal` or `-journal` file exists,
+because SQLite would ignore it.
 
 ## Capabilities
 
@@ -519,7 +519,7 @@ CREATE TABLE IF NOT EXISTS cll_witnesses (
   rejects disagreement with the indexed columns as `corrupt`.
 - Opening a log validates its complete state: dense entries from 1, distinct
   values, contiguous node positions and valid metadata (unless the caller
-  [opens without full verification](#opening-without-full-verification)).
+  [opens without full validation](#opening-without-full-validation)).
 - Append, `getEntry`, `scanEntries`, `getWitness` and `commitWitness` use
   targeted indexed queries. `loadCll` reads metadata, nodes and witnesses but
   never entries. Commits insert only new nodes and new witness rows.
