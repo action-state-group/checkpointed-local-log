@@ -96,9 +96,9 @@ TypeScript) and its drafts are documented here. The format follows
 
 ### Changed
 
-- **MySQL backends** in every language refuse, as `corrupt`, a log with a
-  `cll_*` table that is not on InnoDB (a view included), when the log is opened
-  or initialized (checkpointed-local-log#212).
+- **MySQL backends** in every language refuse, as `corrupt`, a log in which
+  one of the four CLL tables is not on InnoDB (a view included), when the log is
+  opened or initialized (checkpointed-local-log#212).
 - **SQLite backends** in every language set `synchronous=FULL`
   (checkpointed-local-log#196, #203, #206, #207).
 - **`append` on the SQLite and MySQL backends** in every language reports a
