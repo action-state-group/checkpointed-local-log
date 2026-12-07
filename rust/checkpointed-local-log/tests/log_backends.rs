@@ -892,6 +892,58 @@ mod mysql {
         assert_eq!(open_code(&db.url, "default"), ErrorCode::Corrupt);
     }
 
+    /// Both open paths refuse as `corrupt`, naming the table.
+    fn refused(url: &str, message: &str) {
+        for error in [
+            MysqlStore::open(url, "default").unwrap_err(),
+            MysqlStore::open_unvalidated(url, "default").unwrap_err(),
+        ] {
+            assert_eq!(error.code(), ErrorCode::Corrupt);
+            assert!(error.to_string().contains(message), "{error}");
+        }
+    }
+
+    fn count(db: &ScratchDatabase, query: &str) -> u64 {
+        let pool = ::mysql::Pool::new(db.url.as_str()).unwrap();
+        let count = pool.get_conn().unwrap().query_first(query).unwrap();
+        count.unwrap()
+    }
+
+    #[test]
+    fn a_table_that_is_not_innodb_is_refused_with_nothing_written() {
+        let Some(url) = url() else { return };
+        let db = ScratchDatabase::new(&url);
+        MysqlStore::init(&db.url, "default").unwrap();
+        MysqlStore::open(&db.url, "default").unwrap();
+        MysqlStore::open_unvalidated(&db.url, "default").unwrap();
+        db.exec("ALTER TABLE cll_nodes ENGINE=MyISAM");
+        let message = "table cll_nodes has engine MyISAM";
+        refused(&db.url, message);
+        let error = MysqlStore::init(&db.url, "another").unwrap_err();
+        assert_eq!(error.code(), ErrorCode::Corrupt);
+        assert_eq!(count(&db, "SELECT COUNT(*) FROM cll_meta"), 1);
+
+        db.exec("DROP TABLE cll_nodes");
+        refused(&db.url, "missing table cll_nodes");
+        db.exec("CREATE VIEW cll_nodes AS SELECT 1 AS position");
+        refused(&db.url, "table cll_nodes has engine none");
+    }
+
+    #[test]
+    fn only_a_myisam_table_creates_and_writes_nothing() {
+        let Some(url) = url() else { return };
+        let db = ScratchDatabase::new(&url);
+        db.exec(&cll::log::mysql::SCHEMA[0].replace("InnoDB", "MyISAM"));
+        let message = "table cll_meta has engine MyISAM";
+        refused(&db.url, message);
+        let error = MysqlStore::init(&db.url, "default").unwrap_err();
+        assert_eq!(error.code(), ErrorCode::Corrupt);
+        assert!(error.to_string().contains(message), "{error}");
+        let tables = "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()";
+        assert_eq!(count(&db, tables), 1);
+        assert_eq!(count(&db, "SELECT COUNT(*) FROM cll_meta"), 0);
+    }
+
     #[test]
     fn values_of_the_wrong_type_are_corrupt() {
         let Some(url) = url() else { return };

@@ -336,7 +336,7 @@ and on MySQL under the server settings
 
 A persistent SQL backend may open an existing log without validating its
 complete state, for reading and for appending. It checks that the log's
-metadata exists, and every operation still rejects as `corrupt` a malformed row
+metadata exists (on MySQL also [the tables](#relational-schema)), and every operation still rejects as `corrupt` a malformed row
 it reads. The full validation reads every entry (sequence numbers dense from
 1, value length, appended time) and the CLL state; without it, a gap or a bad
 old row that an operation does not read goes unreported by that operation. The
@@ -521,6 +521,12 @@ CREATE TABLE IF NOT EXISTS cll_witnesses (
   PRIMARY KEY(log_id, witness_id, checkpoint_size)
 ) ENGINE=InnoDB;
 ```
+
+A MySQL log requires all four tables on the InnoDB engine, which its
+transaction guarantees rest on. Opening a log refuses a missing table or
+another engine as `corrupt`; initialization refuses an existing table of
+another engine before it creates or writes anything. The check is made when a
+log is opened or initialized, not afterwards.
 
 - `cll_meta.state` holds the state JSON with empty `nodes` and `witnesses`;
   `init` writes `{"size":"0","indexedSeq":"0","nodes":[],"witnesses":[]}`.

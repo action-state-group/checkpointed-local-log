@@ -17,7 +17,8 @@ drop during a transaction fails that operation, which the caller may retry.
 Open several handles for parallel work.
 
 ``init(url, log_id)`` provisions the tables and the log's metadata, preserving
-existing data. ``open(url, log_id)`` requires both and never writes. ``url`` is
+existing data. ``open(url, log_id)`` requires both and never writes. Both
+refuse as ``corrupt`` a ``cll_*`` table that is not on InnoDB. ``url`` is
 ``mysql://user:password@host:port/database`` (user and password
 percent-encoded). This is the only module of ``cll.log`` that imports
 ``pymysql``.
@@ -112,10 +113,32 @@ def init(url: str, log_id: str) -> None:
 
 def open(url: str, log_id: str, *, validate: bool = True) -> MysqlStore:
     """Open an existing log without DDL or data writes. ``validate`` runs the
-    full verification of the stored state; ``False`` checks only that the log's
-    metadata row exists, and each read still rejects a malformed row it
-    returns."""
+    full verification of the stored state; ``False`` checks only the tables'
+    engine and that the log's metadata row exists, and each read still rejects
+    a malformed row it returns."""
     return MysqlStore._open(url, log_id, initialize=False, validate=validate)
+
+
+_TABLES = ("cll_meta", "cll_entries", "cll_nodes", "cll_witnesses")
+
+
+def _check_schema(cursor: Any, *, require_all: bool) -> None:
+    """Refuse a ``cll_*`` table that is not on InnoDB, whose transactions and
+    ``REPEATABLE READ`` snapshots the backend relies on. ``require_all`` also
+    refuses a missing table."""
+    cursor.execute(
+        "SELECT table_name,engine FROM information_schema.tables "
+        "WHERE table_schema=DATABASE() AND table_name IN (?,?,?,?)",
+        _TABLES,
+    )
+    found = set()
+    for name, engine in cursor.fetchall():
+        if engine != "InnoDB":  # None for a view
+            raise CorruptError(f"table {name} has engine {engine or 'none'}, not InnoDB")
+        found.add(name.lower())
+    missing = [name for name in _TABLES if name not in found]
+    if require_all and missing:
+        raise CorruptError(f"missing table {missing[0]}")
 
 
 class _Cursor:
@@ -175,13 +198,18 @@ class MysqlStore:
             if initialize:
                 with store._classified():
                     with connection.cursor() as cursor:
+                        # Refuse a table of another engine before creating the
+                        # missing ones.
+                        _check_schema(_Cursor(cursor), require_all=False)
                         for statement in SCHEMA_STATEMENTS:
                             cursor.execute(statement)
+                        _check_schema(_Cursor(cursor), require_all=True)
                         cursor.execute(
                             "INSERT IGNORE INTO cll_meta(log_id,state) VALUES(%s,%s)",
                             (log_id, sql.metadata(CllState())),
                         )
             with store._transaction("START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY") as cursor:
+                _check_schema(cursor, require_all=True)
                 if validate:
                     sql.validate_entries(cursor, log_id, "OCTET_LENGTH")
                     sql.load_state(cursor, log_id)
