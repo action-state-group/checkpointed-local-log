@@ -48,8 +48,6 @@ import {
 interface SharedLock {
   /** Settles when the open transaction ends; set while one is open. */
   transaction: Promise<void> | undefined;
-  /** The handle whose failed rollback still holds the write lock. */
-  stuck: object | undefined;
   references: number;
 }
 
@@ -96,8 +94,15 @@ export class SqliteStore
       db.pragma("synchronous = FULL");
       // The driver trims the file name, so the lock key does too.
       const file = path.trim();
-      if (validate) SqliteStore.provision(db, file, logId);
-      else SqliteStore.requireLog(db, logId);
+      if (!validate) SqliteStore.requireLog(db, logId);
+      else if (!SqliteStore.writeLocked(db, file))
+        SqliteStore.provision(db, logId);
+      // Provisioning would block the very transaction that holds the lock.
+      else if (!SqliteStore.hasLog(db, logId))
+        throw new CllError(
+          "contention",
+          "a transaction in this process holds the database's write lock",
+        );
       return SqliteStore.attach(db, file, logId, validate);
     } catch (error) {
       db.close();
@@ -105,7 +110,18 @@ export class SqliteStore
     }
   }
 
+  private static writeLocked(db: Database.Database, path: string): boolean {
+    if (db.memory) return false;
+    const lock = SqliteStore.locks.get(realpathSync(path));
+    return lock?.transaction !== undefined;
+  }
+
   private static requireLog(db: Database.Database, logId: string): void {
+    if (!SqliteStore.hasLog(db, logId))
+      throw new CllError("corrupt", "missing CLL metadata");
+  }
+
+  private static hasLog(db: Database.Database, logId: string): boolean {
     let found: unknown;
     try {
       found = db
@@ -114,15 +130,10 @@ export class SqliteStore
     } catch (error) {
       if (!(error as Error).message.startsWith("no such table")) throw error;
     }
-    if (found === undefined)
-      throw new CllError("corrupt", "missing CLL metadata");
+    return found !== undefined;
   }
 
-  private static provision(
-    db: Database.Database,
-    path: string,
-    logId: string,
-  ): void {
+  private static provision(db: Database.Database, logId: string): void {
     classified(() => {
       db.exec(`
       CREATE TABLE IF NOT EXISTS cll_meta (
@@ -152,21 +163,6 @@ export class SqliteStore
         PRIMARY KEY(log_id, witness_id, checkpoint_size)
       );
     `);
-      // Insert only a missing log: even an ignored INSERT takes the write
-      // lock, which a transaction in this process cannot release meanwhile.
-      const present = db
-        .prepare("SELECT 1 AS present FROM cll_meta WHERE log_id=?")
-        .get(logId);
-      if (present !== undefined) return;
-      // Waiting for the lock here would block the transaction that holds it.
-      const lock = db.memory
-        ? undefined
-        : SqliteStore.locks.get(realpathSync(path));
-      if (lock?.transaction !== undefined || lock?.stuck !== undefined)
-        throw new CllError(
-          "contention",
-          "a transaction in this process holds the database's write lock",
-        );
       const empty = cllToWire({
         size: 0n,
         nodes: [],
@@ -191,11 +187,7 @@ export class SqliteStore
       : realpathSync(path);
     let sharedLock = SqliteStore.locks.get(lockKey);
     if (sharedLock === undefined) {
-      sharedLock = {
-        transaction: undefined,
-        stuck: undefined,
-        references: 0,
-      };
+      sharedLock = { transaction: undefined, references: 0 };
       SqliteStore.locks.set(lockKey, sharedLock);
     }
     sharedLock.references += 1;
@@ -262,11 +254,6 @@ export class SqliteStore
       await undefined;
       while (blocker() !== undefined) await blocker();
       this.ensureOpen();
-      if (write && this.sharedLock.stuck !== undefined)
-        throw new CllError(
-          "contention",
-          "a transaction that failed to roll back holds the write lock",
-        );
       return operation();
     };
     const result = run();
@@ -348,7 +335,6 @@ export class SqliteStore
     } catch {
       // The driver refuses while an iterator of the caller's is open.
       this.broken = true;
-      this.sharedLock.stuck = this;
     }
   }
 
@@ -656,7 +642,6 @@ export class SqliteStore
       throw error;
     }
     this.closed = true;
-    if (this.sharedLock.stuck === this) this.sharedLock.stuck = undefined;
     this.sharedLock.references -= 1;
     if (this.sharedLock.references === 0)
       SqliteStore.locks.delete(this.lockKey);

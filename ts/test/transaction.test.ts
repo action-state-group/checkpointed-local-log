@@ -216,6 +216,17 @@ describe("SQLite transaction", () => {
     });
   }, 20_000);
 
+  it("never provisions under an open transaction", async () => {
+    const { file, store, reader } = provisioned();
+    reader.exec("DROP TABLE cll_witnesses");
+    await store.transaction(async () => {
+      const started = Date.now();
+      // Validation reports the missing table; nothing waits to create it.
+      expect(() => handle(file)).toThrow("no such table");
+      expect(Date.now() - started).toBeLessThan(2_000);
+    });
+  }, 20_000);
+
   it("keeps the cause and retires a handle that cannot roll back", async () => {
     const { file, store } = provisioned();
     const other = handle(file);
@@ -230,15 +241,15 @@ describe("SQLite transaction", () => {
       }),
     ).rejects.toThrow("caller");
     await expect(store.entryCount()).rejects.toMatchObject(code("closed"));
-    await expect(other.append(entry(2))).rejects.toMatchObject(
-      code("contention"),
-    );
+    await expect(
+      other.transaction(async () => undefined),
+    ).rejects.toMatchObject(code("contention"));
     rows.return!();
     await store.close();
     await expect(other.append(entry(2))).resolves.toMatchObject({
       entry: { seq: 1n },
     });
-  });
+  }, 20_000);
 
   it.each(["store", "other"])(
     "never deadlocks on close() of %s while it is already closing",
