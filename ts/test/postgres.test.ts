@@ -352,8 +352,13 @@ describe("PostgreSQL backend", () => {
       await database.query(
         "CREATE TABLE first.cll_meta (LIKE cll_meta INCLUDING ALL)",
       );
+      await database.query(
+        "INSERT INTO first.cll_meta SELECT * FROM public.cll_meta",
+      );
       own.searchParams.set("options", "-c search_path=first,public");
-      await refused({ validate: false });
+      await expect(
+        PostgresStore.open(own.toString(), "log", { validate: false }),
+      ).rejects.toThrow("different schemas");
     } finally {
       await database.end();
     }

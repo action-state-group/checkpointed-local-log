@@ -170,12 +170,14 @@ func TestSchema(t *testing.T) {
 		"ALTER TABLE set_aside RENAME TO cll_witnesses",
 		"CREATE SCHEMA first",
 		"CREATE TABLE first.cll_meta (LIKE cll_meta INCLUDING ALL)",
+		"INSERT INTO first.cll_meta SELECT * FROM cll_meta",
 	} {
 		_, err = db.Exec(statement)
 		require.NoError(t, err)
 	}
 	_, err = OpenUnvalidated(t.Context(), dsn+"&search_path=first,public", "log-0")
 	require.ErrorIs(t, err, cll.ErrCorrupt)
+	require.ErrorContains(t, err, "different schemas")
 }
 
 func TestBadInputAndRows(t *testing.T) {

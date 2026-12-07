@@ -1262,9 +1262,23 @@ mod tests {
         let mut conflicting = update.clone();
         conflicting.nodes.clear();
         conflicting.witnesses[0].checkpoint = b"other".to_vec();
-        assert!(store.append_cll(1, Some(checkpoint), &conflicting).is_err());
+        assert_eq!(
+            code(store.append_cll(1, Some(checkpoint), &conflicting)),
+            ErrorCode::Contention
+        );
+        // Extending a log inserts after the stored nodes.
+        let extension = StateAppend {
+            nodes: vec![vec![0x31; 32], vec![0x32; 32]],
+            indexed_seq: 2,
+            checkpoint: full.checkpoint.clone(),
+            ..StateAppend::default()
+        };
+        store.append_cll(1, Some(checkpoint), &extension).unwrap();
         let loaded = PostgresStore::open(&url, &id).unwrap().load_cll().unwrap();
-        assert_eq!(loaded.nodes, full.nodes);
+        assert_eq!(
+            loaded.nodes,
+            [full.nodes.clone(), extension.nodes.clone()].concat()
+        );
         assert_eq!(loaded.witnesses, update.witnesses);
     }
 
@@ -1316,11 +1330,13 @@ mod tests {
         change
             .batch_execute(
                 "ALTER TABLE set_aside RENAME TO cll_witnesses; CREATE SCHEMA first; \
-                 CREATE TABLE first.cll_meta (LIKE cll_meta INCLUDING ALL)",
+                 CREATE TABLE first.cll_meta (LIKE cll_meta INCLUDING ALL); \
+                 INSERT INTO first.cll_meta SELECT * FROM cll_meta",
             )
             .unwrap();
         let split = format!("{own}?options=-c%20search_path%3Dfirst%2Cpublic");
-        assert_eq!(code(PostgresStore::open(&split, "log")), ErrorCode::Corrupt);
+        let error = PostgresStore::open(&split, "log").unwrap_err();
+        assert!(error.message().contains("different schemas"), "{error}");
         drop((database, change));
         root.batch_execute(&format!("DROP DATABASE {name} WITH (FORCE)"))
             .unwrap();
