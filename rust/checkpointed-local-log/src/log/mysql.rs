@@ -15,6 +15,10 @@
 //!
 //! The target is a `mysql://user:password@host:port/database` URL.
 
+/// The driver whose transaction [`MysqlTransaction::connection`] returns. Its
+/// major version is part of this crate's public API.
+pub use ::mysql;
+
 use super::engine;
 use super::sql::{self, WitnessRow};
 use super::txn::{self, Owner};
@@ -93,6 +97,8 @@ fn connect(url: &str, log_id: &str) -> Result<Pool> {
     let opts =
         Opts::from_url(url).map_err(|e| Error::with_source(ErrorCode::Invalid, "MySQL URL", e))?;
     let constraints = PoolConstraints::new(0, MAX_CONNECTIONS).expect("0 <= max");
+    // These replace the URL's pool options, so a returned connection is always
+    // reset and no session setting outlives its use.
     let opts = OptsBuilder::from_opts(opts)
         .pool_opts(PoolOpts::default().with_constraints(constraints))
         // Report matched rather than changed rows, so a witness commit that
@@ -128,7 +134,8 @@ impl MysqlStore {
     /// Opens an existing log, for reading and appending, without validating
     /// its complete state: it checks only the tables and the log's metadata
     /// row. Every operation still rejects as `corrupt` a malformed row it
-    /// reads, but a gap or a bad old row it does not read goes unreported.
+    /// reads, but a gap or a bad old row it does not read goes unreported. The
+    /// CLL state is still checked whenever `load_cll` or `commit_cll` reads it.
     pub fn open_unvalidated(url: &str, log_id: &str) -> Result<Self> {
         Self::checked(connect(url, log_id)?, log_id, false)
     }
@@ -701,8 +708,11 @@ impl LogTransaction for MysqlTransaction<'_> {
         let ready = self.operation(|_, _| Ok(()));
         let (tx, _guard) = self.open.take().ok_or_else(txn::ended)?;
         self.store.owner.release();
-        // Dropping the driver's transaction rolls it back.
-        ready?;
+        if let Err(error) = ready {
+            // Rolls back while `_guard` still holds the handle.
+            drop(tx);
+            return Err(error);
+        }
         tx.commit().map_err(classify)
     }
 

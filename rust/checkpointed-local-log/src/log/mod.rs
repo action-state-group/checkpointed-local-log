@@ -458,8 +458,8 @@ pub trait Transactional {
     /// Contention left after the bounded wait is `contention`.
     ///
     /// Until it ends, every other operation on the same handle, `close` and
-    /// another `transaction` included, is `invalid` on this thread and waits
-    /// on any other. The backend never retries: after `contention`, rerun the
+    /// another `transaction` included, is `invalid` on the thread that holds
+    /// the transaction and waits on any other thread. The backend never retries: after `contention`, rerun the
     /// whole transaction.
     fn transaction(&self) -> Result<Self::Transaction<'_>>;
 }

@@ -10,6 +10,10 @@
 //! [`SqliteStore`] is [`Transactional`]: [`SqliteTransaction`] commits the
 //! application's rows together with the log.
 
+/// The driver whose [`Connection`] [`SqliteTransaction::connection`] returns.
+/// Its major version is part of this crate's public API.
+pub use rusqlite;
+
 use super::engine;
 use super::sql::{self, WitnessRow};
 use super::txn::{self, Owner};
@@ -117,7 +121,8 @@ impl SqliteStore {
     /// Opens an existing log, for reading and appending, without validating
     /// its complete state: it checks only the tables and the log's metadata
     /// row. Every operation still rejects as `corrupt` a malformed row it
-    /// reads, but a gap or a bad old row it does not read goes unreported.
+    /// reads, but a gap or a bad old row it does not read goes unreported. The
+    /// CLL state is still checked whenever `load_cll` or `commit_cll` reads it.
     pub fn open_unvalidated(path: impl AsRef<Path>, log_id: &str) -> Result<Self> {
         Self::connect(path.as_ref(), log_id, false, false)
     }
@@ -621,7 +626,8 @@ impl WitnessStateStore for SqliteStore {
     }
 }
 
-/// A [`LogTransaction`] on a [`SqliteStore`], begun with `BEGIN IMMEDIATE`.
+/// A [`LogTransaction`] on a [`SqliteStore`], begun with `BEGIN IMMEDIATE`,
+/// which locks the whole database file against other writers.
 /// It holds the handle until it ends, and stays on the thread that began it.
 #[derive(Debug)]
 pub struct SqliteTransaction<'a> {

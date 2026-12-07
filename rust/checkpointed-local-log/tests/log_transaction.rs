@@ -96,8 +96,8 @@ fn ends_once<S: Backend + Transactional>(store: &S) {
 #[cfg(feature = "sqlite")]
 mod sqlite {
     use super::*;
+    use cll::log::sqlite::rusqlite::{self, Connection};
     use cll::log::sqlite::SqliteStore;
-    use rusqlite::Connection;
     use std::path::PathBuf;
 
     fn setup() -> (tempfile::TempDir, PathBuf, SqliteStore) {
@@ -290,8 +290,9 @@ mod sqlite {
 #[cfg(feature = "mysql")]
 mod mysql {
     use super::*;
-    use ::mysql::prelude::Queryable;
-    use ::mysql::{Conn, Opts};
+    // Through the re-export, as an application would.
+    use cll::log::mysql::mysql::prelude::Queryable;
+    use cll::log::mysql::mysql::{self, Conn, Opts};
     use cll::log::mysql::MysqlStore;
 
     /// `CLL_MYSQL_URL`, or `None` to skip locally. In CI a missing URL fails.
@@ -359,7 +360,7 @@ mod mysql {
         fn drop(&mut self) {
             // Never panics: a failure here must not hide the test's own.
             let Ok(mut conn) = Opts::from_url(&self.url)
-                .map_err(::mysql::Error::from)
+                .map_err(mysql::Error::from)
                 .and_then(Conn::new)
             else {
                 return;
@@ -489,7 +490,7 @@ mod mysql {
             match taken {
                 Ok(_) => false,
                 // ER_LOCK_NOWAIT
-                Err(::mysql::Error::MySqlError(error)) if error.code == 3572 => true,
+                Err(mysql::Error::MySqlError(error)) if error.code == 3572 => true,
                 Err(error) => panic!("{error}"),
             }
         });

@@ -42,9 +42,9 @@ use cll::mmr::{add_leaf, MemoryNodeStore};
   implementations (entry log, checkpoint state, witness state), with
   `memory` and `jsonl` backends, `sqlite` and `mysql` backends behind Cargo
   features of the same names, and a conformance runner for any backend. The
-  SQLite and MySQL backends also offer a transaction, so an application commits
-  its own rows in the same database together with the log, and an open that
-  skips the full validation.
+  SQLite and MySQL backends also offer a transaction, in which an application
+  commits its own rows in the same database together with the log, and
+  `open_unvalidated`, which skips the full validation.
 
 ```toml
 checkpointed-local-log = { version = "0.6", features = ["sqlite"] }
