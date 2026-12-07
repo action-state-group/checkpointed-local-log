@@ -45,7 +45,7 @@ Run each language's commands from its directory:
 
 ```sh
 # python/  (Python 3.9 compatible)
-python -m pip install -e ".[dev,mysql]"
+python -m pip install -e ".[dev,mysql,postgres]"
 python -m ruff check .
 python -m pytest -q
 
@@ -72,11 +72,16 @@ Prerequisites the commands above assume:
   server (`mysql://user:password@host:port/database`); without it they are
   skipped. Some Python and Rust MySQL tests create and drop their own
   databases, so the user needs those privileges.
+- **PostgreSQL:** the Python `postgres` extra installs its driver. The Python
+  and Rust PostgreSQL tests run only when `CLL_POSTGRES_URL` names a server
+  (`postgresql://user:password@host:port/database`, with a user that can create
+  databases) and are skipped without it. The Go and TypeScript ones start a
+  PostgreSQL 17 container.
 - **Rust:** `--all-features` includes an interoperability test that runs
   `python3 checkpoint-conformance-vectors/reference_verifier.py`, so `python3`
   on your `PATH` needs the Python package installed as above.
-- **TypeScript:** `npm run check` starts a MySQL 8 container for its MySQL
-  tests, so it needs a running Docker daemon.
+- **TypeScript:** `npm run check` starts MySQL 8 and PostgreSQL 17 containers
+  for its database tests, so it needs a running Docker daemon.
 
 `scripts/check.sh` runs what CI runs, on your machine; its header lists what
 it needs. Pull requests run a fast subset; the storage interlock,

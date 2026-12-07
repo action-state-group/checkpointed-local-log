@@ -1,0 +1,272 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The PostgreSQL backend's schema, row lock and transaction capability."""
+from __future__ import annotations
+
+import threading
+import time
+from contextlib import closing
+from datetime import datetime, timezone
+
+import pytest
+
+from cll.log import AppendInput, ContentionError, CorruptError, InvalidError, WitnessState
+from tests.postgres.conftest import postgres_url, unique_log_id
+
+NOW = datetime(2026, 9, 1, 12, 0, tzinfo=timezone.utc)
+
+
+def entry(n: int) -> AppendInput:
+    return AppendInput(bytes([n]) * 32, NOW)
+
+
+@pytest.fixture
+def log():
+    url = postgres_url()
+    from cll.log import postgres
+
+    log_id = unique_log_id()
+    postgres.init(url, log_id)
+    return postgres, url, log_id
+
+
+@pytest.fixture
+def store(log):
+    postgres, url, log_id = log
+    with closing(postgres.open(url, log_id)) as store:
+        yield store
+
+
+@pytest.fixture
+def admin(log):
+    import psycopg
+
+    with psycopg.connect(log[1], autocommit=True) as connection:
+        yield connection
+
+
+def value(connection, statement, params=()):
+    return connection.execute(statement, params).fetchone()[0]
+
+
+def wait_blocked(admin, holder: int) -> None:
+    """Until some backend waits for a lock ``holder`` has."""
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if value(admin, "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE %s=ANY(pg_blocking_pids(pid)))", (holder,)):
+            return
+        time.sleep(0.02)
+    raise AssertionError("no writer is waiting for the lock")
+
+
+def test_a_waiting_writer_reads_the_committed_sequence(log, store, admin):
+    postgres, url, log_id = log
+    results = []
+    with closing(postgres.open(url, log_id)) as other:
+        # The backend sets its own isolation level, whatever the session's is.
+        other._connection.execute("SET default_transaction_isolation='serializable'")
+        with store.transaction() as transaction:
+            assert transaction.append(entry(1)).entry.seq == 1
+            writer = threading.Thread(target=lambda: results.append(other.append(entry(2))))
+            writer.start()
+            wait_blocked(admin, value(transaction.connection, "SELECT pg_backend_pid()"))
+        writer.join(10)
+    assert [result.entry.seq for result in results] == [2]
+
+
+def test_commit_witness_waits_for_the_row_lock_too(log, store, admin):
+    postgres, url, log_id = log
+    raised = []
+
+    def commit(other):
+        try:
+            other.commit_witness(0, WitnessState(witness_id="primary", checkpoint_size=1, checkpoint=b"c", attempts=0,
+                                                 next_attempt_at=NOW, permanent=False))
+        except ContentionError as exc:
+            raised.append(str(exc))
+
+    with closing(postgres.open(url, log_id)) as other:
+        with store.transaction() as transaction:
+            writer = threading.Thread(target=commit, args=(other,))
+            writer.start()
+            wait_blocked(admin, value(transaction.connection, "SELECT pg_backend_pid()"))
+        writer.join(10)
+    assert raised == ["witness state changed"]
+
+
+def test_it_is_read_committed_and_the_lock_wait_is_bounded(log, store):
+    postgres, url, log_id = log
+    with closing(postgres.open(url, log_id)) as other:
+        other._connection.execute("SET lock_timeout='200ms'")
+        with store.transaction() as transaction:
+            assert value(transaction.connection, "SHOW transaction_isolation") == "read committed"
+            assert value(transaction.connection, "SHOW lock_timeout") == "50s"
+            with pytest.raises(ContentionError):
+                other.append(entry(2))
+            with pytest.raises(ContentionError):
+                with other.transaction():
+                    pass
+            transaction.append(entry(1))
+        assert other.append(entry(2)).entry.seq == 2
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_the_callers_row_commits_and_rolls_back_with_the_log(log, store, admin, fail):
+    from cll.checkpoint import core
+    from cll.log import CheckpointState, CllState
+
+    postgres, url, log_id = log
+    admin.execute("CREATE TABLE IF NOT EXISTS caller_rows (log_id VARCHAR(191) NOT NULL)")
+    node = core.leaf_hash(entry(1).value)
+    state = CllState(
+        size=1, nodes=(node,), indexed_seq=1, checkpoint=CheckpointState(b"checkpoint", 1, 1, (node,))
+    )
+
+    def counts(reader):
+        rows = value(admin, "SELECT COUNT(*) FROM caller_rows WHERE log_id=%s", (log_id,))
+        return rows, reader.entry_count(), reader.load_cll().size
+
+    with closing(postgres.open(url, log_id)) as reader:
+        try:
+            with store.transaction() as transaction:
+                transaction.connection.execute("INSERT INTO caller_rows VALUES(%s)", (log_id,))
+                transaction.append(entry(1))
+                transaction.commit_cll(0, None, state)
+                assert counts(reader) == (0, 0, 0)
+                if fail:
+                    raise KeyError("caller")
+        except KeyError:
+            pass
+        assert counts(reader) == ((0, 0, 0) if fail else (1, 1, 1))
+
+
+@pytest.mark.parametrize("statement", ["SELECT 1/0", "ROLLBACK", "COMMIT"])
+def test_a_transaction_the_server_ended_or_failed_cannot_commit(store, statement):
+    # PostgreSQL answers COMMIT in a failed transaction with a silent rollback.
+    import psycopg
+
+    with pytest.raises(ContentionError):
+        with store.transaction() as transaction:
+            try:
+                transaction.connection.execute(statement)
+            except psycopg.errors.DivisionByZero:
+                pass
+            transaction.append(entry(1))
+    assert store.entry_count() == 0
+
+
+def test_an_application_constraint_failing_at_commit_keeps_its_error(store, admin):
+    import psycopg
+
+    admin.execute("CREATE TABLE IF NOT EXISTS deferred (n INTEGER, UNIQUE(n) DEFERRABLE INITIALLY DEFERRED)")
+    with pytest.raises(psycopg.errors.UniqueViolation):
+        with store.transaction() as transaction:
+            transaction.connection.execute("INSERT INTO deferred VALUES(1),(1)")
+            transaction.append(entry(1))
+    assert store.entry_count() == 0
+
+
+def test_the_handle_refuses_other_work_inside_a_transaction(store):
+    with store.transaction() as transaction:
+        transaction.append(entry(1))
+        for operation in (lambda: store.append(entry(2)), store.entry_count, store.load_cll, store.close):
+            with pytest.raises(InvalidError):
+                operation()
+    assert store.entry_count() == 1
+
+
+def test_concurrent_appends_and_reconnect(log, admin):
+    postgres, url, log_id = log
+    with closing(postgres.open(url, log_id)) as first, closing(postgres.open(url, log_id)) as second:
+        threads = [
+            threading.Thread(target=lambda n=n: (first if n % 2 else second).append(entry(n))) for n in range(1, 21)
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(30)
+        assert [item.seq for item in first.scan_entries(0, 100)] == list(range(1, 21))
+        admin.execute("SELECT pg_terminate_backend(%s)", (first._connection.info.backend_pid,))
+        assert first.entry_count() == 20
+
+
+def test_open_without_validation_skips_the_verification(log, store, admin):
+    postgres, url, log_id = log
+    for n in (1, 2, 3):
+        store.append(entry(n))
+    admin.execute("UPDATE cll_entries SET appended_at='bad' WHERE log_id=%s AND seq=2", (log_id,))
+    with pytest.raises(CorruptError):
+        postgres.open(url, log_id)
+    with closing(postgres.open(url, log_id, validate=False)) as unvalidated:
+        assert unvalidated.append(entry(4)).entry.seq == 4
+    with pytest.raises(CorruptError):
+        postgres.open(url, "never-provisioned", validate=False)
+
+
+@pytest.fixture
+def empty_database(log):
+    """A URL of a database that holds no tables yet."""
+    import psycopg
+    from psycopg.conninfo import make_conninfo
+
+    name = "cll_schema_" + unique_log_id().rsplit("-", 1)[1]
+    with psycopg.connect(log[1], autocommit=True) as connection:
+        connection.execute(f"CREATE DATABASE {name}")
+        yield make_conninfo(log[1], dbname=name)
+        connection.execute(f"DROP DATABASE {name} WITH (FORCE)")
+
+
+def test_schema(empty_database):
+    import psycopg
+    from cll.log import postgres
+    from psycopg.conninfo import make_conninfo
+
+    url = empty_database
+    with psycopg.connect(url, autocommit=True) as admin:
+
+        def tables():
+            return value(admin, "SELECT COUNT(*) FROM pg_tables WHERE tablename LIKE 'cll\\_%%'", ())
+
+        for validate in (True, False):
+            with pytest.raises(CorruptError):
+                postgres.open(url, "log", validate=validate)
+            assert tables() == 0
+
+        failures = []
+
+        def initialize():
+            try:
+                postgres.init(url, "log")
+            except Exception as exc:  # reported below
+                failures.append(exc)
+
+        threads = [threading.Thread(target=initialize) for _ in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(30)
+        assert not failures and tables() == 4
+
+        admin.execute("ALTER TABLE cll_nodes SET UNLOGGED")
+        for operation in (postgres.init, postgres.open):
+            with pytest.raises(CorruptError):
+                operation(url, "log")
+        admin.execute("ALTER TABLE cll_nodes SET LOGGED")
+        admin.execute("ALTER TABLE cll_witnesses RENAME TO set_aside")
+        with pytest.raises(CorruptError):
+            postgres.init(url, "log")
+        assert tables() == 3
+
+        admin.execute("ALTER TABLE set_aside RENAME TO cll_witnesses")
+        admin.execute("CREATE SCHEMA first")
+        admin.execute("CREATE TABLE first.cll_meta (LIKE cll_meta INCLUDING ALL)")
+        with pytest.raises(CorruptError, match="different schemas"):
+            postgres.open(make_conninfo(url, options="-c search_path=first,public"), "log")
+
+
+def test_a_bad_connection_string_does_not_echo_the_password():
+    pytest.importorskip("psycopg")
+    from cll.log import postgres
+
+    with pytest.raises(InvalidError) as raised:
+        postgres.open("postgresql://user:secret@host:port/db?nonsense=1", "log")
+    assert "secret" not in str(raised.value)

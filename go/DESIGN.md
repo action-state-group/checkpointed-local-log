@@ -59,7 +59,8 @@ go/
 │   ├── memory/          process-local backend
 │   ├── jsonl/           single-writer JSONL v4 backend
 │   ├── sqlite/          transactional SQLite backend
-│   └── mysql/           transactional MySQL 8 backend
+│   ├── mysql/           transactional MySQL 8 backend
+│   └── postgres/        transactional PostgreSQL backend
 ├── internal/backend/    shared validation and in-memory transition engine
 ├── internal/storetest/  one behavioral suite used by every backend
 └── test/interop/        Go, TypeScript, and Python compatibility drivers
@@ -85,11 +86,14 @@ memory.New() *memory.Store
 jsonl.Init(path string) error
 sqlite.Init(path, logID string) error
 mysql.Init(ctx context.Context, dsn, logID string) error
+postgres.Init(ctx context.Context, dsn, logID string) error
 jsonl.Open(path string) (*jsonl.Store, error)
 sqlite.Open(path, logID string) (*sqlite.Store, error)
 mysql.Open(ctx context.Context, dsn, logID string) (*mysql.Store, error)
+postgres.Open(ctx context.Context, dsn, logID string) (*postgres.Store, error)
 sqlite.OpenUnvalidated(path, logID string) (*sqlite.Store, error)
 mysql.OpenUnvalidated(ctx context.Context, dsn, logID string) (*mysql.Store, error)
+postgres.OpenUnvalidated(ctx context.Context, dsn, logID string) (*postgres.Store, error)
 ```
 
 Relational constructors require an explicit log ID. Passing `"default"` opens
@@ -127,7 +131,7 @@ is specific to Go.
   timeout and immediate write transactions. A process-wide queue keyed by
   canonical database path and log ID serializes the writers of one Go process;
   readers do not wait in it.
-- The SQLite and MySQL stores implement the contract's transaction capability
+- The SQLite, MySQL and PostgreSQL stores implement the contract's transaction capability
   as `cll.TransactionalStore`: `Begin` returns a `cll.Transaction` with
   `Append`, `CommitCLL`, `Commit`, `Rollback` and `Handle`, a `cll.SQLHandle` over the `*sql.Conn`
   the transaction runs on, for the application's own statements. The
@@ -136,11 +140,14 @@ is specific to Go.
   the begin. While a transaction is open, every other operation on that store,
   a second `Begin` and `Close` return `ErrInvalid`, from any goroutine: use
   another handle. `internal/sqltx` holds the shared state machine.
-- Neither driver exposes whether the server still has the transaction open, so
-  each operation and `Commit` first probes it: SQLite refuses a nested `BEGIN`,
-  and MySQL can release a savepoint it has just set only inside a transaction.
-- `sqlite.OpenUnvalidated` and `mysql.OpenUnvalidated` open without the full
-  validation that `Open` runs.
+- Each operation and `Commit` first checks that the server still has the
+  transaction open. The SQLite and MySQL drivers do not expose it, so SQLite
+  probes with a nested `BEGIN`, which is refused, and MySQL with a savepoint it
+  can release only inside a transaction. pgx reports PostgreSQL's transaction
+  status, which also shows a failed transaction that `COMMIT` would silently
+  roll back.
+- `sqlite.OpenUnvalidated`, `mysql.OpenUnvalidated` and
+  `postgres.OpenUnvalidated` open without the full validation that `Open` runs.
 - Relational loads use `ORDER BY position` for nodes and
   `ORDER BY checkpoint_size, witness_id` for witnesses; `PendingWitnesses`
   then sorts numerically as the contract requires.
@@ -160,7 +167,7 @@ different JSONL v3 event family and SQL schema. It cannot be opened as the
 generic format.
 
 - JSONL rejects version 3 and names it as unsupported legacy data.
-- Explicit SQLite and MySQL `Init` calls initialize the shared `cll_*` tables and validate the
+- Explicit SQLite, MySQL and PostgreSQL `Init` calls initialize the shared `cll_*` tables and validate the
   requested log. Application-owned tables, including `ledger_metadata` and
   `schema_metadata`, may coexist and do not classify a database as a CLL
   format. Opening a log neither reads nor migrates those tables.
@@ -236,7 +243,7 @@ Go CLL (`go/`)
 
 `capsule-emit-go` documentation will show this composition through a
 caller-owned storage interface. It will not import Go CLL in production code
-or add SQLite/MySQL dependencies.
+or add SQLite, MySQL or PostgreSQL dependencies.
 
 ## Verification matrix
 
@@ -245,7 +252,7 @@ or add SQLite/MySQL dependencies.
 Every backend runs the language-neutral
 [conformance vectors](../backend-conformance-vectors/) through
 `cll/conformance`, which user-supplied backends can run too. The Go test suite
-in `internal/storetest` runs against Memory, JSONL, SQLite and MySQL and also
+in `internal/storetest` runs against Memory, JSONL, SQLite, MySQL and PostgreSQL and also
 covers what the vectors cannot express:
 
 - insert, duplicate append, dense sequence, timestamp preservation;
@@ -277,6 +284,7 @@ reads and requires identical entries, state, witness rows and checkpoint roots:
 | JSONL v4 | required | required |
 | SQLite | required | required |
 | MySQL 8 | required | required |
+| PostgreSQL | required | required |
 
 Each direction appends identities, advances CLL state, creates a pending
 witness, updates its attempt state, closes, reopens in the other runtime, and
@@ -311,8 +319,8 @@ journal descriptor rather than unrelated sidecar files.
 - Stale import, table, event, and README references are absent.
 - `go fmt ./...`, `go mod tidy`, `go vet ./...`, `go test ./...`, and
   `go test -race ./...` pass.
-- MySQL tests run against MySQL 8 rather than being counted as passing when
-  Docker is unavailable.
+- MySQL and PostgreSQL tests run against real servers rather than being counted
+  as passing when Docker is unavailable.
 
 ## CI structure
 
@@ -322,7 +330,7 @@ Independent GitHub checks should remain parallel:
 2. `unit`: non-MySQL unit and backend contract tests.
 3. `race`: race-enabled Go tests.
 4. `mysql`: MySQL backend contract against a real MySQL 8 service.
-5. `storage-interlock`: JSONL, SQLite and MySQL continuation between every
+5. `storage-interlock`: JSONL, SQLite, MySQL and PostgreSQL continuation between every
    ordered pair of languages at the same checked-out repository revision.
 6. `checkpoint-interop`: Go, TypeScript, and Python checkpoint compatibility.
 

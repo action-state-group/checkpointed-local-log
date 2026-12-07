@@ -1,13 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
 """Python storage interop driver for go/scripts/check-storage-interop.sh.
 
-    storage.py <advance|verify|summary|hold|expect-contention> <jsonl|sqlite|mysql> <target> <log-id> [argument...]
+    storage.py <advance|verify|summary|hold|expect-contention> <jsonl|sqlite|mysql|postgres> <target> <log-id> [argument...]
 
 Reproduces the deterministic fixture of storage.mjs and the Go driver exactly
 (identities, times, checkpoints, witness receipts), so a log any language
 writes continues and verifies here with identical roots. MMR nodes and peaks
-come from ``cll.checkpoint.core``. The MySQL target is a ``mysql://`` URL.
-Needs the ``cll`` package installed (``pip install './python[mysql]'``).
+come from ``cll.checkpoint.core``. The MySQL target is a ``mysql://`` URL, the
+PostgreSQL target a ``postgresql://`` URL.
+Needs the ``cll`` package installed (``pip install './python[mysql,postgres]'``).
 """
 from __future__ import annotations
 
@@ -47,6 +48,10 @@ def backend_module(name: str):
         from cll.log import mysql
 
         return mysql
+    if name == "postgres":
+        from cll.log import postgres
+
+        return postgres
     raise SystemExit(f"unsupported backend {name}")
 
 

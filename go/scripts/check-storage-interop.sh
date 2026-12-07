@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if [[ $# -ne 1 ]]; then
-  echo "usage: check-storage-interop.sh <jsonl|sqlite|mysql>" >&2
+  echo "usage: check-storage-interop.sh <jsonl|sqlite|mysql|postgres>" >&2
   exit 2
 fi
 
@@ -42,7 +42,7 @@ read -r -a languages <<<"${CLL_INTEROP_LANGUAGES:-${all_languages[*]}}"
 rs_driver="${CARGO_TARGET_DIR:-$workspace_root/rust/target}/debug/examples/storage_interop"
 if [[ " ${languages[*]} " == *" rs "* ]]; then
   cargo build --quiet --manifest-path "$workspace_root/rust/Cargo.toml" \
-    -p checkpointed-local-log --features sqlite,mysql --example storage_interop
+    -p checkpointed-local-log --features sqlite,mysql,postgres --example storage_interop
 fi
 
 driver() {
@@ -61,13 +61,15 @@ driver() {
 }
 
 # target <language> <name>: the storage location a language opens for one log.
-# Go takes a MySQL DSN; every other driver takes a mysql:// URL.
+# Go takes a MySQL DSN; every other driver takes a mysql:// URL. Every driver
+# takes the same postgresql:// URL.
 target() {
   case "$backend" in
     jsonl | sqlite) echo "$work_dir/$2.$backend" ;;
     mysql)
       if [[ "$1" == go ]]; then echo "$CLL_MYSQL_DSN"; else echo "$CLL_MYSQL_URL"; fi
       ;;
+    postgres) echo "$CLL_POSTGRES_URL" ;;
   esac
 }
 
@@ -76,6 +78,12 @@ case "$backend" in
   mysql)
     if [[ -z "${CLL_MYSQL_DSN:-}" || -z "${CLL_MYSQL_URL:-}" ]]; then
       echo "CLL_MYSQL_DSN and CLL_MYSQL_URL are required for mysql" >&2
+      exit 1
+    fi
+    ;;
+  postgres)
+    if [[ -z "${CLL_POSTGRES_URL:-}" ]]; then
+      echo "CLL_POSTGRES_URL is required for postgres" >&2
       exit 1
     fi
     ;;

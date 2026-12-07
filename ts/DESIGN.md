@@ -13,7 +13,7 @@ The package owns:
 - MMR nodes and inclusion/consistency proofs;
 - signed checkpoints and checkpoint cadence;
 - witness delivery state and receipts;
-- Memory, JSONL, SQLite, and MySQL persistence.
+- Memory, JSONL, SQLite, MySQL, and PostgreSQL persistence.
 
 ## Backend contract
 
@@ -56,7 +56,11 @@ MySQL uses the same four logical tables. InnoDB transactions lock the selected
 complete CLL state use one repeatable-read transaction so metadata, nodes, and
 witnesses come from one snapshot.
 
-Both SQL backends validate dense entries and complete CLL state at open. Append,
+PostgreSQL uses the same four logical tables and locks the selected `cll_meta`
+row at `READ COMMITTED` before every write, witness CAS included. Complete CLL
+state is read in one repeatable-read transaction.
+
+The SQL backends validate dense entries and complete CLL state at open. Append,
 entry lookup, bounded entry scan, witness lookup, and witness CAS use targeted
 queries. `loadCll` and `commitCll` reconstruct complete CLL state but never load
 record entries. Commits insert only newly appended nodes and witnesses.
@@ -76,7 +80,7 @@ conversion of verified 32-byte identities.
 
 The core entry point exports types, Memory, MMR, checkpoints, receipts, and
 witness runners. Driver-backed implementations are isolated behind `/jsonl`,
-`/sqlite`, and `/mysql` exports so importing core does not initialize native
+`/sqlite`, `/mysql`, and `/postgres` exports so importing core does not initialize native
 database modules.
 
 ## Interoperability

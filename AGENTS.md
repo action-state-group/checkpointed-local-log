@@ -18,11 +18,12 @@ commands); read it first. This file adds what an agent needs on top of it.
 | `ts/` | npm `@action-state-group/cll` | Node.js 22 or later, Docker |
 | `spec/` | the Internet-Draft source | kramdown-rfc 1.7.43, xml2rfc 3.34.1 |
 
-The MySQL backend tests need a database. Go and TypeScript start a
-`mysql:8.4` container themselves through testcontainers, so they need a
-running Docker daemon (outside CI, Go skips its MySQL tests without one;
-TypeScript fails). Python and Rust read a server address from `CLL_MYSQL_URL` and skip
-those tests when it is unset.
+The MySQL and PostgreSQL backend tests need a database. Go and TypeScript
+start `mysql:8.4` and `postgres:17` containers themselves through
+testcontainers, so they need a running Docker daemon (outside CI, Go skips
+those tests without one; TypeScript fails). Python and Rust read a server
+address from `CLL_MYSQL_URL` and `CLL_POSTGRES_URL` and skip those tests when
+it is unset.
 
 ## Build and test
 
@@ -48,10 +49,11 @@ compares built first; `scripts/check.sh` does that):
 
 - `bash .github/scripts/check_checkpoint_interop.sh`: checkpoints made by
   each implementation verify in the others.
-- `bash go/scripts/check-storage-interop.sh <jsonl|sqlite|mysql>`: a log
-  written by one implementation's backend reads back in the others. `mysql`
+- `bash go/scripts/check-storage-interop.sh <jsonl|sqlite|mysql|postgres>`: a
+  log written by one implementation's backend reads back in the others. `mysql`
   also needs a server, `CLL_MYSQL_DSN` (Go) and `CLL_MYSQL_URL` (the others)
-  pointing at it, and `python -m pip install -e "./python[dev,mysql]"`.
+  pointing at it; `postgres` needs a server and `CLL_POSTGRES_URL`. Both need
+  `python -m pip install -e "./python[dev,mysql,postgres]"`.
 
 ## Before you push
 

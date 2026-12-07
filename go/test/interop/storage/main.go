@@ -18,6 +18,7 @@ import (
 	"github.com/action-state-group/checkpointed-local-log/go/mmr"
 	"github.com/action-state-group/checkpointed-local-log/go/store/jsonl"
 	"github.com/action-state-group/checkpointed-local-log/go/store/mysql"
+	"github.com/action-state-group/checkpointed-local-log/go/store/postgres"
 	"github.com/action-state-group/checkpointed-local-log/go/store/sqlite"
 )
 
@@ -33,7 +34,7 @@ func main() {
 
 func run(ctx context.Context, args []string) (runErr error) {
 	if len(args) < 4 {
-		return fmt.Errorf("usage: storage <advance|verify|summary|hold|expect-contention> <jsonl|sqlite|mysql> <target> <log-id> [argument]")
+		return fmt.Errorf("usage: storage <advance|verify|summary|hold|expect-contention> <jsonl|sqlite|mysql|postgres> <target> <log-id> [argument]")
 	}
 	mode, backendName, target, logID := args[0], args[1], args[2], args[3]
 	if mode == "advance" || mode == "hold" {
@@ -41,6 +42,8 @@ func run(ctx context.Context, args []string) (runErr error) {
 		switch backendName {
 		case "mysql":
 			err = mysql.Init(ctx, target, logID)
+		case "postgres":
+			err = postgres.Init(ctx, target, logID)
 		case "sqlite":
 			err = sqlite.Init(target, logID)
 		case "jsonl":
@@ -105,6 +108,8 @@ func openBackend(ctx context.Context, backendName, target, logID string) (cll.Ba
 		return sqlite.Open(target, logID)
 	case "mysql":
 		return mysql.Open(ctx, target, logID)
+	case "postgres":
+		return postgres.Open(ctx, target, logID)
 	default:
 		return nil, fmt.Errorf("unsupported backend %q", backendName)
 	}

@@ -34,6 +34,10 @@
       "types": "./dist/mysql.d.ts",
       "import": "./dist/mysql.js"
     },
+    "./postgres": {
+      "types": "./dist/postgres.d.ts",
+      "import": "./dist/postgres.js"
+    },
     "./conformance": {
       "types": "./dist/conformance.d.ts",
       "import": "./dist/conformance.js"
@@ -65,13 +69,16 @@
   "dependencies": {
     "@noble/curves": "2.4.0",
     "@noble/hashes": "2.4.0",
+    "@types/pg": "8.23.1",
     "better-sqlite3": "13.0.3",
     "cborg": "6.1.2",
     "fs-ext": "2.1.1",
-    "mysql2": "3.24.3"
+    "mysql2": "3.24.3",
+    "pg": "8.23.1"
   },
   "devDependencies": {
     "@testcontainers/mysql": "11.7.2",
+    "@testcontainers/postgresql": "11.7.2",
     "@types/better-sqlite3": "7.6.13",
     "@types/fs-ext": "2.0.3",
     "@types/node": "22.20.2",

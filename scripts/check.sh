@@ -5,7 +5,7 @@
 #   scripts/check.sh          what every pull request ran before the heavy
 #                             suites left the PR path: Go, TypeScript (Node.js
 #                             22 and 24), Python and Rust CI, the storage
-#                             interlock (jsonl, sqlite and mysql),
+#                             interlock (jsonl, sqlite, mysql and postgres),
 #                             same-revision interoperability, the research
 #                             vectors and crate packaging.
 #   scripts/check.sh --full   also Python 3.9 (CI's oldest matrix version) and
@@ -17,9 +17,9 @@
 # running Docker daemon in any context (set DOCKER_HOST for a non-default one;
 # with Colima, testcontainers also needs
 # TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock). The Python, Rust
-# and interlock MySQL tests get a mysql:8.4 container from this script, as CI
-# gives them a service; the Go and TypeScript MySQL tests start their own
-# through testcontainers. --full also needs kramdown-rfc 1.7.43 and xml2rfc
+# and interlock MySQL and PostgreSQL tests get mysql:8.4 and postgres:17
+# containers from this script; the Go and TypeScript database tests start their
+# own through testcontainers. --full also needs kramdown-rfc 1.7.43 and xml2rfc
 # 3.34.1, the versions that built the committed spec/ files and that spec.yml
 # pins (another xml2rfc changes the generator line). DCO, leak lint and the neutrality scan need CI's secrets or PR range and are
 # not run (the neutrality scanner's self-test and its dependency allowlist
@@ -33,9 +33,9 @@
 # in sequence. A group's log is printed when the group ends; a line per step
 # reports progress meanwhile.
 #
-# Every step runs even after one fails, and a step whose MySQL container does
-# not start still runs and counts as failed (with CI set, its MySQL tests fail
-# without a server). The summary lists each step's result and the script exits
+# Every step runs even after one fails, and a step whose database container
+# does not start still runs and counts as failed (with CI set, its MySQL tests
+# fail without a server). The summary lists each step's result and the script exits
 # 1 when any failed, or when a group ended without reporting its steps. Ctrl-C
 # or a TERM stops every group. Containers it starts are named
 # $CLL_CHECK_CONTAINER_PREFIX-<step>-<pid> (default prefix cll-check) and
@@ -198,6 +198,29 @@ stop_mysql() {
   unset CLL_MYSQL_URL CLL_MYSQL_DSN
 }
 
+# The same for a postgres:17 container, exporting CLL_POSTGRES_URL.
+start_postgres() {
+  local name="$prefix-postgres-$1-$$" password=$2 port i
+  echo "$name" >> "$container_list"
+  docker run -d --name "$name" -e POSTGRES_PASSWORD="$password" -e POSTGRES_DB=cll \
+    -p 127.0.0.1::5432 postgres:17 >/dev/null || return 1
+  port=$(docker port "$name" 5432/tcp | head -n 1 | sed 's/.*://') || return 1
+  for ((i = 0; i < 90; i++)); do
+    # Over TCP: the server that initializes the database listens on a socket only.
+    if docker exec "$name" psql -h 127.0.0.1 -U postgres -d cll -c 'SELECT 1' >/dev/null 2>&1; then
+      export CLL_POSTGRES_URL="postgresql://postgres:$password@127.0.0.1:$port/cll"
+      return 0
+    fi
+    sleep 2
+  done
+  echo "PostgreSQL container $name did not become ready" >&2
+  return 1
+}
+stop_postgres() {
+  docker rm -f -v "$prefix-postgres-$1-$$" >/dev/null 2>&1
+  unset CLL_POSTGRES_URL
+}
+
 # --- Go CI (ci-go.yml) -------------------------------------------------------
 go_quality() (
   cd go &&
@@ -247,7 +270,7 @@ ts_package_smoke() (
     cd "$consumer_dir" &&
     npm init -y >/dev/null &&
     npm install "$package_dir"/*.tgz &&
-    node -e 'await import("@action-state-group/cll"); await import("@action-state-group/cll/jsonl"); await import("@action-state-group/cll/sqlite"); await import("@action-state-group/cll/mysql"); const { conformanceCases } = await import("@action-state-group/cll/conformance"); if (conformanceCases({ open: () => ({}) }).length === 0) throw new Error("no conformance cases")' &&
+    node -e 'await import("@action-state-group/cll"); await import("@action-state-group/cll/jsonl"); await import("@action-state-group/cll/sqlite"); await import("@action-state-group/cll/mysql"); await import("@action-state-group/cll/postgres"); const { conformanceCases } = await import("@action-state-group/cll/conformance"); if (conformanceCases({ open: () => ({}) }).length === 0) throw new Error("no conformance cases")' &&
     node --conditions=browser -e 'const { checkpointMetadata } = await import("@action-state-group/cll"); const { readFileSync } = await import("node:fs"); const { cases } = JSON.parse(readFileSync(`${process.env.GITHUB_WORKSPACE}/checkpoint-conformance-vectors/cose-vectors.json`, "utf8")); for (const vector of cases) if ((await checkpointMetadata(Buffer.from(vector.cose_hex, "hex"))) === undefined) throw new Error(`browser entry refused ${vector.name}`)'
 )
 
@@ -261,14 +284,15 @@ python_test() {
   bin=$(venv "$version") || return 1
   local mysql=0
   start_mysql "python$version" python || mysql=1
+  start_postgres "python$version" python || mysql=1
   (
     export PATH="$bin:$PATH"
     cd python &&
       python -m pip install -q --upgrade pip &&
-      python -m pip install -q -e ".[dev,mysql]" &&
+      python -m pip install -q -e ".[dev,mysql,postgres]" &&
       python -m ruff check . &&
       python -m pytest -q &&
-      python -c "import sys, cll, cll.log; loaded = [m for m in ('sqlite3', 'pymysql') if m in sys.modules]; assert not loaded, loaded" &&
+      python -c "import sys, cll, cll.log; loaded = [m for m in ('sqlite3', 'pymysql', 'psycopg') if m in sys.modules]; assert not loaded, loaded" &&
       python -m pytest -q ../.github/test_leak_lint.py &&
       python -m pytest -q ../.github/test_gate_workflows.py &&
       python -m pytest -q ../.github/test_release.py &&
@@ -279,6 +303,7 @@ python_test() {
   local status=$?
   rm -rf python/build
   stop_mysql "python$version"
+  stop_postgres "python$version"
   return $((status | mysql))
 }
 
@@ -291,6 +316,7 @@ rust_test() {
   bin=$(py312) || return 1
   local mysql=0
   start_mysql rust rust || mysql=1
+  start_postgres rust rust || mysql=1
   (
     export PATH="$bin:$PATH"
     python -m pip install -q -e "./python[dev]" &&
@@ -303,6 +329,7 @@ rust_test() {
   )
   local status=$?
   stop_mysql rust
+  stop_postgres rust
   return $((status | mysql))
 }
 rust_cross_language_vectors() (
@@ -366,27 +393,38 @@ storage_interlock() {
   bin=$(py312) || return 1
   if [[ $backend == mysql ]]; then
     start_mysql interlock interop || mysql=1
+  elif [[ $backend == postgres ]]; then
+    start_postgres interlock interop || mysql=1
   fi
   (
     export PATH="$bin:$PATH"
     (cd ts && npm run build) &&
-      (cd rust && cargo build -p checkpointed-local-log --features sqlite,mysql --example storage_interop) &&
+      (cd rust && cargo build -p checkpointed-local-log --features sqlite,mysql,postgres --example storage_interop) &&
       (cd go && case "$backend" in
         mysql) go test -count=1 -run 'TestContractAndCrossHandle' ./store/mysql ;;
+        postgres) go test -count=1 -run 'TestContractAndCrossHandle' ./store/postgres ;;
         *) go test -count=1 -run 'TestConformanceVectors' "./store/$backend" ;;
       esac) &&
       (cd ts && case "$backend" in
         jsonl) npx vitest run test/conformance.test.ts -t "conformance vectors: JSONL" ;;
         sqlite) npx vitest run test/conformance.test.ts -t "conformance vectors: SQLite" ;;
         mysql) npx vitest run test/mysql.test.ts -t "conformance vectors" ;;
+        postgres) npx vitest run test/postgres.test.ts -t "conformance vectors" ;;
       esac) &&
-      python -m pip install -q -e "./python[dev,mysql]" &&
-      (cd python && python -m pytest -q tests/log/test_conformance.py -k "$backend") &&
-      (cd rust && cargo test -p checkpointed-local-log --features sqlite,mysql --test log_conformance -- --exact "${backend}_with_reopen") &&
+      python -m pip install -q -e "./python[dev,mysql,postgres]" &&
+      (cd python && case "$backend" in
+        postgres) python -m pytest -q tests/postgres ;;
+        *) python -m pytest -q tests/log/test_conformance.py -k "$backend" ;;
+      esac) &&
+      (cd rust && case "$backend" in
+        postgres) cargo test -p checkpointed-local-log --features postgres --lib log::postgres ;;
+        *) cargo test -p checkpointed-local-log --features sqlite,mysql --test log_conformance -- --exact "${backend}_with_reopen" ;;
+      esac) &&
       bash go/scripts/check-storage-interop.sh "$backend"
   )
   local status=$?
   [[ $backend != mysql ]] || stop_mysql interlock
+  [[ $backend != postgres ]] || stop_postgres interlock
   return $((status | mysql))
 }
 
@@ -487,6 +525,7 @@ step "research vectors" research_vectors
 step "storage interlock: jsonl" storage_interlock jsonl
 step "storage interlock: sqlite" storage_interlock sqlite
 step "storage interlock: mysql" storage_interlock mysql
+step "storage interlock: postgres" storage_interlock postgres
 step "neutrality scanner self-test" neutrality_self_test
 step "neutrality dependency allowlist" neutrality_deps
 

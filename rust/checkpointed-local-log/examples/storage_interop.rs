@@ -4,15 +4,17 @@
 //! language continues and verifies here with identical checkpoint roots.
 //!
 //! ```text
-//! storage_interop advance|verify|summary|hold|expect-contention <jsonl|sqlite|mysql> <target> <log-id> [argument...]
+//! storage_interop advance|verify|summary|hold|expect-contention <jsonl|sqlite|mysql|postgres> <target> <log-id> [argument...]
 //! ```
 //!
-//! The MySQL target is a `mysql://user:password@host:port/database` URL.
+//! The MySQL target is a `mysql://user:password@host:port/database` URL, the
+//! PostgreSQL target a `postgresql://` one.
 //! The JSONL backend is Unix-only; elsewhere `jsonl` is an unsupported backend.
 
 #[cfg(unix)]
 use cll::log::jsonl::JsonlStore;
 use cll::log::mysql::MysqlStore;
+use cll::log::postgres::PostgresStore;
 use cll::log::sqlite::SqliteStore;
 use cll::log::{
     wire, AppendInput, AppendOutcome, Backend, CheckpointState, ErrorCode, State, Timestamp,
@@ -40,7 +42,7 @@ fn main() {
 
 fn run(args: &[String]) -> Result<(), Failure> {
     let [mode, backend, target, log_id, rest @ ..] = args else {
-        return Err("usage: storage_interop <advance|verify|summary|hold|expect-contention> <jsonl|sqlite|mysql> <target> <log-id> [argument...]".into());
+        return Err("usage: storage_interop <advance|verify|summary|hold|expect-contention> <jsonl|sqlite|mysql|postgres> <target> <log-id> [argument...]".into());
     };
     if mode == "advance" || mode == "hold" {
         match backend.as_str() {
@@ -48,6 +50,7 @@ fn run(args: &[String]) -> Result<(), Failure> {
             "jsonl" => JsonlStore::init(target)?,
             "sqlite" => SqliteStore::init(target, log_id)?,
             "mysql" => MysqlStore::init(target, log_id)?,
+            "postgres" => PostgresStore::init(target, log_id)?,
             other => return Err(format!("unsupported backend {other}").into()),
         }
     }
@@ -80,6 +83,7 @@ fn open(backend: &str, target: &str, log_id: &str) -> cll::log::Result<Box<dyn B
         "jsonl" => Box::new(JsonlStore::open(target)?),
         "sqlite" => Box::new(SqliteStore::open(target, log_id)?),
         "mysql" => Box::new(MysqlStore::open(target, log_id)?),
+        "postgres" => Box::new(PostgresStore::open(target, log_id)?),
         other => {
             return Err(cll::log::Error::new(
                 ErrorCode::Invalid,

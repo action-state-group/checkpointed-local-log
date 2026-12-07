@@ -28,7 +28,7 @@ installing needs Python 3, `make` and a C++ compiler, whichever backend you
 use; a slim container image such as `node:22-slim` has none of them.
 
 Install only the database driver path you use. The root import does not load
-SQLite or MySQL native modules.
+SQLite native modules or the MySQL and PostgreSQL drivers.
 
 ## Append and checkpoint
 
@@ -124,11 +124,16 @@ import { MemoryStore } from "@action-state-group/cll";
 import { JsonlStore } from "@action-state-group/cll/jsonl";
 import { SqliteStore } from "@action-state-group/cll/sqlite";
 import { MysqlStore } from "@action-state-group/cll/mysql";
+import { PostgresStore } from "@action-state-group/cll/postgres";
 
 const memory = new MemoryStore();
 const jsonl = await JsonlStore.open("./events.jsonl");
 const sqlite = SqliteStore.open("./cll.sqlite", "example-log");
 const mysql = await MysqlStore.open(process.env.MYSQL_URL!, "example-log");
+const postgres = await PostgresStore.open(
+  process.env.POSTGRES_URL!,
+  "example-log",
+);
 ```
 
 - Memory is process-local and intended for tests or ephemeral use.
@@ -137,11 +142,12 @@ const mysql = await MysqlStore.open(process.env.MYSQL_URL!, "example-log");
 - SQLite uses WAL and serializes writes across handles for the same file/log.
 - MySQL uses InnoDB transactions and locks the log metadata row while assigning
   sequences or updating checkpoint state.
+- PostgreSQL locks the log metadata row at `READ COMMITTED` before every write.
 
-### SQLite and MySQL tables
+### SQLite, MySQL and PostgreSQL tables
 
-`SqliteStore.open()` and `MysqlStore.open()` create the same four
-library-owned tables when they do not already exist:
+`SqliteStore.open()`, `MysqlStore.open()` and `PostgresStore.open()` create the
+same four library-owned tables when they do not already exist:
 
 | Table           | Purpose                                                 |
 | --------------- | ------------------------------------------------------- |
@@ -155,7 +161,7 @@ logs. The caller must provide an existing database and credentials allowed to
 create and access these tables. They do not contain full application records,
 Capsules, or Producer Envelopes; the application persists those separately.
 
-SQLite and MySQL validate the complete selected log when opening it. Normal
+SQLite, MySQL and PostgreSQL validate the complete selected log when opening it. Normal
 entry lookup, bounded scans, appends, witness lookup, and witness CAS use indexed
 queries without rebuilding the log. `loadCll()` and `commitCll()` read metadata,
 MMR nodes, and witnesses as one consistent CLL snapshot, but do not read record

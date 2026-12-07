@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **PostgreSQL backend** (`postgres` feature, checkpointed-local-log#197): `log::postgres::PostgresStore`, with the transaction capability and `open_unvalidated`, on the shared relational schema that Go, Python and TypeScript use. Every write locks the log's `cll_meta` row at `READ COMMITTED` before it reads. It connects without TLS. The driver is re-exported as `log::postgres::postgres` (0.19), so its minor version is part of the public API.
+
 - **The SQLite and MySQL backends offer the contract's transaction capability** (checkpointed-local-log#195). `log::Transactional::transaction` takes the log's write lock before any read (on SQLite, the whole database's, so other logs and writers in that file wait or get `contention`) and returns a `log::LogTransaction` with `append`, `commit_cll`, `commit` and `rollback`; dropping it rolls back. `SqliteTransaction::connection` and `MysqlTransaction::connection` give the application the database connection, so its own rows commit together with the log. After a failed operation the transaction can only roll back, and an operation after the database ended the transaction itself (a deadlock victim, for one) is `contention`. While it is open, another operation on the same handle is `invalid` on the thread that holds the transaction and waits on any other thread.
   - The drivers are re-exported as `log::sqlite::rusqlite` (0.40) and `log::mysql::mysql` (28). Their major versions are now part of the public API.
 - **`SqliteStore::open_unvalidated` and `MysqlStore::open_unvalidated`** open an existing log for reading and appending without validating its complete state, so a gap or a bad old row that an operation does not read goes unreported; `open` still validates it.

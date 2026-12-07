@@ -80,17 +80,20 @@ memoryStore := memory.New()
 if err := jsonl.Init("./cll.jsonl"); err != nil { return err }
 if err := sqlite.Init("./cll.sqlite", "default"); err != nil { return err }
 if err := mysql.Init(ctx, dsn, "default"); err != nil { return err }
+if err := postgres.Init(ctx, pgURL, "default"); err != nil { return err }
 
 // Runtime opens never create schema, log metadata, or a journal header.
 jsonlStore, err := jsonl.Open("./cll.jsonl")
 sqliteStore, err := sqlite.Open("./cll.sqlite", "default")
 mysqlStore, err := mysql.Open(ctx, dsn, "default")
+postgresStore, err := postgres.Open(ctx, pgURL, "default")
 ```
 
 - Memory is process-local and non-durable.
 - JSONL is an inspectable, single-writer append-only journal.
 - SQLite uses WAL transactions and supports multiple handles in one process.
-- MySQL uses transactional row locking and supports multiple processes.
+- MySQL and PostgreSQL use transactional row locking and support multiple
+  processes.
 
 A backend you write yourself implements `cll.Backend`, or only `cll.EntryStore`
 when it is just an entry log, and runs the shared conformance vectors from its
@@ -106,7 +109,7 @@ func TestConformance(t *testing.T) {
 
 ### Committing application rows with the log
 
-The SQLite and MySQL stores implement `cll.TransactionalStore`, so a caller can
+The SQLite, MySQL and PostgreSQL stores implement `cll.TransactionalStore`, so a caller can
 write its own rows in the same database transaction as the log:
 
 ```go
@@ -128,23 +131,26 @@ return tx.Commit()
 On MySQL, the application's tables must use a transactional engine such as
 InnoDB: a rollback does not undo a write to a MyISAM table.
 
-`Begin`'s context does not cut short its wait behind other writers of the same
-process.
+On SQLite, `Begin`'s context does not cut short its wait behind other writers
+of the same process. Your own statements use the driver's placeholders: `$1`,
+not `?`, on PostgreSQL.
 
 While the transaction is open, other operations on the same store return
 `cll.ErrInvalid`; read through another handle. `cll.ErrContention` means nothing
 was committed: roll the transaction back and rerun the whole of it. On MySQL a
 commit is durable under `innodb_flush_log_at_trx_commit=1` and, with
-replication, `sync_binlog=1`.
+replication, `sync_binlog=1`; on PostgreSQL, under `fsync=on` and
+`synchronous_commit=on`.
 
-`sqlite.OpenUnvalidated` and `mysql.OpenUnvalidated` open an existing log
+`sqlite.OpenUnvalidated`, `mysql.OpenUnvalidated` and
+`postgres.OpenUnvalidated` open an existing log
 without the validation of all of it that `Open` runs. Operations still check the
 rows they read, but a gap, or a bad row that none reads, goes unnoticed.
 
 A backend of your own with this capability also sets
 `conformance.Config.SecondHandle`, which the transaction cases need.
 
-SQLite and MySQL accept an explicit log ID. The TypeScript default is
+SQLite, MySQL and PostgreSQL accept an explicit log ID. The TypeScript default is
 `"default"`; use that value when both runtimes must open the same log. A
 different ID selects a different logical log in the same database. JSONL holds
 one logical log per file.
@@ -162,7 +168,8 @@ use the same four logical tables and column names:
 | `cll_witnesses` | Pending or completed witness delivery state | `log_id, witness_id, checkpoint_size` |
 
 SQLite uses `TEXT`, `BLOB`, and `INTEGER`. MySQL uses corresponding
-`VARCHAR(191)`, `LONGBLOB` or `BINARY(32)`, and unsigned integer types. Stored
+`VARCHAR(191)`, `LONGBLOB` or `BINARY(32)`, and unsigned integer types;
+PostgreSQL uses `VARCHAR(191)`, `BYTEA` and `BIGINT`. Stored
 metadata, timestamps, decimal counters, base64 values, and witness JSON use the
 same portable encodings in every language. The
 [CLL backend contract](../docs/backend-contract.md) gives the exact DDL and
@@ -405,8 +412,8 @@ backends, and crash recovery.
 ## Continuous integration
 
 GitHub Actions exposes separate checks for quality, unit tests, race tests,
-checkpoint wire interoperability, JSONL continuation, SQLite continuation, and
-MySQL continuation. The root [interoperability workflow](../.github/workflows/interop.yml)
+checkpoint wire interoperability, JSONL continuation, SQLite continuation,
+MySQL continuation and PostgreSQL continuation. The root [interoperability workflow](../.github/workflows/interop.yml)
 checks checkpoint bytes across Go, TypeScript and Python, and the
 [storage interlock](../.github/workflows/storage-interlock.yml) runs every
 language's drivers against each storage format at the same checked-out
@@ -422,7 +429,8 @@ go test ./...
 go test -race ./...
 ```
 
-MySQL tests use a real MySQL 8 Testcontainer. They skip locally when Docker is
+MySQL and PostgreSQL tests use real MySQL 8 and PostgreSQL 17 Testcontainers.
+They skip locally when Docker is
 unavailable, but Docker failure is a CI failure.
 
 ## License

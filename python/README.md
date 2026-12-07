@@ -12,10 +12,11 @@ inclusion proof. The draft is
 [draft-mih-scitt-checkpointed-local-log](https://datatracker.ietf.org/doc/draft-mih-scitt-checkpointed-local-log/),
 an individual Internet-Draft.
 
-To develop, install from a clone with `pip install -e "./python[dev,mysql]"`
+To develop, install from a clone with `pip install -e "./python[dev,mysql,postgres]"`
 from the repository root, and run the tests in `python/` with
-`uv run --extra dev --extra mysql pytest`. The MySQL tests run only when
-`CLL_MYSQL_URL` names a server; see
+`uv run --extra dev --extra mysql --extra postgres pytest`. The MySQL and
+PostgreSQL tests run only when `CLL_MYSQL_URL` or `CLL_POSTGRES_URL` names a
+server; see
 [CONTRIBUTING.md](https://github.com/action-state-group/checkpointed-local-log/blob/main/CONTRIBUTING.md).
 
 ## Decoding untrusted CBOR
@@ -40,7 +41,7 @@ claim it does not define, which departs from the same sentence
 `cll.log` implements the [CLL backend contract](https://github.com/action-state-group/checkpointed-local-log/blob/main/docs/backend-contract.md)
 shared with Go, TypeScript and Rust: the `EntrySource`, `EntryStore`,
 `CheckpointStateStore`, `WitnessStateStore`, `CheckpointStore` and `Backend`
-protocols, their values and error classes, and four backends.
+protocols, their values and error classes, and five backends.
 
 | Module | Backend | Lifecycle |
 |---|---|---|
@@ -48,6 +49,7 @@ protocols, their values and error classes, and four backends.
 | `cll.log.jsonl` | JSONL v4 journal, single writer (POSIX `flock`) | `init(path)`, `open(path)` |
 | `cll.log.sqlite` | shared SQLite schema, stdlib `sqlite3` | `init(path, log_id)`, `open(path, log_id)`, `open_read_only(path, log_id)`; [`transaction()`](https://github.com/action-state-group/checkpointed-local-log/blob/main/docs/backend-contract.md#transaction-capability) |
 | `cll.log.mysql` | shared MySQL 8 schema, PyMySQL | `init(url, log_id)`, `open(url, log_id)`; `transaction()` |
+| `cll.log.postgres` | shared PostgreSQL schema, psycopg 3 | `init(url, log_id)`, `open(url, log_id)`; `transaction()` |
 
 ```python
 from datetime import datetime, timezone
@@ -59,10 +61,12 @@ result = store.append(AppendInput(bytes(32), datetime.now(timezone.utc)))
 store.close()
 ```
 
-The JSONL, SQLite and MySQL formats interoperate with Go and TypeScript: a log
+The JSONL, SQLite, MySQL and PostgreSQL formats interoperate with Go and TypeScript: a log
 any of them writes opens, continues and verifies in the others. The MySQL
 backend needs the `mysql` extra (`pip install "checkpointed-local-log[mysql]"`); its target is a
-`mysql://user:password@host:port/database` URL. Importing `cll` or `cll.log`
+`mysql://user:password@host:port/database` URL. The PostgreSQL backend needs the
+`postgres` extra; its target is a `postgresql://` URL or a libpq connection
+string. Importing `cll` or `cll.log`
 loads no database driver.
 
 `cll.log.conformance` runs the shared conformance vectors against any backend,
@@ -71,7 +75,8 @@ Python-specific `LedgerStore` behind `EntryStore` (without bare-identity
 append) and any `LogSource` behind `EntrySource`.
 
 The MySQL tests read `CLL_MYSQL_URL` and skip when it is unset, except under
-CI, where they fail.
+CI, where they fail. The PostgreSQL tests read `CLL_POSTGRES_URL` and skip when
+it is unset.
 
 The authoritative specification and shared vectors live at the repository root.
 See the [repository README](https://github.com/action-state-group/checkpointed-local-log#readme) for API and trust boundaries.
