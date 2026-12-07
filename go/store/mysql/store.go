@@ -411,10 +411,15 @@ func (s *Store) begin(ctx context.Context) (cll.Transaction, error) {
 	// transaction gets its own, which ctx cancels only until the begin is done.
 	lifetime, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	stop := context.AfterFunc(ctx, cancel)
+	defer stop()
+	// A begin the caller's context cut short reports that context's error.
+	failed := func(err error) error {
+		cancel()
+		return errors.Join(ctx.Err(), classify(err), conn.Close())
+	}
 	tx, err := conn.BeginTx(lifetime, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
-		cancel()
-		return nil, errors.Join(classify(err), conn.Close())
+		return nil, failed(err)
 	}
 	err = requireMetadata(ctx, tx, "SELECT 1 FROM cll_meta WHERE log_id=? FOR UPDATE", s.logID)
 	if !stop() && err == nil {
@@ -423,8 +428,7 @@ func (s *Store) begin(ctx context.Context) (cll.Transaction, error) {
 	if err != nil {
 		// A cancelled wait closes the connection, so rollback may report that.
 		_ = tx.Rollback()
-		cancel()
-		return nil, errors.Join(classify(err), conn.Close())
+		return nil, failed(err)
 	}
 	return sqltx.New(sqltx.Dialect{
 		Handle: tx,
@@ -713,9 +717,10 @@ func (s *Store) CommitWitness(ctx context.Context, expectedAttempts uint32, next
 		if err := backend.ValidateWitness(next); err != nil {
 			return err
 		}
+		var id, size string
 		var attempts uint32
 		var encodedCurrent []byte
-		err := tx.QueryRowContext(ctx, "SELECT attempts,witness FROM cll_witnesses WHERE log_id=? AND witness_id=? AND checkpoint_size=?", s.logID, next.WitnessID, fmt.Sprintf("%d", next.CheckpointSize)).Scan(&attempts, &encodedCurrent)
+		err := tx.QueryRowContext(ctx, "SELECT witness_id,checkpoint_size,attempts,witness FROM cll_witnesses WHERE log_id=? AND witness_id=? AND checkpoint_size=?", s.logID, next.WitnessID, fmt.Sprintf("%d", next.CheckpointSize)).Scan(&id, &size, &attempts, &encodedCurrent)
 		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("%w: witness state changed", cll.ErrContention)
 		}
@@ -726,7 +731,7 @@ func (s *Store) CommitWitness(ctx context.Context, expectedAttempts uint32, next
 		if err != nil {
 			return err
 		}
-		if current.Attempts != attempts || current.WitnessID != next.WitnessID || current.CheckpointSize != next.CheckpointSize {
+		if current.Attempts != attempts || current.WitnessID != id || fmt.Sprintf("%d", current.CheckpointSize) != size {
 			return fmt.Errorf("%w: witness index disagrees with JSON", cll.ErrCorrupt)
 		}
 		updated, err := backend.ApplyWitness(cll.State{Witnesses: []cll.WitnessState{current}}, expectedAttempts, next)

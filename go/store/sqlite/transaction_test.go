@@ -56,7 +56,13 @@ func TestTransactionHoldsTheWriteLockAndReadersContinue(t *testing.T) {
 		_, err := writer.Append(t.Context(), cll.AppendInput{Value: bytes.Repeat([]byte{1}, cll.EntryBytes), AppendedAt: time.Now()})
 		appended <- err
 	}()
-	time.Sleep(200 * time.Millisecond) // let the writer start waiting
+	require.Eventually(t, func() bool { // the writer holds the queue
+		if writer.shared.mu.TryLock() {
+			writer.shared.mu.Unlock()
+			return false
+		}
+		return true
+	}, 2*time.Second, time.Millisecond)
 	start := time.Now()
 	count, err := reader.EntryCount(t.Context())
 	require.NoError(t, err)

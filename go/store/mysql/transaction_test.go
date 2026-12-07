@@ -47,6 +47,21 @@ func TestTransactions(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, recovered.Rollback())
 
+	// The collation matches another case of a witness ID; that is not damage.
+	require.NoError(t, Init(t.Context(), dsn, "collation"))
+	witnesses, err := Open(t.Context(), dsn, "collation")
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, witnesses.Close()) })
+	node := bytes.Repeat([]byte{'0'}, cll.EntryBytes)
+	witness := cll.WitnessState{WitnessID: "primary", CheckpointSize: 1, Checkpoint: []byte("c"), NextAttemptAt: time.Now()}
+	require.NoError(t, witnesses.CommitCLL(t.Context(), 0, nil, cll.State{Size: 1, IndexedSeq: 1, Nodes: [][]byte{node},
+		Checkpoint: &cll.CheckpointState{Bytes: []byte("c"), Size: 1, IndexedSeq: 1, Peaks: [][]byte{node}},
+		Witnesses:  []cll.WitnessState{witness}}))
+	witness.WitnessID, witness.Attempts = "PRIMARY", 1
+	err = witnesses.CommitWitness(t.Context(), 0, witness)
+	require.Error(t, err)
+	require.NotErrorIs(t, err, cll.ErrCorrupt)
+
 	// A DSN that turns autocommit off must not hide an ended transaction.
 	store, err := Open(t.Context(), dsn+"?autocommit=0&completion_type=%27CHAIN%27", "default")
 	require.NoError(t, err)
