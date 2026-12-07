@@ -1343,9 +1343,10 @@ class LedgerStore(LedgerAPI):
     def by_time(self, start: str | None = None, end: str | None = None) -> list[LedgerRecord]:
         """Records with ``timestamp`` in ``[start, end]`` (either bound
         optional), ordered by ``seq``. Falls back to a full :meth:`scan` if
-        ``index.sqlite`` is absent, corrupt or stale."""
+        ``index.sqlite`` is absent or corrupt, or a hit in it does not lead to
+        the record it names."""
         with self._lock:
-            found = self._from_lookup("by_time", lambda i: i.by_time(start, end))
+            found = self._from_lookup("by_time", lambda i: i.by_time(start, end, with_digest=True))
             if found is not None:
                 return found
             return [
@@ -1358,10 +1359,11 @@ class LedgerStore(LedgerAPI):
     def by_digest(self, record_digest: str) -> LedgerRecord | None:
         """The record whose content digest (``capsule_id``) is
         ``record_digest``, or ``None``. Falls back to a full :meth:`scan` if
-        ``index.sqlite`` is absent, corrupt or stale."""
+        ``index.sqlite`` is absent or corrupt, or a hit in it does not lead to
+        the record it names."""
         with self._lock:
             found = self._from_lookup(
-                "by_digest", lambda i: [hit] if (hit := i.by_digest(record_digest)) is not None else []
+                "by_digest", lambda i: [hit] if (hit := i.by_digest(record_digest, with_digest=True)) is not None else []
             )
             if found is not None:
                 return found[0] if found else None
@@ -1374,9 +1376,10 @@ class LedgerStore(LedgerAPI):
         """Every record whose declared correlation fields (see
         ``correlation_fields`` on :meth:`__init__`) carry ``correlation_id``,
         ordered by ``seq``. Falls back to a full :meth:`scan` if
-        ``index.sqlite`` is absent, corrupt or stale."""
+        ``index.sqlite`` is absent or corrupt, or a hit in it does not lead to
+        the record it names."""
         with self._lock:
-            found = self._from_lookup("by_correlation", lambda i: i.by_correlation(correlation_id))
+            found = self._from_lookup("by_correlation", lambda i: i.by_correlation(correlation_id, with_digest=True))
             if found is not None:
                 return found
             return [
@@ -1387,10 +1390,11 @@ class LedgerStore(LedgerAPI):
 
     def by_seq_range(self, first: int, last: int) -> list[LedgerRecord]:
         """Records with ``seq`` in ``[first, last]``, ordered by ``seq``.
-        Falls back to a full :meth:`scan` if ``index.sqlite`` is absent,
-        corrupt or stale."""
+        Falls back to a full :meth:`scan` if
+        ``index.sqlite`` is absent or corrupt, or a hit in it does not lead to
+        the record it names."""
         with self._lock:
-            found = self._from_lookup("by_seq_range", lambda i: i.by_seq_range(first, last))
+            found = self._from_lookup("by_seq_range", lambda i: i.by_seq_range(first, last, with_digest=True))
             if found is not None:
                 return found
             return [r for r in self.scan() if first <= r.seq <= last]

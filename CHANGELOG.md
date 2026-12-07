@@ -14,8 +14,9 @@ TypeScript) and its drafts are documented here. The format follows
   crate 0.6.3 did not (checkpointed-local-log#227).
 - Python `LedgerStore.by_time`, `by_digest`, `by_correlation` and
   `by_seq_range` no longer return the wrong record from a stale lookup index:
-  each record read is checked against the indexed digest, and a mismatch falls
-  back to a full scan (checkpointed-local-log#224).
+  each record read is checked against the indexed digest, and a hit that cannot
+  be read or does not match makes the whole query fall back to a full scan
+  (checkpointed-local-log#224).
 
 ### Added
 

@@ -316,3 +316,25 @@ def test_digest_miss_does_not_scan(tmp_path, monkeypatch):
 
     assert store.by_digest("0" * 64) is None
     store.close()
+
+
+def test_a_stale_hit_leaves_the_index_in_use(tmp_path, monkeypatch):
+    store, records = _stale_store(tmp_path)
+    _point_at(tmp_path, records[0].seq, records[1].seq)
+    store.by_digest(records[0].capsule_id)
+    added = store.append(_synthetic_capsule(i=3), consequential=False)
+    monkeypatch.setattr(store, "scan", lambda *a, **k: pytest.fail("the index must still answer"))
+
+    assert store.by_digest(added.capsule_id).seq == added.seq
+    store.close()
+
+
+def test_lookup_index_hits_stay_triples_unless_asked(tmp_path):
+    store, records = _stale_store(tmp_path)
+    index, digest = store._lookup, records[0].capsule_id
+
+    for hit in (index.by_digest(digest), index.by_time(None, None)[0], index.by_seq_range(1, 1)[0],
+                index.by_correlation("ex-a")[0]):
+        seq, segment, byte_offset = hit
+    assert index.by_digest(digest, with_digest=True)[3] == digest
+    store.close()
