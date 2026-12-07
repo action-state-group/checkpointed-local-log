@@ -14,7 +14,8 @@ TypeScript) and its drafts are documented here. The format follows
   `checkpoint.ParseRecord` reads them and `Record.VerifySignatureWith` checks
   one against a trusted key. The default is still Ed25519 under -8: ML-DSA is
   used only when the host chooses that signer. What to configure
-  (checkpointed-local-log#190, "Sign with ML-DSA" in `go/README.md`):
+  (checkpointed-local-log#190, checkpointed-local-log#193, "Sign with ML-DSA"
+  in `go/README.md`):
   - build each trusted key, bound to its log ID, with
     `checkpoint.NewTrustedSigner` (or `MLDSASigner.TrustedSigner`);
   - after a key or algorithm change on an existing log, list the earlier keys
@@ -57,24 +58,26 @@ TypeScript) and its drafts are documented here. The format follows
   decoder of draft-ietf-scitt-receipts-mmr-profile-01 (Python
   `cll.checkpoint.profile01`, Rust `cll::profile01`, Go `mmr.LeafValue` and
   friends plus `Tree.AppendLeafValue`, TypeScript `leafValue` and friends
-  plus `MmrTree.appendLeafValue`).
+  plus `MmrTree.appendLeafValue`) (checkpointed-local-log#184).
 - **`mmr-profile-01-vectors/`**: leaf, node, accumulator, inclusion and
   consistency vectors generated from the -01 python blocks as posted,
   checked against the draft's Appendix A, the working group's known answers
   and the RFC 6962 vectors of data-fidelity-register/spec v0.2.1. All four
-  implementations reproduce them byte for byte.
+  implementations reproduce them byte for byte (checkpointed-local-log#184).
 - **Checkpoint signature profile of CLL -03** in Go:
   `checkpoint.VerifySignatureProfile` and `checkpoint.KeyID` check a
   checkpoint COSE_Sign1 against a trusted key under the default profile
   (Ed25519 under -19 or -8, ML-DSA-65 -49, ML-DSA-87 -50) or the CNSA 2.0
   profile (ML-DSA-87 only, SHA-384 AKP key thumbprint). The default checkpoint
-  writers still sign with Ed25519 under -8; Go can choose ML-DSA (above).
+  writers still sign with Ed25519 under -8; Go can choose ML-DSA (above)
+  (checkpointed-local-log#189).
 - **`cll-03-signature-vectors/`**: ML-DSA-65, ML-DSA-87, Ed25519 and CNSA 2.0
   checkpoint signature vectors with a negative case for each rejection rule,
   generated with Go 1.27 `crypto/mldsa` and checked against the key
-  identifiers of RFC 9964 Appendix A.
+  identifiers of RFC 9964 Appendix A (checkpointed-local-log#189).
 - CLL -03 adopts the -01 leaf value. The default append path still writes
-  the -02 leaf value (`SHA-256(0x00 || entry)`) in every implementation.
+  the -02 leaf value (`SHA-256(0x00 || entry)`) in every implementation
+  (checkpointed-local-log#184).
 
 ### Changed
 
@@ -82,7 +85,7 @@ TypeScript) and its drafts are documented here. The format follows
   aws-lc-rs), so the crate no longer builds or links `ring`; `Cargo.lock` may
   still list it as an unused optional dependency. No public API changes; the
   behavior differences are in `rust/checkpointed-local-log/CHANGELOG.md`
-  (checkpointed-local-log#191).
+  (checkpointed-local-log#191, checkpointed-local-log#192).
 
 ## Go module 0.4.0 (`go/v0.4.0`) — 2026-11-16
 
