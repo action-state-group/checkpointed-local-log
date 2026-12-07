@@ -51,8 +51,7 @@ import {
 const inTransaction = 0x0001;
 /** Duplicate key, lock wait timeout, deadlock. */
 const contentionErrors: ReadonlySet<unknown> = new Set([1062, 1205, 1213]);
-/** `ER_NO_SUCH_TABLE`. */
-const noSuchTable = 1146;
+const tables = ["cll_meta", "cll_entries", "cll_nodes", "cll_witnesses"];
 
 interface MysqlEntryRow {
   readonly seq: string | number;
@@ -98,8 +97,10 @@ export class MysqlStore
         : mysql.createPool(options);
     try {
       const backend = new MysqlStore(pool, logId);
-      if (openOptions.validate === false) await backend.requireLog();
-      else {
+      if (openOptions.validate === false) {
+        await MysqlStore.checkSchema(pool, true);
+        await backend.requireLog();
+      } else {
         await MysqlStore.provision(pool, logId);
         await backend.validateSnapshot();
       }
@@ -110,29 +111,15 @@ export class MysqlStore
     }
   }
 
-  private async requireLog(): Promise<void> {
-    let found: unknown;
-    try {
-      const [rows] = await this.pool.execute(
-        "SELECT 1 FROM cll_meta WHERE log_id=?",
-        [this.logId],
-      );
-      found = (rows as unknown[])[0];
-    } catch (error) {
-      if ((error as { errno?: unknown }).errno !== noSuchTable) throw error;
-    }
-    if (found === undefined)
-      throw new CllError("corrupt", "missing CLL metadata");
-  }
-
-  private static async provision(pool: Pool, logId: string): Promise<void> {
-    await pool.execute(`
+  /** The shared MySQL DDL (docs/backend-contract.md, "Relational schema"). */
+  private static readonly schema: readonly string[] = [
+    `
         CREATE TABLE IF NOT EXISTS cll_meta (
           log_id VARCHAR(191) PRIMARY KEY,
           state LONGBLOB NOT NULL
         ) ENGINE=InnoDB
-      `);
-    await pool.execute(`
+      `,
+    `
         CREATE TABLE IF NOT EXISTS cll_entries (
           log_id VARCHAR(191) NOT NULL,
           seq BIGINT UNSIGNED NOT NULL,
@@ -141,16 +128,16 @@ export class MysqlStore
           PRIMARY KEY(log_id, seq),
           UNIQUE KEY uq_cll_entry(log_id, value)
         ) ENGINE=InnoDB
-      `);
-    await pool.execute(`
+      `,
+    `
         CREATE TABLE IF NOT EXISTS cll_nodes (
           log_id VARCHAR(191) NOT NULL,
           position BIGINT UNSIGNED NOT NULL,
           node BINARY(32) NOT NULL,
           PRIMARY KEY(log_id, position)
         ) ENGINE=InnoDB
-      `);
-    await pool.execute(`
+      `,
+    `
         CREATE TABLE IF NOT EXISTS cll_witnesses (
           log_id VARCHAR(191) NOT NULL,
           witness_id VARCHAR(191) NOT NULL,
@@ -159,7 +146,56 @@ export class MysqlStore
           witness LONGBLOB NOT NULL,
           PRIMARY KEY(log_id, witness_id, checkpoint_size)
         ) ENGINE=InnoDB
-      `);
+      `,
+  ];
+
+  /**
+   * Refuses a `cll_*` table that is not on InnoDB, whose transactions and
+   * `REPEATABLE READ` snapshots the backend relies on. `requireAll` also
+   * refuses a missing table.
+   */
+  private static async checkSchema(
+    pool: Pool,
+    requireAll: boolean,
+  ): Promise<void> {
+    // Rows as plain arrays of strings, whatever row shape or conversion the
+    // caller's pool options ask for.
+    const [rows] = await pool.execute({
+      sql: "SELECT table_name,engine FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name IN (?,?,?,?)",
+      values: tables,
+      rowsAsArray: true,
+      nestTables: false,
+      typeCast: (_field, next) => next(),
+    });
+    const found = new Set<string>();
+    for (const [name, engine] of rows as unknown as [string, string | null][]) {
+      // `null` for a view.
+      if (engine !== "InnoDB")
+        throw new CllError(
+          "corrupt",
+          `table ${name} has engine ${engine ?? "none"}, not InnoDB`,
+        );
+      found.add(name.toLowerCase());
+    }
+    const missing = tables.find((table) => !found.has(table));
+    if (requireAll && missing !== undefined)
+      throw new CllError("corrupt", `missing table ${missing}`);
+  }
+
+  private async requireLog(): Promise<void> {
+    const [rows] = await this.pool.execute(
+      "SELECT 1 FROM cll_meta WHERE log_id=?",
+      [this.logId],
+    );
+    if ((rows as unknown[]).length === 0)
+      throw new CllError("corrupt", "missing CLL metadata");
+  }
+
+  private static async provision(pool: Pool, logId: string): Promise<void> {
+    // Refuse a table of another engine before creating the missing ones.
+    await MysqlStore.checkSchema(pool, false);
+    for (const statement of MysqlStore.schema) await pool.execute(statement);
+    await MysqlStore.checkSchema(pool, true);
     const empty = cllToWire({
       size: 0n,
       nodes: [],

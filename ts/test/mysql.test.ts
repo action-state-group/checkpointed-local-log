@@ -1,6 +1,6 @@
 import { MySqlContainer } from "@testcontainers/mysql";
 import mysql from "mysql2/promise";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   CheckpointRunner,
   CllError,
@@ -322,6 +322,133 @@ describe("MySQL backend", () => {
       await connection.end();
     }
   }, 60_000);
+
+  /** A new, empty database, reached as root. */
+  async function scratch(name: string) {
+    const uri = new URL(container.getConnectionUri());
+    uri.pathname = `/${name}`;
+    uri.username = "root";
+    uri.password = container.getRootPassword();
+    const root = await mysql.createConnection(
+      `mysql://root:${container.getRootPassword()}@${container.getHost()}:${container.getPort()}`,
+    );
+    await root.query(`CREATE DATABASE ${name}`);
+    await root.query(`USE ${name}`);
+    const rows = async (statement: string) =>
+      (await root.query(statement))[0] as Record<string, unknown>[];
+    return { uri: uri.toString(), root, rows };
+  }
+
+  async function refused(uri: string, message: string) {
+    for (const options of [{}, { validate: false }])
+      await expect(
+        MysqlStore.open(uri, "default", options),
+      ).rejects.toMatchObject({
+        code: "corrupt",
+        message: expect.stringContaining(message) as string,
+      });
+  }
+
+  it("refuses a table that is not InnoDB, writing nothing", async () => {
+    const { uri, root, rows } = await scratch("engine");
+    try {
+      await (await MysqlStore.open(uri, "default")).close();
+      // The unvalidated path, also under pool options that reshape rows.
+      for (const options of [
+        uri,
+        { uri, rowsAsArray: true },
+        { uri, nestTables: true },
+        { uri, typeCast: () => Buffer.alloc(0) },
+      ])
+        await (
+          await MysqlStore.open(options, "default", { validate: false })
+        ).close();
+      await root.query("ALTER TABLE cll_nodes ENGINE=MyISAM");
+      await refused(uri, "table cll_nodes has engine MyISAM");
+      await expect(MysqlStore.open(uri, "another")).rejects.toMatchObject({
+        code: "corrupt",
+      });
+      expect(await rows("SELECT COUNT(*) AS n FROM cll_meta")).toEqual([
+        { n: 1 },
+      ]);
+      await root.query("DROP TABLE cll_nodes");
+      await expect(
+        MysqlStore.open(uri, "default", { validate: false }),
+      ).rejects.toMatchObject({ code: "corrupt" });
+      await root.query("CREATE VIEW cll_nodes AS SELECT 1 AS position");
+      await refused(uri, "table cll_nodes has engine none");
+    } finally {
+      await root.end();
+    }
+  }, 60_000);
+
+  it("creates and writes nothing beside only a MyISAM table", async () => {
+    const { uri, root, rows } = await scratch("engine_mixed");
+    try {
+      await root.query(
+        "CREATE TABLE cll_meta (log_id VARCHAR(191) PRIMARY KEY, state LONGBLOB NOT NULL) ENGINE=MyISAM",
+      );
+      await refused(uri, "table cll_meta has engine MyISAM");
+      expect(await rows("SHOW TABLES")).toHaveLength(1);
+      expect(await rows("SELECT COUNT(*) AS n FROM cll_meta")).toEqual([
+        { n: 0 },
+      ]);
+    } finally {
+      await root.end();
+    }
+  }, 60_000);
+
+  it("writes no metadata if creation yields another engine", async () => {
+    const { uri, root, rows } = await scratch("engine_created");
+    const ddl = (MysqlStore as unknown as { schema: string[] }).schema;
+    const nodes = ddl[2]!;
+    try {
+      ddl[2] = nodes.replace("InnoDB", "MyISAM");
+      await expect(MysqlStore.open(uri, "default")).rejects.toMatchObject({
+        code: "corrupt",
+      });
+      expect(await rows("SELECT COUNT(*) AS n FROM cll_meta")).toEqual([
+        { n: 0 },
+      ]);
+    } finally {
+      ddl[2] = nodes;
+      await root.end();
+    }
+  }, 60_000);
+
+  it.each([true, false])(
+    "reports a failed metadata query as the driver error (validate %s)",
+    async (validate) => {
+      const pool = mysql.createPool(container.getConnectionUri());
+      const failure = Object.assign(new Error("lost"), { errno: 2013 });
+      const prototype = Object.getPrototypeOf(pool) as typeof pool;
+      const real = prototype.execute;
+      const statements: string[] = [];
+      // Only the metadata query fails.
+      const execute = vi
+        .spyOn(prototype, "execute")
+        .mockImplementation(function (this: typeof pool, ...args: unknown[]) {
+          const [query] = args as [string | { sql: string }];
+          const sql = typeof query === "string" ? query : query.sql;
+          statements.push(sql);
+          if (sql.includes("information_schema"))
+            return Promise.reject(failure);
+          return Reflect.apply(real, this, args) as ReturnType<typeof real>;
+        });
+      try {
+        await expect(
+          MysqlStore.open(container.getConnectionUri(), "default", {
+            validate,
+          }),
+        ).rejects.toBe(failure);
+        expect(statements).toHaveLength(1);
+      } finally {
+        execute.mockRestore();
+        await pool.end();
+      }
+    },
+    60_000,
+  );
 
   it("allocates dense sequences across handles", async () => {
     const first = await MysqlStore.open(container.getConnectionUri(), "shared");

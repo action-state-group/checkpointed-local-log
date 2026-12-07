@@ -5,7 +5,7 @@
 //! [`MysqlStore::init`] creates the tables and the log's metadata row and is
 //! idempotent (MySQL DDL is not transactional, so it may be retried after a
 //! partial failure). [`MysqlStore::open`] requires both and never creates
-//! them. Writers serialize per log by locking its `cll_meta` row with
+//! them. Both refuse as `corrupt` a `cll_*` table that is not on InnoDB. Writers serialize per log by locking its `cll_meta` row with
 //! `SELECT ... FOR UPDATE`; `commitWitness` relies on its attempts
 //! compare-and-set instead. A duplicate key, lock wait timeout or deadlock
 //! is `contention`.
@@ -113,14 +113,7 @@ impl MysqlStore {
     pub fn init(url: &str, log_id: &str) -> Result<()> {
         let pool = connect(url, log_id)?;
         let mut conn = pool.get_conn().map_err(classify)?;
-        for statement in SCHEMA {
-            conn.query_drop(statement).map_err(classify)?;
-        }
-        conn.exec_drop(
-            "INSERT IGNORE INTO cll_meta(log_id,state) VALUES(?,?)",
-            (log_id, sql::metadata_json(&State::default())?),
-        )
-        .map_err(classify)?;
+        provision(&mut conn, log_id, &SCHEMA)?;
         drop(conn);
         Self::checked(pool, log_id, true)?.close()
     }
@@ -132,8 +125,8 @@ impl MysqlStore {
     }
 
     /// Opens an existing log, for reading and appending, without validating
-    /// its complete state: it checks only the tables and the log's metadata
-    /// row. Every operation still rejects as `corrupt` a malformed row it
+    /// its complete state: it checks only the tables, their engine and the
+    /// log's metadata row. Every operation still rejects as `corrupt` a malformed row it
     /// reads, but a gap or a bad old row it does not read goes unreported. The
     /// CLL state is still checked whenever `load_cll` or `commit_cll` reads it.
     pub fn open_unvalidated(url: &str, log_id: &str) -> Result<Self> {
@@ -146,7 +139,7 @@ impl MysqlStore {
             owner: Owner::default(),
             log_id: log_id.to_owned(),
         };
-        store.read(|conn, _| check_schema(conn))?;
+        store.read(|conn, _| check_schema(conn, true))?;
         if validate {
             store.read(validate_entries)?;
             store.load_cll()?;
@@ -227,18 +220,52 @@ fn convert<T: FromRow>(row: Row) -> Result<T> {
         .map_err(|e| Error::corrupt(format!("stored row has unexpected column types: {e:?}")))
 }
 
-/// Opening requires the four tables; their absence is uninitialized durable
-/// state (`corrupt`), not an operational failure.
-fn check_schema(conn: &mut impl Queryable) -> Result<()> {
-    let present = first::<u64>(
+/// Refuses a `cll_*` table that is not on InnoDB, whose transactions and
+/// `REPEATABLE READ` snapshots the backend relies on. `require_all` also
+/// refuses a missing table: uninitialized durable state, not an operational
+/// failure.
+fn check_schema(conn: &mut impl Queryable, require_all: bool) -> Result<()> {
+    const TABLES: [&str; 4] = ["cll_meta", "cll_entries", "cll_nodes", "cll_witnesses"];
+    let rows: Vec<(String, Option<String>)> = all(
         conn,
-        "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name IN ('cll_meta','cll_entries','cll_nodes','cll_witnesses')",
-        (),
+        "SELECT table_name,engine FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name IN (?,?,?,?)",
+        (TABLES[0], TABLES[1], TABLES[2], TABLES[3]),
     )?;
-    if present != Some(4) {
-        return Err(Error::corrupt("missing CLL schema; call init"));
+    let mut found = Vec::new();
+    for (name, engine) in rows {
+        // `None` for a view.
+        if engine.as_deref() != Some("InnoDB") {
+            let engine = engine.as_deref().unwrap_or("none");
+            return Err(Error::corrupt(format!(
+                "table {name} has engine {engine}, not InnoDB"
+            )));
+        }
+        found.push(name.to_lowercase());
     }
-    Ok(())
+    match TABLES
+        .iter()
+        .find(|table| !found.iter().any(|name| name == *table))
+    {
+        Some(table) if require_all => {
+            Err(Error::corrupt(format!("missing table {table}; call init")))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Creates the missing tables and the log's metadata row. A table of another
+/// engine is refused before any is created.
+fn provision(conn: &mut impl Queryable, log_id: &str, schema: &[&str]) -> Result<()> {
+    check_schema(conn, false)?;
+    for statement in schema {
+        conn.query_drop(statement).map_err(classify)?;
+    }
+    check_schema(conn, true)?;
+    conn.exec_drop(
+        "INSERT IGNORE INTO cll_meta(log_id,state) VALUES(?,?)",
+        (log_id, sql::metadata_json(&State::default())?),
+    )
+    .map_err(classify)
 }
 
 fn lock_metadata(tx: &mut impl Queryable, log_id: &str) -> Result<Vec<u8>> {
@@ -738,5 +765,60 @@ impl Backend for MysqlStore {
         self.owner.check_free()?;
         drop(self.pool.write().unwrap_or_else(|e| e.into_inner()).take());
         Ok(())
+    }
+}
+
+/// What only the private helpers can reach; the rest is in
+/// tests/log_backends.rs.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn schema_check_failures() {
+        let url = match std::env::var("CLL_MYSQL_URL") {
+            Ok(url) if !url.is_empty() => url,
+            _ if std::env::var_os("CI").is_some() => panic!("CI requires CLL_MYSQL_URL"),
+            _ => {
+                eprintln!("skipping: CLL_MYSQL_URL is unset");
+                return;
+            }
+        };
+        let server = Pool::new(url.as_str()).unwrap();
+        let mut admin = server.get_conn().unwrap();
+        let name = format!("rs_engine_{}", std::process::id());
+        admin
+            .query_drop(format!("CREATE DATABASE `{name}`"))
+            .unwrap();
+        // One connection creates, kills and drops, so a one-connection pool
+        // cannot block the cleanup.
+        let mut admin = DropDatabase(admin, name.clone());
+        let (base, _) = url.rsplit_once('/').unwrap();
+        let pool = Pool::new(format!("{base}/{name}").as_str()).unwrap();
+        let mut conn = pool.get_conn().unwrap();
+
+        // DDL that yields another engine is caught before the metadata insert.
+        let nodes = SCHEMA[2].replace("InnoDB", "MyISAM");
+        let schema = [SCHEMA[0], SCHEMA[1], nodes.as_str(), SCHEMA[3]];
+        let error = provision(&mut conn, "default", &schema).unwrap_err();
+        assert_eq!(error.code(), ErrorCode::Corrupt);
+        let rows: Option<u64> = conn.query_first("SELECT COUNT(*) FROM cll_meta").unwrap();
+
+        // A failed metadata query is a driver error, not corruption.
+        admin
+            .0
+            .query_drop(format!("KILL {}", conn.connection_id()))
+            .unwrap();
+        let error = check_schema(&mut conn, true).unwrap_err();
+        assert_eq!(rows, Some(0));
+        assert_eq!(error.code(), ErrorCode::Storage);
+    }
+
+    struct DropDatabase(::mysql::PooledConn, String);
+
+    impl Drop for DropDatabase {
+        fn drop(&mut self) {
+            let _ = self.0.query_drop(format!("DROP DATABASE `{}`", self.1));
+        }
     }
 }

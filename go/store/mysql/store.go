@@ -68,10 +68,17 @@ func Init(ctx context.Context, dsn, logID string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, db.Close()) }()
+	// Refuse a table of another engine before creating the missing ones.
+	if err := checkSchema(ctx, db, false); err != nil {
+		return err
+	}
 	for _, statement := range schemaStatements {
 		if _, err := db.ExecContext(ctx, statement); err != nil {
 			return classify(err)
 		}
+	}
+	if err := checkSchema(ctx, db, true); err != nil {
+		return err
 	}
 	empty, err := backend.MarshalMetadata(cll.State{})
 	if err != nil {
@@ -88,7 +95,8 @@ func Init(ctx context.Context, dsn, logID string) (err error) {
 }
 
 // Open opens and validates an existing logical log without DDL or data writes.
-// An absent schema or log is an error; provision it with Init first. SELECT-only
+// An absent schema or log, or a table not on InnoDB, is an error; provision
+// with Init first. SELECT-only
 // credentials suffice for reads. Mutating methods need separate SQL grants.
 func Open(ctx context.Context, dsn, logID string) (*Store, error) {
 	db, err := openDatabase(ctx, dsn, logID)
@@ -96,6 +104,9 @@ func Open(ctx context.Context, dsn, logID string) (*Store, error) {
 		return nil, err
 	}
 	store := &Store{db: db, logID: logID}
+	if err := checkSchema(ctx, db, true); err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
 	if err := validateEntries(ctx, db, logID); err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
@@ -106,17 +117,57 @@ func Open(ctx context.Context, dsn, logID string) (*Store, error) {
 }
 
 // OpenUnvalidated is Open without the full validation of the stored state: it
-// checks only that the log's metadata exists. Operations still check the rows
-// they read, but a gap, or a bad row that none reads, goes unnoticed.
+// checks only the tables' engine and that the log's metadata exists.
+// Operations still check the rows they read, but a gap, or a bad row that none reads, goes unnoticed.
 func OpenUnvalidated(ctx context.Context, dsn, logID string) (*Store, error) {
 	db, err := openDatabase(ctx, dsn, logID)
 	if err != nil {
 		return nil, err
 	}
+	if err := checkSchema(ctx, db, true); err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
 	if err := requireMetadata(ctx, db, "SELECT 1 FROM cll_meta WHERE log_id=?", logID); err != nil {
 		return nil, errors.Join(classify(err), db.Close())
 	}
 	return &Store{db: db, logID: logID}, nil
+}
+
+// checkSchema refuses a cll_* table that is not on InnoDB, whose transactions
+// and REPEATABLE READ snapshots the backend relies on. requireAll also refuses
+// a missing table.
+func checkSchema(ctx context.Context, q queryer, requireAll bool) (resultErr error) {
+	tables := []string{"cll_meta", "cll_entries", "cll_nodes", "cll_witnesses"}
+	rows, err := q.QueryContext(ctx, "SELECT table_name,engine FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name IN (?,?,?,?)",
+		tables[0], tables[1], tables[2], tables[3])
+	if err != nil {
+		return classify(err)
+	}
+	defer func() { resultErr = errors.Join(resultErr, rows.Close()) }()
+	found := map[string]bool{}
+	for rows.Next() {
+		var name string
+		var engine sql.NullString // NULL for a view
+		if err := rows.Scan(&name, &engine); err != nil {
+			return classify(err)
+		}
+		if engine.String != "InnoDB" {
+			if !engine.Valid {
+				engine.String = "none"
+			}
+			return fmt.Errorf("%w: table %s has engine %s, not InnoDB", cll.ErrCorrupt, name, engine.String)
+		}
+		found[strings.ToLower(name)] = true
+	}
+	if err := rows.Err(); err != nil {
+		return classify(err)
+	}
+	for _, name := range tables {
+		if requireAll && !found[name] {
+			return fmt.Errorf("%w: missing table %s", cll.ErrCorrupt, name)
+		}
+	}
+	return nil
 }
 
 func requireMetadata(ctx context.Context, q queryer, query, logID string) error {
