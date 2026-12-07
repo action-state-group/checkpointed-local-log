@@ -406,11 +406,10 @@ mod mysql {
             return;
         };
         let table = &setup.table;
+        let rows: Vec<String> = (1..=500).map(|id| format!("({id},0)")).collect();
         setup
             .raw()
-            .query_drop(format!(
-                "INSERT INTO {table} VALUES(1,0),(2,0),(3,0),(4,0),(5,0),(6,0)"
-            ))
+            .query_drop(format!("INSERT INTO {table} VALUES{}", rows.join(",")))
             .unwrap();
         for commit in [false, true] {
             let mut transaction = setup.store.transaction().unwrap();
@@ -418,8 +417,8 @@ mod mysql {
             let mine = transaction.connection().unwrap();
             mine.query_drop(format!("UPDATE {table} SET n=n+1 WHERE id=1"))
                 .unwrap();
-            // The other transaction changes more rows, so InnoDB picks this
-            // one as the victim.
+            // The other transaction changes far more rows, so InnoDB picks
+            // this one as the victim whichever of the two closes the cycle.
             let mut other = setup.raw();
             other.query_drop("START TRANSACTION").unwrap();
             other
