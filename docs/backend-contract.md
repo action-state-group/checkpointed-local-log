@@ -42,8 +42,8 @@ of the contract, and its default implementation calls `commitCll`.
 A checkpoint runner needs only `CheckpointStore`. An application that appends
 identities needs only `EntryStore`. The entry count is an interface of its own,
 outside `EntryStore` and `Backend`, so that stores written before it still
-implement them. The memory, JSONL, SQLite and MySQL backends in every language
-implement it; Python's `cll.log.ledger` adapters predate it and do not. Python
+implement them. The memory, JSONL, SQLite, MySQL and PostgreSQL backends in every
+language implement it; Python's `cll.log.ledger` adapters predate it and do not. Python
 keeps it in `cll.log.counter`, beside the `cll.log` protocols. A store may
 implement a subset; it then runs the matching subset of the conformance suite.
 
@@ -270,14 +270,14 @@ file, tables or initial metadata and is idempotent. `open` requires existing
 state and never creates it. In-memory backends have only a constructor.
 TypeScript predates this split and has no separate `init`: `JsonlStore.open`
 creates a missing file, truncates an incomplete final line and writes
-`cll.init`, and `SqliteStore.open` and `MysqlStore.open` create tables and
-metadata. Code that must open a log without changing it uses another
-language's `open`.
+`cll.init`, and `SqliteStore.open`, `MysqlStore.open` and `PostgresStore.open`
+create tables and metadata. Code that must open a log without changing it uses
+another language's `open`.
 Python's backend modules expose `init` and `open` as functions
 (`cll.log.jsonl.init(path)`, `cll.log.sqlite.open(path, log_id)`,
-`cll.log.mysql.open(url, log_id)`).
-Rust's are `JsonlStore`, `SqliteStore` and `MysqlStore`, each with `init`
-and `open`, and `MemoryStore::new`. Rust's JSONL backend is Unix-only, because
+`cll.log.mysql.open(url, log_id)`, `cll.log.postgres.open(url, log_id)`).
+Rust's are `JsonlStore`, `SqliteStore`, `MysqlStore` and `PostgresStore`, each
+with `init` and `open`, and `MemoryStore::new`. Rust's JSONL backend is Unix-only, because
 the writer lock is `flock(2)`; on Unix targets without it (Solaris, newlib,
 NuttX) opening a journal is `unsupported`.
 
@@ -285,8 +285,8 @@ NuttX) opening a journal is `unsupported`.
 
 A SQL backend may offer one database transaction that holds the log's write
 lock, so an application commits its own rows in the same database together with
-the log. It is optional: a backend without it is still a `Backend`. The SQLite
-and MySQL backends offer it in every language:
+the log. It is optional: a backend without it is still a `Backend`. The SQLite,
+MySQL and PostgreSQL backends offer it in every language:
 
 | Language | Begin | Ending it |
 |---|---|---|
@@ -297,7 +297,7 @@ and MySQL backends offer it in every language:
 
 | Operation or condition | Result |
 |---|---|
-| begin | Start a transaction and take the log's write lock before any read: `BEGIN IMMEDIATE` (SQLite); `READ COMMITTED` and `SELECT ... FOR UPDATE` on the log's `cll_meta` row (MySQL). Contention left after the bounded wait is `contention`. |
+| begin | Start a transaction and take the log's write lock before any read: `BEGIN IMMEDIATE` (SQLite); `READ COMMITTED` and `SELECT ... FOR UPDATE` on the log's `cll_meta` row (MySQL and PostgreSQL). Contention left after the bounded wait is `contention`. |
 | `append`, `commitCll` in the transaction | The rules of [`append`](#entry-log) and [`commitCll`](#checkpoint-state), not yet visible to other connections |
 | commit | Every write becomes visible and durable together, the application's included |
 | rollback | No write remains |
@@ -316,7 +316,8 @@ backend does not watch those statements, so the application:
   autocommit);
 - runs only statements a rollback undoes, never `COMMIT`, `ROLLBACK` or, on
   MySQL, a statement that commits implicitly (DDL, for one), nor a connection
-  method that commits on its own (`executescript` on Python's `sqlite3`);
+  method that commits on its own (`executescript` on Python's `sqlite3`), and
+  on PostgreSQL never `PREPARE TRANSACTION`;
 - lets a failed statement of its own roll the transaction back, instead of
   catching the error and continuing.
 
@@ -330,14 +331,23 @@ retries: after `contention` the application reruns the whole transaction.
 
 A commit is durable under `synchronous=FULL`, which the SQLite backends set,
 and on MySQL under the server settings
-`innodb_flush_log_at_trx_commit=1` and, with replication, `sync_binlog=1`.
+`innodb_flush_log_at_trx_commit=1` and, with replication, `sync_binlog=1`, and
+on PostgreSQL under `fsync=on` and `synchronous_commit=on` (the server
+defaults). Surviving the loss of a primary also needs synchronous replication,
+which the application's deployment configures.
+
+PostgreSQL answers `COMMIT` in a failed transaction by rolling back without an
+error, so a PostgreSQL backend checks that the transaction can still commit
+before each of its operations and before it commits, and otherwise reports
+`contention`.
 
 ## Opening without full validation
 
 A persistent SQL backend may open an existing log without validating its
 complete state, for reading and for appending. It checks that the log's
 metadata exists (on MySQL also
-[the four tables and their engine](#relational-schema)), and every operation
+[the four tables and their engine](#relational-schema), on PostgreSQL the four
+tables and their kind), and every operation
 still rejects as `corrupt` a malformed row it reads. The full validation reads
 every entry (sequence numbers dense from 1, value length, appended time) and
 the CLL state; without it, a gap or a bad old row that an operation does not
@@ -346,7 +356,7 @@ whenever `loadCll` or `commitCll` reads it. Opening with the full validation
 stays available and is the default. Without it:
 `open(..., validate=False)` in Python, `open(..., { validate: false })` in
 TypeScript, `OpenUnvalidated` in Go and `open_unvalidated` in Rust, each for
-SQLite and MySQL.
+SQLite, MySQL and PostgreSQL.
 
 Python also has `cll.log.sqlite.open_read_only(path, log_id, *,
 immutable=False)`, which no other backend has to provide. It opens with SQLite
@@ -458,7 +468,7 @@ newline:
 
 ### Relational schema
 
-SQLite and MySQL use the same four tables, keyed by a caller-chosen log ID, so
+SQLite, MySQL and PostgreSQL use the same four tables, keyed by a caller-chosen log ID, so
 one database holds several logs. `default` is the conventional ID. The DDL is
 byte-for-byte the same in every language.
 
@@ -534,6 +544,45 @@ writes anything. The check is made when a log is opened or initialized; a table
 whose engine is changed while the log is open is not detected until the next
 open.
 
+PostgreSQL:
+
+```sql
+CREATE TABLE IF NOT EXISTS cll_meta (
+  log_id VARCHAR(191) PRIMARY KEY,
+  state BYTEA NOT NULL
+);
+CREATE TABLE IF NOT EXISTS cll_entries (
+  log_id VARCHAR(191) NOT NULL,
+  seq BIGINT NOT NULL,
+  value BYTEA NOT NULL,
+  appended_at VARCHAR(32) NOT NULL,
+  PRIMARY KEY(log_id, seq),
+  UNIQUE(log_id, value)
+);
+CREATE TABLE IF NOT EXISTS cll_nodes (
+  log_id VARCHAR(191) NOT NULL,
+  position BIGINT NOT NULL,
+  node BYTEA NOT NULL,
+  PRIMARY KEY(log_id, position)
+);
+CREATE TABLE IF NOT EXISTS cll_witnesses (
+  log_id VARCHAR(191) NOT NULL,
+  witness_id VARCHAR(191) NOT NULL,
+  checkpoint_size VARCHAR(32) NOT NULL,
+  attempts BIGINT NOT NULL,
+  witness BYTEA NOT NULL,
+  PRIMARY KEY(log_id, witness_id, checkpoint_size)
+);
+```
+
+A PostgreSQL log's tables are the ones the connection's `search_path` resolves,
+and all four are ordinary logged tables: every open and initialization refuses a
+view, a partitioned or foreign table, or an unlogged or temporary table (which
+PostgreSQL can empty) as `corrupt`. PostgreSQL DDL is transactional, so
+initialization creates all four tables in one transaction or none, and treats a
+database that holds only some of them as `corrupt`. Initializers, in every
+language, serialize on `pg_advisory_xact_lock(1668050015)`.
+
 - `cll_meta.state` holds the state JSON with empty `nodes` and `witnesses`;
   `init` writes `{"size":"0","indexedSeq":"0","nodes":[],"witnesses":[]}`.
 - `cll_nodes` and `cll_witnesses` are authoritative for those collections.
@@ -547,10 +596,20 @@ open.
   targeted indexed queries. `loadCll` reads metadata, nodes and witnesses but
   never entries. Commits insert only new nodes and new witness rows.
 - Writers serialize per log: SQLite uses `BEGIN IMMEDIATE` with a bounded busy
-  wait, MySQL locks the log's `cll_meta` row with `SELECT ... FOR UPDATE`. A
-  MySQL `commitWitness` may skip that lock and rely on its attempts
-  compare-and-set. Contention left after the bounded wait is `contention`.
-  Append derives the next `seq` from the entry rows, never from the MMR size.
+  wait, MySQL and PostgreSQL lock the log's `cll_meta` row with
+  `SELECT ... FOR UPDATE`. A MySQL `commitWitness` may skip that lock and rely
+  on its attempts compare-and-set. Contention left after the bounded wait is
+  `contention`. Append derives the next `seq` from the entry rows, never from
+  the MMR size.
+- Every PostgreSQL write, `commitWitness` included, runs at `READ COMMITTED`,
+  whatever the session's default, and takes the row lock before it reads, so a
+  writer that waited reads what the previous one committed. It sets
+  `lock_timeout` to 50 seconds for the transaction unless the session already
+  sets one, since the server's default waits without limit.
+- On PostgreSQL, a serialization failure (`40001`), a deadlock (`40P01`), a
+  lock timeout (`55P03`) and a duplicate key (`23505`) on a `cll_*` table are
+  `contention`, and a missing table or column (`42P01`, `42703`) is `corrupt`.
+  An application constraint that fails at commit keeps the driver's own error.
 - Other tables in the same database belong to the application and are never
   read, changed or used to classify the database. An existing `cll_*` table
   with an incompatible shape is an error.
@@ -570,7 +629,8 @@ backend tests also cover, against every backend that supports them:
 
 ## Cross-language storage interop
 
-A JSONL journal, SQLite database or MySQL log written by one language opens,
+A JSONL journal, SQLite database, MySQL log or PostgreSQL log written by one
+language opens,
 continues and verifies in every other, with identical checkpoint roots. The
 [storage interlock workflow](../.github/workflows/storage-interlock.yml) runs
 nightly, on every push to main that changes its inputs, and by hand, and

@@ -40,9 +40,9 @@ use cll::mmr::{add_leaf, MemoryNodeStore};
   that digest fails verification instead of passing.
 - `log`: the storage interfaces shared with the Go, TypeScript and Python
   implementations (entry log, checkpoint state, witness state), with
-  `memory` and `jsonl` backends, `sqlite` and `mysql` backends behind Cargo
-  features of the same names, and a conformance runner for any backend. The
-  SQLite and MySQL backends also offer a transaction, in which an application
+  `memory` and `jsonl` backends, `sqlite`, `mysql` and `postgres` backends
+  behind Cargo features of the same names, and a conformance runner for any
+  backend. The SQLite, MySQL and PostgreSQL backends also offer a transaction, in which an application
   commits its own rows in the same database together with the log, and
   `open_unvalidated`, which skips the full validation.
 
@@ -72,7 +72,8 @@ CLL_MYSQL_URL=mysql://user:pass@127.0.0.1:3306/cll cargo test --all-features
 ```
 
 The MySQL tests skip when `CLL_MYSQL_URL` is unset, and fail instead when `CI`
-is set.
+is set. The PostgreSQL tests skip when `CLL_POSTGRES_URL` is unset. The
+`postgres` feature connects without TLS.
 
 ## Changes
 
