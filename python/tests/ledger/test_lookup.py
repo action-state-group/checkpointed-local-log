@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import itertools
 import logging
+import sqlite3
 
 import pytest
 
@@ -237,3 +238,81 @@ def test_correlation_fields_persist_without_re_declaring(tmp_path):
     hits = reopened.by_correlation("ex-persisted")
     assert [r.seq for r in hits] == [appended.seq]
     reopened.close()
+
+
+def _stale_store(tmp_path):
+    store = LedgerStore(tmp_path, correlation_fields=("exchange_id",))
+    records = [store.append(_synthetic_capsule(exchange_id="ex-a", i=i), consequential=False) for i in range(3)]
+    return store, records
+
+
+def _edit_lookup_row(tmp_path, seq: int, **columns) -> None:
+    """Change one row of ``index.sqlite`` only; segments and records index stay."""
+    conn = sqlite3.connect(tmp_path / "index.sqlite")
+    with conn:
+        for column, value in columns.items():
+            conn.execute(f"UPDATE records SET {column} = ? WHERE seq = ?", (value, seq))
+    conn.close()
+
+
+def _point_at(tmp_path, seq: int, other_seq: int) -> None:
+    conn = sqlite3.connect(tmp_path / "index.sqlite")
+    segment, offset = conn.execute("SELECT segment, byte_offset FROM records WHERE seq = ?", (other_seq,)).fetchone()
+    conn.close()
+    _edit_lookup_row(tmp_path, seq, segment=segment, byte_offset=offset)
+
+
+_LOOKUPS = {
+    "by_time": lambda store, records: store.by_time(),
+    "by_digest": lambda store, records: [store.by_digest(records[0].capsule_id)],
+    "by_correlation": lambda store, records: store.by_correlation("ex-a"),
+    "by_seq_range": lambda store, records: store.by_seq_range(1, 3),
+}
+
+
+@pytest.mark.parametrize("name", _LOOKUPS)
+def test_stale_hit_naming_another_record_falls_back_to_scan(tmp_path, caplog, name):
+    store, records = _stale_store(tmp_path)
+    _point_at(tmp_path, records[0].seq, records[1].seq)
+
+    got = _LOOKUPS[name](store, records)
+
+    expected = records[:1] if name == "by_digest" else records
+    assert [r.capsule_id for r in got] == [r.capsule_id for r in expected]
+    assert "stale" in caplog.text
+    store.close()
+
+
+@pytest.mark.parametrize(
+    "columns",
+    [
+        {"byte_offset": 7},
+        {"byte_offset": -1},
+        {"byte_offset": 1_000_000},
+        {"segment": "no-such-segment.jsonl"},
+        {"segment": "."},
+    ],
+)
+def test_stale_hit_with_no_readable_record_falls_back_to_scan(tmp_path, columns):
+    store, records = _stale_store(tmp_path)
+    _edit_lookup_row(tmp_path, records[1].seq, **columns)
+
+    assert store.by_digest(records[1].capsule_id).capsule_id == records[1].capsule_id
+    assert [r.seq for r in store.by_seq_range(1, 3)] == [1, 2, 3]
+    store.close()
+
+
+def test_stale_digest_for_an_absent_record_returns_none(tmp_path):
+    store, records = _stale_store(tmp_path)
+    _edit_lookup_row(tmp_path, records[0].seq, record_digest="0" * 64)
+
+    assert store.by_digest("0" * 64) is None
+    store.close()
+
+
+def test_digest_miss_does_not_scan(tmp_path, monkeypatch):
+    store, _ = _stale_store(tmp_path)
+    monkeypatch.setattr(store, "scan", lambda *a, **k: pytest.fail("a plain miss must not scan"))
+
+    assert store.by_digest("0" * 64) is None
+    store.close()

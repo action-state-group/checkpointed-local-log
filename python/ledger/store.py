@@ -83,6 +83,10 @@ class DuplicateRecord(sqlite3.IntegrityError):
         self.record = record
 
 
+class _StaleLookupHit(Exception):
+    """An ``index.sqlite`` hit does not lead to the record it names."""
+
+
 class LedgerCorrupt(RuntimeError):
     """:meth:`LedgerStore.recover` found segment bytes and the index in a state
     it cannot reconcile without guessing (a complete line that is not a record,
@@ -1278,13 +1282,14 @@ class LedgerStore(LedgerAPI):
 
     # -- lookup index ---------------------------------------------------------
 
-    def _resolve_lookup_hit(self, seq: int, segment: str, byte_offset: int) -> LedgerRecord:
+    def _resolve_lookup_hit(self, seq: int, segment: str, byte_offset: int, record_digest: str) -> LedgerRecord:
         """Turn one ``index.sqlite`` hit into a full :class:`LedgerRecord`,
         reading directly from the segment at ``byte_offset`` -- independent
         of the capsule-schema ``index.sqlite3`` table, so this index stays
         useful even if that one is the thing that's corrupt. Honors mount
         state (:meth:`_require_mounted` raises :class:`SegmentUnmounted`
-        exactly as every other read path does).
+        exactly as every other read path does). Raises :class:`_StaleLookupHit`
+        unless the line there is the record ``record_digest`` names.
 
         ``consequential`` cannot be recovered from a record's own content --
         it is ledger-side bookkeeping, not part of the stored payload -- so
@@ -1292,10 +1297,17 @@ class LedgerStore(LedgerAPI):
         :meth:`reindex` already accepts for the same reason.
         """
         self._require_mounted(segment)
-        fh = self._get_fh(segment, mode="r")
-        fh.seek(byte_offset)
-        capsule = json.loads(fh.readline())
-        capsule_id = capsule.get("capsule_id") or compute_capsule_id(capsule)
+        try:
+            fh = self._get_fh(segment, mode="r")
+            fh.seek(byte_offset)
+            capsule = json.loads(fh.readline())
+            if not isinstance(capsule, dict):
+                raise _StaleLookupHit(f"seq {seq}: no record at {segment}:{byte_offset}")
+            capsule_id = capsule.get("capsule_id") or compute_capsule_id(capsule)
+        except (FileNotFoundError, IsADirectoryError, NotADirectoryError, TypeError, ValueError) as exc:
+            raise _StaleLookupHit(f"seq {seq}: no record at {segment}:{byte_offset}") from exc
+        if capsule_id != record_digest:
+            raise _StaleLookupHit(f"seq {seq}: {segment}:{byte_offset} holds another record")
         authenticity = self._reindex_authenticity(capsule)
         return LedgerRecord(
             seq=seq,
@@ -1307,18 +1319,35 @@ class LedgerStore(LedgerAPI):
             envelopes=self._bundled_envelopes(capsule, authenticity),
         )
 
+    def _from_lookup(
+        self, name: str, query: Callable[[LookupIndex], list[tuple[int, str, int, str]]]
+    ) -> list[LedgerRecord] | None:
+        """The records ``query``'s hits name, or ``None`` when the caller must
+        scan instead: there is no ``index.sqlite``, it is corrupt (and is then
+        disabled), or any hit is stale. A stale index stays enabled, since
+        every hit is checked; ``cll index rebuild`` repairs it. Called with
+        :attr:`_lock` held."""
+        if self._lookup is None:
+            return None
+        try:
+            return [self._resolve_lookup_hit(*hit) for hit in query(self._lookup)]
+        except sqlite3.DatabaseError:
+            _LOG.warning("lookup index corrupt -- falling back to a full scan for %s", name)
+            self._lookup = None
+        except _StaleLookupHit as exc:
+            _LOG.warning(
+                "lookup index stale (%s) -- falling back to a full scan for %s; run `cll index rebuild`", exc, name
+            )
+        return None
+
     def by_time(self, start: str | None = None, end: str | None = None) -> list[LedgerRecord]:
         """Records with ``timestamp`` in ``[start, end]`` (either bound
         optional), ordered by ``seq``. Falls back to a full :meth:`scan` if
-        ``index.sqlite`` is absent or corrupt -- never fails a read."""
+        ``index.sqlite`` is absent, corrupt or stale."""
         with self._lock:
-            if self._lookup is not None:
-                try:
-                    hits = self._lookup.by_time(start, end)
-                    return [self._resolve_lookup_hit(*hit) for hit in hits]
-                except sqlite3.DatabaseError:
-                    _LOG.warning("lookup index corrupt -- falling back to a full scan for by_time")
-                    self._lookup = None
+            found = self._from_lookup("by_time", lambda i: i.by_time(start, end))
+            if found is not None:
+                return found
             return [
                 r
                 for r in self.scan()
@@ -1329,15 +1358,13 @@ class LedgerStore(LedgerAPI):
     def by_digest(self, record_digest: str) -> LedgerRecord | None:
         """The record whose content digest (``capsule_id``) is
         ``record_digest``, or ``None``. Falls back to a full :meth:`scan` if
-        ``index.sqlite`` is absent or corrupt -- never fails a read."""
+        ``index.sqlite`` is absent, corrupt or stale."""
         with self._lock:
-            if self._lookup is not None:
-                try:
-                    hit = self._lookup.by_digest(record_digest)
-                    return self._resolve_lookup_hit(*hit) if hit is not None else None
-                except sqlite3.DatabaseError:
-                    _LOG.warning("lookup index corrupt -- falling back to a full scan for by_digest")
-                    self._lookup = None
+            found = self._from_lookup(
+                "by_digest", lambda i: [hit] if (hit := i.by_digest(record_digest)) is not None else []
+            )
+            if found is not None:
+                return found[0] if found else None
             for r in self.scan():
                 if r.capsule_id == record_digest:
                     return r
@@ -1347,15 +1374,11 @@ class LedgerStore(LedgerAPI):
         """Every record whose declared correlation fields (see
         ``correlation_fields`` on :meth:`__init__`) carry ``correlation_id``,
         ordered by ``seq``. Falls back to a full :meth:`scan` if
-        ``index.sqlite`` is absent or corrupt -- never fails a read."""
+        ``index.sqlite`` is absent, corrupt or stale."""
         with self._lock:
-            if self._lookup is not None:
-                try:
-                    hits = self._lookup.by_correlation(correlation_id)
-                    return [self._resolve_lookup_hit(*hit) for hit in hits]
-                except sqlite3.DatabaseError:
-                    _LOG.warning("lookup index corrupt -- falling back to a full scan for by_correlation")
-                    self._lookup = None
+            found = self._from_lookup("by_correlation", lambda i: i.by_correlation(correlation_id))
+            if found is not None:
+                return found
             return [
                 r
                 for r in self.scan()
@@ -1364,16 +1387,12 @@ class LedgerStore(LedgerAPI):
 
     def by_seq_range(self, first: int, last: int) -> list[LedgerRecord]:
         """Records with ``seq`` in ``[first, last]``, ordered by ``seq``.
-        Falls back to a full :meth:`scan` if ``index.sqlite`` is absent or
-        corrupt -- never fails a read."""
+        Falls back to a full :meth:`scan` if ``index.sqlite`` is absent,
+        corrupt or stale."""
         with self._lock:
-            if self._lookup is not None:
-                try:
-                    hits = self._lookup.by_seq_range(first, last)
-                    return [self._resolve_lookup_hit(*hit) for hit in hits]
-                except sqlite3.DatabaseError:
-                    _LOG.warning("lookup index corrupt -- falling back to a full scan for by_seq_range")
-                    self._lookup = None
+            found = self._from_lookup("by_seq_range", lambda i: i.by_seq_range(first, last))
+            if found is not None:
+                return found
             return [r for r in self.scan() if first <= r.seq <= last]
 
     def rebuild_lookup_index(self) -> None:
