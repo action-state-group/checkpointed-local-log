@@ -125,13 +125,16 @@ if _, err := tx.Append(ctx, cll.AppendInput{Value: digest, AppendedAt: time.Now(
 return tx.Commit()
 ```
 
+On MySQL, the application's tables must use a transactional engine such as
+InnoDB: a rollback does not undo a write to a MyISAM table.
+
 While the transaction is open, other operations on the same store return
 `cll.ErrInvalid`; read through another handle. `cll.ErrContention` means nothing
-was written: rerun the whole transaction.
+was committed: roll the transaction back and rerun the whole of it.
 
 `sqlite.OpenUnvalidated` and `mysql.OpenUnvalidated` open an existing log
-without validating all of it, which `Open` does. Each operation still reports a
-malformed row it reads as `cll.ErrCorrupt`.
+without the validation of all of it that `Open` runs. Operations still check the
+rows they read, but a gap, or a bad row that none reads, goes unnoticed.
 
 A backend of your own with this capability also sets
 `conformance.Config.SecondHandle`, which the transaction cases need.
