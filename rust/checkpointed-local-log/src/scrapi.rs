@@ -18,13 +18,11 @@
 use crate::checkpoint::verify_checkpoint_cose_offline;
 use crate::log::{Result, MAX_PORTABLE_INTEGER, MAX_WITNESS_RESPONSE_BYTES};
 use crate::witness_delivery::{
-    bounded_text, read_bounded, validate_client_options, Receipt, SubmitError, Submitter,
-    DEFAULT_REQUEST_TIMEOUT,
+    bounded_text, client_config, read_bounded, request_url, validate_client_options, Receipt,
+    SubmitError, Submitter, DEFAULT_REQUEST_TIMEOUT,
 };
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
-use std::net::{SocketAddr, ToSocketAddrs};
-use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 use url::Url;
 
@@ -40,10 +38,6 @@ pub const DEFAULT_SCRAPI_MAX_POLLS: u32 = 10;
 /// accepted but not yet complete (Go `DefaultSCRAPIPollInterval`).
 pub const DEFAULT_SCRAPI_POLL_INTERVAL: Duration = Duration::from_secs(1);
 
-/// Resolves a `host:port` to socket addresses (the system resolver by
-/// default).
-type Resolve = dyn Fn(&str) -> std::io::Result<Vec<SocketAddr>> + Send + Sync;
-
 /// Registers signed checkpoints with a SCITT Transparency Service through
 /// SCRAPI's `POST /entries`. Redirects are never followed by the HTTP agent;
 /// a `Location` the SCRAPI flow names is read only within the base URL's
@@ -57,7 +51,9 @@ pub struct ScrapiClient {
     timeout: Duration,
     max_polls: u32,
     poll_interval: Duration,
-    resolve: Arc<Resolve>,
+    /// A name lookup and trust anchors only the unit tests replace.
+    #[cfg(test)]
+    test_hooks: tests::Hooks,
 }
 
 impl std::fmt::Debug for ScrapiClient {
@@ -100,12 +96,15 @@ impl ScrapiClient {
         })?;
         Ok(Self {
             base,
-            entries: format!("{}/entries", base_url.trim_end_matches('/')),
+            entries: request_url(base_url, "/entries").ok_or_else(|| {
+                crate::log::Error::invalid("base URL must be an HTTP(S) origin or path")
+            })?,
             max_response_bytes,
             timeout,
             max_polls: DEFAULT_SCRAPI_MAX_POLLS,
             poll_interval: DEFAULT_SCRAPI_POLL_INTERVAL,
-            resolve: Arc::new(|netloc: &str| netloc.to_socket_addrs().map(Iterator::collect)),
+            #[cfg(test)]
+            test_hooks: Default::default(),
         })
     }
 
@@ -123,43 +122,54 @@ impl ScrapiClient {
         &self.entries
     }
 
-    /// An agent for one registration ending at `deadline`. It follows no
-    /// redirect, and its name lookups, which ureq's own timeout does not
-    /// cover, end at the deadline too.
-    fn agent(&self, deadline: Instant) -> ureq::Agent {
-        ureq::AgentBuilder::new()
-            .timeout(self.timeout)
-            .redirects(0)
-            .resolver(DeadlineResolver {
-                deadline,
-                resolve: self.resolve.clone(),
-            })
-            .build()
+    /// An agent for one registration. It follows no redirect and returns
+    /// every status as a response. The registration's deadline is set on each
+    /// request (`send`), and ureq 3's global timeout covers the name lookup,
+    /// the connection and the body read of that request.
+    fn agent(&self) -> ureq::Agent {
+        let config = client_config(self.timeout);
+        #[cfg(test)]
+        return self.test_hooks.agent(config);
+        #[cfg(not(test))]
+        config.build().into()
     }
 
-    /// Sends one request with the time left before `deadline` and reads its
-    /// status, `Location` and bounded body.
+    /// Sends one request (a POST of `body`, or a GET when there is none) with
+    /// the time left before `deadline` and reads its status, `Location` and
+    /// bounded body.
     fn send(
         &self,
-        request: ureq::Request,
+        agent: &ureq::Agent,
+        url: &str,
         body: Option<&[u8]>,
         deadline: Instant,
     ) -> std::result::Result<(u16, String, Vec<u8>), SubmitError> {
-        let request = request
-            .timeout(time_left(deadline)?)
-            .set("Accept", SCRAPI_CONTENT_TYPE);
+        let left = Some(time_left(deadline)?);
         let result = match body {
-            Some(body) => request
-                .set("Content-Type", SCRAPI_CONTENT_TYPE)
-                .send_bytes(body),
-            None => request.call(),
+            Some(body) => agent
+                .post(url)
+                .config()
+                .timeout_global(left)
+                .build()
+                .header("Accept", SCRAPI_CONTENT_TYPE)
+                .header("Content-Type", SCRAPI_CONTENT_TYPE)
+                .send(body),
+            None => agent
+                .get(url)
+                .config()
+                .timeout_global(left)
+                .build()
+                .header("Accept", SCRAPI_CONTENT_TYPE)
+                .call(),
         };
-        let response = match result {
-            Ok(response) | Err(ureq::Error::Status(_, response)) => response,
-            Err(error) => return Err(SubmitError::Transport(error.to_string())),
-        };
-        let status = response.status();
-        let location = response.header("Location").unwrap_or("").to_string();
+        let response = result.map_err(|error| SubmitError::Transport(error.to_string()))?;
+        let status = response.status().as_u16();
+        let location = response
+            .headers()
+            .get("Location")
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("")
+            .to_string();
         let raw = read_bounded(response, self.max_response_bytes)?;
         Ok((status, location, raw))
     }
@@ -178,6 +188,11 @@ impl ScrapiClient {
             .and_then(|from| from.join(location))
             .map_err(|_| SubmitError::Rejected("SCRAPI Location is invalid".into()))?;
         next.set_fragment(None);
+        // ureq 2 sent no `?` for an empty query and ureq 3 keeps it, so a
+        // server matching the raw request target would see a different one.
+        if next.query() == Some("") {
+            next.set_query(None);
+        }
         // The scheme is compared too: url gives `blob:https://host/...` the
         // origin of the URL inside it.
         if next.scheme() != self.base.scheme()
@@ -190,39 +205,6 @@ impl ScrapiClient {
             ));
         }
         Ok(next.into())
-    }
-
-    #[cfg(test)]
-    fn with_resolver(mut self, resolve: Arc<Resolve>) -> Self {
-        self.resolve = resolve;
-        self
-    }
-}
-
-/// Runs each name lookup on its own thread and stops waiting for it at the
-/// registration's deadline: ureq 2 applies no timeout to the lookup. A
-/// lookup abandoned this way finishes in the background when the system
-/// resolver gives up.
-struct DeadlineResolver {
-    deadline: Instant,
-    resolve: Arc<Resolve>,
-}
-
-impl ureq::Resolver for DeadlineResolver {
-    fn resolve(&self, netloc: &str) -> std::io::Result<Vec<SocketAddr>> {
-        let timed_out =
-            || std::io::Error::new(std::io::ErrorKind::TimedOut, "name lookup timed out");
-        let left = self
-            .deadline
-            .checked_duration_since(Instant::now())
-            .filter(|left| !left.is_zero())
-            .ok_or_else(timed_out)?;
-        let (sender, receiver) = mpsc::channel();
-        let (resolve, netloc) = (self.resolve.clone(), netloc.to_string());
-        std::thread::spawn(move || {
-            let _ = sender.send(resolve(&netloc));
-        });
-        receiver.recv_timeout(left).map_err(|_| timed_out())?
     }
 }
 
@@ -243,10 +225,10 @@ impl Submitter for ScrapiClient {
             )));
         }
         let deadline = Instant::now() + self.timeout;
-        let agent = self.agent(deadline);
+        let agent = self.agent();
         let mut current = self.entries.clone();
         let (mut status, mut location, mut raw) =
-            self.send(agent.post(&current), Some(checkpoint), deadline)?;
+            self.send(&agent, &current, Some(checkpoint), deadline)?;
         let mut polls = 0;
         // A 204 means "still running" only on a read of the Location; to the
         // POST it is an unexpected answer.
@@ -269,7 +251,7 @@ impl Submitter for ScrapiClient {
                 }
                 std::thread::sleep(self.poll_interval);
             }
-            (status, location, raw) = self.send(agent.get(&next), None, deadline)?;
+            (status, location, raw) = self.send(&agent, &next, None, deadline)?;
             current = next;
             polls += 1;
         }
@@ -650,6 +632,95 @@ fn strict_receipt_item(data: &[u8], top_tag: bool) -> Option<ReceiptItem> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::witness_delivery::tls_test_support::{self, http_response, serve, Presents};
+    use std::net::{SocketAddr, TcpListener};
+    use std::sync::{Arc, Mutex};
+    use ureq::unversioned::resolver::{ArrayVec, DefaultResolver, ResolvedSocketAddrs, Resolver};
+    use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
+
+    /// Resolves a `host:port` to socket addresses.
+    type Resolve = dyn Fn(&str) -> std::io::Result<Vec<SocketAddr>> + Send + Sync;
+
+    /// What the unit tests replace in a client: its name lookup and the
+    /// certificates it trusts. Production code sets neither.
+    #[derive(Clone, Default)]
+    pub(super) struct Hooks {
+        resolve: Option<Arc<Resolve>>,
+        /// The longest wait ureq allowed the last lookup.
+        lookup_budget: Arc<Mutex<Option<Duration>>>,
+        tls: Option<ureq::tls::TlsConfig>,
+    }
+
+    impl Hooks {
+        pub(super) fn agent(
+            &self,
+            config: ureq::config::ConfigBuilder<ureq::typestate::AgentScope>,
+        ) -> ureq::Agent {
+            let config = match &self.tls {
+                Some(tls) => config.tls_config(tls.clone()),
+                None => config,
+            };
+            match &self.resolve {
+                Some(resolve) => ureq::Agent::with_parts(
+                    config.build(),
+                    DefaultConnector::new(),
+                    TestResolver {
+                        resolve: resolve.clone(),
+                        budget: self.lookup_budget.clone(),
+                    },
+                ),
+                None => config.build().into(),
+            }
+        }
+    }
+
+    /// Runs `resolve` on its own thread and stops waiting at the timeout ureq
+    /// hands the lookup, as ureq's own resolver does; records that timeout.
+    struct TestResolver {
+        resolve: Arc<Resolve>,
+        budget: Arc<Mutex<Option<Duration>>>,
+    }
+
+    impl std::fmt::Debug for TestResolver {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("TestResolver")
+        }
+    }
+
+    impl Resolver for TestResolver {
+        fn resolve(
+            &self,
+            uri: &ureq::http::Uri,
+            _config: &ureq::config::Config,
+            timeout: NextTimeout,
+        ) -> std::result::Result<ResolvedSocketAddrs, ureq::Error> {
+            let after: Duration = *timeout.after;
+            *self.budget.lock().unwrap() = Some(after);
+            let netloc =
+                DefaultResolver::host_and_port(uri.scheme().unwrap(), uri.authority().unwrap())
+                    .unwrap();
+            let (sender, receiver) = std::sync::mpsc::channel();
+            let resolve = self.resolve.clone();
+            std::thread::spawn(move || {
+                let _ = sender.send(resolve(&netloc));
+            });
+            let addrs = receiver
+                .recv_timeout(after)
+                .map_err(|_| ureq::Error::Timeout(timeout.reason))??;
+            let mut out: ResolvedSocketAddrs = ArrayVec::from_fn(|_| addrs[0]);
+            out.truncate(0);
+            addrs.into_iter().take(16).for_each(|a| out.push(a));
+            Ok(out)
+        }
+    }
+
+    /// The real client, trusting only the test root certificate: the private
+    /// test entry for the TLS trust tests.
+    fn trusting_client(url: &str) -> ScrapiClient {
+        let mut client = ScrapiClient::new(url).unwrap();
+        client.test_hooks.tls = Some(tls_test_support::trusting(&tls_test_support::root_der()));
+        client
+    }
 
     /// A shortest-form CBOR head.
     fn head(major: u8, arg: u64) -> Vec<u8> {
@@ -1184,6 +1255,7 @@ mod tests {
             (from, "//w.example/x", "https://w.example/x"),
             (from, "https://W.EXAMPLE:443/x#frag", "https://w.example/x"),
             (from, "https://w.example/x?y=1", "https://w.example/x?y=1"),
+            (from, "/receipt?", "https://w.example/receipt"),
             // A query-only or fragment-only reference keeps the whole path.
             (
                 "https://w.example/operations/1",
@@ -1262,17 +1334,18 @@ mod tests {
     }
 
     /// A name lookup that does not answer ends at the registration's
-    /// deadline, as a retryable timeout.
+    /// deadline, as a retryable timeout, and ureq is handed that deadline as
+    /// the lookup's timeout.
     #[test]
     fn a_slow_name_lookup_ends_at_the_deadline() {
         let slow: Arc<Resolve> = Arc::new(|_: &str| {
             std::thread::sleep(Duration::from_secs(3));
             Err(std::io::Error::other("never answered"))
         });
-        let client =
+        let mut client =
             ScrapiClient::with_options("http://ts.example", Duration::from_millis(100), 1 << 20)
-                .unwrap()
-                .with_resolver(slow);
+                .unwrap();
+        client.test_hooks.resolve = Some(slow);
         let started = Instant::now();
         let error = client.submit(&statement()).unwrap_err();
         assert!(
@@ -1282,6 +1355,78 @@ mod tests {
         );
         assert!(matches!(error, SubmitError::Transport(_)), "{error:?}");
         assert!(error.is_retryable());
+        let budget = client.test_hooks.lookup_budget.lock().unwrap().unwrap();
+        assert!(
+            !budget.is_zero() && budget <= Duration::from_millis(100),
+            "{budget:?}"
+        );
+    }
+
+    /// The deadline covers the body too: a service that sends the headers and
+    /// part of the body and then stalls ends at the deadline, through the
+    /// system resolver.
+    #[test]
+    fn a_stalled_body_ends_at_the_deadline() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            for stream in listener.incoming().flatten() {
+                std::thread::spawn(move || {
+                    let mut stream = stream;
+                    let mut buf = [0u8; 8192];
+                    let _ = stream.read(&mut buf);
+                    let _ =
+                        stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\npartial");
+                    std::thread::sleep(Duration::from_secs(5));
+                });
+            }
+        });
+        let client = ScrapiClient::with_options(&url, Duration::from_millis(300), 1 << 20).unwrap();
+        let started = Instant::now();
+        let error = client.submit(&statement()).unwrap_err();
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            started.elapsed()
+        );
+        assert!(matches!(error, SubmitError::Transport(_)), "{error:?}");
+        assert!(error.is_retryable());
+    }
+
+    #[test]
+    fn https_with_a_certificate_from_the_trusted_root_is_accepted() {
+        let url = serve(
+            Presents::Good,
+            http_response("201 Created", SCRAPI_CONTENT_TYPE, &encode(&parts())),
+        );
+        let receipt = trusting_client(&url).submit(&statement()).unwrap();
+        assert!(!receipt.bytes.is_empty());
+    }
+
+    #[test]
+    fn https_with_an_untrusted_or_wrong_host_certificate_is_refused() {
+        for presents in [Presents::UnknownRoot, Presents::WrongHost] {
+            let url = serve(
+                presents,
+                http_response("201 Created", SCRAPI_CONTENT_TYPE, &encode(&parts())),
+            );
+            let error = trusting_client(&url).submit(&statement()).unwrap_err();
+            assert!(matches!(error, SubmitError::Transport(_)), "{error:?}");
+        }
+    }
+
+    #[test]
+    fn the_shipped_agent_trusts_no_test_root() {
+        let url = serve(
+            Presents::Good,
+            http_response("201 Created", SCRAPI_CONTENT_TYPE, &encode(&parts())),
+        );
+        let error = ScrapiClient::new(&url)
+            .unwrap()
+            .submit(&statement())
+            .unwrap_err();
+        assert!(matches!(error, SubmitError::Transport(_)), "{error:?}");
     }
 
     /// `crit` costs one scan of the header however many labels it lists: a
@@ -1300,6 +1445,16 @@ mod tests {
             started.elapsed() < Duration::from_secs(2),
             "{:?}",
             started.elapsed()
+        );
+    }
+
+    #[test]
+    fn a_unicode_host_is_sent_as_ascii() {
+        assert_eq!(
+            ScrapiClient::new("https://bücher.example")
+                .unwrap()
+                .endpoint(),
+            "https://xn--bcher-kva.example/entries"
         );
     }
 
@@ -1323,6 +1478,7 @@ mod tests {
             "https://user@ts.example",
             "https://ts.example/?q",
             "https://ts.example#f",
+            "https://ts.example:65536",
             "https://",
         ] {
             assert!(ScrapiClient::new(url).is_err(), "{url}");

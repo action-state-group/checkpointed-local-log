@@ -431,22 +431,54 @@ pub(crate) fn validate_client_options(
     Ok(())
 }
 
-/// An agent that never follows a redirect: the statement goes to the URL the
-/// host chose and nowhere else.
+/// The URL of `path` under `base_url`, parsed as ureq 2 parsed a request URL:
+/// through `url`, which turns a Unicode host name into ASCII and resolves dot
+/// segments. ureq 3 reads the authority itself and is more lenient (it takes
+/// an out-of-range port such as `:65536` for none and connects to port 80), so
+/// a URL `url` refuses is refused here, before any connection. So is a scheme
+/// other than `http` or `https` (ureq 3 also reads `socks5` and the like).
+pub(crate) fn request_url(base_url: &str, path: &str) -> Option<String> {
+    let joined = format!("{}{path}", base_url.trim_end_matches('/'));
+    url::Url::parse(&joined)
+        .ok()
+        .filter(|parsed| matches!(parsed.scheme(), "http" | "https"))
+        .map(String::from)
+}
+
+/// The settings every witness client shares. A redirect is never followed
+/// (the statement goes to the URL the host chose and nowhere else, and a 3xx
+/// answer is returned as is); a 4xx or 5xx answer is a response, not an
+/// error, so its body can be read (ureq 3 drops it otherwise); and no proxy
+/// is read from the environment, as in ureq 2's default build. `timeout`
+/// bounds a whole request, name lookup and body read included. No
+/// connection is kept for reuse: ureq 2 retried a GET whose pooled
+/// connection the server had closed, ureq 3 does not retry, and these
+/// clients send a request every few seconds at most, so a fresh connection
+/// per request costs little and cannot fail as a stale one.
+pub(crate) fn client_config(
+    timeout: Duration,
+) -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
+    ureq::config::Config::builder()
+        .timeout_global(Some(timeout))
+        .max_redirects(0)
+        .http_status_as_error(false)
+        .proxy(None)
+        .max_idle_connections(0)
+}
+
+/// An agent that never follows a redirect; see [`client_config`].
 pub(crate) fn no_redirect_agent(timeout: Duration) -> ureq::Agent {
-    ureq::AgentBuilder::new()
-        .timeout(timeout)
-        .redirects(0)
-        .build()
+    client_config(timeout).build().into()
 }
 
 /// Reads a response body of at most `max` bytes; a longer one is refused.
 pub(crate) fn read_bounded(
-    response: ureq::Response,
+    response: ureq::http::Response<ureq::Body>,
     max: usize,
 ) -> std::result::Result<Vec<u8>, SubmitError> {
     let mut raw = Vec::new();
     response
+        .into_body()
         .into_reader()
         .take(max as u64 + 1)
         .read_to_end(&mut raw)
@@ -500,7 +532,8 @@ impl HttpWitnessClient {
     ) -> Result<Self> {
         validate_client_options(base_url, timeout, max_response_bytes)?;
         Ok(Self {
-            endpoint: format!("{}/checkpoints", base_url.trim_end_matches('/')),
+            endpoint: request_url(base_url, "/checkpoints")
+                .ok_or_else(|| Error::invalid("base URL must be an HTTP(S) origin or path"))?,
             agent: no_redirect_agent(timeout),
             max_response_bytes,
         })
@@ -521,17 +554,14 @@ impl Submitter for HttpWitnessClient {
                 verified.errors.join("; ")
             )));
         }
-        let result = self
+        let response = self
             .agent
             .post(&self.endpoint)
-            .set("Content-Type", CLL_CHECKPOINT_CONTENT_TYPE)
-            .set("Accept", "application/json")
-            .send_bytes(checkpoint);
-        let response = match result {
-            Ok(response) | Err(ureq::Error::Status(_, response)) => response,
-            Err(error) => return Err(SubmitError::Transport(error.to_string())),
-        };
-        let status = response.status();
+            .header("Content-Type", CLL_CHECKPOINT_CONTENT_TYPE)
+            .header("Accept", "application/json")
+            .send(checkpoint)
+            .map_err(|error| SubmitError::Transport(error.to_string()))?;
+        let status = response.status().as_u16();
         let raw = read_bounded(response, self.max_response_bytes)?;
         if !(200..300).contains(&status) {
             return Err(SubmitError::Http {
@@ -599,6 +629,159 @@ fn parse_receipt(raw: &[u8]) -> std::result::Result<Receipt, SubmitError> {
         leaf_index: wire.leaf_index,
         tree_size: wire.tree_size,
     })
+}
+
+/// A local HTTPS server and test certificates, shared by the unit tests of
+/// the three real clients (`HttpWitnessClient`, `scrapi::ScrapiClient`,
+/// `witness::WitnessClient`). Each client takes only the test root
+/// certificate through its own private test entry; the shipped build trusts
+/// the webpki roots alone.
+#[cfg(test)]
+pub(crate) mod tls_test_support {
+    use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, IsCa, KeyPair, SanType};
+    use std::io::{Read, Write};
+    use std::net::{IpAddr, Ipv4Addr, TcpListener};
+    use std::sync::{Arc, OnceLock};
+    use ureq::tls::{Certificate, RootCerts, TlsConfig};
+
+    /// The certificate the server presents.
+    #[derive(Clone, Copy)]
+    pub(crate) enum Presents {
+        /// Signed by the trusted test root, valid for `127.0.0.1`.
+        Good,
+        /// Signed by the trusted test root, valid for another host name only.
+        WrongHost,
+        /// Valid for `127.0.0.1`, signed by a root no client trusts.
+        UnknownRoot,
+    }
+
+    struct Pki {
+        root_der: Vec<u8>,
+        good: (Vec<u8>, Vec<u8>),
+        wrong_host: (Vec<u8>, Vec<u8>),
+        unknown_root: (Vec<u8>, Vec<u8>),
+    }
+
+    fn ca(name: &str) -> CertifiedIssuer<'static, KeyPair> {
+        let mut params = CertificateParams::new(Vec::<String>::new()).unwrap();
+        params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        params
+            .distinguished_name
+            .push(rcgen::DnType::CommonName, name);
+        CertifiedIssuer::self_signed(params, KeyPair::generate().unwrap()).unwrap()
+    }
+
+    fn leaf(issuer: &CertifiedIssuer<'static, KeyPair>, san: SanType) -> (Vec<u8>, Vec<u8>) {
+        let mut params = CertificateParams::new(Vec::<String>::new()).unwrap();
+        params.subject_alt_names = vec![san];
+        let key = KeyPair::generate().unwrap();
+        let cert = params.signed_by(&key, issuer).unwrap();
+        (cert.der().to_vec(), key.serialize_der())
+    }
+
+    fn pki() -> &'static Pki {
+        static PKI: OnceLock<Pki> = OnceLock::new();
+        PKI.get_or_init(|| {
+            let (trusted, other) = (ca("cll test root"), ca("cll untrusted root"));
+            let loopback = || SanType::IpAddress(IpAddr::V4(Ipv4Addr::LOCALHOST));
+            Pki {
+                root_der: trusted.der().to_vec(),
+                good: leaf(&trusted, loopback()),
+                wrong_host: leaf(
+                    &trusted,
+                    SanType::DnsName("other.example".try_into().unwrap()),
+                ),
+                unknown_root: leaf(&other, loopback()),
+            }
+        })
+    }
+
+    /// A TLS configuration that trusts `root_der` and nothing else (not the
+    /// webpki roots).
+    pub(crate) fn trusting(root_der: &[u8]) -> TlsConfig {
+        let root = Certificate::from_der(root_der).to_owned();
+        TlsConfig::builder()
+            .root_certs(RootCerts::new_with_certs(&[root]))
+            .build()
+    }
+
+    /// The test root certificate (DER).
+    pub(crate) fn root_der() -> Vec<u8> {
+        pki().root_der.clone()
+    }
+
+    /// A complete HTTP/1.1 response.
+    pub(crate) fn http_response(status: &str, content_type: &str, body: &[u8]) -> Vec<u8> {
+        let mut out = format!(
+            "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        )
+        .into_bytes();
+        out.extend_from_slice(body);
+        out
+    }
+
+    /// Serves `response` to every request on a free loopback port, behind TLS
+    /// with the certificate `presents`; returns the `https://127.0.0.1:<port>`
+    /// base URL. A client that refuses the certificate ends the handshake and
+    /// the server goes on to the next connection.
+    pub(crate) fn serve(presents: Presents, response: Vec<u8>) -> String {
+        let pki = pki();
+        let (cert, key) = match presents {
+            Presents::Good => &pki.good,
+            Presents::WrongHost => &pki.wrong_host,
+            Presents::UnknownRoot => &pki.unknown_root,
+        };
+        let config = Arc::new(
+            rustls::ServerConfig::builder()
+                .with_no_client_auth()
+                .with_single_cert(
+                    vec![rustls::pki_types::CertificateDer::from(cert.clone())],
+                    rustls::pki_types::PrivatePkcs8KeyDer::from(key.clone()).into(),
+                )
+                .unwrap(),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let config = config.clone();
+                let response = response.clone();
+                std::thread::spawn(move || {
+                    let Ok(conn) = rustls::ServerConnection::new(config) else {
+                        return;
+                    };
+                    let mut tls = rustls::StreamOwned::new(conn, stream);
+                    // Read the request head and its declared body, then answer.
+                    let mut buf = Vec::new();
+                    let mut chunk = [0u8; 4096];
+                    loop {
+                        match tls.read(&mut chunk) {
+                            Ok(0) | Err(_) => return,
+                            Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                        }
+                        let Some(end) = buf.windows(4).position(|w| w == b"\r\n\r\n") else {
+                            continue;
+                        };
+                        let head = String::from_utf8_lossy(&buf[..end]).to_ascii_lowercase();
+                        let length = head
+                            .lines()
+                            .find_map(|l| l.strip_prefix("content-length:"))
+                            .and_then(|v| v.trim().parse::<usize>().ok())
+                            .unwrap_or(0);
+                        if buf.len() >= end + 4 + length {
+                            break;
+                        }
+                    }
+                    let _ = tls.write_all(&response);
+                    let _ = tls.flush();
+                    tls.conn.send_close_notify();
+                    let _ = tls.flush();
+                });
+            }
+        });
+        format!("https://127.0.0.1:{port}")
+    }
 }
 
 #[cfg(test)]
@@ -1343,5 +1526,97 @@ mod tests {
         assert!(
             HttpWitnessClient::with_options("http://w.example", Duration::from_secs(1), 0).is_err()
         );
+    }
+
+    /// The real client with only the test root certificate trusted: the
+    /// private test entry for the TLS trust tests.
+    fn trusting_client(url: &str) -> HttpWitnessClient {
+        let mut client = HttpWitnessClient::new(url).unwrap();
+        client.agent = client_config(DEFAULT_REQUEST_TIMEOUT)
+            .tls_config(tls_test_support::trusting(&tls_test_support::root_der()))
+            .build()
+            .into();
+        client
+    }
+
+    #[test]
+    fn https_with_a_certificate_from_the_trusted_root_is_accepted() {
+        use tls_test_support::{http_response, serve, Presents};
+        let (_, checkpoint) = queued(&[]);
+        let hash = "cd".repeat(32);
+        let url = serve(
+            Presents::Good,
+            http_response(
+                "200 OK",
+                "application/json",
+                json_body("legacy", &hash, "cmVjZWlwdA==").as_bytes(),
+            ),
+        );
+        let receipt = trusting_client(&url).submit(&checkpoint).unwrap();
+        assert_eq!(receipt.entry_hash, hash);
+    }
+
+    #[test]
+    fn https_with_an_untrusted_or_wrong_host_certificate_is_refused() {
+        use tls_test_support::{http_response, serve, Presents};
+        let (_, checkpoint) = queued(&[]);
+        let hash = "cd".repeat(32);
+        for presents in [Presents::UnknownRoot, Presents::WrongHost] {
+            let url = serve(
+                presents,
+                http_response(
+                    "200 OK",
+                    "application/json",
+                    json_body("legacy", &hash, "cmVjZWlwdA==").as_bytes(),
+                ),
+            );
+            let error = trusting_client(&url).submit(&checkpoint).unwrap_err();
+            assert!(matches!(error, SubmitError::Transport(_)), "{error:?}");
+        }
+    }
+
+    #[test]
+    fn the_shipped_agent_trusts_no_test_root() {
+        use tls_test_support::{http_response, serve, Presents};
+        let (_, checkpoint) = queued(&[]);
+        let url = serve(
+            Presents::Good,
+            http_response("200 OK", "application/json", b"{}"),
+        );
+        let error = HttpWitnessClient::new(&url)
+            .unwrap()
+            .submit(&checkpoint)
+            .unwrap_err();
+        assert!(matches!(error, SubmitError::Transport(_)), "{error:?}");
+    }
+
+    #[test]
+    fn a_unicode_host_is_sent_as_ascii_and_the_shared_config_keeps_its_guards() {
+        assert_eq!(
+            HttpWitnessClient::new("https://bücher.example/base/")
+                .unwrap()
+                .endpoint(),
+            "https://xn--bcher-kva.example/base/checkpoints"
+        );
+        assert_eq!(
+            request_url("https://w.example/", "/x").as_deref(),
+            Some("https://w.example/x")
+        );
+        // ureq 3 would connect to port 80 for this one.
+        assert_eq!(request_url("http://w.example:65536", "/x"), None);
+        // ureq 3 would reach a host directly for a proxy scheme.
+        assert_eq!(request_url("socks5://w.example", "/x"), None);
+        assert!(HttpWitnessClient::new("http://w.example:65536").is_err());
+        // As ureq 2 sent it: the joined URL is parsed once, so empty path
+        // segments stay and only dot segments resolve.
+        assert_eq!(
+            request_url("https://w.example/team//.", "/checkpoints").as_deref(),
+            Some("https://w.example/team//checkpoints")
+        );
+        let config = client_config(Duration::from_secs(1)).build();
+        assert_eq!(config.max_redirects(), 0);
+        assert!(!config.http_status_as_error());
+        assert!(config.proxy().is_none());
+        assert_eq!(config.max_idle_connections(), 0);
     }
 }
