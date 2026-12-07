@@ -790,6 +790,7 @@ mod tests {
         admin
             .query_drop(format!("CREATE DATABASE `{name}`"))
             .unwrap();
+        let _drop = DropDatabase(&server, &name);
         let (base, _) = url.rsplit_once('/').unwrap();
         let pool = Pool::new(format!("{base}/{name}").as_str()).unwrap();
         let mut conn = pool.get_conn().unwrap();
@@ -797,18 +798,26 @@ mod tests {
         // DDL that yields another engine is caught before the metadata insert.
         let nodes = SCHEMA[2].replace("InnoDB", "MyISAM");
         let schema = [SCHEMA[0], SCHEMA[1], nodes.as_str(), SCHEMA[3]];
-        let created = provision(&mut conn, "default", &schema);
+        let error = provision(&mut conn, "default", &schema).unwrap_err();
+        assert_eq!(error.code(), ErrorCode::Corrupt);
         let rows: Option<u64> = conn.query_first("SELECT COUNT(*) FROM cll_meta").unwrap();
 
         // A failed metadata query is a driver error, not corruption.
         admin
             .query_drop(format!("KILL {}", conn.connection_id()))
             .unwrap();
-        let killed = check_schema(&mut conn, true);
-        admin.query_drop(format!("DROP DATABASE `{name}`")).unwrap();
-
-        assert_eq!(created.unwrap_err().code(), ErrorCode::Corrupt);
+        let error = check_schema(&mut conn, true).unwrap_err();
         assert_eq!(rows, Some(0));
-        assert_eq!(killed.unwrap_err().code(), ErrorCode::Storage);
+        assert_eq!(error.code(), ErrorCode::Storage);
+    }
+
+    struct DropDatabase<'a>(&'a Pool, &'a str);
+
+    impl Drop for DropDatabase<'_> {
+        fn drop(&mut self) {
+            if let Ok(mut conn) = self.0.get_conn() {
+                let _ = conn.query_drop(format!("DROP DATABASE `{}`", self.1));
+            }
+        }
     }
 }

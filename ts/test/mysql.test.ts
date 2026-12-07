@@ -353,8 +353,13 @@ describe("MySQL backend", () => {
     const { uri, root, rows } = await scratch("engine");
     try {
       await (await MysqlStore.open(uri, "default")).close();
-      // Both paths, and a pool that returns rows as arrays.
-      for (const options of [uri, { uri, rowsAsArray: true }])
+      // The unvalidated path, also under pool options that reshape rows.
+      for (const options of [
+        uri,
+        { uri, rowsAsArray: true },
+        { uri, nestTables: true },
+        { uri, typeCast: () => Buffer.alloc(0) },
+      ])
         await (
           await MysqlStore.open(options, "default", { validate: false })
         ).close();
@@ -416,15 +421,27 @@ describe("MySQL backend", () => {
     async (validate) => {
       const pool = mysql.createPool(container.getConnectionUri());
       const failure = Object.assign(new Error("lost"), { errno: 2013 });
+      const prototype = Object.getPrototypeOf(pool) as typeof pool;
+      const real = prototype.execute;
+      const statements: string[] = [];
+      // Only the metadata query fails.
       const execute = vi
-        .spyOn(Object.getPrototypeOf(pool) as typeof pool, "execute")
-        .mockRejectedValue(failure);
+        .spyOn(prototype, "execute")
+        .mockImplementation(function (this: typeof pool, ...args: unknown[]) {
+          const [query] = args as [string | { sql: string }];
+          const sql = typeof query === "string" ? query : query.sql;
+          statements.push(sql);
+          if (sql.includes("information_schema"))
+            return Promise.reject(failure);
+          return Reflect.apply(real, this, args) as ReturnType<typeof real>;
+        });
       try {
         await expect(
           MysqlStore.open(container.getConnectionUri(), "default", {
             validate,
           }),
         ).rejects.toBe(failure);
+        expect(statements).toHaveLength(1);
       } finally {
         execute.mockRestore();
         await pool.end();

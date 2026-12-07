@@ -158,11 +158,14 @@ export class MysqlStore
     pool: Pool,
     requireAll: boolean,
   ): Promise<void> {
-    // Rows as arrays, whatever row shape the caller's pool options ask for.
+    // Rows as plain arrays of strings, whatever row shape or conversion the
+    // caller's pool options ask for.
     const [rows] = await pool.execute({
       sql: "SELECT table_name,engine FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name IN (?,?,?,?)",
       values: tables,
       rowsAsArray: true,
+      nestTables: false,
+      typeCast: (_field, next) => next(),
     });
     const found = new Set<string>();
     for (const [name, engine] of rows as unknown as [string, string | null][]) {

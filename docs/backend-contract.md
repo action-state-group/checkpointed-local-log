@@ -524,9 +524,10 @@ CREATE TABLE IF NOT EXISTS cll_witnesses (
 
 A MySQL log requires all four tables on the InnoDB engine, which its
 transaction guarantees rest on. Opening a log refuses a missing table or
-another engine as `corrupt`; initialization refuses an existing table of
-another engine before it creates or writes anything. The check is made when a
-log is opened or initialized, not afterwards.
+another engine as `corrupt`. Initialization, TypeScript's default `open`
+included, creates missing tables, but refuses an existing table of another
+engine before it creates or writes anything. The check is made when a log is
+opened or initialized, not afterwards.
 
 - `cll_meta.state` holds the state JSON with empty `nodes` and `witnesses`;
   `init` writes `{"size":"0","indexedSeq":"0","nodes":[],"witnesses":[]}`.
