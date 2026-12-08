@@ -1,0 +1,449 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Deterministic generator for the Receipt continuity vectors.
+
+    python3 receipt-continuity-vectors/generate.py            # rewrite vectors.json and SHA256SUMS
+    python3 receipt-continuity-vectors/generate.py --check    # exit 1 if the committed bytes differ
+
+Vectors for the "Receipt Requirements" and "Counting Receipts" sections
+proposed for the CLL draft in pull request #194 (issue #142): what a
+Transparency Service applying a Consistency Registration Policy puts in a
+Receipt for a checkpoint, and which Receipts a verifier relying on continuity
+counts.
+
+Written from that text. The checkpoints and the CBOR and COSE code come from
+``../cll-02-vectors`` (``cll02``, itself written from the draft); no
+checkpointed-local-log implementation code is imported. Keys are fixed seeds
+and Ed25519 is deterministic (RFC 8032), so every byte reproduces.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import struct
+import sys
+from pathlib import Path
+
+from cryptography.exceptions import InvalidSignature
+
+HERE = Path(__file__).resolve().parent
+CLL02 = HERE.parent / "cll-02-vectors"
+sys.path.insert(0, str(CLL02))
+import cll02 as c  # noqa: E402
+
+# The draft requests a COSE header parameter label (TBD1). Until one is
+# assigned these vectors use a private-use label.
+LABEL = -65538
+HDR_ALG, HDR_CRIT, HDR_CWT, HDR_VDS, HDR_VDP = 1, 2, 15, 395, 396
+ALG_EDDSA, VDS_RFC9162_SHA256, CWT_IAT = -8, 1, 6
+NIL = b"\xf6"
+
+PRODUCER_SEED = bytes([0x07] * 32)  # the cll-02-vectors producer key
+SERVICES = {"ts-a": bytes([0x11] * 32), "ts-b": bytes([0x22] * 32), "ts-unknown": bytes([0x33] * 32)}
+CONFIGURED = ("ts-a", "ts-b")  # services the verifier knows apply the policy
+
+T0 = 1791849600  # 2026-10-13T00:00:00Z, the first checkpoint's issued_at
+POLICY = {"allowance": 300, "max_cadence": 86400, "default_cadence": 3600}
+
+
+def sha(b: bytes) -> bytes:
+    return hashlib.sha256(b).digest()
+
+
+def hx(b: bytes) -> str:
+    return b.hex()
+
+
+# -- checkpoints ------------------------------------------------------------------
+
+def split(cose: bytes):
+    protected, _unprotected, payload, sig = c.decode(cose[1:])
+    return protected, payload, sig
+
+
+def digest(cose: bytes) -> bytes:
+    """SHA-256 of the checkpoint's Sig_structure (RFC 9052 Section 4.4)."""
+    protected, payload, _sig = split(cose)
+    return sha(c.cbor(["Signature1", protected, b"", payload]))
+
+
+def resign(cose: bytes, **changes) -> bytes:
+    """The same checkpoint with some claims replaced (None removes one),
+    signed again by the producer."""
+    protected, payload, _sig = split(cose)
+    claims = c.decode(payload)
+    for k, v in changes.items():
+        if v is None:
+            claims.pop(k, None)
+        else:
+            claims[k] = v
+    return c.sign1(c.signing_key(PRODUCER_SEED), protected, c.cbor(claims))
+
+
+def load_checkpoints() -> dict[str, bytes]:
+    chain = json.loads((CLL02 / "vectors.json").read_text())["checkpoints"]
+    cps = {cp["id"]: bytes.fromhex(cp["cose_hex"]) for cp in chain}
+    cps["cp1-resigned"] = resign(cps["cp1"], issued_at="2026-10-13T04:00:00Z")
+    cps["cp3-again"] = resign(cps["cp3"], issued_at="2026-10-13T02:30:00Z")
+    cps["cp2-long-cadence"] = resign(cps["cp2"], cadence=10**9)
+    cps["cp2-no-cadence"] = resign(cps["cp2"], cadence=None)
+    cps["cp2-text-cadence"] = resign(cps["cp2"], cadence="3600")
+    return cps
+
+
+# -- the service's RFC 9162 log and its Receipts -------------------------------------
+
+def leaf_hash(entry: bytes) -> bytes:
+    return sha(b"\x00" + entry)
+
+
+def root_of(leaves: list[bytes]) -> bytes:
+    if len(leaves) == 1:
+        return leaves[0]
+    k = 1
+    while k * 2 < len(leaves):
+        k *= 2
+    return sha(b"\x01" + root_of(leaves[:k]) + root_of(leaves[k:]))
+
+
+def audit_path(index: int, leaves: list[bytes]) -> list[bytes]:
+    if len(leaves) == 1:
+        return []
+    k = 1
+    while k * 2 < len(leaves):
+        k *= 2
+    if index < k:
+        return audit_path(index, leaves[:k]) + [root_of(leaves[k:])]
+    return audit_path(index - k, leaves[k:]) + [root_of(leaves[:k])]
+
+
+def root_from_path(leaf: bytes, index: int, size: int, path: list[bytes]):
+    """RFC 9162 Section 2.1.3.2; None if the path does not fit."""
+    if index >= size:
+        return None
+    fn, sn, r = index, size - 1, leaf
+    for p in path:
+        if sn == 0:
+            return None
+        if fn & 1 or fn == sn:
+            r = sha(b"\x01" + p + r)
+            while not fn & 1 and fn:
+                fn >>= 1
+                sn >>= 1
+        else:
+            r = sha(b"\x01" + r + p)
+        fn >>= 1
+        sn >>= 1
+    return r if sn == 0 else None
+
+
+def raw_map(pairs: list[tuple[bytes, bytes]]) -> bytes:
+    """A map from already-encoded keys and values, keys in deterministic order."""
+    pairs = sorted(pairs)
+    return bytes([0xA0 | len(pairs)]) + b"".join(k + v for k, v in pairs)
+
+
+def protected_header(*, iat=None, continuity=None, iat_raw: bytes | None = None,
+                     crit: list | None = None) -> bytes:
+    pairs = [(c.cbor(HDR_ALG), c.cbor(ALG_EDDSA)), (c.cbor(HDR_VDS), c.cbor(VDS_RFC9162_SHA256))]
+    if iat_raw is not None:
+        pairs.append((c.cbor(HDR_CWT), raw_map([(c.cbor(CWT_IAT), iat_raw)])))
+    elif iat is not None:
+        pairs.append((c.cbor(HDR_CWT), c.cbor({CWT_IAT: iat})))
+    if continuity is not None:
+        pairs.append((c.cbor(LABEL), c.cbor(continuity)))
+    if crit is not None:
+        pairs.append((c.cbor(HDR_CRIT), c.cbor(crit)))
+    return raw_map(pairs)
+
+
+def receipt(service: str, protected: bytes, leaves: list[bytes], index: int) -> bytes:
+    """A Receipt for leaf ``index`` of the service's log ``leaves``."""
+    proof = c.cbor([len(leaves), index, audit_path(index, leaves)])
+    unprotected = c.cbor({HDR_VDP: {-1: [proof]}})
+    sig = c.signing_key(SERVICES[service]).sign(
+        c.cbor(["Signature1", protected, b"", root_of(leaves)]))
+    return b"\xd2\x84" + c.cbor(protected) + unprotected + NIL + c.cbor(sig)
+
+
+def entry_leaf(cose: bytes) -> bytes:
+    return leaf_hash(sha(cose))
+
+
+# -- Receipt Requirements: what the service does ----------------------------------
+
+class Service:
+    """A Transparency Service applying a Consistency Registration Policy."""
+
+    def __init__(self, name: str):
+        self.name = name
+        self.leaves: list[bytes] = []
+        self.state: dict = {}       # log identity -> (log_size, commitment)
+        self.registered: dict = {}  # (log identity, digest) -> (index, iat, status)
+
+    def submit(self, cose: bytes, now: int) -> dict:
+        identity, claims = c.parse_and_verify_signature(cose, c.raw_public(c.signing_key(PRODUCER_SEED)))
+        c.check_claims(claims)
+        d = digest(cose)
+        if (identity, d) in self.registered:
+            index, iat, status = self.registered[(identity, d)]
+            return self._outcome("already registered", cose, index, iat, status, registered=False)
+        last = self.state.get(identity)
+        if last is None:
+            case, status = ("first checkpoint", 0) if claims["prev_size"] == 0 else ("start of history", None)
+        elif (claims["prev_size"], claims["prev_commitment"]) == last:
+            case, status = "continuity checked", 1
+        else:
+            return {"case": "not continuous", "registered": False, "receipt": None}
+        self.leaves.append(entry_leaf(cose))
+        index = len(self.leaves) - 1
+        self.state[identity] = (claims["log_size"], claims["commitment"])
+        self.registered[(identity, d)] = (index, now, status)
+        return self._outcome(case, cose, index, now, status, registered=True)
+
+    def _outcome(self, case, cose, index, iat, status, *, registered) -> dict:
+        continuity = None if status is None else [status, digest(cose)]
+        raw = receipt(self.name, protected_header(iat=iat, continuity=continuity), list(self.leaves), index)
+        return {"case": case, "registered": registered,
+                "receipt": {"iat": iat, "status": status, "leaf_index": index,
+                            "tree_size": len(self.leaves), "receipt_hex": hx(raw)}}
+
+
+# (service, checkpoint id, seconds after T0)
+SUBMISSIONS = [
+    ("ts-a", "cp1", 10),             # first checkpoint
+    ("ts-a", "cp2", 3610),           # continuity checked
+    ("ts-a", "cp1", 3700),           # the same bytes again: the original registration
+    ("ts-a", "cp1-resigned", 3800),  # an earlier checkpoint signed again: refused
+    ("ts-a", "cp3", 7210),           # the log did not grow: continuity checked
+    ("ts-a", "cp3", 9000),           # the idle checkpoint again: no new registration time
+    ("ts-a", "cp3-again", 9010),     # a different idle checkpoint: registered
+    ("ts-a", "cp4", 10810),
+    ("ts-b", "cp2", 3620),           # first seen mid-history: no assertion
+    ("ts-b", "cp2", 5000),           # again: still no assertion
+    ("ts-b", "cp3", 7220),
+    ("ts-b", "cp1", 7300),           # state held and prev_size 0: refused
+]
+
+
+def service_cases(cps: dict[str, bytes]) -> list[dict]:
+    services = {name: Service(name) for name in CONFIGURED}
+    out = []
+    for name, cp, dt in SUBMISSIONS:
+        result = services[name].submit(cps[cp], T0 + dt)
+        out.append({"service": name, "checkpoint": cp, "submitted_at": T0 + dt, **result})
+    return out
+
+
+# -- Counting Receipts: what the verifier does ----------------------------------------
+
+def parse_receipt(raw: bytes):
+    """(protected bytes, protected map, [tree_size, leaf_index, path], signature)."""
+    if raw[:2] != b"\xd2\x84":
+        raise c.CheckpointError("receipt-encoding")
+    protected, i = c._dec(raw, 2)
+    unprotected, i = c._dec(raw, i)
+    if raw[i:i + 1] != NIL:
+        raise c.CheckpointError("receipt-encoding", "payload is not detached")
+    sig, i = c._dec(raw, i + 1)
+    if i != len(raw) or not isinstance(protected, bytes) or not isinstance(sig, bytes):
+        raise c.CheckpointError("receipt-encoding")
+    proof = c.decode(unprotected[HDR_VDP][-1][0])
+    return protected, c.decode(protected), proof, sig
+
+
+def count(cose: bytes, raw: bytes, service: str, now: int, policy: dict = POLICY) -> tuple[bool, str]:
+    """Whether a verifier relying on continuity counts this Receipt."""
+    try:
+        _identity, claims = c.parse_and_verify_signature(cose, c.raw_public(c.signing_key(PRODUCER_SEED)))
+        c.check_claims(claims)
+    except c.CheckpointError as exc:
+        return False, "checkpoint-" + exc.code
+    cadence = claims.get("cadence", policy["default_cadence"])
+    if isinstance(cadence, bool) or not isinstance(cadence, int) or cadence < 0:
+        return False, "cadence-not-uint"
+    if service not in CONFIGURED:
+        return False, "service-not-configured"
+    # 1. proof of inclusion of the checkpoint under the service's key
+    try:
+        protected, header, proof, sig = parse_receipt(raw)
+        size, index, path = proof
+        root = root_from_path(entry_leaf(cose), index, size, path)
+        key = c.signing_key(SERVICES[service]).public_key()
+        key.verify(sig, c.cbor(["Signature1", protected, b"", root or b""]))
+    except c.CheckpointError:
+        return False, "receipt-encoding"
+    except (InvalidSignature, KeyError, IndexError, TypeError, ValueError):
+        return False, "receipt-not-verified"
+    if header.get(HDR_ALG) != ALG_EDDSA or header.get(HDR_VDS) != VDS_RFC9162_SHA256:
+        return False, "receipt-not-verified"
+    # 2. the continuity assertion, for this checkpoint
+    value = header.get(LABEL)
+    if value is None:
+        return False, "no-assertion"
+    if not (isinstance(value, list) and len(value) == 2 and type(value[0]) is int
+            and isinstance(value[1], bytes) and len(value[1]) == 32):
+        return False, "assertion-malformed"
+    status, named = value
+    if status not in (0, 1):
+        return False, "status-unknown"
+    if named != digest(cose):
+        return False, "checkpoint-digest-mismatch"
+    if status == 0 and claims["prev_size"] != 0:
+        return False, "status-not-valid-for-prev-size"
+    # 3 and 4. the registration time
+    cwt = header.get(HDR_CWT)
+    iat = cwt.get(CWT_IAT) if isinstance(cwt, dict) else None
+    if iat is None:
+        return False, "iat-missing"
+    if type(iat) is not int:
+        return False, "iat-not-integer"
+    if iat < now - min(cadence, policy["max_cadence"]) - policy["allowance"]:
+        return False, "iat-stale"
+    if iat > now + policy["allowance"]:
+        return False, "iat-future"
+    return True, "counted"
+
+
+def counting_cases(cps: dict[str, bytes]) -> list[dict]:
+    out = []
+    iat = T0 + 3610
+
+    def one(cp: str, service: str, header: bytes) -> bytes:
+        return receipt(service, header, [entry_leaf(cps[cp])], 0)
+
+    def std(cp: str, status=1, at: int = iat) -> bytes:
+        return protected_header(iat=at, continuity=[status, digest(cps[cp])])
+
+    def case(cid, why, cp, raw, *, service="ts-a", now=iat + 600):
+        counted, reason = count(cps[cp], raw, service, now)
+        if counted != cid.startswith("pos-"):
+            raise SystemExit(f"{cid}: reference verifier says {reason}")
+        out.append({"id": cid, "why": why, "checkpoint": cp, "service": service, "now": now,
+                    "receipt_hex": hx(raw), "counted": counted, "reason": reason})
+
+    case("pos-continuity-checked", "status 1 for a later checkpoint, with a fresh registration time",
+         "cp2", one("cp2", "ts-a", std("cp2")))
+    case("pos-first-checkpoint", "status 0 for a checkpoint whose prev_size is 0",
+         "cp1", one("cp1", "ts-a", std("cp1", 0)))
+    case("pos-first-checkpoint-status-1", "status 1 is valid whatever prev_size is",
+         "cp1", one("cp1", "ts-a", std("cp1", 1)))
+    case("pos-idle-checkpoint", "status 1 for a checkpoint whose log did not grow",
+         "cp3", one("cp3", "ts-a", std("cp3")))
+    case("pos-iat-at-the-limit", "registration time exactly cadence plus allowance old",
+         "cp2", one("cp2", "ts-a", std("cp2")), now=iat + 3600 + 300)
+    case("pos-cadence-absent", "no cadence claim: the verifier's configured cadence applies",
+         "cp2-no-cadence", one("cp2-no-cadence", "ts-a", std("cp2-no-cadence")), now=iat + 3600 + 300)
+    case("neg-no-assertion", "a later checkpoint whose Receipt has no cll-continuity",
+         "cp2", one("cp2", "ts-a", protected_header(iat=iat)))
+    case("neg-first-status-on-later-checkpoint", "status 0 for a checkpoint whose prev_size is greater than 0",
+         "cp2", one("cp2", "ts-a", std("cp2", 0)))
+    case("neg-status-unknown", "a status other than 0 or 1",
+         "cp2", one("cp2", "ts-a", std("cp2", 2)))
+    case("neg-assertion-bare-integer", "cll-continuity is an integer, not the array",
+         "cp2", one("cp2", "ts-a", protected_header(iat=iat, continuity=1)))
+    case("neg-assertion-short-digest", "the checkpoint digest is not 32 bytes",
+         "cp2", one("cp2", "ts-a", protected_header(iat=iat, continuity=[1, digest(cps["cp2"])[:31]])))
+    case("neg-digest-of-another-checkpoint", "the assertion names cp4, the Receipt is presented for cp2",
+         "cp2", one("cp2", "ts-a", std("cp4")))
+    # The protected header and signature of the Receipt for cp4, with an
+    # inclusion proof for cp1 under the same root.
+    both = [entry_leaf(cps["cp1"]), entry_leaf(cps["cp4"])]
+    case("neg-header-moved-to-an-earlier-checkpoint",
+         "the header of the Receipt for cp4 with an inclusion proof for cp1 under the same root",
+         "cp1", receipt("ts-a", std("cp4"), both, 0))
+    case("neg-iat-missing", "no registration time",
+         "cp2", one("cp2", "ts-a", protected_header(continuity=[1, digest(cps["cp2"])])))
+    case("neg-iat-stale", "registration time one second older than cadence plus allowance",
+         "cp2", one("cp2", "ts-a", std("cp2")), now=iat + 3600 + 300 + 1)
+    case("neg-iat-future", "registration time later than now plus the allowance",
+         "cp2", one("cp2", "ts-a", std("cp2", at=iat + 600 + 300 + 1)))
+    case("neg-iat-float", "iat is a float",
+         "cp2", one("cp2", "ts-a", protected_header(
+             iat_raw=b"\xfb" + struct.pack(">d", iat + 0.5),
+             continuity=[1, digest(cps["cp2"])])))
+    case("neg-iat-tagged", "iat is an epoch time (tag 1)",
+         "cp2", one("cp2", "ts-a", protected_header(
+             iat_raw=b"\xc1" + c.cbor(iat), continuity=[1, digest(cps["cp2"])])))
+    case("neg-cadence-above-maximum",
+         "declared cadence above the verifier's maximum; stale by the maximum, fresh by the declared value",
+         "cp2-long-cadence", one("cp2-long-cadence", "ts-a", std("cp2-long-cadence")),
+         now=iat + 86400 + 300 + 1)
+    case("neg-cadence-not-uint", "the cadence claim is a text string",
+         "cp2-text-cadence", one("cp2-text-cadence", "ts-a", std("cp2-text-cadence")))
+    case("neg-service-not-configured", "a valid Receipt from a service the verifier has not configured",
+         "cp2", one("cp2", "ts-unknown", std("cp2")), service="ts-unknown")
+    case("neg-signed-by-another-service", "presented as ts-a's, signed with ts-b's key",
+         "cp2", one("cp2", "ts-b", std("cp2")))
+    return out
+
+
+def set_cases(cps: dict[str, bytes]) -> list[dict]:
+    """At most one counted Receipt per Transparency Service."""
+    iat, now = T0 + 10810, T0 + 11000
+    leaf = [entry_leaf(cps["cp4"])]
+
+    def r(service: str, at: int) -> dict:
+        header = protected_header(iat=at, continuity=[1, digest(cps["cp4"])])
+        return {"service": service, "receipt_hex": hx(receipt(service, header, leaf, 0))}
+
+    out = []
+    for sid, why, receipts in (
+        ("two-services", "one Receipt from each of two services", [r("ts-a", iat), r("ts-b", iat)]),
+        ("one-service-twice", "two valid Receipts from one service count once", [r("ts-a", iat), r("ts-a", iat + 5)]),
+        ("one-valid-one-stale", "a fresh Receipt does not carry a stale one", [r("ts-a", iat), r("ts-b", iat - 10**6)]),
+    ):
+        counted = sorted({x["service"] for x in receipts
+                          if count(cps["cp4"], bytes.fromhex(x["receipt_hex"]), x["service"], now)[0]})
+        out.append({"id": sid, "why": why, "checkpoint": "cp4", "now": now, "receipts": receipts,
+                    "counted_services": counted, "meets_q_2": len(counted) >= 2})
+    return out
+
+
+# -- manifest ----------------------------------------------------------------------
+
+def manifest() -> dict:
+    cps = load_checkpoints()
+    pub = {name: hx(c.raw_public(c.signing_key(seed))) for name, seed in SERVICES.items()}
+    return {
+        "version": 1,
+        "text": "Receipt Requirements and Counting Receipts, as proposed in pull request #194 (issue #142)",
+        "conventions": {
+            "label": f"cll-continuity is carried under private-use label {LABEL} until a label is assigned",
+            "cll-continuity": "[status, SHA-256 of the checkpoint's Sig_structure]",
+            "receipt": "COSE_Sign1, alg -8, vds 1 (RFC9162_SHA256), detached payload, "
+                       "one inclusion proof [tree_size, leaf_index, path] under vdp (396) key -1; "
+                       "CWT_Claims (15) {6: iat}",
+            "entry": "the service's log entry for a checkpoint is SHA-256 of its COSE_Sign1 bytes; "
+                     "a convention of these vectors, not of the draft",
+            "checkpoints": "cp1..cp4 are ../cll-02-vectors' chain; the others are those claims "
+                           "with one change, signed by the same producer key",
+            "producer_key": hx(c.raw_public(c.signing_key(PRODUCER_SEED))),
+        },
+        "services": {name: {"public_key": pub[name], "configured": name in CONFIGURED} for name in SERVICES},
+        "policy": POLICY,
+        "checkpoints": {cid: {"cose_hex": hx(cose), "digest": hx(digest(cose))} for cid, cose in cps.items()},
+        "service": service_cases(cps),
+        "counting": counting_cases(cps),
+        "sets": set_cases(cps),
+    }
+
+
+def write(check: bool) -> int:
+    data = (json.dumps(manifest(), indent=2, sort_keys=False) + "\n").encode("utf-8")
+    sums = f"{hashlib.sha256(data).hexdigest()}  vectors.json\n".encode("ascii")
+    targets = {HERE / "vectors.json": data, HERE / "SHA256SUMS": sums}
+    if check:
+        stale = [p.name for p, b in targets.items() if not p.exists() or p.read_bytes() != b]
+        if stale:
+            print("stale:", ", ".join(stale))
+            return 1
+        print("receipt-continuity-vectors: up to date")
+        return 0
+    for p, b in targets.items():
+        p.write_bytes(b)
+    print("wrote", ", ".join(p.name for p in targets))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(write("--check" in sys.argv[1:]))

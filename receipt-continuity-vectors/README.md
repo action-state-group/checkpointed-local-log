@@ -1,0 +1,90 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+# Receipt continuity vectors
+
+Known-answer vectors for two sections proposed for the CLL draft in pull
+request #194 (issue #142): **Receipt Requirements**, what a Transparency
+Service applying a Consistency Registration Policy puts in a Receipt for a
+checkpoint, and **Counting Receipts**, which Receipts a verifier relying on
+continuity counts.
+
+They are generated from that text, **without importing any of this
+repository's implementations**. No implementation reads `iat` or
+`cll-continuity` from a Receipt yet, so nothing in `python/`, `go/`, `ts/` or
+`rust/` runs these vectors; `generate.py` evaluates every case with its own
+reference service and verifier on each run, and fails if a case does not
+give the verdict its id states.
+
+```
+generate.py     deterministic generator; --check verifies every committed byte
+vectors.json    the vectors
+SHA256SUMS      digest of vectors.json
+```
+
+```
+python3 receipt-continuity-vectors/generate.py --check
+```
+
+needs `cryptography` (for Ed25519) and `../cll-02-vectors/` (the checkpoints,
+and `cll02.py` for deterministic CBOR and COSE_Sign1).
+
+## Conventions
+
+- `cll-continuity` is `[status, checkpoint]`: `status` 0 (first checkpoint)
+  or 1 (continuity checked), and `checkpoint` the SHA-256 of the
+  checkpoint's Sig_structure (RFC 9052 Section 4.4, empty external_aad).
+- **The label is a placeholder.** The draft requests a COSE header parameter
+  label (TBD1). These vectors carry `cll-continuity` under the private-use
+  label -65538 and must be regenerated when a label is assigned.
+- A Receipt is a COSE_Sign1 with alg -8, vds 1 (RFC9162_SHA256), a detached
+  payload, one inclusion proof `[tree_size, leaf_index, path]`, and
+  `iat` in CWT_Claims (label 15, claim 6).
+- The service's log entry for a checkpoint is the SHA-256 of its COSE_Sign1
+  bytes. That is a convention of these vectors; the draft leaves it to the
+  service.
+- `cp1` to `cp4` are the chain of `../cll-02-vectors/`. The other
+  checkpoints are those claims with one change, signed by the same producer
+  key (seed `0x07` repeated). Service keys are fixed seeds, and Ed25519 is
+  deterministic, so every Receipt is a byte-exact pin.
+- Verifier policy for every case: allowance 300 seconds, maximum cadence
+  86400, configured cadence 3600, services `ts-a` and `ts-b` configured.
+
+## Cases
+
+`service` is a sequence of submissions to two services and the outcome of
+each, covering the five registration cases:
+
+| Submission | Outcome |
+|---|---|
+| `cp1` to a service with no state | first checkpoint, status 0 |
+| `cp2`, `cp4`: `prev` equals the state | continuity checked, status 1 |
+| `cp3`: the log did not grow | continuity checked, status 1 |
+| `cp1` or `cp3` again, same bytes | already registered: the original registration time and status, nothing added |
+| `cp1` signed again after the state advanced | not continuous: refused, no Receipt |
+| `cp3-again`: a different idle checkpoint | continuity checked, a new registration |
+| `cp2` to a service that first sees the log there | start of history: registered, no assertion; the same on resubmission |
+
+`counting` gives one Receipt, the checkpoint it is presented for, the time
+of evaluation and the verdict. Positive cases: status 1 on a later
+checkpoint, status 0 and status 1 on a first checkpoint, an idle checkpoint,
+a registration time exactly at the limit, and a checkpoint with no `cadence`
+claim. Negative cases, each changing one thing:
+
+| id | not counted because |
+|---|---|
+| `neg-no-assertion` | no `cll-continuity` |
+| `neg-first-status-on-later-checkpoint` | status 0 with `prev_size` greater than 0 |
+| `neg-status-unknown` | status 2 |
+| `neg-assertion-bare-integer`, `neg-assertion-short-digest` | the value is not the array |
+| `neg-digest-of-another-checkpoint` | the assertion names another checkpoint |
+| `neg-header-moved-to-an-earlier-checkpoint` | the header and signature of the Receipt for `cp4`, with an inclusion proof for `cp1` under the same root. The Receipt verifies as proof of inclusion of `cp1`; only the digest tells the two apart |
+| `neg-iat-missing`, `neg-iat-stale`, `neg-iat-future` | the registration time |
+| `neg-iat-float`, `neg-iat-tagged` | `iat` is not an untagged integer |
+| `neg-cadence-above-maximum` | stale by the verifier's maximum cadence, fresh by the declared one |
+| `neg-cadence-not-uint` | the `cadence` claim is a text string |
+| `neg-service-not-configured`, `neg-signed-by-another-service` | the service or its key |
+
+`sets` gives several Receipts for one checkpoint and the services counted:
+two services, one service twice (counts once), and one fresh with one stale.
+
+`reason` in each case is this generator's name for the first condition that
+fails. It is informative; `counted` is the verdict.
