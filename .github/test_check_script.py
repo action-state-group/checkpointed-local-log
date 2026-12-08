@@ -5,7 +5,8 @@ propagation, the summary and the exit status, and cleanup on an interrupt.
 Each test copies the script into a temporary tree and runs it against fake
 tools on PATH (go, npm, cargo, python, docker and the rest), which log every
 call and exit 0 unless a test asks one call to fail, sleep or kill its group.
-The real suites are not run.
+The real suites are not run. One test runs the light selection against a real
+temporary git repository.
 """
 
 from __future__ import annotations
@@ -47,6 +48,10 @@ fi
 if [[ -n ${FAKE_FAIL:-} && $call =~ $FAKE_FAIL ]]; then
   exit 1
 fi
+if [[ $name == xml2rfc ]]; then
+  while (($#)); do [[ $1 != -o ]] || echo 'version="3"' > "$2"; shift; done
+  exit 0
+fi
 case "$name $1 $2" in
   "npx "*) echo "$FAKE_BIN" ;;
   "docker port "*) echo "127.0.0.1:55555" ;;
@@ -56,6 +61,8 @@ case "$name $1 $2" in
   "node -v "*) echo "v24.0.0" ;;
   "git ls-remote "*) printf '%040d\trefs/heads/main\n' 1 ;;
   "git merge-base "*) echo "0000000000000000000000000000000000000001" ;;
+  "git diff -z") [[ -z ${FAKE_CHANGED:-} ]] || printf '%s\0' $FAKE_CHANGED ;;
+  "docker context inspect") echo "unix:///fake/.colima/default/docker.sock" ;;
 esac
 exit 0
 """
@@ -79,7 +86,8 @@ ALL_STEPS = [
     "ts node 22: mysql", "ts node 22: package smoke",
     "ts node 24: npm ci", "ts node 24: quality", "ts node 24: unit and build",
     "ts node 24: browser", "ts node 24: mysql", "ts node 24: package smoke",
-    "python 3.12: test", "rust: test", "rust: cross-language vectors",
+    "python 3.12: test", "python 3.9: test", "spec build",
+    "rust: test", "rust: cross-language vectors",
     "crate packaging", "same-revision interoperability", "research vectors",
     "storage interlock: jsonl", "storage interlock: sqlite",
     "storage interlock: mysql", "storage interlock: postgres",
@@ -100,6 +108,11 @@ def tree(tmp_path: Path) -> dict:
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("exit 0\n")
+    # What --full's spec build reads and diffs against.
+    (root / "spec" / "Makefile").write_text("DRAFT = draft\n")
+    (root / "spec" / "draft.md").write_text("")
+    for name in ("draft.xml", "draft.txt"):
+        (root / "spec" / name).write_text('version="3"\n')
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     fake = fake_bin / "fake"
@@ -119,10 +132,11 @@ def tree(tmp_path: Path) -> dict:
     return {"root": root, "env": env, "log": log}
 
 
-def run(tree: dict, **fake: str) -> subprocess.CompletedProcess:
+def run(tree: dict, *args: str, **fake: str) -> subprocess.CompletedProcess:
+    """Runs check.sh, --full unless args says otherwise."""
     env = {**tree["env"], **fake}
     return subprocess.run(
-        [BASH, str(tree["root"] / "scripts" / "check.sh")],
+        [BASH, str(tree["root"] / "scripts" / "check.sh"), *(args or ("--full",))],
         env=env, capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL,
     )
 
@@ -238,7 +252,7 @@ def test_a_group_whose_shell_dies_has_its_commands_stopped(tree):
 def test_interrupt_stops_every_group_and_removes_containers(tree):
     env = {**tree["env"], "FAKE_SLEEP": "^go test -race|^cargo test"}
     proc = subprocess.Popen(
-        [BASH, str(tree["root"] / "scripts" / "check.sh")],
+        [BASH, str(tree["root"] / "scripts" / "check.sh"), "--full"],
         env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         stdin=subprocess.DEVNULL,
     )
@@ -258,3 +272,92 @@ def test_interrupt_stops_every_group_and_removes_containers(tree):
         with pytest.raises(ProcessLookupError):
             os.kill(pid, 0)
     assert_containers_removed(calls)
+
+
+# --- Light run (no arguments) -------------------------------------------------
+
+LIGHT = ["neutrality scanner self-test", "neutrality dependency allowlist"]
+GO = ["go: quality", "go: unit tests", "go: race tests"]
+TS = ["node.js 24", "ts: npm ci", "ts: quality", "ts: unit and build", "ts: browser", "ts: mysql", "ts: package smoke"]
+PYTHON = ["python 3.12: test"]
+RUST = ["rust: test", "rust: cross-language vectors"]
+
+
+def light(tree: dict, **fake: str) -> subprocess.CompletedProcess:
+    env = {**tree["env"], **fake}
+    return subprocess.run(
+        [BASH, str(tree["root"] / "scripts" / "check.sh")],
+        env=env, capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL,
+    )
+
+
+@pytest.mark.parametrize(
+    ("changed", "steps"),
+    [
+        ("", []),
+        ("README.md docs/x.md spec/a.md", []),
+        ("go/mmr/tree.go", GO),
+        ("ts/src/index.ts", TS),
+        ("ts/test/testdata/runner-vectors.json", GO + TS),
+        ("python/cll/log.py", PYTHON),
+        ("rust/checkpointed-local-log/src/lib.rs", RUST),
+        ("cll-02-vectors/vectors.json", GO + TS + PYTHON + RUST + ["research vectors"]),
+        ("scripts/check.sh", ["tooling tests"]),
+        (".github/release.py python/pyproject.toml", PYTHON),
+    ],
+)
+def test_light_runs_the_changed_trees(tree, changed, steps):
+    proc = light(tree, FAKE_CHANGED=changed)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert summary(proc.stdout) == {name: "ok" for name in steps + LIGHT}
+
+
+def test_light_failure_fails_the_run_and_the_rest_still_run(tree):
+    proc = light(tree, FAKE_CHANGED="go/a.go python/a.py", FAKE_FAIL="^go test -race")
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    assert summary(proc.stdout) == {
+        name: "FAIL" if name == "go: race tests" else "ok" for name in GO + PYTHON + LIGHT
+    }
+
+
+@pytest.mark.parametrize("fail", ["^git merge-base", "^git diff -z", "^git ls-files"])
+def test_light_refuses_an_unread_diff(tree, fail):
+    proc = light(tree, FAKE_FAIL=fail)
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    assert "=== summary" not in proc.stdout
+
+
+def test_light_reads_moves_deletions_and_untracked_files_from_git(tree):
+    root = tree["root"]
+    (Path(tree["env"]["FAKE_BIN"]) / "git").unlink()
+    git_env = {**tree["env"], "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
+    def git(*args: str) -> None:
+        subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+            cwd=root, env=git_env, check=True, capture_output=True,
+        )
+
+    (root / "go" / "moved.txt").write_text("x\n" * 20)
+    (root / "rust" / "gone.rs").write_text("y\n")
+    (root / "rust" / "kept.rs").write_text("k\n")
+    git("init", "-q")
+    git("add", "-A")
+    git("commit", "-qm", "base")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    git("mv", "go/moved.txt", "ts/moved.txt")
+    git("rm", "-q", "rust/gone.rs")
+    git("commit", "-qm", "change")
+    (root / "python" / "new file.py").write_text("z\n")
+    proc = light(tree, **{k: git_env[k] for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM")})
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert summary(proc.stdout) == {name: "ok" for name in GO + TS + PYTHON + RUST + LIGHT}
+
+
+@pytest.mark.parametrize(
+    ("host", "expected"),
+    [("", "unix:///fake/.colima/default/docker.sock"), ("unix:///mine.sock", "unix:///mine.sock")],
+)
+def test_docker_host_comes_from_the_context_when_unset(tree, host, expected):
+    proc = light(tree, **({"DOCKER_HOST": host} if host else {}))
+    assert f"docker host: {expected}\n" in proc.stdout, proc.stdout + proc.stderr

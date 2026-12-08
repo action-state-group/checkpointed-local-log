@@ -4,12 +4,14 @@ name: Storage interlock
 # witness rows and checkpoint roots. Each language also runs the shared
 # backend conformance vectors (docs/backend-contract.md), so all of them agree
 # on every error code. A pull request that adds a language extends both.
-# Pull requests do not run this workflow, to keep their job count small.
-# The storage interlock runs nightly, on push to main when its inputs change, and
-# by hand; scripts/check.sh runs it locally before a push (AGENTS.md).
+# The storage interlock runs on pull requests and pushes to main that change its
+# inputs, nightly and by hand. The light local check leaves it to CI
+# (.asg-local-check).
 on:
   push:
     branches: [main]
+    paths: ["go/**", "ts/**", "python/**", "rust/**", "*-vectors/**", ".github/scripts/use-node-headers.sh", ".github/workflows/storage-interlock.yml"]
+  pull_request:
     paths: ["go/**", "ts/**", "python/**", "rust/**", "*-vectors/**", ".github/scripts/use-node-headers.sh", ".github/workflows/storage-interlock.yml"]
   schedule:
     - cron: "15 8 * * *"

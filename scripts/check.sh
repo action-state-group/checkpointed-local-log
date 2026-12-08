@@ -1,29 +1,32 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# Local check before a push: the commands CI runs, on this machine.
+# Local check before a push.
 #
-#   scripts/check.sh          what every pull request ran before the heavy
-#                             suites left the PR path: Go, TypeScript (Node.js
-#                             22 and 24), Python and Rust CI, the storage
-#                             interlock (jsonl, sqlite, mysql and postgres),
+#   scripts/check.sh          light: the checks for the trees this branch
+#                             changes (against the merge base with
+#                             origin/main, uncommitted and untracked files
+#                             included). A changed tree runs its whole lint
+#                             and unit suite. Everything else runs on the pull
+#                             request; .asg-local-check names the jobs.
+#   scripts/check.sh --full   everything: Go, TypeScript (Node.js 22 and 24),
+#                             Python 3.12 and 3.9, Rust, the storage interlock,
 #                             same-revision interoperability, the research
-#                             vectors and crate packaging.
-#   scripts/check.sh --full   also Python 3.9 (CI's oldest matrix version) and
-#                             the spec build.
+#                             vectors, crate packaging and the spec build.
 #
-# Needs Go, npm (Node.js 22 and 24 are fetched with `npx -p node@<version>`;
-# everything after the TypeScript steps runs on 24, as CI does), Rust (stable, rustfmt, clippy), Python 3.12 (and
-# 3.9 for --full) found by `uv python find` or as python3.12/python3.9, and a
-# running Docker daemon in any context (set DOCKER_HOST for a non-default one;
-# with Colima, testcontainers also needs
-# TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock). The Python, Rust
-# and interlock MySQL and PostgreSQL tests get mysql:8.4 and postgres:17
-# containers from this script; the Go and TypeScript database tests start their
-# own through testcontainers. --full also needs kramdown-rfc 1.7.43 and xml2rfc
-# 3.34.1, the versions that built the committed spec/ files and that spec.yml
-# pins (another xml2rfc changes the generator line). DCO, leak lint and the neutrality scan need CI's secrets or PR range and are
-# not run (the neutrality scanner's self-test and its dependency allowlist
-# check, which need no secret, are).
+# Needs Go, npm, Rust (stable, rustfmt, clippy), Python 3.12 (and 3.9 for
+# --full) found by `uv python find` or as python3.12/python3.9, and a running
+# Docker daemon; the light run needs only what the changed trees use. With
+# DOCKER_HOST unset, the current docker context's endpoint is used, and for a
+# Colima socket testcontainers is pointed at /var/run/docker.sock inside it.
+# The Python, Rust and interlock MySQL and PostgreSQL tests get mysql:8.4 and
+# postgres:17 containers from this script; the Go and TypeScript database tests
+# start their own through testcontainers. --full fetches Node.js 22 and 24 with
+# `npx -p node@<version>` and also needs kramdown-rfc 1.7.43 and xml2rfc 3.34.1,
+# the versions that built the committed spec/ files and that spec.yml pins
+# (another xml2rfc changes the generator line). DCO, leak lint and the
+# neutrality scan need CI's secrets or PR range and are not run (the neutrality
+# scanner's self-test and its dependency allowlist check, which need no secret,
+# are).
 #
 # Independent groups run in parallel, each with its output in its own log:
 # Go (and, with --full, the spec build); TypeScript on Node.js 22 then 24;
@@ -502,6 +505,107 @@ spec_build() (
   grep -q 'version="3"' "$out/$draft.xml"
 )
 
+# A direct run (outside the gate) has no DOCKER_HOST; the Go and TypeScript
+# testcontainers do not read the docker context themselves.
+use_docker_context() {
+  if [[ -z ${DOCKER_HOST:-} ]]; then
+    local host
+    host=$(docker context inspect -f '{{.Endpoints.docker.Host}}' 2>/dev/null)
+    [[ -z $host ]] || export DOCKER_HOST="$host"
+  fi
+  if [[ ${DOCKER_HOST:-} == *colima* && -z ${TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE:-} ]]; then
+    export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
+  fi
+  echo "docker host: ${DOCKER_HOST:-unset (docker default)}"
+}
+
+summarize() {
+  echo
+  echo "=== summary ($([[ $full == true ]] && echo full || echo light), ${SECONDS}s)"
+  cat "$work/main.results"
+  exit "$failed"
+}
+
+# --- Light selection ---------------------------------------------------------
+sel_go=false sel_ts=false sel_python=false sel_rust=false sel_vectors=false sel_tooling=false
+# Sets the sel_* flags from every path that differs from the merge base. A rename
+# counts at both ends (--no-renames). Any git failure ends the run: an unread
+# diff must not pass as an empty one.
+select_changed() {
+  local mb path
+  mb=$(git merge-base HEAD origin/main) && [[ -n $mb ]] || {
+    echo "no merge base with origin/main; fetch it (git fetch origin main, or git fetch --unshallow)" >&2
+    exit 1
+  }
+  git diff -z --name-only --no-renames "$mb" -- > "$work/changed" &&
+    git ls-files -z --others --exclude-standard >> "$work/changed" || {
+    echo "cannot list the changed files" >&2
+    exit 1
+  }
+  echo "changed since $mb:"
+  while IFS= read -r -d '' path; do
+    echo "  $path"
+    case $path in
+      go/*) sel_go=true ;;
+      ts/test/testdata/runner-vectors.json) sel_go=true sel_ts=true ;;
+      ts/*) sel_ts=true ;;
+      python/*) sel_python=true ;;
+      rust/*) sel_rust=true ;;
+      *-vectors/*) sel_go=true sel_ts=true sel_python=true sel_rust=true sel_vectors=true ;;
+      .github/scripts/use-node-headers.sh | .github/scripts/check-native-addons.sh) sel_ts=true ;;
+      .github/* | scripts/*) sel_tooling=true ;;
+    esac
+  done < "$work/changed"
+}
+
+# The repository's own tooling tests (python.yml runs them too).
+tooling_tests() (
+  bin=$(py312) || exit 1
+  export PATH="$bin:$PATH"
+  rm -rf python/build
+  python -m pip install -q -e "./python[dev]" &&
+    cd python &&
+    python -m pytest -q ../.github/test_leak_lint.py ../.github/test_gate_workflows.py \
+      ../.github/test_release.py ../.github/test_check_script.py
+)
+
+light_go_group() {
+  step "go: quality" go_quality
+  step "go: unit tests" go_unit
+  step "go: race tests" go_race
+}
+light_ts_group() {
+  step "ts: npm ci" ts_install
+  step "ts: quality" ts_quality
+  step "ts: unit and build" ts_unit_and_build
+  step "ts: browser" ts_browser
+  step "ts: mysql" ts_mysql
+  step "ts: package smoke" ts_package_smoke
+}
+light_python_rust_group() {
+  if $sel_python; then step "python 3.12: test" python_test 3.12; fi
+  if $sel_rust; then
+    step "rust: test" rust_test
+    step "rust: cross-language vectors" rust_cross_language_vectors
+  fi
+}
+resolve_node24() {
+  local dir
+  dir=$(node_dir 24) && export PATH="$dir:$PATH" && node -v
+}
+light_run() {
+  if $sel_ts; then step "node.js 24" resolve_node24; fi
+  if $sel_go; then group go light_go_group; fi
+  if $sel_ts; then group ts light_ts_group; fi
+  if $sel_python || $sel_rust; then group python-rust light_python_rust_group; fi
+  wait_groups
+  if $sel_vectors; then step "research vectors" research_vectors; fi
+  # The Python suite already ran these.
+  if $sel_tooling && ! $sel_python; then step "tooling tests" tooling_tests; fi
+  step "neutrality scanner self-test" neutrality_self_test
+  step "neutrality dependency allowlist" neutrality_deps
+}
+
 go_group() {
   step "go: quality" go_quality
   step "go: unit tests" go_unit
@@ -530,6 +634,12 @@ python_rust_group() {
 
 # Resolved here, before the groups start, so every later step (the groups and
 # the cross-language steps) runs on Node.js 24 from PATH.
+use_docker_context
+if ! $full; then
+  select_changed
+  light_run
+  summarize
+fi
 step "node.js 22 and 24" resolve_node
 group go go_group
 group ts ts_group
@@ -544,7 +654,4 @@ step "storage interlock: postgres" storage_interlock postgres
 step "neutrality scanner self-test" neutrality_self_test
 step "neutrality dependency allowlist" neutrality_deps
 
-echo
-echo "=== summary ($([[ $full == true ]] && echo full || echo check), ${SECONDS}s)"
-cat "$work/main.results"
-exit "$failed"
+summarize
