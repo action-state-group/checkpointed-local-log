@@ -68,7 +68,7 @@ re-grade; admission rejects instead):
 | `signed` | The envelope verified: at append, or at the last re-grade with the keys that reader held. |
 | `unchecked` | A well-formed envelope bound to its `key_id` and `capsule_id` that this reader cannot check: no key supplied, or no ML-DSA backend. |
 | `invalid` | A signature is present, and it fails or the content does not match the carried `capsule_id`. |
-| `unsigned` | No signature: never signed, or stripped (the two cannot be told apart). |
+| `unsigned` | No signature: never signed, or stripped (the two cannot be told apart). The content is not checked against the `capsule_id`. |
 
 Trust only `== "signed"`, never `!= "unsigned"`: `unchecked` establishes
 nothing, since anyone can build an envelope that grades that way. This
