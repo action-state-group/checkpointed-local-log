@@ -1,6 +1,6 @@
 # Changelog: checkpointed-local-log (Rust)
 
-## 0.6.3 — 2026-12-07
+## 0.6.3 — 2026-12-08
 
 - **MMR profile -01 leaf value and inclusion proof** in `cll::profile01`, added beside the existing API; the default append path still writes the -02 leaf value (checkpointed-local-log#184).
 - **The MySQL backend refuses, as `corrupt`, a log in which one of the four CLL tables is not on InnoDB** (a view included), when the log is opened or initialized (checkpointed-local-log#212).
