@@ -785,7 +785,7 @@
       "now": 1791853810,
       "receipt_hex": "d2845838a401270fa1061a6acd829a19018b013a000100018201582096829fd3879c9576e0ac1f1cbe49b5be649cfd4e9cb42b399f2ca7e5bc4969dda119018ca120814483010080f658408c5946b53cf91e974e3460e53a03d78337d428d4c197b01e402664cca4b9a5e6d75f3d66c3faf6ff62b47379d7d35ce5cb8a60bb372b0ff2c5b6269845ec7e06",
       "counted": false,
-      "reason": "checkpoint-malformed"
+      "reason": "checkpoint-proof-not-profile-encoding"
     },
     {
       "id": "neg-service-not-configured",

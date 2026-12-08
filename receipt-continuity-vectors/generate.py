@@ -495,7 +495,7 @@ EXPECTED_REASON = {
     "neg-cadence-not-uint": "cadence-not-uint",
     "neg-proof-negative-index": "receipt-not-verified",
     "neg-proof-path-not-an-array": "receipt-not-verified",
-    "neg-checkpoint-fails-its-checks": "checkpoint-malformed",
+    "neg-checkpoint-fails-its-checks": "checkpoint-proof-not-profile-encoding",
     "neg-service-not-configured": "service-not-configured",
     "neg-signed-by-another-service": "receipt-not-verified",
 }
