@@ -129,3 +129,8 @@ For a resubmission the `service` cases give the Receipt of the original
 registration. A service may instead refuse a resubmission as a duplicate, so
 that `receipt_hex` is not the only conforming answer; what is fixed is that
 nothing is registered and no new registration time or assertion is issued.
+
+For `cp4-other-unprotected` that Receipt is for the entry registered
+originally. Under the entry convention above (the hash of the whole
+COSE_Sign1) it proves inclusion of the original `cp4` bytes, not of the
+resubmitted envelope, whose unprotected header differs.
