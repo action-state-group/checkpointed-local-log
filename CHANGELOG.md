@@ -18,13 +18,6 @@ listed in its own section.
 
 ### Added
 
-- **ML-DSA producer envelopes in the Python ledger** (checkpointed-local-log#221):
-  `LedgerStore(..., candidate_keys=[...])` takes the ML-DSA public keys that
-  admission and re-grades (`reindex`, `recover`, index-answered `by_*`
-  lookups) resolve an envelope's `kid` against, and `key_id` is that `kid` for
-  `-49` and `-50`. Verifying them needs `cryptography>=48` and an
-  agent-action-capsule release after 0.19.0. Checkpoint signatures in Python
-  are still Ed25519 only.
 - **ML-DSA checkpoint signing** in Go (COSE `-49` ML-DSA-65 and `-50`
   ML-DSA-87): `checkpoint.NewMLDSASigner` writes them,
   `checkpoint.ParseRecord` reads them and `Record.VerifySignatureWith` checks
@@ -109,19 +102,6 @@ listed in its own section.
 
 ### Changed
 
-- The Python ledger no longer grades a stored record `signed` on a re-grade
-  when its carried `capsule_id` is not the one recomputed from its content.
-  A signed record whose content no longer matches its id is now graded
-  `invalid`. This applies to Ed25519 records too (checkpointed-local-log#221,
-  #232).
-- The Python ledger's re-grade from storage (`reindex()`, `recover()`, `by_*`
-  lookups answered by the index) has two new `authenticity` values. `unchecked`: a well-formed envelope
-  this reader cannot check (no key supplied, or no ML-DSA backend). `invalid`:
-  a signature that fails, or content not matching a signed record's
-  `capsule_id`. Both read `unsigned` before; `unsigned` now means no signature.
-  Compare with `"signed"` to trust a record. A store indexed by an earlier
-  release keeps its recorded grades until `reindex()`
-  (checkpointed-local-log#232).
 - **MySQL backends** in every language refuse, as `corrupt`, a log in which
   one of the four CLL tables is not on InnoDB (a view included), when the log is
   opened or initialized (checkpointed-local-log#212).
@@ -148,10 +128,19 @@ listed in its own section.
   behavior differences are in `rust/checkpointed-local-log/CHANGELOG.md`
   (checkpointed-local-log#191, checkpointed-local-log#192).
 
-## Python package 0.10.0 (`python/v0.10.0`) — 2026-12-07
+## Python package 0.10.0 (`python/v0.10.0`) — 2026-12-08
 
 ### Added
 
+- **ML-DSA producer envelopes in the Python ledger** (checkpointed-local-log#221):
+  `LedgerStore(..., candidate_keys=[...])` takes the ML-DSA public keys that
+  admission and re-grades (`reindex`, `recover`, index-answered `by_*`
+  lookups) resolve an envelope's `kid` against, and `key_id` is that `kid` for
+  `-49` and `-50`. Verifying them needs `cryptography>=48` and an
+  agent-action-capsule release after 0.19.0 that has
+  `verify_producer_envelope(keys=)`: none is published yet, so with this
+  release `candidate_keys` for ML-DSA does not work. Ed25519 is unaffected.
+  Checkpoint signatures in Python are still Ed25519 only.
 - **Transaction capability** on the SQLite and MySQL backends:
   `store.transaction()` holds the log's write lock in one database transaction
   for `append`, `commit_cll` and the application's own writes, with
@@ -170,6 +159,19 @@ listed in its own section.
 
 ### Changed
 
+- The Python ledger no longer grades a stored record `signed` on a re-grade
+  when its carried `capsule_id` is not the one recomputed from its content.
+  A signed record whose content no longer matches its id is now graded
+  `invalid`. This applies to Ed25519 records too (checkpointed-local-log#221,
+  #232).
+- The Python ledger's re-grade from storage (`reindex()`, `recover()`, `by_*`
+  lookups answered by the index) has two new `authenticity` values. `unchecked`: a well-formed envelope
+  this reader cannot check (no key supplied, or no ML-DSA backend). `invalid`:
+  a signature that fails, or content not matching a signed record's
+  `capsule_id`. Both read `unsigned` before; `unsigned` now means no signature.
+  Compare with `"signed"` to trust a record. A store indexed by an earlier
+  release keeps its recorded grades until `reindex()`
+  (checkpointed-local-log#232).
 - The MySQL backend refuses, as `corrupt`, a log in which one of the four CLL
   tables is not on InnoDB (a view included), when the log is opened or
   initialized (checkpointed-local-log#212).
