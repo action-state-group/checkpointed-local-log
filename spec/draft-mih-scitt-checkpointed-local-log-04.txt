@@ -89,8 +89,8 @@ Table of Contents
      4.7.  Receipt Requirements  . . . . . . . . . . . . . . . . . .  16
      4.8.  Counting Receipts . . . . . . . . . . . . . . . . . . . .  19
    5.  Relationship to the MMR Profile . . . . . . . . . . . . . . .  20
-     5.1.  What Each Document Defines  . . . . . . . . . . . . . . .  20
-     5.2.  A Checkpoint and a Receipt of Consistency . . . . . . . .  21
+     5.1.  What Each Document Defines  . . . . . . . . . . . . . . .  21
+     5.2.  A Checkpoint and a Receipt of Consistency . . . . . . . .  22
      5.3.  What a Checkpoint Establishes . . . . . . . . . . . . . .  22
      5.4.  What a Checkpoint Does Not Establish  . . . . . . . . . .  23
      5.5.  The Path to Full Registration . . . . . . . . . . . . . .  23
@@ -984,6 +984,11 @@ Internet-Draft                     CLL                     December 2026
    the bytes its signature is computed over, which cover its protected
    header and its payload.
 
+   The digest is SHA-256 for every checkpoint, including one signed
+   under the CNSA 2.0 profile of Section 4.1, whose kid uses SHA-384:
+   that profile covers only the checkpoint signature and its key
+   identifier, and the log the checkpoint commits to remains MMR_SHA256.
+
    The digest is what ties the assertion to one checkpoint.  A Receipt's
    signature covers its protected header and the root of the service's
    log; the inclusion proof travels in the unprotected header
@@ -998,11 +1003,6 @@ Internet-Draft                     CLL                     December 2026
    which by check 7 of Section 4.4 means its commitment equals that
    state too.
 
-   A checkpoint that is not a resubmission, but whose digest equals that
-   of a checkpoint the service has already registered for the log
-   identity, has the same protected header and payload under a different
-   signature: the same checkpoint, signed again.  The service checks it
-
 
 
 Mih                       Expires 10 June 2027                 [Page 18]
@@ -1010,6 +1010,10 @@ Mih                       Expires 10 June 2027                 [Page 18]
 Internet-Draft                     CLL                     December 2026
 
 
+   A checkpoint that is not a resubmission, but whose digest equals that
+   of a checkpoint the service has already registered for the log
+   identity, has the same protected header and payload under a different
+   signature: the same checkpoint, signed again.  The service checks it
    as any other checkpoint (Section 4.6).  If it passes, the service
    registers it, with a new registration time, and the Receipt MUST NOT
    carry cll-continuity; the Receipt of the earlier registration and the
@@ -1051,13 +1055,9 @@ Internet-Draft                     CLL                     December 2026
        that Transparency Service, as proof of inclusion of the
        checkpoint.
 
-   2.  cll-continuity is present in the Receipt's protected header and
-       is the array of Section 4.7.  Its checkpoint equals the digest
-       the verifier computes from the checkpoint presented.  Its status
-       is 1, or, only if the checkpoint's prev_size is 0, either 0 or 1.
 
-   3.  iat is present in the Receipt's protected CWT_Claims and is an
-       untagged integer.
+
+
 
 
 
@@ -1065,6 +1065,14 @@ Mih                       Expires 10 June 2027                 [Page 19]
 
 Internet-Draft                     CLL                     December 2026
 
+
+   2.  cll-continuity is present in the Receipt's protected header and
+       is the array of Section 4.7.  Its checkpoint equals the digest
+       the verifier computes from the checkpoint presented.  Its status
+       is 1, or, only if the checkpoint's prev_size is 0, either 0 or 1.
+
+   3.  iat is present in the Receipt's protected CWT_Claims and is an
+       untagged integer.
 
    4.  iat is no older, at the time of evaluation, than the cadence plus
        an allowance, and no later than the time of evaluation plus the
@@ -1101,6 +1109,19 @@ Internet-Draft                     CLL                     December 2026
    relying party and what it does not, and how a CLL's entries can later
    receive full Registration at a Transparency Service.
 
+
+
+
+
+
+
+
+
+Mih                       Expires 10 June 2027                 [Page 20]
+
+Internet-Draft                     CLL                     December 2026
+
+
 5.1.  What Each Document Defines
 
    +===============+============================+======================+
@@ -1114,14 +1135,6 @@ Internet-Draft                     CLL                     December 2026
    |               | digest and ts-leaf-data    | the entry, ts-       |
    |               | are the application's      | leaf-data is empty   |
    |               |                            | (Section 3)          |
-
-
-
-Mih                       Expires 10 June 2027                 [Page 20]
-
-Internet-Draft                     CLL                     December 2026
-
-
    +---------------+----------------------------+----------------------+
    | Tree size     | defines (node count)       | log_size,            |
    |               |                            | prev_size            |
@@ -1156,19 +1169,6 @@ Internet-Draft                     CLL                     December 2026
 
                          Table 4: Division of labor
 
-5.2.  A Checkpoint and a Receipt of Consistency
-
-   A Receipt of consistency for an MMR_SHA256 log is a COSE_Sign1 whose
-   detached payload is the accumulator at tree-size-2, whose protected
-   header carries tree-size-2, and whose unprotected header carries one
-   or more consistency proofs.  A checkpoint carries the same three
-   things — commitment is the payload bytes, log_size is tree-size-2,
-   consistency_proof is the proof — with three differences:
-
-
-
-
-
 
 
 
@@ -1177,6 +1177,15 @@ Mih                       Expires 10 June 2027                 [Page 21]
 
 Internet-Draft                     CLL                     December 2026
 
+
+5.2.  A Checkpoint and a Receipt of Consistency
+
+   A Receipt of consistency for an MMR_SHA256 log is a COSE_Sign1 whose
+   detached payload is the accumulator at tree-size-2, whose protected
+   header carries tree-size-2, and whose unprotected header carries one
+   or more consistency proofs.  A checkpoint carries the same three
+   things — commitment is the payload bytes, log_size is tree-size-2,
+   consistency_proof is the proof — with three differences:
 
    *  *Signer.* A Receipt is signed by the operator of the verifiable
       data structure in its role as a Transparency Service, over that
@@ -1214,15 +1223,6 @@ Internet-Draft                     CLL                     December 2026
    modification (Section 4.4, step 8).  All of this holds to the extent
    the verifier trusts the producer, because the producer signed every
    checkpoint and chose what to present.
-
-
-
-
-
-
-
-
-
 
 
 

@@ -632,6 +632,11 @@ where `checkpoint` is the SHA-256 digest of the checkpoint's Sig_structure
 signature is computed over, which cover its protected header and its
 payload.
 
+The digest is SHA-256 for every checkpoint, including one signed under the
+CNSA 2.0 profile of {{signature}}, whose `kid` uses SHA-384: that profile
+covers only the checkpoint signature and its key identifier, and the log the
+checkpoint commits to remains MMR_SHA256.
+
 The digest is what ties the assertion to one checkpoint. A Receipt's
 signature covers its protected header and the root of the service's log; the
 inclusion proof travels in the unprotected header ({{RFC9942}}). Without the
