@@ -99,6 +99,9 @@ a declared cadence above the maximum that is still fresh by the maximum. Negativ
 | `neg-assertion-bare-integer`, `neg-assertion-short-digest` | the value is not the array |
 | `neg-digest-of-another-checkpoint` | the assertion names another checkpoint |
 | `neg-header-moved-to-an-earlier-checkpoint` | the header and signature of the Receipt for `cp4`, with an inclusion proof for `cp1` under the same root. The Receipt verifies as proof of inclusion of `cp1`; only the digest tells the two apart |
+| `neg-proof-for-another-entry` | the assertion is correct and fresh for `cp2`, but the Receipt proves inclusion of `cp1`: condition 1 alone |
+| `neg-proof-negative-index`, `neg-proof-path-not-an-array` | the inclusion proof is malformed |
+| `neg-checkpoint-fails-its-checks` | the checkpoint itself fails the checkpoint checks |
 | `neg-iat-missing`, `neg-iat-stale`, `neg-iat-future` | the registration time |
 | `neg-iat-float`, `neg-iat-integral-float`, `neg-iat-tagged` | `iat` is not an untagged integer, including a float with no fraction |
 | `neg-cadence-above-maximum` | stale by the verifier's maximum cadence, fresh by the declared one |

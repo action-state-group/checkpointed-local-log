@@ -446,6 +446,7 @@ def count(cose: bytes, raw: bytes, service: str, now: int, policy: dict = POLICY
 # The reason each negative case must be refused for, written here by hand; the
 # reference verifier must agree.
 EXPECTED_REASON = {
+    "neg-proof-for-another-entry": "receipt-not-verified",
     "neg-assertion-only-unprotected": "no-assertion",
     "neg-status-true": "receipt-encoding",
     "neg-status-float": "receipt-encoding",
@@ -572,6 +573,9 @@ def counting_cases(cps: dict[str, bytes]) -> list[dict]:
          "cp2-negative-cadence", one("cp2-negative-cadence", "ts-a", std("cp2-negative-cadence")), now=iat)
     case("neg-cadence-not-uint", "the cadence claim is a text string",
          "cp2-text-cadence", one("cp2-text-cadence", "ts-a", std("cp2-text-cadence")))
+    case("neg-proof-for-another-entry",
+         "the right service and a correct fresh assertion for cp2, with an inclusion proof for cp1",
+         "cp2", receipt("ts-a", std("cp2"), [entry_leaf(cps["cp1"])], 0))
     case("neg-proof-negative-index", "an inclusion proof whose leaf index is -1",
          "cp2", receipt("ts-a", std("cp2"), [entry_leaf(cps["cp2"])], 0, proof=[1, -1, []]))
     case("neg-proof-path-not-an-array", "an inclusion proof whose path is a byte string",
