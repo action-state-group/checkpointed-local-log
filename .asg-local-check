@@ -2,21 +2,15 @@
 # trees the branch changes. scripts/check.sh --full runs everything locally.
 #
 # Checks the light run leaves to pull_request jobs (workflow: job; the paths
-# that run it). If a change should have had one and its path filter skipped it,
-# run it by hand:
+# that run it, besides the workflow file and this file). If a change should have
+# had one and its path filter skipped it, run `scripts/check.sh --full`.
 #   storage interlock        storage-interlock.yml: interlock; go, ts, python, rust, *-vectors
-#                            local: scripts/check.sh --full
 #   checkpoint interop       interop.yml: checkpoint-interop; go, ts, python, rust, *-vectors
-#                            local: bash .github/scripts/check_checkpoint_interop.sh
 #   crate packaging          crates-package.yml: package; rust, *-vectors
-#                            local: (cd rust && cargo publish --dry-run -p checkpointed-local-log)
-#   research vectors         research-vectors.yml: reproduce; python, *-vectors and the vector copies
-#                            (the light run runs it too when *-vectors change)
+#   research vectors         research-vectors.yml: reproduce; python, *-vectors, go/go.mod and the
+#                            vector copies (the light run runs it too when *-vectors change)
 #   TypeScript on Node.js 22 ci-ts.yml: test (22); ts, *-vectors
-#                            local: gh workflow run ci-ts.yml --ref <branch>
 #   Python 3.9               python.yml: test (3.9); python, *-vectors, .github, scripts/check.sh
-#                            local: scripts/check.sh --full
 #   spec build               spec.yml: build; spec
-#                            local: scripts/check.sh --full
 scripts/check.sh
 scripts/check.sh --full

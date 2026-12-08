@@ -12,7 +12,7 @@ on:
     branches: [main]
     paths: ["go/**", "ts/**", "python/**", "rust/**", "*-vectors/**", ".github/scripts/use-node-headers.sh", ".github/workflows/storage-interlock.yml"]
   pull_request:
-    paths: ["go/**", "ts/**", "python/**", "rust/**", "*-vectors/**", ".github/scripts/use-node-headers.sh", ".github/workflows/storage-interlock.yml"]
+    paths: ["go/**", "ts/**", "python/**", "rust/**", "*-vectors/**", ".github/scripts/use-node-headers.sh", ".github/workflows/storage-interlock.yml", ".asg-local-check"]
   schedule:
     - cron: "15 8 * * *"
   workflow_dispatch:
@@ -111,8 +111,8 @@ jobs:
           esac
       - name: Install Python
         run: python -m pip install './python[dev,mysql,postgres]'
-      # Pull request CI has no PostgreSQL service, so the Python and Rust
-      # PostgreSQL tests all run here, not only the vectors.
+      # For postgres, every Python and Rust PostgreSQL test runs here, not only
+      # the vectors.
       - name: Python conformance vectors
         working-directory: python
         # Test IDs are <backend>/<case>; the URLs above serve mysql and postgres.

@@ -18,7 +18,7 @@ on:
     branches: [main]
     paths: ["spec/**", ".github/workflows/spec.yml"]
   pull_request:
-    paths: ["spec/**", ".github/workflows/spec.yml"]
+    paths: ["spec/**", ".github/workflows/spec.yml", ".asg-local-check"]
 
 permissions:
   contents: read

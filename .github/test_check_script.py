@@ -299,11 +299,11 @@ def light(tree: dict, **fake: str) -> subprocess.CompletedProcess:
         ("go/mmr/tree.go", GO),
         ("ts/src/index.ts", TS),
         ("ts/test/testdata/runner-vectors.json", GO + TS),
-        ("python/cll/log.py", PYTHON),
+        ("python/cll/log.py", PYTHON + RUST),
         ("rust/checkpointed-local-log/src/lib.rs", RUST),
         ("cll-02-vectors/vectors.json", GO + TS + PYTHON + RUST + ["research vectors"]),
         ("scripts/check.sh", ["tooling tests"]),
-        (".github/release.py python/pyproject.toml", PYTHON),
+        (".github/release.py python/pyproject.toml", PYTHON + RUST),
     ],
 )
 def test_light_runs_the_changed_trees(tree, changed, steps):
@@ -316,7 +316,7 @@ def test_light_failure_fails_the_run_and_the_rest_still_run(tree):
     proc = light(tree, FAKE_CHANGED="go/a.go python/a.py", FAKE_FAIL="^go test -race")
     assert proc.returncode == 1, proc.stdout + proc.stderr
     assert summary(proc.stdout) == {
-        name: "FAIL" if name == "go: race tests" else "ok" for name in GO + PYTHON + LIGHT
+        name: "FAIL" if name == "go: race tests" else "ok" for name in GO + PYTHON + RUST + LIGHT
     }
 
 
@@ -361,3 +361,15 @@ def test_light_reads_moves_deletions_and_untracked_files_from_git(tree):
 def test_docker_host_comes_from_the_context_when_unset(tree, host, expected):
     proc = light(tree, **({"DOCKER_HOST": host} if host else {}))
     assert f"docker host: {expected}\n" in proc.stdout, proc.stdout + proc.stderr
+
+
+@pytest.mark.skipif(not Path("/bin/bash").exists(), reason="needs /bin/bash")
+def test_light_with_no_group_runs_on_the_system_bash_and_cleans_up(tree):
+    # macOS /bin/bash is 3.2, where an empty array is unset under set -u.
+    proc = subprocess.run(
+        ["/bin/bash", str(tree["root"] / "scripts" / "check.sh")],
+        env=tree["env"], capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "unbound variable" not in proc.stderr
+    assert not list(Path(tree["env"]["TMPDIR"]).glob("tmp.*"))

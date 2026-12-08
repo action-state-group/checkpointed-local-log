@@ -7,7 +7,7 @@ on:
     branches: [main]
     paths: ["go/**", "ts/**", "python/**", "rust/**", "*-vectors/**", ".github/scripts/check_checkpoint_interop.sh", ".github/scripts/use-node-headers.sh", ".github/workflows/interop.yml"]
   pull_request:
-    paths: ["go/**", "ts/**", "python/**", "rust/**", "*-vectors/**", ".github/scripts/check_checkpoint_interop.sh", ".github/scripts/use-node-headers.sh", ".github/workflows/interop.yml"]
+    paths: ["go/**", "ts/**", "python/**", "rust/**", "*-vectors/**", ".github/scripts/check_checkpoint_interop.sh", ".github/scripts/use-node-headers.sh", ".github/workflows/interop.yml", ".asg-local-check"]
   schedule:
     - cron: "15 8 * * *"
   workflow_dispatch:

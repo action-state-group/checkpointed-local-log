@@ -17,7 +17,7 @@ on:
     branches: [main]
     paths: ["rust/**", "*-vectors/**", ".github/scripts/test_crate_availability.sh", ".github/scripts/check_crate_availability.sh", ".github/scripts/check_crate_metadata.py", ".github/workflows/crates-package.yml"]
   pull_request:
-    paths: ["rust/**", "*-vectors/**", ".github/scripts/test_crate_availability.sh", ".github/scripts/check_crate_availability.sh", ".github/scripts/check_crate_metadata.py", ".github/workflows/crates-package.yml"]
+    paths: ["rust/**", "*-vectors/**", ".github/scripts/test_crate_availability.sh", ".github/scripts/check_crate_availability.sh", ".github/scripts/check_crate_metadata.py", ".github/workflows/crates-package.yml", ".asg-local-check"]
   schedule:
     - cron: "15 8 * * *"
   workflow_dispatch:

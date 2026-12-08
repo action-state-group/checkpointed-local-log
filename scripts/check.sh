@@ -81,6 +81,8 @@ kill_group() {
 }
 stop_groups() {
   local pid
+  # bash 3.2 treats an empty array as unset under set -u.
+  ((${#group_pids[@]})) || return 0
   for pid in "${group_pids[@]}"; do kill_group "$pid"; done
   for pid in "${group_pids[@]}"; do wait "$pid" 2>/dev/null; done
   group_pids=()
@@ -136,6 +138,7 @@ group_names=()
 # fails a group that exited non-zero without reporting a failed step.
 wait_groups() {
   local i pid name status
+  ((${#group_pids[@]})) || return 0
   for i in "${!group_pids[@]}"; do
     pid=${group_pids[$i]} name=${group_names[$i]}
     wait "$pid"; status=$?
@@ -549,7 +552,8 @@ select_changed() {
       go/*) sel_go=true ;;
       ts/test/testdata/runner-vectors.json) sel_go=true sel_ts=true ;;
       ts/*) sel_ts=true ;;
-      python/*) sel_python=true ;;
+      # The Rust cross-language tests import the Python reference.
+      python/*) sel_python=true sel_rust=true ;;
       rust/*) sel_rust=true ;;
       *-vectors/*) sel_go=true sel_ts=true sel_python=true sel_rust=true sel_vectors=true ;;
       .github/scripts/use-node-headers.sh | .github/scripts/check-native-addons.sh) sel_ts=true ;;

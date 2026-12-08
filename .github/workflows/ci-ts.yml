@@ -5,7 +5,7 @@ on:
     branches: [main]
   # Pull requests run this workflow only when they touch its inputs.
   pull_request:
-    paths: ["ts/**", "*-vectors/**", ".github/scripts/use-node-headers.sh", ".github/scripts/check-native-addons.sh", ".github/workflows/ci-ts.yml"]
+    paths: ["ts/**", "*-vectors/**", ".github/scripts/use-node-headers.sh", ".github/scripts/check-native-addons.sh", ".github/workflows/ci-ts.yml", ".asg-local-check"]
   schedule:
     - cron: "15 8 * * *"
   workflow_dispatch:

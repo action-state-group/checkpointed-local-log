@@ -67,8 +67,9 @@ context is used when `DOCKER_HOST` is unset).
 interlock, same-revision interoperability, the research vectors, crate
 packaging, TypeScript on Node.js 22, Python 3.9 and the spec build (its header
 lists what it needs). Pull requests run all of these in CI, in the workflows
-whose paths the change touches; `.asg-local-check` names them. It is not
-required before a push.
+whose paths the change touches; `.asg-local-check` names them. Run it before a
+push only when the change affects one of those checks and its path filter would
+skip the job.
 
 ## Vectors and the spec
 
