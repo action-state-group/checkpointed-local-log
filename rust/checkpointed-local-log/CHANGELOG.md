@@ -1,19 +1,22 @@
 # Changelog: checkpointed-local-log (Rust)
 
-## Unreleased
+## 0.6.3 — 2026-12-08
 
-- **PostgreSQL backend** (`postgres` feature, checkpointed-local-log#197): `log::postgres::PostgresStore`, with the transaction capability and `open_unvalidated`, on the shared relational schema that Go, Python and TypeScript use. Every write locks the log's `cll_meta` row at `READ COMMITTED` before it reads. It connects without TLS. The driver is re-exported as `log::postgres::postgres` (0.19), so its minor version is part of the public API.
+- **MMR profile -01 leaf value and inclusion proof** in `cll::profile01`, added beside the existing API; the default append path still writes the -02 leaf value (checkpointed-local-log#184).
+- **The MySQL backend refuses, as `corrupt`, a log in which one of the four CLL tables is not on InnoDB** (a view included), when the log is opened or initialized (checkpointed-local-log#212).
+- **PostgreSQL backend** (`postgres` feature, checkpointed-local-log#197): `log::postgres::PostgresStore`, with the transaction capability and `open_unvalidated`, on the shared relational schema that Go, Python and TypeScript use. Every write to an initialized log locks the log's `cll_meta` row at `READ COMMITTED` before it reads. It connects without TLS. The driver is re-exported as `log::postgres::postgres` (0.19), so its minor version is part of the public API.
 
 - **The SQLite and MySQL backends offer the contract's transaction capability** (checkpointed-local-log#195). `log::Transactional::transaction` takes the log's write lock before any read (on SQLite, the whole database's, so other logs and writers in that file wait or get `contention`) and returns a `log::LogTransaction` with `append`, `commit_cll`, `commit` and `rollback`; dropping it rolls back. `SqliteTransaction::connection` and `MysqlTransaction::connection` give the application the database connection, so its own rows commit together with the log. After a failed operation the transaction can only roll back, and an operation after the database ended the transaction itself (a deadlock victim, for one) is `contention`. While it is open, another operation on the same handle is `invalid` on the thread that holds the transaction and waits on any other thread.
   - The drivers are re-exported as `log::sqlite::rusqlite` (0.40) and `log::mysql::mysql` (28). Their major versions are now part of the public API.
 - **`SqliteStore::open_unvalidated` and `MysqlStore::open_unvalidated`** open an existing log for reading and appending without validating its complete state, so a gap or a bad old row that an operation does not read goes unreported; `open` still validates it.
 - `log::conformance::run_with_transactions` runs the conformance vectors with their `transaction/*` cases.
-- The SQLite backend sets `synchronous=FULL` (in WAL mode this syncs on every commit, which a build defaulting to `NORMAL` did not), and `append` reports a stored last sequence outside the portable range as `corrupt`.
+- The SQLite backend sets `synchronous=FULL` (in WAL mode this syncs on every commit, which a build defaulting to `NORMAL` did not).
+- `append` on the SQLite and MySQL backends reports a stored last sequence outside the portable range as `corrupt`.
 
 - **The HTTP clients move from ureq 2 to ureq 3, and the crate no longer builds or links `ring`** (checkpointed-local-log#191). `Cargo.lock` may still list `ring` as an unused optional dependency of `rustls-webpki`; `cargo tree -i ring` finds no use of it. ureq 3 uses rustls on the aws-lc-rs provider with the bundled webpki root certificates (`webpki-roots` 1.0.12 in the lock file, up from 1.0.9, so the bundled root list is newer). No public API changes: `WitnessClient`, `HttpWitnessClient` and `scrapi::ScrapiClient` keep their signatures and none of them exposes a ureq type.
   - All three clients keep their behavior: a redirect is never followed (SCRAPI still reads the 302 and 303 `Location`), a 4xx or 5xx answer is still read with its bounded body, a 404 to `check_inclusion` is still `Ok(None)`, and the response caps and `ScrapiClient`'s single deadline over every request, poll wait and name lookup are unchanged.
   - No proxy is read from the environment, as before; ureq 3 would read proxy variables by default, so the clients now turn that off explicitly.
-  - A Unicode host name in a base URL is converted to ASCII before the request, and a base URL the `url` crate refuses (for example a port above 65535) is refused before any connection, both as under ureq 2.
+  - A Unicode host name in a base URL is converted to ASCII before the request, and a base URL the `url` crate refuses (for example a port above 65535) is refused before any connection, both as under ureq 2. `HttpWitnessClient` now refuses such a URL as `invalid` when it is constructed, and `endpoint()` on `HttpWitnessClient` and `ScrapiClient` returns the normalized URL (an explicit default port is dropped, for one).
   - Differences from ureq 2: ureq 3 does not retry a GET on a reused connection the server had closed, so the clients keep no connection for reuse and each request opens a new one; and ureq 3 decodes a `gzip` response but not an `x-gzip` one.
   - Tests run each client against a local HTTPS server: a certificate from a trusted test root is accepted; an untrusted or wrong-host certificate is refused.
 
