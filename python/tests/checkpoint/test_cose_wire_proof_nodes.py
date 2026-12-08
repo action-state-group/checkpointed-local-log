@@ -5,6 +5,7 @@ from __future__ import annotations
 import cbor2
 import pytest
 
+from cll.cbor import check_structure
 from cll.checkpoint import core as mmr_core
 from cll.checkpoint.cose_wire import (
     _consistency_proof_from_cbor,
@@ -179,3 +180,32 @@ def test_a_wrong_kind_is_not_echoed(cose_signer) -> None:
     )
     assert not result.ok
     assert all("zzz" not in e for e in result.errors), result.errors
+
+
+@pytest.mark.parametrize(
+    "data, why",
+    [
+        (b"\x9a\x10\x00\x00\x00", "truncated"),
+        (b"\x5b\x40" + bytes(7), "truncated"),
+        (b"\x9f\xff", "indefinite"),
+        (b"\xa1\x81\x00\x00", "map key"),
+        (b"\x81" * 40 + b"\x00", "levels deep"),
+        (b"\x00\x00", "trailing"),
+        (b"\xd8\x1c\x00", "tag 28"),
+    ],
+)
+def test_check_structure_refuses(data: bytes, why: str) -> None:
+    with pytest.raises(ValueError, match=why):
+        check_structure(data)
+
+
+@pytest.mark.parametrize("value", [[], False, 0, "", None], ids=repr)
+def test_a_prev_commitment_that_is_not_a_byte_string_is_refused(cose_signer, value: object) -> None:
+    _refused(
+        _signed(cose_signer, claims_edit=lambda c: c.update({"prev_commitment": value})),
+        "prev_commitment must be",
+    )
+
+
+def test_a_bytearray_statement_still_verifies(cose_signer) -> None:
+    assert verify_checkpoint_cose_offline(bytearray(_signed(cose_signer))).ok

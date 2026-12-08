@@ -131,7 +131,7 @@ from dataclasses import dataclass, field
 import cbor2
 
 from ..cbor import loads as cbor_loads
-from ..cbor import refuse_tags
+from ..cbor import check_structure
 from .core import MAX_MMR_SIZE, ConsistencyProof, commitment_object, root_from_peaks, verify_consistency
 from .core import peaks as mmr_peaks
 from .emit import CheckpointRecord
@@ -480,7 +480,7 @@ def _extract_kid(cose_bytes: bytes) -> bytes | None:
     # on an integer would allocate ``n`` bytes).
     if not isinstance(cose_bytes, (bytes, bytearray)) or len(cose_bytes) > MAX_MESSAGE_BYTES:
         raise ValueError(f"statement is not a byte string of at most {MAX_MESSAGE_BYTES} bytes")
-    refuse_tags(cose_bytes, top_tag=18)
+    check_structure(cose_bytes, top_tag=18)
     value = getattr(cbor_loads(cose_bytes), "value", None)
     if not (
         isinstance(value, (list, tuple))
@@ -491,7 +491,7 @@ def _extract_kid(cose_bytes: bytes) -> bytes | None:
         and isinstance(value[3], bytes)
     ):
         raise ValueError("statement is not a COSE_Sign1 with a byte-string header, payload and signature")
-    refuse_tags(value[0])
+    check_structure(value[0])
     strict_decode(cose_bytes)
     _check_labels(value[1], "unprotected header")
     protected_bstr = value[0]
@@ -514,7 +514,7 @@ def _check_labels(header: object, what: str) -> None:
         return
     for label in header.keys():
         if isinstance(label, bool) or not isinstance(label, (int, str)):
-            raise ValueError(f"{what} label {label!r} is not an integer or a text string")
+            raise ValueError(f"{what} has a label that is not an integer or a text string")
 
 
 def _ed25519_pubkey_pem(raw: bytes) -> bytes:
@@ -532,7 +532,7 @@ def _decode_commitment(raw: bytes, *, what: str) -> tuple:
     :func:`cll.cbor.loads`, then the same shape checks ``commitment_object`` itself
     enforces on encode (a list of 32-byte strings)."""
     try:
-        refuse_tags(raw)
+        check_structure(raw)
         peaks = cbor_loads(raw)
     except Exception as exc:  # noqa: BLE001 -- total verifier, never raises
         raise ValueError(f"{what} is not valid CBOR: {exc}") from exc
@@ -583,7 +583,7 @@ def _decode_claims(claims, *, issuer: str | None, subject: str | None, key_id: s
         raise ValueError("commitment must be a CBOR byte string")
     new_peak_hashes = _decode_commitment(commitment, what="commitment")
     root = root_from_peaks(list(new_peak_hashes)).hex()
-    if prev_commitment and not isinstance(prev_commitment, (bytes, bytearray)):
+    if not isinstance(prev_commitment, (bytes, bytearray)):
         raise ValueError("prev_commitment must be a CBOR byte string or empty")
     if prev_commitment:
         prev_peak_hashes = _decode_commitment(prev_commitment, what="prev_commitment")
@@ -680,6 +680,10 @@ def verify_checkpoint_cose_offline(cose_bytes: bytes) -> CoseCheckpointVerificat
 
     result = CoseCheckpointVerification()
 
+    # One immutable copy, so every check below reads the same bytes.
+    if isinstance(cose_bytes, (bytearray, memoryview)):
+        cose_bytes = bytes(cose_bytes)
+
     try:
         kid = _extract_kid(cose_bytes)
     except CoseError as exc:
@@ -722,7 +726,7 @@ def verify_checkpoint_cose_offline(cose_bytes: bytes) -> CoseCheckpointVerificat
         return result
 
     try:
-        refuse_tags(parsed["payload"])
+        check_structure(parsed["payload"])
         claims = cbor_loads(parsed["payload"])
     except Exception as exc:  # noqa: BLE001
         result.errors.append(f"payload is not valid CBOR: {exc}")
