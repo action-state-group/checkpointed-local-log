@@ -987,8 +987,11 @@ Transparency Services, each requiring counted Receipts ({{counting}}) from q
 distinct services. The services whose Receipts they count overlap in at
 least 2q - n. Each of those, if it applies its policy and keeps its state,
 holds one state per log identity, because the check and the state update are
-one atomic step ({{registration}}). Showing the two verifiers different
-histories therefore takes at least max(0, 2q - n) colluding services.
+one atomic step ({{registration}}). Showing the two verifiers incompatible
+histories of one log identity therefore takes at least max(0, 2q - n)
+colluding services. Two verifiers that accept a checkpoint and its successor
+within the freshness window hold different, compatible histories, which
+takes no collusion.
 
 That bound is a number of services. It is a number of operators only when
 the n services have n different operators, none of them the producer. An
