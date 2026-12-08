@@ -1,11 +1,13 @@
 name: External MMR profile research vectors
-# Pull requests do not run this workflow, to keep their job count small.
-# Regenerating the research vectors runs nightly, on push to main when its inputs change, and
-# by hand; scripts/check.sh runs it locally before a push (AGENTS.md).
+# Regenerating the research vectors runs on pull requests and pushes to main that change its
+# inputs, nightly and by hand. The light local check leaves it to CI
+# (.asg-local-check).
 on:
   push:
     branches: [main]
-    paths: ["python/**", "*-vectors/**", "go/cll/conformance/vectors.json", "ts/src/conformance/vectors.json", "rust/checkpointed-local-log/src/log/conformance/vectors.json", "go/mmr/testdata/cll02_vectors.json", "ts/test/testdata/cll-02-vectors.json", "go/mmr/testdata/mmr01_vectors.json", "go/checkpoint/testdata/cll03_signature_vectors.json", "ts/test/testdata/mmr-profile-01-vectors.json", ".github/workflows/research-vectors.yml"]
+    paths: ["python/**", "*-vectors/**", "go/go.mod", "go/cll/conformance/vectors.json", "ts/src/conformance/vectors.json", "rust/checkpointed-local-log/src/log/conformance/vectors.json", "go/mmr/testdata/cll02_vectors.json", "ts/test/testdata/cll-02-vectors.json", "go/mmr/testdata/mmr01_vectors.json", "go/checkpoint/testdata/cll03_signature_vectors.json", "ts/test/testdata/mmr-profile-01-vectors.json", ".github/workflows/research-vectors.yml"]
+  pull_request:
+    paths: ["python/**", "*-vectors/**", "go/go.mod", "go/cll/conformance/vectors.json", "ts/src/conformance/vectors.json", "rust/checkpointed-local-log/src/log/conformance/vectors.json", "go/mmr/testdata/cll02_vectors.json", "ts/test/testdata/cll-02-vectors.json", "go/mmr/testdata/mmr01_vectors.json", "go/checkpoint/testdata/cll03_signature_vectors.json", "ts/test/testdata/mmr-profile-01-vectors.json", ".github/workflows/research-vectors.yml", ".asg-local-check"]
   schedule:
     - cron: "15 8 * * *"
   workflow_dispatch:

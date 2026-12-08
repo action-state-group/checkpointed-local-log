@@ -83,10 +83,9 @@ Prerequisites the commands above assume:
 - **TypeScript:** `npm run check` starts MySQL 8 and PostgreSQL 17 containers
   for its database tests, so it needs a running Docker daemon.
 
-`scripts/check.sh` runs what CI runs, on your machine; its header lists what
-it needs. Pull requests run a fast subset; the storage interlock,
-cross-language interoperability, research vectors and crate packaging run
-nightly and on `main`.
+`scripts/check.sh` checks the trees your branch changes, and
+`scripts/check.sh --full` runs everything; its header lists what it needs. Pull
+requests run the full set in the workflows whose paths the change touches.
 
 ## Pull requests
 

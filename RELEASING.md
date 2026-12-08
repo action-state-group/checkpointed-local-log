@@ -25,16 +25,15 @@ The prefix is only on the Git tag. The registry version stays plain (`0.5.1`).
 2. **Review.** Open the pull request from the link in the run summary. Open it
    yourself: a pull request opened by the workflow would not start CI. Add the
    CHANGELOG entry on the same branch if it is not in yet.
-   Pull requests run only the fast checks, and these workflows run nightly and
-   on `main`, after the tag is cut on the merge. So before merging, run each
-   on the release branch with
-   `gh workflow run <file> --ref <the release branch>`: Storage
-   interlock (`storage-interlock.yml`), Same-revision interoperability
+   A pull request runs each CI workflow only when it touches that workflow's
+   paths. So before merging, for each of these that did not run on the release
+   branch, run it with `gh workflow run <file> --ref <the release branch>`:
+   Storage interlock (`storage-interlock.yml`), Same-revision interoperability
    (`interop.yml`), External MMR profile research vectors
    (`research-vectors.yml`), Crate packaging (`crates-package.yml`) and
-   TypeScript CI (`ci-ts.yml`, for Node 22). Merge only when all pass on the
-   branch's current head; run them again after any push to the branch,
-   including an update from `main`.
+   TypeScript CI (`ci-ts.yml`). Merge only when all pass on the branch's
+   current head; run them again after any push to the branch, including an
+   update from `main`.
 3. **Merge.** [Release · Tag](https://github.com/action-state-group/checkpointed-local-log/actions/workflows/tag-release.yml)
    runs on the merge. For each package whose version changed it creates the
    tag and GitHub Release on the merge commit and dispatches the package's

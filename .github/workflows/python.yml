@@ -10,7 +10,7 @@ on:
     branches: [main]
   # Pull requests run this workflow only when they touch its inputs.
   pull_request:
-    paths: ["python/**", "*-vectors/**", ".github/*.py", ".github/leak_lint_allowlist.txt", ".github/releases.json", ".github/scripts/check_python_package.sh", ".github/scripts/check_python_inventory.py", ".github/scripts/test_python_inventory.py", "scripts/check.sh", ".github/workflows/python.yml", ".github/workflows/leak-lint.yml", ".github/workflows/neutrality.yml"]
+    paths: ["python/**", "*-vectors/**", ".github/*.py", ".github/leak_lint_allowlist.txt", ".github/releases.json", ".github/scripts/check_python_package.sh", ".github/scripts/check_python_inventory.py", ".github/scripts/test_python_inventory.py", "scripts/check.sh", ".github/workflows/python.yml", ".github/workflows/leak-lint.yml", ".github/workflows/neutrality.yml", ".asg-local-check"]
 
 # Pull request runs share a group per ref and cancel older runs; every other
 # run gets its own group, so a main or nightly run is never cancelled.
@@ -50,8 +50,21 @@ jobs:
           --health-interval=2s
           --health-timeout=5s
           --health-retries=30
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: python
+          POSTGRES_DB: cll
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -h 127.0.0.1 -U postgres -d cll"
+          --health-interval=2s
+          --health-timeout=5s
+          --health-retries=30
     env:
       CLL_MYSQL_URL: mysql://root:python@127.0.0.1:3306/cll
+      CLL_POSTGRES_URL: postgresql://postgres:python@127.0.0.1:5432/cll
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -60,7 +73,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: install checkpointed-local-log (dev)
-        run: python -m pip install -e ".[dev,mysql]"
+        run: python -m pip install -e ".[dev,mysql,postgres]"
 
       # Tests run against agent-action-capsule's main, not the release the
       # manifest allows; the log records the commit. Forced: both can carry the
@@ -84,7 +97,7 @@ jobs:
       - name: cll and cll.log load no database driver
         run: >-
           python -c "import sys, cll, cll.log;
-          loaded = [m for m in ('sqlite3', 'pymysql') if m in sys.modules];
+          loaded = [m for m in ('sqlite3', 'pymysql', 'psycopg') if m in sys.modules];
           assert not loaded, loaded"
 
       # The leak-lint tests live next to the lint in .github/, outside the test paths. They use
