@@ -132,7 +132,7 @@ def database_identity(connection: Any) -> tuple:
         server, database = cursor.fetchone()
     if database is None:
         raise InvalidError("the connection has no database selected")
-    return sql.DatabaseIdentity(("mysql", server, database))
+    return sql.DatabaseIdentity("mysql", server, database)
 
 
 _TABLES = ("cll_meta", "cll_entries", "cll_nodes", "cll_witnesses")

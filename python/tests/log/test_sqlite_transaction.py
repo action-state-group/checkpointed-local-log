@@ -340,6 +340,8 @@ def test_database_identity_matches_the_callers_connection(tmp_path, path, store)
         assert store.database_identity() == expected
         assert sqlite.database_identity(other) != expected
         assert str(expected) == repr(expected) == "DatabaseIdentity(...)"
+        same.text_factory = bytes
+        assert sqlite.database_identity(same) == expected
         with pytest.raises(NotFoundError):
             store.get_entry(bytes(32))
         assert store.database_identity() == expected

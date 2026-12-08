@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 import time
 import uuid
-from contextlib import closing
+from contextlib import closing, nullcontext
 from datetime import datetime, timezone
 
 import pytest
@@ -296,25 +296,54 @@ def test_database_identity_matches_the_callers_connection_without_the_lock(log, 
         transaction.append(entry(1))
     assert store.log_id == log_id
     assert store.entry_count() == 1
+    admin.execute("SET client_encoding='SQL_ASCII'")
+    assert postgres.database_identity(admin) == expected
 
 
-def test_database_identity_needs_no_privilege_and_ignores_the_search_path(log, admin):
-    postgres, url, _ = log
+def test_database_identity_ignores_the_search_path(log, admin):
+    postgres = log[0]
     name = f"identity_{uuid.uuid4().hex[:12]}"
     expected = postgres.database_identity(admin)
-    admin.execute(f"CREATE ROLE {name}")
     admin.execute(f"CREATE SCHEMA {name}")
     try:
         admin.execute(f"CREATE FUNCTION {name}.current_database() RETURNS text LANGUAGE sql AS $$SELECT 'x'$$")
-        admin.execute(f"GRANT USAGE ON SCHEMA {name} TO {name}")
-        admin.execute(f"SET ROLE {name}")
         admin.execute(f"SET search_path={name},pg_catalog")
         assert postgres.database_identity(admin) == expected
     finally:
-        admin.execute("RESET ROLE")
         admin.execute("RESET search_path")
         admin.execute(f"DROP SCHEMA {name} CASCADE")
+
+
+def test_database_identity_needs_no_privilege(log, admin):
+    import psycopg
+
+    postgres = log[0]
+    name = f"identity_{uuid.uuid4().hex[:12]}"
+    expected = postgres.database_identity(admin)
+    try:
+        admin.execute(f"CREATE ROLE {name}")
+    except psycopg.errors.InsufficientPrivilege:
+        pytest.skip("the test user cannot create a role")
+    try:
+        admin.execute(f"SET ROLE {name}")
+        assert postgres.database_identity(admin) == expected
+    finally:
+        admin.execute("RESET ROLE")
         admin.execute(f"DROP ROLE {name}")
+
+
+def test_database_identity_tells_unix_socket_directories_apart():
+    pytest.importorskip("psycopg")
+    from types import SimpleNamespace
+
+    from cll.log import postgres
+
+    def connection(directory):
+        cursor = SimpleNamespace(execute=lambda query: None, fetchone=lambda: ("1", "", "5432", "db"))
+        return SimpleNamespace(cursor=lambda **_: nullcontext(cursor), info=SimpleNamespace(host=directory))
+
+    assert postgres.database_identity(connection("/a")) == postgres.database_identity(connection("/a"))
+    assert postgres.database_identity(connection("/a")) != postgres.database_identity(connection("/b"))
 
 
 @pytest.mark.parametrize("elsewhere", [False, True])

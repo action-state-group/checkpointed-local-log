@@ -175,6 +175,8 @@ def test_database_identity_matches_the_callers_connection_without_the_lock(log, 
             expected = mysql.database_identity(caller)
         assert store.database_identity() == expected
         assert mysql.database_identity(transaction.connection) == expected
+        with closing(pymysql.connect(**arguments, use_unicode=False)) as raw:
+            assert mysql.database_identity(raw) == expected
         with pytest.raises(NotFoundError):
             store.get_entry(bytes(32))
         assert store.database_identity() == expected

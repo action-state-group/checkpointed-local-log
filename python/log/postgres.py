@@ -109,15 +109,16 @@ def database_identity(connection: Any) -> tuple:
     """Which server and database ``connection`` (psycopg) is on, to compare
     with ``==`` with that of another connection or of a ``PostgresStore``. The
     value is opaque and names the server: do not store or log it. It holds the
-    cluster's system identifier, the address and port that accepted the
-    connection, and the database name, all of which survive a restart.
+    cluster's system identifier, the address (for a Unix socket, the socket
+    directory) and port that accepted the connection, and the database name,
+    all of which survive a restart.
 
     Equal values do not prove the same data. A physical replica or clone
     shares the system identifier, so it differs only by address or port, and
     one that takes over its source's address is not told apart. One database
     can also resolve other CLL tables through ``search_path``. Unequal values
-    can be one server reached two ways (a Unix socket and TCP, or two
-    addresses).
+    can be one server reached two ways (a Unix socket and TCP, two socket
+    directories, or two addresses).
 
     Runs one ``SELECT``, which locks no table or row, in the connection's
     current transaction; without ``autocommit`` psycopg opens one for it."""
@@ -129,7 +130,10 @@ def database_identity(connection: Any) -> tuple:
             " pg_catalog.current_database()::pg_catalog.text"
             " FROM pg_catalog.pg_control_system() AS s"
         )
-        return sql.DatabaseIdentity(("postgres", *cursor.fetchone()))
+        system, address, port, database = cursor.fetchone()
+    # A Unix socket has no server address. Instances on one port listen in
+    # different directories, which only the client knows without privileges.
+    return sql.DatabaseIdentity("postgres", system, address or connection.info.host, port, database)
 
 
 def _check_schema(cursor: Any) -> int:

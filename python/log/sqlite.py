@@ -141,8 +141,9 @@ def database_identity(connection: sqlite3.Connection) -> tuple:
         finally:
             cursor.close()
     for _, schema, path in databases:
-        if schema == "main" and path:
-            return sql.DatabaseIdentity(("sqlite", os.path.realpath(path)))
+        # The caller's text_factory may return bytes.
+        if schema in ("main", b"main") and path:
+            return sql.DatabaseIdentity("sqlite", os.path.realpath(os.fsdecode(path)))
     raise InvalidError("an in-memory or temporary database has no identity")
 
 

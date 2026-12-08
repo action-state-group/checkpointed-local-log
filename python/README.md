@@ -111,13 +111,14 @@ string. Importing `cll` or `cll.log`
 loads no database driver.
 
 Each SQL store has `log_id` and `database_identity()`, and each SQL module has
-`database_identity(connection)` for your own connection. Equal values mean one
-database, so your rows can be written in the store's transaction:
+`database_identity(connection)` for your own connection. Compare the two before
+you write your rows in the store's transaction:
 
 ```python
 from cll.log import sqlite
 
-assert store.database_identity() == sqlite.database_identity(my_connection)
+if store.database_identity() != sqlite.database_identity(my_connection):
+    raise RuntimeError("the connection is on another database")
 ```
 
 Neither takes the database's write lock. `store.database_identity()` probes the
