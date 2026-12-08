@@ -326,40 +326,55 @@ class Service:
                             "tree_size": len(self.leaves), "receipt_hex": hx(raw)}}
 
 
-# (service, checkpoint id, seconds after T0, expected case, expected status).
-# The expectations are written here by hand; the reference service must agree.
+# (service, checkpoint id, seconds after T0, expected case, expected status,
+# expected registration time in seconds after T0, or None for a refusal).
+# The expectations are written here by hand; the reference service must agree,
+# and so must the signed header of the Receipt it issues.
 SUBMISSIONS = [
-    ("ts-a", "cp1", 10, "first checkpoint", 0),  # first checkpoint
-    ("ts-a", "cp2", 3610, "continuity checked", 1),  # continuity checked
-    ("ts-a", "log2-cp1", 3650, "first checkpoint", 0),  # another log identity: its own state
-    ("ts-a", "cp1", 3700, "resubmission", 0),  # the same bytes again: the original registration
-    ("ts-a", "cp1-resigned", 3800, "not continuous", None),  # an earlier checkpoint signed again: refused
-    ("ts-a", "cp3", 7210, "continuity checked", 1),  # the log did not grow: continuity checked
-    ("ts-a", "cp3", 9000, "resubmission", 1),  # the idle checkpoint again: no new registration time
-    ("ts-a", "cp3-signed-again", 9003, "signed again", None),  # same claims, new signature: no assertion
-    ("ts-a", "cp3", 9005, "resubmission", 1),  # the original bytes still give the original registration
-    ("ts-a", "cp3-signed-again", 9007, "resubmission", None),  # and so do the second ones
-    ("ts-a", "cp3-again", 9010, "continuity checked", 1),  # a different idle checkpoint: registered
-    ("ts-a", "cp4-fork", 10800, "not continuous", None),  # right prev_size, another prev_commitment
-    ("ts-a", "cp4", 10810, "continuity checked", 1),  # the real successor is still accepted
-    ("ts-a", "cp4-other-unprotected", 10900, "resubmission", 1),  # only the unprotected header differs
-    ("ts-a", "cp2-signed-again", 11000, "not continuous", None),  # signed again after the state advanced
-    ("ts-a", "cp2", 11010, "resubmission", 1),  # the original bytes are still a resubmission
-    ("ts-b", "cp2", 3620, "start of history", None),  # first seen mid-history: no assertion
-    ("ts-b", "cp2", 5000, "resubmission", None),  # again: still no assertion
-    ("ts-b", "cp3", 7220, "continuity checked", 1),
-    ("ts-b", "cp1", 7300, "not continuous", None),  # state held and prev_size 0: refused
+    ("ts-a", "cp1", 10, "first checkpoint", 0, 10),  # first checkpoint
+    ("ts-a", "cp2", 3610, "continuity checked", 1, 3610),  # continuity checked
+    ("ts-a", "log2-cp1", 3650, "first checkpoint", 0, 3650),  # another log identity: its own state
+    ("ts-a", "cp1", 3700, "resubmission", 0, 10),  # the same bytes again: the original registration
+    ("ts-a", "cp1-resigned", 3800, "not continuous", None, None),  # an earlier checkpoint signed again: refused
+    ("ts-a", "cp3", 7210, "continuity checked", 1, 7210),  # the log did not grow: continuity checked
+    ("ts-a", "cp3", 9000, "resubmission", 1, 7210),  # the idle checkpoint again: no new registration time
+    ("ts-a", "cp3-signed-again", 9003, "signed again", None, 9003),  # same claims, new signature: no assertion
+    ("ts-a", "cp3", 9005, "resubmission", 1, 7210),  # the original bytes still give the original registration
+    ("ts-a", "cp3-signed-again", 9007, "resubmission", None, 9003),  # and so do the second ones
+    ("ts-a", "cp3-again", 9010, "continuity checked", 1, 9010),  # a different idle checkpoint: registered
+    ("ts-a", "cp4-fork", 10800, "not continuous", None, None),  # right prev_size, another prev_commitment
+    ("ts-a", "cp4", 10810, "continuity checked", 1, 10810),  # the real successor is still accepted
+    ("ts-a", "cp4-other-unprotected", 10900, "resubmission", 1, 10810),  # only the unprotected header differs
+    ("ts-a", "cp2-signed-again", 11000, "not continuous", None, None),  # signed again after the state advanced
+    ("ts-a", "cp2", 11010, "resubmission", 1, 3610),  # the original bytes are still a resubmission
+    ("ts-b", "cp2", 3620, "start of history", None, 3620),  # first seen mid-history: no assertion
+    ("ts-b", "cp2", 5000, "resubmission", None, 3620),  # again: still no assertion
+    ("ts-b", "cp3", 7220, "continuity checked", 1, 7220),
+    ("ts-b", "cp1", 7300, "not continuous", None, None),  # state held and prev_size 0: refused
 ]
 
 
 def service_cases(cps: dict[str, bytes]) -> list[dict]:
     services = {name: Service(name) for name in CONFIGURED}
     out = []
-    for name, cp, dt, case, status in SUBMISSIONS:
+    for name, cp, dt, case, status, registered_at in SUBMISSIONS:
+        leaves_before = len(services[name].leaves)
         result = services[name].submit(cps[cp], T0 + dt)
         got = (result["case"], (result["receipt"] or {}).get("status"))
         if got != (case, status):
             raise SystemExit(f"{name} {cp}: expected {(case, status)}, reference service says {got}")
+        added = len(services[name].leaves) - leaves_before
+        if added != (1 if result["registered"] else 0):
+            raise SystemExit(f"{name} {cp}: {case} added {added} entries")
+        if registered_at is None:
+            if result["receipt"] is not None:
+                raise SystemExit(f"{name} {cp}: a refusal issued a Receipt")
+        else:
+            # What the Receipt's signature covers, read back from its bytes.
+            header = parse_receipt(bytes.fromhex(result["receipt"]["receipt_hex"]))[1]
+            want = None if status is None else [status, digest(cps[cp])]
+            if header.get(HDR_CWT) != {CWT_IAT: T0 + registered_at} or header.get(LABEL) != want:
+                raise SystemExit(f"{name} {cp}: the issued Receipt's protected header is not the expected one")
         out.append({"service": name, "checkpoint": cp, "submitted_at": T0 + dt, **result})
     return out
 
