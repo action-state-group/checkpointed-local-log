@@ -70,6 +70,7 @@ valid signature is not one.
 | Submission | Outcome |
 |---|---|
 | `cp1` to a service with no state | first checkpoint, status 0 |
+| `log2-cp1`: the first checkpoint of a second log (another `sub`), to a service that holds state for the first | first checkpoint, status 0: state is kept per log identity |
 | `cp2`, `cp4`: `prev` equals the state | continuity checked, status 1 |
 | `cp3`: the log did not grow | continuity checked, status 1 |
 | `cp1`, `cp2` or `cp3` again, same bytes | resubmission: the original registration time and status, nothing added |

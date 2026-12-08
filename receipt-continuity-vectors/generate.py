@@ -163,6 +163,11 @@ def load_checkpoints() -> dict[str, bytes]:
     cps = {cp["id"]: bytes.fromhex(cp["cose_hex"]) for cp in chain}
     cps["cp1-resigned"] = resign(cps["cp1"], issued_at="2026-10-13T04:00:00Z")
     cps["cp3-again"] = resign(cps["cp3"], issued_at="2026-10-13T02:30:00Z")
+    # The first checkpoint of a second log of the same producer: another sub.
+    hdr = c.decode(split(cps["cp1"])[0])
+    cwt = hdr[c.HDR_CWT_CLAIMS]
+    other_log = c.protected_header(hdr[c.HDR_KID], cwt[c.CWT_ISS], cwt[c.CWT_SUB][:-1] + "2")
+    cps["log2-cp1"] = c.sign1(c.signing_key(PRODUCER_SEED), other_log, split(cps["cp1"])[1])
     cps["cp4-fork"] = fork_checkpoint(cps["cp4"], "2026-10-13T02:59:00Z")
     cps["cp2-signed-again"] = signed_again(cps["cp2"], b"again")
     cps["cp3-signed-again"] = signed_again(cps["cp3"], b"again")
@@ -316,6 +321,7 @@ class Service:
 SUBMISSIONS = [
     ("ts-a", "cp1", 10, "first checkpoint", 0),  # first checkpoint
     ("ts-a", "cp2", 3610, "continuity checked", 1),  # continuity checked
+    ("ts-a", "log2-cp1", 3650, "first checkpoint", 0),  # another log identity: its own state
     ("ts-a", "cp1", 3700, "resubmission", 0),  # the same bytes again: the original registration
     ("ts-a", "cp1-resigned", 3800, "not continuous", None),  # an earlier checkpoint signed again: refused
     ("ts-a", "cp3", 7210, "continuity checked", 1),  # the log did not grow: continuity checked
