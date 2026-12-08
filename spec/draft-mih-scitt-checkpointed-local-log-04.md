@@ -543,8 +543,9 @@ Checkpoints for one log identity can be submitted at the same time. For each
 log identity, a Transparency Service applying a Consistency Registration
 Policy MUST, as one atomic step, determine the state it holds, or that it
 holds none, determine whether the checkpoint is a resubmission and, if it
-is not, apply the check above, or the rule for a log identity it holds
-no state for, and, if it accepts the checkpoint, register it and update the
+is not, whether it is one already registered and signed again
+({{receipt-requirements}}), apply the check above, or the rule for a log
+identity it holds no state for, and, if it accepts the checkpoint, register it and update the
 state. Each submission is therefore
 checked against the state left by the one accepted before it. The service
 MUST NOT issue a Receipt for a checkpoint before both its registration and
@@ -584,12 +585,15 @@ producer must present a consistent history to every one of them
 ## Receipt Requirements {#receipt-requirements}
 
 A checkpoint submitted to a Transparency Service applying a Consistency
-Registration Policy, and passing {{checkpoint-checks}}, is in one of five
-cases ({{registration}}). The first is decided before the others:
+Registration Policy is in one of the cases of {{continuity-cases}}, decided
+in the order given ({{registration}}). A resubmission is recognized before
+the checks of {{checkpoint-checks}}; every other case is that of a
+checkpoint that passes them.
 
 | Case | Service state for the log identity | The checkpoint | Outcome |
 |---|---|---|---|
-| already registered | any | its digest (below) equals that of a checkpoint the service registered for the log identity | not registered again; the Receipt of the original registration, or refused |
+| resubmission | held | its `protected`, `payload` and `signature` are identical to those of a checkpoint the service registered for the log identity | not registered again; the Receipt of the earlier registration, or refused as a duplicate |
+| signed again | held | not a resubmission; its digest (below) equals that of a checkpoint the service registered for the log identity, and `prev_size` and `prev_commitment` equal the state | registered; no assertion |
 | first checkpoint | none | `prev_size` is 0 | may be registered; status 0 |
 | start of history | none | `prev_size` is greater than 0 | may be registered; no assertion |
 | continuity checked | held | `prev_size` and `prev_commitment` equal the state | registered; status 1 |
@@ -607,6 +611,9 @@ service:
 2. MUST include the `cll-continuity` header parameter ({{iana-continuity}})
    with status 0 in the first-checkpoint case and status 1 in the
    continuity-checked case, and MUST NOT include it in any other Receipt.
+   The Receipt returned for a resubmission is the Receipt of the earlier
+   registration, with that registration's `iat` and its `cll-continuity` or
+   lack of one.
 3. MUST NOT list `cll-continuity` in the `crit` header parameter. A Receipt
    verifier that does not process it can then still use the Receipt as proof
    of inclusion.
@@ -636,18 +643,24 @@ is treated like any other: it is the continuity-checked case when its
 `prev_size` and `prev_commitment` equal the service's state, which by check
 7 of {{checkpoint-checks}} means its `commitment` equals that state too.
 
-A service asked to register a checkpoint whose digest equals that of a
-checkpoint it has already registered for the log identity MUST NOT register
-it again, and MUST NOT give it a new registration time or a new assertion.
-It returns a Receipt for the original registration, with that registration's
-`iat` and its `cll-continuity` or lack of one, or it refuses. The decision is
-part of the atomic step of {{registration}}. The rule matters for a
-checkpoint whose log did not grow, which still equals the state after it is
-registered: without it, submitting a stale one again would yield a new
-registration time, and one first registered as the start of a log's history
-would gain status 1 although nothing before it was checked. A different
-checkpoint for the same log state has a new `issued_at`, so a new digest, and
-is registered as usual.
+A checkpoint that is not a resubmission, but whose digest equals that of a
+checkpoint the service has already registered for the log identity, has the
+same protected header and payload under a different signature: the same
+checkpoint, signed again. The service checks it as any other checkpoint
+({{registration}}). If it passes, the service registers it, with a new
+registration time, and the Receipt MUST NOT carry `cll-continuity`; the
+Receipt of the earlier registration and the state the service holds are
+unchanged. The service looks the digest up within the atomic step of
+{{registration}}, so that of copies submitted at the same time at most one
+receives an assertion. One digest therefore never has two registrations that
+assert continuity, and a checkpoint whose log did not grow, which still
+equals the state after it is registered, does not gain a later registration
+time by being signed again. A different checkpoint for the same log state
+has a new `issued_at`, so a new digest, and is registered as usual.
+
+A producer that did not receive the response to a registration therefore
+retries with the same bytes. One that signs the checkpoint again instead
+gets a Receipt that is not counted ({{counting}}).
 
 A Receipt carrying `cll-continuity` and registration time t states that the
 named checkpoint became that service's state for the log identity at t. A
@@ -1131,8 +1144,11 @@ example log (`commitment_sha256`).
 * {{counting}}: which Receipts a verifier relying on continuity counts: one
   per Transparency Service known to apply the policy, with an assertion for
   the checkpoint presented and a registration time that is fresh against a
-  capped cadence. A checkpoint already registered is not registered again.
-  New security consideration on counted Receipts.
+  capped cadence. New security consideration on counted Receipts.
+* {{receipt-requirements}}: the Receipt returned for a resubmission keeps
+  its registration time and assertion. A checkpoint already registered and
+  signed again is checked and registered like any other, and its Receipt
+  carries no `cll-continuity`.
 * {{iana-continuity}} requests a COSE header parameter. -03 made no IANA
   request. The abstract no longer says the document changes nothing about
   Receipts.
