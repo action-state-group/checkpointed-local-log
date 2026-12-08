@@ -518,6 +518,56 @@
       "reason": "checkpoint-digest-mismatch"
     },
     {
+      "id": "neg-assertion-only-unprotected",
+      "why": "cll-continuity is in the unprotected header only",
+      "checkpoint": "cp2",
+      "service": "ts-a",
+      "now": 1791853810,
+      "receipt_hex": "d2844fa301270fa1061a6acd829a19018b01a219018ca1208144830100803a0001000182015820ffa5344458803c4f112d948e3b9482391a15018f923a47ddaedbdf6d4fafa319f65840cc626f20888052d115b9d60d36bfd6c97735be41aba26e8cd1dde9630b7f0a8a8e93a9538d52148601128e9905c71cd1a810271abddaa933ad5a29840684a507",
+      "counted": false,
+      "reason": "no-assertion"
+    },
+    {
+      "id": "neg-status-true",
+      "why": "status is the CBOR value true",
+      "checkpoint": "cp2",
+      "service": "ts-a",
+      "now": 1791853810,
+      "receipt_hex": "d2845838a401270fa1061a6acd829a19018b013a0001000182f55820ffa5344458803c4f112d948e3b9482391a15018f923a47ddaedbdf6d4fafa319a119018ca120814483010080f6584076d1d4ef1824d3cfa3eb7d8fcc16f38e8f0983b157c0eec8751006cf3015c3597b0a049506f14903f30cc600f1318032844209b4af78fe9d79c980b7abf7fb0c",
+      "counted": false,
+      "reason": "receipt-encoding"
+    },
+    {
+      "id": "neg-status-float",
+      "why": "status is the float 1.0",
+      "checkpoint": "cp2",
+      "service": "ts-a",
+      "now": 1791853810,
+      "receipt_hex": "d284583aa401270fa1061a6acd829a19018b013a0001000182f93c005820ffa5344458803c4f112d948e3b9482391a15018f923a47ddaedbdf6d4fafa319a119018ca120814483010080f6584089e88cbff68ef93cac2605e5ea4eaaa7ccd499c100ea2d4bc2c66d278a17b93bf4853705e06e5e6be3b438243a720714b0a71912a5adb0e8f50bb81c81126302",
+      "counted": false,
+      "reason": "receipt-encoding"
+    },
+    {
+      "id": "neg-iat-only-unprotected",
+      "why": "iat is in the unprotected header only",
+      "checkpoint": "cp2",
+      "service": "ts-a",
+      "now": 1791853810,
+      "receipt_hex": "d2845830a3012719018b013a0001000182015820ffa5344458803c4f112d948e3b9482391a15018f923a47ddaedbdf6d4fafa319a20fa1061a6acd829a19018ca120814483010080f65840e305b8909bd0ddcc4ad7873d79f34b27ba30220b48519202aa98c8540669f2f0bfa6b3f25d95421071f766f2d83839ee100b90fcef7eb0c2711048a0de907909",
+      "counted": false,
+      "reason": "iat-missing"
+    },
+    {
+      "id": "neg-iat-integral-float",
+      "why": "iat is a float with no fraction",
+      "checkpoint": "cp2",
+      "service": "ts-a",
+      "now": 1791853810,
+      "receipt_hex": "d284583ca401270fa106fb41dab360a680000019018b013a0001000182015820ffa5344458803c4f112d948e3b9482391a15018f923a47ddaedbdf6d4fafa319a119018ca120814483010080f658400641b27e878858456fb286adc894ed57fa519c13432de93a200fdf387b85e8e4406f6d5ebef785770abb0084b082c7a8688a0809cf6b8cb994ae5ef36ef4b601",
+      "counted": false,
+      "reason": "receipt-encoding"
+    },
+    {
       "id": "neg-iat-missing",
       "why": "no registration time",
       "checkpoint": "cp2",

@@ -241,23 +241,27 @@ def raw_map(pairs: list[tuple[bytes, bytes]]) -> bytes:
     return bytes([0xA0 | len(pairs)]) + b"".join(k + v for k, v in pairs)
 
 
-def protected_header(*, iat=None, continuity=None, iat_raw: bytes | None = None) -> bytes:
+def protected_header(*, iat=None, continuity=None, iat_raw: bytes | None = None,
+                     continuity_raw: bytes | None = None) -> bytes:
     pairs = [(c.cbor(HDR_ALG), c.cbor(ALG_EDDSA)), (c.cbor(HDR_VDS), c.cbor(VDS_RFC9162_SHA256))]
     if iat_raw is not None:
         pairs.append((c.cbor(HDR_CWT), raw_map([(c.cbor(CWT_IAT), iat_raw)])))
     elif iat is not None:
         pairs.append((c.cbor(HDR_CWT), c.cbor({CWT_IAT: iat})))
-    if continuity is not None:
+    if continuity_raw is not None:
+        pairs.append((c.cbor(LABEL), continuity_raw))
+    elif continuity is not None:
         pairs.append((c.cbor(LABEL), c.cbor(continuity)))
     return raw_map(pairs)
 
 
 def receipt(service: str, protected: bytes, leaves: list[bytes], index: int,
-            proof: list | None = None) -> bytes:
+            proof: list | None = None, unprotected_extra: dict | None = None) -> bytes:
     """A Receipt for leaf ``index`` of the service's log ``leaves``. ``proof``
-    replaces the inclusion proof; the signature still covers the real root."""
+    replaces the inclusion proof; the signature still covers the real root.
+    ``unprotected_extra`` adds entries to the unprotected header."""
     proof = c.cbor([len(leaves), index, audit_path(index, leaves)] if proof is None else proof)
-    unprotected = c.cbor({HDR_VDP: {-1: [proof]}})
+    unprotected = c.cbor({HDR_VDP: {-1: [proof]}, **(unprotected_extra or {})})
     sig = c.signing_key(SERVICES[service]).sign(
         c.cbor(["Signature1", protected, b"", root_of(leaves)]))
     return b"\xd2\x84" + c.cbor(protected) + unprotected + NIL + c.cbor(sig)
@@ -442,6 +446,11 @@ def count(cose: bytes, raw: bytes, service: str, now: int, policy: dict = POLICY
 # The reason each negative case must be refused for, written here by hand; the
 # reference verifier must agree.
 EXPECTED_REASON = {
+    "neg-assertion-only-unprotected": "no-assertion",
+    "neg-status-true": "receipt-encoding",
+    "neg-status-float": "receipt-encoding",
+    "neg-iat-only-unprotected": "iat-missing",
+    "neg-iat-integral-float": "receipt-encoding",
     "neg-declared-cadence-stale": "iat-stale",
     "neg-cadence-absent-stale": "iat-stale",
     "neg-cadence-negative": "cadence-not-uint",
@@ -521,6 +530,21 @@ def counting_cases(cps: dict[str, bytes]) -> list[dict]:
     case("neg-header-moved-to-an-earlier-checkpoint",
          "the header of the Receipt for cp4 with an inclusion proof for cp1 under the same root",
          "cp1", receipt("ts-a", std("cp4"), both, 0))
+    case("neg-assertion-only-unprotected", "cll-continuity is in the unprotected header only",
+         "cp2", receipt("ts-a", protected_header(iat=iat), [entry_leaf(cps["cp2"])], 0,
+                        unprotected_extra={LABEL: [1, digest(cps["cp2"])]}))
+    case("neg-status-true", "status is the CBOR value true",
+         "cp2", one("cp2", "ts-a", protected_header(
+             iat=iat, continuity_raw=b"\x82\xf5" + c.cbor(digest(cps["cp2"])))))
+    case("neg-status-float", "status is the float 1.0",
+         "cp2", one("cp2", "ts-a", protected_header(
+             iat=iat, continuity_raw=b"\x82\xf9\x3c\x00" + c.cbor(digest(cps["cp2"])))))
+    case("neg-iat-only-unprotected", "iat is in the unprotected header only",
+         "cp2", receipt("ts-a", protected_header(continuity=[1, digest(cps["cp2"])]),
+                        [entry_leaf(cps["cp2"])], 0, unprotected_extra={HDR_CWT: {CWT_IAT: iat}}))
+    case("neg-iat-integral-float", "iat is a float with no fraction",
+         "cp2", one("cp2", "ts-a", protected_header(
+             iat_raw=b"\xfb" + struct.pack(">d", float(iat)), continuity=[1, digest(cps["cp2"])])))
     case("neg-iat-missing", "no registration time",
          "cp2", one("cp2", "ts-a", protected_header(continuity=[1, digest(cps["cp2"])])))
     case("neg-iat-stale", "registration time one second older than cadence plus allowance",

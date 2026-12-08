@@ -94,12 +94,13 @@ a declared cadence above the maximum that is still fresh by the maximum. Negativ
 |---|---|
 | `neg-no-assertion` | no `cll-continuity` |
 | `neg-first-status-on-later-checkpoint` | status 0 with `prev_size` greater than 0 |
-| `neg-status-unknown` | status 2 |
+| `neg-status-unknown`, `neg-status-true`, `neg-status-float` | status 2, `true`, or the float 1.0 |
+| `neg-assertion-only-unprotected`, `neg-iat-only-unprotected` | the value is in the unprotected header, which the signature does not cover |
 | `neg-assertion-bare-integer`, `neg-assertion-short-digest` | the value is not the array |
 | `neg-digest-of-another-checkpoint` | the assertion names another checkpoint |
 | `neg-header-moved-to-an-earlier-checkpoint` | the header and signature of the Receipt for `cp4`, with an inclusion proof for `cp1` under the same root. The Receipt verifies as proof of inclusion of `cp1`; only the digest tells the two apart |
 | `neg-iat-missing`, `neg-iat-stale`, `neg-iat-future` | the registration time |
-| `neg-iat-float`, `neg-iat-tagged` | `iat` is not an untagged integer |
+| `neg-iat-float`, `neg-iat-integral-float`, `neg-iat-tagged` | `iat` is not an untagged integer, including a float with no fraction |
 | `neg-cadence-above-maximum` | stale by the verifier's maximum cadence, fresh by the declared one |
 | `neg-declared-cadence-stale` | one second past a declared cadence of 7200 plus the allowance |
 | `neg-cadence-absent-stale` | no `cadence` claim: stale by the configured cadence, fresh by the maximum |
