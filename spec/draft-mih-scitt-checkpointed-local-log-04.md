@@ -794,8 +794,13 @@ checkpoint was followed by a rewritten, reordered, or truncated history; and,
 across services, that the producer did not show divergent histories to them
 ({{claims}}). Registration alone does not show this: a service can register
 a checkpoint as the start of a log's history without having checked anything
-before it. A verifier establishes it for a checkpoint with counted Receipts
-({{counting}}).
+before it. A verifier establishes the first two for a checkpoint with
+counted Receipts ({{counting}}), to the extent it trusts the services that
+issued them to apply their policy. Counted Receipts do not by themselves
+establish the last: two verifiers that each require Receipts from any two of
+four services can be served by disjoint pairs. That claim holds between
+verifiers whose required services overlap, in a service that applies its
+policy and keeps its state ({{security}}).
 
 ## What a Checkpoint Does Not Establish
 

@@ -101,10 +101,10 @@ Table of Contents
    9.  Security Considerations . . . . . . . . . . . . . . . . . . .  27
    10. Privacy Considerations  . . . . . . . . . . . . . . . . . . .  29
    11. IANA Considerations . . . . . . . . . . . . . . . . . . . . .  29
-     11.1.  COSE Header Parameter  . . . . . . . . . . . . . . . . .  29
+     11.1.  COSE Header Parameter  . . . . . . . . . . . . . . . . .  30
      11.2.  Artifact Type Declaration for Payload Binding  . . . . .  30
    12. References  . . . . . . . . . . . . . . . . . . . . . . . . .  30
-     12.1.  Normative References . . . . . . . . . . . . . . . . . .  30
+     12.1.  Normative References . . . . . . . . . . . . . . . . . .  31
      12.2.  Informative References . . . . . . . . . . . . . . . . .  32
 
 
@@ -116,10 +116,10 @@ Internet-Draft                     CLL                     December 2026
 
    Appendix A.  Changes since -03  . . . . . . . . . . . . . . . . .  33
    Appendix B.  Changes since -02  . . . . . . . . . . . . . . . . .  34
-   Appendix C.  Changes since -01  . . . . . . . . . . . . . . . . .  35
+   Appendix C.  Changes since -01  . . . . . . . . . . . . . . . . .  36
    Appendix D.  Changes since -00  . . . . . . . . . . . . . . . . .  37
    Acknowledgments . . . . . . . . . . . . . . . . . . . . . . . . .  37
-   Author's Address  . . . . . . . . . . . . . . . . . . . . . . . .  37
+   Author's Address  . . . . . . . . . . . . . . . . . . . . . . . .  38
 
 1.  Introduction
 
@@ -1244,8 +1244,14 @@ Internet-Draft                     CLL                     December 2026
    that the producer did not show divergent histories to them
    (Section 7).  Registration alone does not show this: a service can
    register a checkpoint as the start of a log's history without having
-   checked anything before it.  A verifier establishes it for a
-   checkpoint with counted Receipts (Section 4.8).
+   checked anything before it.  A verifier establishes the first two for
+   a checkpoint with counted Receipts (Section 4.8), to the extent it
+   trusts the services that issued them to apply their policy.  Counted
+   Receipts do not by themselves establish the last: two verifiers that
+   each require Receipts from any two of four services can be served by
+   disjoint pairs.  That claim holds between verifiers whose required
+   services overlap, in a service that applies its policy and keeps its
+   state (Section 9).
 
 5.4.  What a Checkpoint Does Not Establish
 
@@ -1276,12 +1282,6 @@ Internet-Draft                     CLL                     December 2026
        contested — the producer registers that record itself, as a
        Signed Statement, with a Transparency Service (Section 6.3 of
        [RFC9943]).  The record gains its own Receipt and becomes a
-       Transparent Statement.  Its CLL inclusion proof against an
-       earlier registered checkpoint is retained as evidence that the
-       record existed, in that position, before the later Registration;
-       the later Receipt does not by itself establish that.
-
-
 
 
 
@@ -1289,6 +1289,11 @@ Mih                       Expires 10 June 2027                 [Page 23]
 
 Internet-Draft                     CLL                     December 2026
 
+
+       Transparent Statement.  Its CLL inclusion proof against an
+       earlier registered checkpoint is retained as evidence that the
+       record existed, in that position, before the later Registration;
+       the later Receipt does not by itself establish that.
 
    3.  *The log operated as a Transparency Service.* A producer that
        wants every record registered as it is produced can operate (or
@@ -1327,14 +1332,9 @@ Internet-Draft                     CLL                     December 2026
    using only the proof formats of
    [I-D.ietf-scitt-receipts-mmr-profile]:
 
-   *  *Inclusion:* a given entry is committed at a given position under
-      commitment: the verifier computes the leaf value of Section 3 from
-      the entry and the index of the inclusion proof, and included_root
-      applied to it and the proof's inclusion-path reaches one of the
-      accumulator's node values.  The verifier computes the leaf value
-      itself; a leaf value taken from the presenter shows only that some
-      node is in the log (Section 12.1 of
-      [I-D.ietf-scitt-receipts-mmr-profile]).
+
+
+
 
 
 
@@ -1345,6 +1345,15 @@ Mih                       Expires 10 June 2027                 [Page 24]
 
 Internet-Draft                     CLL                     December 2026
 
+
+   *  *Inclusion:* a given entry is committed at a given position under
+      commitment: the verifier computes the leaf value of Section 3 from
+      the entry and the index of the inclusion proof, and included_root
+      applied to it and the proof's inclusion-path reaches one of the
+      accumulator's node values.  The verifier computes the leaf value
+      itself; a leaf value taken from the presenter shows only that some
+      node is in the log (Section 12.1 of
+      [I-D.ietf-scitt-receipts-mmr-profile]).
 
    *  *Consistency:* a later checkpoint's log extends an earlier
       checkpoint's log without modification: step 8 of Section 4.4,
@@ -1385,15 +1394,6 @@ Internet-Draft                     CLL                     December 2026
    an independent index or lookup for a particular record, because it
    never held one; and verifying any individual entry still requires the
    producer, or another holder, to present that entry and its inclusion
-   proof — the registered checkpoint is the commitment they resolve
-   against, not the entry.  A deployment that needs per-record lookup
-   registers those records directly with a Transparency Service
-   (Section 5, step 2 of the path to full Registration); that is a
-   different trade — publication and per-record registration cost in
-   exchange for independent per-record lookup.
-
-
-
 
 
 
@@ -1401,6 +1401,13 @@ Mih                       Expires 10 June 2027                 [Page 25]
 
 Internet-Draft                     CLL                     December 2026
 
+
+   proof — the registered checkpoint is the commitment they resolve
+   against, not the entry.  A deployment that needs per-record lookup
+   registers those records directly with a Transparency Service
+   (Section 5, step 2 of the path to full Registration); that is a
+   different trade — publication and per-record registration cost in
+   exchange for independent per-record lookup.
 
    A CLL establishes *nothing about the truth of any entry's content*. A
    log of false records with every checkpoint registered is still a set
@@ -1437,6 +1444,20 @@ Internet-Draft                     CLL                     December 2026
    published RFC 6962 vectors.  Each implementation's consistency proof
    maps onto the MMR profile's consistency-proof without loss.
 
+
+
+
+
+
+
+
+
+
+Mih                       Expires 10 June 2027                 [Page 26]
+
+Internet-Draft                     CLL                     December 2026
+
+
    The Go implementation also verifies checkpoint signatures under
    Section 4.1, for both profiles, and passes the vectors
    [CLL03-SIG-VECTORS].  Those vectors are generated with the Go
@@ -1450,14 +1471,6 @@ Internet-Draft                     CLL                     December 2026
    (SHA-256(0x00 || entry)) by default, and still emit the checkpoint
    wire form of -01: the commitment as a CBOR array of node values, a
    consistency proof in an implementation-specific form, and a sub that
-
-
-
-Mih                       Expires 10 June 2027                 [Page 26]
-
-Internet-Draft                     CLL                     December 2026
-
-
    varies per checkpoint.  The checkpoint vectors [CLL-VECTORS] include
    tests that detect when each implementation adopts the checkpoint form
    specified here.  Every check of Section 4.4 reads only accumulators
@@ -1494,6 +1507,13 @@ Internet-Draft                     CLL                     December 2026
    the threat model includes collusion between the producer and a
    service operator.
 
+
+
+Mih                       Expires 10 June 2027                 [Page 27]
+
+Internet-Draft                     CLL                     December 2026
+
+
    *Counted Receipts.* Take two verifiers configured with the same n
    Transparency Services, each requiring counted Receipts (Section 4.8)
    from q distinct services.  The services whose Receipts they count
@@ -1505,14 +1525,6 @@ Internet-Draft                     CLL                     December 2026
    verifiers that accept a checkpoint and its successor within the
    freshness window hold different, compatible histories, which takes no
    collusion.
-
-
-
-
-Mih                       Expires 10 June 2027                 [Page 27]
-
-Internet-Draft                     CLL                     December 2026
-
 
    That bound is a number of services.  It is a number of operators only
    when the n services have n different operators, none of them the
@@ -1546,6 +1558,18 @@ Internet-Draft                     CLL                     December 2026
    is therefore the declared cadence plus registration latency.
    Producers wanting a smaller window declare a shorter cadence.
 
+
+
+
+
+
+
+
+Mih                       Expires 10 June 2027                 [Page 28]
+
+Internet-Draft                     CLL                     December 2026
+
+
    *Key compromise.* A stolen signing key permits forged future
    checkpoints but cannot rewrite history already registered: a forged
    checkpoint inconsistent with a registered predecessor fails the
@@ -1562,14 +1586,6 @@ Internet-Draft                     CLL                     December 2026
    producer has moved the log to ML-DSA (Section 4.1).  Registered
    checkpoints keep their registration-time evidence only to the extent
    the Transparency Service's own Receipt algorithm holds, which re-
-
-
-
-Mih                       Expires 10 June 2027                 [Page 28]
-
-Internet-Draft                     CLL                     December 2026
-
-
    anchoring addresses (Section 4.1).  The verifier checks of
    Section 4.1 reject an alg that does not fit the key, a key whose
    parameters do not fit its alg, and a signature of the wrong length
@@ -1602,6 +1618,14 @@ Internet-Draft                     CLL                     December 2026
 
 11.  IANA Considerations
 
+
+
+
+Mih                       Expires 10 June 2027                 [Page 29]
+
+Internet-Draft                     CLL                     December 2026
+
+
 11.1.  COSE Header Parameter
 
    IANA is requested to register the following in the "COSE Header
@@ -1617,14 +1641,6 @@ Internet-Draft                     CLL                     December 2026
 
    Description:  continuity assertion of a Transparency Service for a
       checkpoint (Section 4.7 of this document)
-
-
-
-
-Mih                       Expires 10 June 2027                 [Page 29]
-
-Internet-Draft                     CLL                     December 2026
-
 
    Reference:  this document
 
@@ -1658,6 +1674,14 @@ Internet-Draft                     CLL                     December 2026
 
 12.  References
 
+
+
+
+Mih                       Expires 10 June 2027                 [Page 30]
+
+Internet-Draft                     CLL                     December 2026
+
+
 12.1.  Normative References
 
    [I-D.ietf-scitt-receipts-mmr-profile]
@@ -1674,13 +1698,6 @@ Internet-Draft                     CLL                     December 2026
               scrapi-11, 26 June 2026,
               <https://datatracker.ietf.org/doc/html/draft-ietf-scitt-
               scrapi-11>.
-
-
-
-Mih                       Expires 10 June 2027                 [Page 30]
-
-Internet-Draft                     CLL                     December 2026
-
 
    [RFC2119]  Bradner, S., "Key words for use in RFCs to Indicate
               Requirement Levels", BCP 14, RFC 2119,
@@ -1713,6 +1730,14 @@ Internet-Draft                     CLL                     December 2026
               Initial Algorithms", RFC 9053, DOI 10.17487/RFC9053,
               August 2022, <https://www.rfc-editor.org/rfc/rfc9053>.
 
+
+
+
+Mih                       Expires 10 June 2027                 [Page 31]
+
+Internet-Draft                     CLL                     December 2026
+
+
    [RFC9597]  Looker, T. and M.B. Jones, "CBOR Web Token (CWT) Claims in
               COSE Headers", RFC 9597, DOI 10.17487/RFC9597, June 2024,
               <https://www.rfc-editor.org/rfc/rfc9597>.
@@ -1727,16 +1752,6 @@ Internet-Draft                     CLL                     December 2026
               Signing and Encryption (COSE)", RFC 9864,
               DOI 10.17487/RFC9864, October 2025,
               <https://www.rfc-editor.org/rfc/rfc9864>.
-
-
-
-
-
-
-Mih                       Expires 10 June 2027                 [Page 31]
-
-Internet-Draft                     CLL                     December 2026
-
 
    [RFC9942]  Steele, O., Birkholz, H., Delignat-Lavaud, A., and C.
               Fournet, "CBOR Object Signing and Encryption (COSE)
@@ -1772,6 +1787,13 @@ Internet-Draft                     CLL                     December 2026
               December 2024, <https://media.defense.gov/2022/
               Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF>.
 
+
+
+Mih                       Expires 10 June 2027                 [Page 32]
+
+Internet-Draft                     CLL                     December 2026
+
+
    [I-D.mih-scitt-agent-action-capsule]
               Mih, S., "An Agent Action Capsule Profile for SCITT", Work
               in Progress, Internet-Draft, draft-mih-scitt-agent-action-
@@ -1785,14 +1807,6 @@ Internet-Draft                     CLL                     December 2026
               Draft, draft-mih-sokolov-scitt-payload-binding-05, 12
               September 2026, <https://datatracker.ietf.org/doc/html/
               draft-mih-sokolov-scitt-payload-binding-05>.
-
-
-
-
-Mih                       Expires 10 June 2027                 [Page 32]
-
-Internet-Draft                     CLL                     December 2026
-
 
    [MMR01-VECTORS]
               "draft-ietf-scitt-receipts-mmr-profile-01 leaf and root
@@ -1823,6 +1837,19 @@ Appendix A.  Changes since -03
       resubmission is part of the atomic step per log identity.  Any
       other checkpoint is checked against the held state as before.
 
+
+
+
+
+
+
+
+
+Mih                       Expires 10 June 2027                 [Page 33]
+
+Internet-Draft                     CLL                     December 2026
+
+
    *  Section 4.7: a Transparency Service applying a Consistency
       Registration Policy MUST put a registration time (iat) in the
       protected header of the Receipt, and a cll-continuity assertion
@@ -1841,14 +1868,6 @@ Appendix A.  Changes since -03
       registration time and assertion.  A checkpoint already registered
       and signed again is checked and registered like any other, and its
       Receipt carries no cll-continuity.
-
-
-
-
-Mih                       Expires 10 June 2027                 [Page 33]
-
-Internet-Draft                     CLL                     December 2026
-
 
    *  Section 11.1 requests a COSE header parameter. -03 made no IANA
       request.  The abstract no longer says the document changes nothing
@@ -1879,6 +1898,14 @@ Appendix B.  Changes since -02
    *  The leaf value is the leaf_value of
       [I-D.ietf-scitt-receipts-mmr-profile] -01 with entry-digest = the
       entry and empty ts-leaf-data: SHA-256(0x00 || pos || SHA-
+
+
+
+Mih                       Expires 10 June 2027                 [Page 34]
+
+Internet-Draft                     CLL                     December 2026
+
+
       256("") || entry), 73 bytes of pre-image. -02 specified SHA-
       256(0x00 || entry), 33 bytes, which the profile then left to the
       application.  Every leaf value, and every node value above it,
@@ -1898,13 +1925,6 @@ Appendix B.  Changes since -02
       an ML-DSA checkpoint.
 
    Other changes:
-
-
-
-Mih                       Expires 10 June 2027                 [Page 34]
-
-Internet-Draft                     CLL                     December 2026
-
 
    *  Cite [I-D.ietf-scitt-receipts-mmr-profile] -01, the working group
       revision, in place of draft-bryce-cose-receipts-mmr-profile-03 and
@@ -1932,6 +1952,16 @@ Internet-Draft                     CLL                     December 2026
       [CLL-VECTORS] still exercise every check of Section 4.4; their
       node values are -02 node values.
 
+
+
+
+
+
+Mih                       Expires 10 June 2027                 [Page 35]
+
+Internet-Draft                     CLL                     December 2026
+
+
 Appendix C.  Changes since -01
 
    This section is to be removed before publishing as an RFC.
@@ -1951,16 +1981,6 @@ Appendix C.  Changes since -01
       implementation already writes. -01 described log_size as the
       number of entries.  Added the OPTIONAL leaf_count claim for the
       entry count.
-
-
-
-
-
-
-Mih                       Expires 10 June 2027                 [Page 35]
-
-Internet-Draft                     CLL                     December 2026
-
 
    *  Added the consistency_proof claim, carrying the MMR profile's
       consistency-proof, REQUIRED when the log grew since a previous
@@ -1990,6 +2010,14 @@ Internet-Draft                     CLL                     December 2026
    *  Aligned terminology with [RFC9943].  Removed the "Witness"
       definition.  The role is now a Transparency Service that registers
       checkpoints under a Consistency Registration Policy; added
+
+
+
+Mih                       Expires 10 June 2027                 [Page 36]
+
+Internet-Draft                     CLL                     December 2026
+
+
       Section 1.2.  Stated that a Receipt proves inclusion (and the time
       of registration only if it carries a signed time claim), not
       agreement, and carries no continuity meaning of its own.  Replaced
@@ -2008,15 +2036,6 @@ Internet-Draft                     CLL                     December 2026
 
    *  Added the cll-checkpoint artifact type declaration for payload
       binding, moved here from the payload-binding provisional registry.
-
-
-
-
-
-Mih                       Expires 10 June 2027                 [Page 36]
-
-Internet-Draft                     CLL                     December 2026
-
 
    *  Added Implementation Status, Privacy Considerations, and security
       considerations on log identity, declared sizes, and the signature
@@ -2046,6 +2065,15 @@ Acknowledgments
    this document exists because that structure makes streaming local
    commitment practical.
 
+
+
+
+
+Mih                       Expires 10 June 2027                 [Page 37]
+
+Internet-Draft                     CLL                     December 2026
+
+
 Author's Address
 
    Steven Mih
@@ -2069,4 +2097,32 @@ Author's Address
 
 
 
-Mih                       Expires 10 June 2027                 [Page 37]
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Mih                       Expires 10 June 2027                 [Page 38]
