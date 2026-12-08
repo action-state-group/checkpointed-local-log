@@ -106,7 +106,7 @@ a declared cadence above the maximum that is still fresh by the maximum. Negativ
 | `neg-assertion-short-digest` | the value is the array, with a 31-byte digest |
 | `neg-digest-of-another-checkpoint` | the assertion names another checkpoint |
 | `neg-header-moved-to-an-earlier-checkpoint` | the header and signature of the Receipt for `cp4`, with an inclusion proof for `cp1` under the same root. The Receipt verifies as proof of inclusion of `cp1`; only the digest tells the two apart |
-| `neg-proof-for-another-entry` | the assertion is correct and fresh for `cp2`, but the Receipt proves inclusion of `cp1`: condition 1 alone |
+| `neg-proof-for-another-entry` | the assertion is correct and fresh for `cp2`, but the Receipt proves inclusion of `cp1`: the inclusion condition alone (condition 1 of Counting Receipts) |
 | `neg-proof-negative-index`, `neg-proof-path-not-an-array` | the inclusion proof is malformed |
 | `neg-checkpoint-fails-its-checks` | the checkpoint itself fails the checkpoint checks |
 | `neg-iat-missing`, `neg-iat-stale`, `neg-iat-future` | the registration time |
