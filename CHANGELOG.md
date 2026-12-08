@@ -12,6 +12,11 @@ TypeScript) and its drafts are documented here. The format follows
 - The Rust witness, anchor and SCRAPI clients decode a response labeled
   `Content-Encoding: x-gzip` as `gzip` (RFC 9110 section 8.4.1.3), which
   crate 0.6.3 did not (checkpointed-local-log#227).
+- Python `LedgerStore.by_time`, `by_digest`, `by_correlation` and
+  `by_seq_range` no longer return the wrong record from a stale lookup index:
+  each record read is checked against the indexed digest, and a hit that cannot
+  be read or does not match makes the whole query fall back to a full scan
+  (checkpointed-local-log#224).
 
 ### Added
 

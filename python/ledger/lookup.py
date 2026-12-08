@@ -133,8 +133,15 @@ class LookupIndex:
         self._conn.commit()
 
     # -- queries: each returns (seq, segment, byte_offset) hits ------------
+    # ``with_digest=True`` appends the row's record_digest to each hit, so the
+    # reader can check the record it finds there.
 
-    def by_time(self, start: str | None, end: str | None) -> list[tuple[int, str, int]]:
+    @staticmethod
+    def _columns(with_digest: bool, table: str = "") -> str:
+        names = ("seq", "segment", "byte_offset") + (("record_digest",) if with_digest else ())
+        return ", ".join(table + name for name in names)
+
+    def by_time(self, start: str | None, end: str | None, *, with_digest: bool = False) -> list[tuple]:
         clauses: list[str] = []
         params: list[str] = []
         if start is not None:
@@ -143,30 +150,30 @@ class LookupIndex:
         if end is not None:
             clauses.append("ts <= ?")
             params.append(end)
-        sql = "SELECT seq, segment, byte_offset FROM records"
+        sql = f"SELECT {self._columns(with_digest)} FROM records"
         if clauses:
             sql += " WHERE " + " AND ".join(clauses)
         sql += " ORDER BY seq"
         return [tuple(row) for row in self._conn.execute(sql, params)]
 
-    def by_digest(self, record_digest: str) -> tuple[int, str, int] | None:
+    def by_digest(self, record_digest: str, *, with_digest: bool = False) -> tuple | None:
         row = self._conn.execute(
-            "SELECT seq, segment, byte_offset FROM records WHERE record_digest = ?",
+            f"SELECT {self._columns(with_digest)} FROM records WHERE record_digest = ?",
             (record_digest,),
         ).fetchone()
         return tuple(row) if row is not None else None
 
-    def by_correlation(self, correlation_id: str) -> list[tuple[int, str, int]]:
+    def by_correlation(self, correlation_id: str, *, with_digest: bool = False) -> list[tuple]:
         rows = self._conn.execute(
-            "SELECT r.seq, r.segment, r.byte_offset FROM records r "
+            f"SELECT {self._columns(with_digest, 'r.')} FROM records r "
             "JOIN correlations c ON c.seq = r.seq WHERE c.correlation_id = ? ORDER BY r.seq",
             (correlation_id,),
         )
         return [tuple(row) for row in rows]
 
-    def by_seq_range(self, first: int, last: int) -> list[tuple[int, str, int]]:
+    def by_seq_range(self, first: int, last: int, *, with_digest: bool = False) -> list[tuple]:
         rows = self._conn.execute(
-            "SELECT seq, segment, byte_offset FROM records WHERE seq BETWEEN ? AND ? ORDER BY seq",
+            f"SELECT {self._columns(with_digest)} FROM records WHERE seq BETWEEN ? AND ? ORDER BY seq",
             (first, last),
         )
         return [tuple(row) for row in rows]
