@@ -110,6 +110,24 @@ backend needs the `mysql` extra (`pip install "checkpointed-local-log[mysql]"`);
 string. Importing `cll` or `cll.log`
 loads no database driver.
 
+Each SQL store has `log_id` and `database_identity()`, and each SQL module has
+`database_identity(connection)` for your own connection. Equal values mean one
+database, so your rows can be written in the store's transaction:
+
+```python
+from cll.log import sqlite
+
+assert store.database_identity() == sqlite.database_identity(my_connection)
+```
+
+Neither takes the database's write lock. `store.database_identity()` probes the
+connection the handle is on and never reconnects, so after a read it describes
+the connection that served it, if no other thread used the handle in between.
+Inside `transaction()` pass `transaction.connection` to the module function.
+The value is opaque: compare it with `==`, and do not store or log it. It does
+not prove the same tables or data: see each module's `database_identity` for
+replicas, clones and PostgreSQL's `search_path`.
+
 `cll.log.conformance` runs the shared conformance vectors against any backend,
 including your own; see its module docstring. `cll.log.ledger` puts the
 Python-specific `LedgerStore` behind `EntryStore` (without bare-identity

@@ -54,6 +54,17 @@ from .wire import (
     witness_to_wire,
 )
 
+class DatabaseIdentity(tuple):
+    """What a SQL module's ``database_identity`` returns. It compares and
+    hashes as a tuple; ``repr`` and ``str`` hide the path or server it holds,
+    so it does not reach a log or an error message by accident."""
+
+    __slots__ = ()
+
+    def __repr__(self) -> str:
+        return "DatabaseIdentity(...)"
+
+
 def metadata(state: CllState) -> bytes:
     """``cll_meta.state``: the state JSON with empty nodes and witnesses."""
     wire = state_to_wire(CllState(
