@@ -803,7 +803,9 @@ Internet-Draft                     CLL                     December 2026
    same claims and a different signature, is not a resubmission: it is
    checked as above against the state the service holds, and refused as
    evidence of log mutation when its prev_size and prev_commitment do
-   not equal that state.
+   not equal that state.  When they do equal it, which can happen only
+   for a checkpoint whose log did not grow, the statement is registered,
+   and Section 4.7 says what its Receipt carries.
 
    Checkpoints for one log identity can be submitted at the same time.
    For each log identity, a Transparency Service applying a Consistency
@@ -831,9 +833,7 @@ Internet-Draft                     CLL                     December 2026
    Receipt that the check ran, and when.  Section 4.8 defines which
    Receipts a verifier relying on continuity counts.
 
-   *Scope of the Consistency Registration Policy.* [RFC9943] defines a
-   Registration Policy over the non-opaque header and metadata of the
-   COSE Envelope, permits the service to validate the payload of a
+
 
 
 
@@ -842,6 +842,9 @@ Mih                       Expires 10 June 2027                 [Page 15]
 Internet-Draft                     CLL                     December 2026
 
 
+   *Scope of the Consistency Registration Policy.* [RFC9943] defines a
+   Registration Policy over the non-opaque header and metadata of the
+   COSE Envelope, permits the service to validate the payload of a
    Signed Statement (Section 6.3 of [RFC9943]), and leaves the scope of
    checks beyond the mandatory ones to the implementation (Section 5.1.1
    of [RFC9943]).  A Consistency Registration Policy reads the log
@@ -865,9 +868,6 @@ Internet-Draft                     CLL                     December 2026
    decided in the order given (Section 4.6).  A resubmission is
    recognized before the checks of Section 4.4; every other case is that
    of a checkpoint that passes them.
-
-
-
 
 
 
