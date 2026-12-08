@@ -131,7 +131,8 @@ from dataclasses import dataclass, field
 import cbor2
 
 from ..cbor import loads as cbor_loads
-from .core import ConsistencyProof, commitment_object, root_from_peaks, verify_consistency
+from ..cbor import refuse_tags
+from .core import MAX_MMR_SIZE, ConsistencyProof, commitment_object, root_from_peaks, verify_consistency
 from .core import peaks as mmr_peaks
 from .emit import CheckpointRecord
 
@@ -197,6 +198,12 @@ def _proof_nodes(value: object, what: str) -> tuple:
     return tuple(n.hex() for n in nodes)
 
 
+def _proof_size(value: object, what: str) -> int:
+    if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value < MAX_MMR_SIZE:
+        raise ValueError(f"consistency_proof claim is malformed: {what} is not an MMR size")
+    return value
+
+
 def _consistency_proof_from_cbor(d: dict) -> ConsistencyProof:
     if not isinstance(d, dict):
         raise ValueError("consistency_proof claim is not a map")
@@ -207,8 +214,8 @@ def _consistency_proof_from_cbor(d: dict) -> ConsistencyProof:
         return ConsistencyProof(
             v=1,
             kind="consistency",
-            size_a=int(d["size_a"]),
-            size_b=int(d["size_b"]),
+            size_a=_proof_size(d["size_a"], "size_a"),
+            size_b=_proof_size(d["size_b"], "size_b"),
             old_peaks=old_peaks,
             witness=witness,
             new_peaks=new_peaks,
@@ -466,27 +473,36 @@ def _extract_kid(cose_bytes: bytes) -> bytes | None:
     integer or text string; returns ``None`` if the message is well-formed
     but carries no ``kid``.
     """
-    from scitt_cose.cose_sign1 import strict_decode
+    from scitt_cose.cose_sign1 import MAX_MESSAGE_BYTES, strict_decode
 
-    outer = strict_decode(cose_bytes)
-    # strict_decode's re-encoded-length check misses a key collapse whose
-    # lost bytes another item's longer re-encoding makes up
-    # (checkpointed-local-log#104), so check every map in the message, the
-    # unprotected header included, here too.
-    cbor_loads(cose_bytes)
-    value = outer.value
-    if not isinstance(value, (list, tuple)) or len(value) != 4:
-        return None
+    # Every statement passes these checks before any other decoder reads it:
+    # no tag but the outer 18, and each element of its own type (``bytes(n)``
+    # on an integer would allocate ``n`` bytes).
+    if not isinstance(cose_bytes, (bytes, bytearray)) or len(cose_bytes) > MAX_MESSAGE_BYTES:
+        raise ValueError(f"statement is not a byte string of at most {MAX_MESSAGE_BYTES} bytes")
+    refuse_tags(cose_bytes, top_tag=18)
+    value = getattr(cbor_loads(cose_bytes), "value", None)
+    if not (
+        isinstance(value, (list, tuple))
+        and len(value) == 4
+        and isinstance(value[0], bytes)
+        and hasattr(value[1], "keys")
+        and isinstance(value[2], bytes)
+        and isinstance(value[3], bytes)
+    ):
+        raise ValueError("statement is not a COSE_Sign1 with a byte-string header, payload and signature")
+    refuse_tags(value[0])
+    strict_decode(cose_bytes)
     _check_labels(value[1], "unprotected header")
     protected_bstr = value[0]
     if not protected_bstr:
         return None
-    protected = cbor_loads(bytes(protected_bstr))
+    protected = cbor_loads(protected_bstr)
     _check_labels(protected, "protected header")
     if hasattr(protected, "get"):
         _check_labels(protected.get(_HDR_CWT_CLAIMS, {}), "CWT claims")
     kid = protected.get(_HDR_KID) if hasattr(protected, "get") else None
-    return bytes(kid) if isinstance(kid, (bytes, bytearray)) else None
+    return kid if isinstance(kid, bytes) else None
 
 
 def _check_labels(header: object, what: str) -> None:
@@ -516,9 +532,12 @@ def _decode_commitment(raw: bytes, *, what: str) -> tuple:
     :func:`cll.cbor.loads`, then the same shape checks ``commitment_object`` itself
     enforces on encode (a list of 32-byte strings)."""
     try:
-        peaks = cbor_loads(bytes(raw))
+        refuse_tags(raw)
+        peaks = cbor_loads(raw)
     except Exception as exc:  # noqa: BLE001 -- total verifier, never raises
         raise ValueError(f"{what} is not valid CBOR: {exc}") from exc
+    if isinstance(peaks, list) and len(peaks) > _MAX_PROOF_ENTRIES:
+        raise ValueError(f"{what} holds more than {_MAX_PROOF_ENTRIES} peaks")
     if not isinstance(peaks, list) or not all(
         isinstance(p, (bytes, bytearray)) and len(p) == 32 for p in peaks
     ):
@@ -546,7 +565,7 @@ def _decode_claims(claims, *, issuer: str | None, subject: str | None, key_id: s
     if not hasattr(claims, "get"):
         raise ValueError("claims payload is not a map")
     if claims.get("kind") != WIRE_KIND:
-        raise ValueError(f"claims 'kind' is {claims.get('kind')!r}, expected {WIRE_KIND!r}")
+        raise ValueError(f"claims 'kind' is not {WIRE_KIND!r}")
     if not issuer:
         raise ValueError("statement carries no CWT issuer (log identity)")
 
@@ -578,7 +597,7 @@ def _decode_claims(claims, *, issuer: str | None, subject: str | None, key_id: s
     # The log's own id is what -02 requires; "<log>#<size>" is the pre-02 form, still accepted
     # so stored checkpoints keep verifying.
     if subject not in (issuer, f"{issuer}#{mmr_size}"):
-        raise ValueError(f"CWT subject {subject!r} must be the log id {issuer!r} (or the pre-02 '<log>#<size>' with this checkpoint's size)")
+        raise ValueError("CWT subject must be the log id (or the pre-02 '<log>#<size>' with this checkpoint's size)")
 
     cadence = claims.get("cadence")
     if cadence is not None and (not isinstance(cadence, int) or isinstance(cadence, bool)):
@@ -699,10 +718,11 @@ def verify_checkpoint_cose_offline(cose_bytes: bytes) -> CoseCheckpointVerificat
         return result
 
     if parsed["content_type"] != CLL_CHECKPOINT_CONTENT_TYPE:
-        result.errors.append(f"unexpected content_type {parsed['content_type']!r}")
+        result.errors.append("unexpected content_type")
         return result
 
     try:
+        refuse_tags(parsed["payload"])
         claims = cbor_loads(parsed["payload"])
     except Exception as exc:  # noqa: BLE001
         result.errors.append(f"payload is not valid CBOR: {exc}")

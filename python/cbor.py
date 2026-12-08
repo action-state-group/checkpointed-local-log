@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import cbor2
 
-__all__ = ["DuplicateMapKeyError", "ReceiptEncodingError", "loads", "receipt_item"]
+__all__ = ["DuplicateMapKeyError", "ReceiptEncodingError", "loads", "receipt_item", "refuse_tags"]
 
 
 class DuplicateMapKeyError(ValueError):
@@ -45,6 +45,24 @@ def loads(data: bytes) -> object:
     except RecursionError:
         raise DuplicateMapKeyError("CBOR item is nested too deeply to check its map keys") from None
     return value
+
+
+def refuse_tags(data: bytes, top_tag: int | None = None) -> None:
+    """Raise ``ValueError`` if ``data`` holds a CBOR tag anywhere but
+    ``top_tag`` as its first head. Run it on untrusted bytes *before* any
+    decoder: ``cbor2`` acts on tags while decoding, and value sharing (tags 28
+    and 29) lets a small input expand without bound once its value is walked,
+    copied or re-encoded. It reads heads only, in one pass, and leaves other
+    malformations to the decoder."""
+    data = bytes(data)
+    i = 0
+    while i < len(data):
+        start = i
+        major, arg, i = _head(data, i)
+        if major == 6 and not (start == 0 and arg is not None and arg == top_tag):
+            raise ValueError(f"CBOR tag {arg} is not allowed here")
+        if major in (2, 3) and arg is not None:
+            i += arg
 
 
 def _head(data: bytes, i: int) -> tuple[int, int | None, int]:
