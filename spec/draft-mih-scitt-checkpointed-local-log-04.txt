@@ -95,7 +95,7 @@ Table of Contents
      5.4.  What a Checkpoint Does Not Establish  . . . . . . . . . .  23
      5.5.  The Path to Full Registration . . . . . . . . . . . . . .  23
      5.6.  Profile Revisions . . . . . . . . . . . . . . . . . . . .  24
-   6.  Verification  . . . . . . . . . . . . . . . . . . . . . . . .  24
+   6.  Verification  . . . . . . . . . . . . . . . . . . . . . . . .  25
    7.  What a CLL Does and Does Not Establish  . . . . . . . . . . .  25
    8.  Implementation Status . . . . . . . . . . . . . . . . . . . .  26
    9.  Security Considerations . . . . . . . . . . . . . . . . . . .  27
@@ -1255,8 +1255,14 @@ Internet-Draft                     CLL                     December 2026
    that the producer did not show divergent histories to them
    (Section 7).  Registration alone does not show this: a service can
    register a checkpoint as the start of a log's history without having
-   checked anything before it.  A verifier establishes it for a
-   checkpoint with counted Receipts (Section 4.8).
+   checked anything before it.  A verifier establishes the first two for
+   a checkpoint with counted Receipts (Section 4.8), to the extent it
+   trusts the services that issued them to apply their policy.  Counted
+   Receipts do not by themselves establish the last: two verifiers that
+   each require Receipts from any two of four services can be served by
+   disjoint pairs.  That claim holds between verifiers whose required
+   services overlap, in a service that applies its policy and keeps its
+   state (Section 9).
 
 5.4.  What a Checkpoint Does Not Establish
 
@@ -1276,12 +1282,6 @@ Internet-Draft                     CLL                     December 2026
    A CLL is designed so that its records can later receive full
    Registration without losing what the local log already proved:
 
-   1.  *Checkpoints only (this document).* The producer registers
-       checkpoints; records stay local and private.  Relying parties get
-       order, completeness, and an upper bound on creation time for
-       every entry, at the cost of one small Signed Statement per
-       cadence interval.
-
 
 
 
@@ -1289,6 +1289,12 @@ Mih                       Expires 10 June 2027                 [Page 23]
 
 Internet-Draft                     CLL                     December 2026
 
+
+   1.  *Checkpoints only (this document).* The producer registers
+       checkpoints; records stay local and private.  Relying parties get
+       order, completeness, and an upper bound on creation time for
+       every entry, at the cost of one small Signed Statement per
+       cadence interval.
 
    2.  *Selected records registered.* When a record needs independent,
        per-record transparency — it is disclosed to a counterparty, or
@@ -1331,12 +1337,6 @@ Internet-Draft                     CLL                     December 2026
    size in the signed payload, so it does not depend on the protected
    tree-size-2 header of a Receipt of consistency.
 
-6.  Verification
-
-   Given a checkpoint that passes Section 4.4, a verifier can check,
-   using only the proof formats of
-   [I-D.ietf-scitt-receipts-mmr-profile]:
-
 
 
 
@@ -1345,6 +1345,12 @@ Mih                       Expires 10 June 2027                 [Page 24]
 
 Internet-Draft                     CLL                     December 2026
 
+
+6.  Verification
+
+   Given a checkpoint that passes Section 4.4, a verifier can check,
+   using only the proof formats of
+   [I-D.ietf-scitt-receipts-mmr-profile]:
 
    *  *Inclusion:* a given entry is committed at a given position under
       commitment: the verifier computes the leaf value of Section 3 from
@@ -1388,12 +1394,6 @@ Internet-Draft                     CLL                     December 2026
    registering checkpoints receives commitments; it does not receive,
    index, or retain the entries themselves.  Its log therefore records
    the _shape_ of the committed history — existence, order, completeness
-   of the committed sequence — and nothing about any individual entry
-   beyond its membership.  Two consequences a reader familiar with per-
-   record transparency logs must not overlook: it cannot be queried as
-   an independent index or lookup for a particular record, because it
-   never held one; and verifying any individual entry still requires the
-   producer, or another holder, to present that entry and its inclusion
 
 
 
@@ -1402,6 +1402,12 @@ Mih                       Expires 10 June 2027                 [Page 25]
 Internet-Draft                     CLL                     December 2026
 
 
+   of the committed sequence — and nothing about any individual entry
+   beyond its membership.  Two consequences a reader familiar with per-
+   record transparency logs must not overlook: it cannot be queried as
+   an independent index or lookup for a particular record, because it
+   never held one; and verifying any individual entry still requires the
+   producer, or another holder, to present that entry and its inclusion
    proof — the registered checkpoint is the commitment they resolve
    against, not the entry.  A deployment that needs per-record lookup
    registers those records directly with a Transparency Service
@@ -1443,12 +1449,6 @@ Internet-Draft                     CLL                     December 2026
    answers, and include logs built from the same leaf inputs as a set of
    published RFC 6962 vectors.  Each implementation's consistency proof
    maps onto the MMR profile's consistency-proof without loss.
-
-
-
-
-
-
 
 
 
