@@ -4,7 +4,6 @@ Python-only ``open_read_only``."""
 from __future__ import annotations
 
 import os
-import sqlite3
 import subprocess
 import sys
 import threading
@@ -335,7 +334,7 @@ def test_database_identity_matches_the_callers_connection(tmp_path, path, store)
     link = tmp_path / "link.db"
     link.symlink_to(path)
     with closing(connect(link)) as same, closing(connect(tmp_path / "other.db")) as other:
-        same.row_factory = sqlite3.Row
+        same.row_factory = sqlite.sqlite3.Row
         expected = sqlite.database_identity(same)
         assert store.database_identity() == expected
         assert sqlite.database_identity(other) != expected
@@ -368,5 +367,5 @@ def test_database_identity_needs_an_open_handle_outside_its_transaction(store):
 
 
 def test_an_in_memory_database_has_no_identity():
-    with closing(sqlite3.connect(":memory:")) as connection, pytest.raises(InvalidError):
+    with closing(sqlite.sqlite3.connect(":memory:")) as connection, pytest.raises(InvalidError):
         sqlite.database_identity(connection)

@@ -231,8 +231,7 @@ def test_database_identity_of_a_non_ascii_name_ignores_the_connection_charset(lo
             query(admin, f"DROP DATABASE `{name}`")
 
 
-def test_database_identity_needs_an_open_handle_outside_its_transaction(log, store):
-    mysql = log[0]
+def test_database_identity_needs_an_open_handle_outside_its_transaction(store):
     with store.transaction():
         with pytest.raises(InvalidError):
             store.database_identity()
