@@ -180,7 +180,7 @@ def _verifies(capsule_id: str, env: ProducerEnvelope, keys: Sequence[cosekey.Key
     by the key ``env.key_id`` names. The one rule admission and every re-grade
     from storage share. Reuses the published aac verifier (no hand-rolled COSE).
 
-    ``keys`` are the ML-DSA public keys the caller trusts to resolve a ``kid``;
+    ``keys`` are the ML-DSA public keys that resolve a ``kid``;
     Ed25519 needs none. An unresolved ``kid`` or a runtime with no ML-DSA backend
     is not ``ok``, so it is never reported as verified. Malformed hex returns
     False. The verifier itself never raises on bad input, so anything it raises

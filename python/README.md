@@ -40,8 +40,10 @@ claim it does not define, which departs from the same sentence
 
 `cll.ledger.LedgerStore` verifies Ed25519 envelopes with no configuration. For
 ML-DSA-65 (COSE `-49`) and ML-DSA-87 (`-50`) the envelope names its key by
-thumbprint, so pass the public keys you trust and set each envelope's `key_id`
-to the hex of its `kid`:
+thumbprint, so pass the producers' public keys with `candidate_keys`. They
+resolve a signature; `signed` says the record verifies under one of them, not
+that its producer is trusted. An ML-DSA record's `key_id` is the hex of its
+envelope's `kid` (Ed25519 keeps the raw public key):
 
 ```python
 from agent_action_capsule import cosekey
@@ -50,10 +52,11 @@ from cll.ledger import LedgerStore
 store = LedgerStore(path, candidate_keys=[cosekey.parse(cose_key_bytes)])
 ```
 
-Verifying them needs `cryptography>=48` and an `agent-action-capsule` that has
-`cosekey` (on its main; not in release 0.19.0). The keys are not stored: `reindex()`
-or `recover()` without a record's key indexes it as `unsigned`, and
-`reindex()` with the key restores `signed`. `fetch()` and `scan()` return the
+Verifying them needs `cryptography>=48` and an agent-action-capsule release
+after 0.19.0. The keys are not stored: `reindex()` or `recover()` without a
+record's key indexes it as `unsigned`
+([#232](https://github.com/action-state-group/checkpointed-local-log/issues/232)),
+and `reindex()` with the key restores `signed`. `fetch()` and `scan()` return the
 grade recorded by the last append or rebuild; a `by_*` lookup answered by the
 lookup index verifies again with the keys the store was opened with, and one
 that falls back to a scan (index missing or corrupt) returns the recorded grade.

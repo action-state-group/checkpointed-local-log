@@ -11,11 +11,11 @@ TypeScript) and its drafts are documented here. The format follows
 
 - **ML-DSA producer envelopes in the Python ledger** (checkpointed-local-log#221):
   `LedgerStore(..., candidate_keys=[...])` takes the ML-DSA public keys that
-  admission and every re-grade (`reindex`, `recover`, lookups) resolve an
-  envelope's `kid` against, and `key_id` is that `kid` for `-49` and `-50`.
-  Verifying them needs `cryptography>=48` and an agent-action-capsule release
-  after 0.19.0. Checkpoint signatures in Python are
-  still Ed25519 only.
+  admission and re-grades (`reindex`, `recover`, index-answered `by_*`
+  lookups) resolve an envelope's `kid` against, and `key_id` is that `kid` for
+  `-49` and `-50`. Verifying them needs `cryptography>=48` and an
+  agent-action-capsule release after 0.19.0. Checkpoint signatures in Python
+  are still Ed25519 only.
 - **ML-DSA checkpoint signing** in Go (COSE `-49` ML-DSA-65 and `-50`
   ML-DSA-87): `checkpoint.NewMLDSASigner` writes them,
   `checkpoint.ParseRecord` reads them and `Record.VerifySignatureWith` checks
@@ -103,6 +103,9 @@ TypeScript) and its drafts are documented here. The format follows
 
 ### Changed
 
+- The Python ledger no longer grades a stored record `signed` on a re-grade
+  when its carried `capsule_id` is not the one recomputed from its content.
+  This applies to Ed25519 records too (checkpointed-local-log#221).
 - **MySQL backends** in every language refuse, as `corrupt`, a log in which
   one of the four CLL tables is not on InnoDB (a view included), when the log is
   opened or initialized (checkpointed-local-log#212).
