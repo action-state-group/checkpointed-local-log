@@ -185,6 +185,7 @@ listed in its own section.
 
 ### Fixed
 
+- Security fix, see the repository's security advisories.
 - `LedgerStore.by_time`, `by_digest`, `by_correlation` and `by_seq_range` no
   longer return the wrong record from a stale lookup index: each record read is
   checked against the indexed digest, and a hit that cannot be read or does not
