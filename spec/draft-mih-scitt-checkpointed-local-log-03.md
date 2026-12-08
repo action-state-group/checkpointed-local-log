@@ -2,7 +2,7 @@
 title: "The Checkpointed Local Log (CLL)"
 abbrev: "CLL"
 docname: draft-mih-scitt-checkpointed-local-log-03
-date: 2026-12-03
+date: 2026-12-07
 category: std
 ipr: trust200902
 area: Security
