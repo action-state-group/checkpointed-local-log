@@ -139,7 +139,9 @@ listed in its own section.
   `-49` and `-50`. Verifying them needs `cryptography>=48` and an
   agent-action-capsule release after 0.19.0 that has
   `verify_producer_envelope(keys=)`: none is published yet, so with this
-  release `candidate_keys` for ML-DSA does not work. Ed25519 is unaffected.
+  release leave `candidate_keys` empty: a store given any key raises
+  `TypeError` on every envelope it verifies, Ed25519 included. Without
+  `candidate_keys`, Ed25519 is unaffected.
   Checkpoint signatures in Python are still Ed25519 only.
 - **Transaction capability** on the SQLite and MySQL backends:
   `store.transaction()` holds the log's write lock in one database transaction
@@ -188,6 +190,8 @@ listed in its own section.
   checked against the indexed digest, and a hit that cannot be read or does not
   match makes the whole query fall back to a full scan
   (checkpointed-local-log#230).
+  `LookupIndex`'s four query methods take `with_digest=True` to also return
+  each hit's `record_digest` (the default result is unchanged).
 - Equal-size checkpoints (`log_size` equal to `prev_size`) can be made and
   verified, as CLL -02 allows. Such a checkpoint carries no consistency proof,
   and a chained checkpoint is bound to its predecessor's root
