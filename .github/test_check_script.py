@@ -329,7 +329,16 @@ def test_light_refuses_an_unread_diff(tree, fail):
 
 def test_light_reads_moves_deletions_and_untracked_files_from_git(tree):
     root = tree["root"]
-    (Path(tree["env"]["FAKE_BIN"]) / "git").unlink()
+    # Real git, except the ls-remote that resolves agent-action-capsule's main
+    # over the network.
+    fake_git = Path(tree["env"]["FAKE_BIN"]) / "git"
+    fake_git.unlink()
+    fake_git.write_text(
+        "#!/usr/bin/env bash\n"
+        "[[ $1 != ls-remote ]] || { printf '%040d\\trefs/heads/main\\n' 1; exit 0; }\n"
+        f'exec "{shutil.which("git")}" "$@"\n'
+    )
+    fake_git.chmod(0o755)
     git_env = {**tree["env"], "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
 
     def git(*args: str) -> None:
