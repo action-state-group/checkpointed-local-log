@@ -1,5 +1,9 @@
 # Changelog: checkpointed-local-log (Rust)
 
+## Unreleased
+
+- **The witness, anchor and SCRAPI clients decode a response labeled `Content-Encoding: x-gzip` as `gzip`** (RFC 9110 section 8.4.1.3), which 0.6.3 did not (checkpointed-local-log#227). The response caps count the decoded bytes.
+
 ## 0.6.3 — 2026-12-08
 
 - **MMR profile -01 leaf value and inclusion proof** in `cll::profile01`, added beside the existing API; the default append path still writes the -02 leaf value (checkpointed-local-log#184).

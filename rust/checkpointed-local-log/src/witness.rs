@@ -44,8 +44,7 @@ const ERROR_BODY_CHARS: usize = 4096;
 fn read_capped(resp: ureq::http::Response<ureq::Body>) -> Result<Vec<u8>, WitnessError> {
     use std::io::Read;
     let mut body = Vec::new();
-    resp.into_body()
-        .into_reader()
+    crate::witness_delivery::body_reader(resp)
         .take(MAX_RESPONSE_BYTES + 1)
         .read_to_end(&mut body)
         .map_err(|e| WitnessError::Transport(e.to_string()))?;
@@ -251,6 +250,25 @@ mod tests {
         assert_eq!(rec.entry_hash, "aa");
         assert_eq!(rec.leaf_index, 3);
         assert_eq!(rec.tree_size, 11);
+    }
+
+    #[test]
+    fn an_x_gzip_receipt_is_decoded() {
+        let body = br#"{"entry_hash":"aa","receipt_b64":"YWJj","leaf_index":3,"tree_size":11}"#;
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), Default::default());
+        encoder.write_all(body).unwrap();
+        let body = encoder.finish().unwrap();
+        let mut response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Encoding: x-gzip\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        )
+        .into_bytes();
+        response.extend_from_slice(&body);
+        let (base, _) = serve_counting(response);
+        let rec = WitnessClient::new(base)
+            .post_digest(&"ab".repeat(32))
+            .unwrap();
+        assert_eq!(rec.receipt_b64, "YWJj");
     }
 
     #[test]

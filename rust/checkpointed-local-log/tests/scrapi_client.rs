@@ -328,6 +328,15 @@ fn service_with(mode: &'static str, delay: Duration, elsewhere: Option<String>) 
                         response.headers.push(cose());
                         response.body = receipt.lock().unwrap().clone();
                     }
+                    "x-gzip" => {
+                        response.status = 201;
+                        response.headers.push(cose());
+                        response.headers.push(("Content-Encoding", "x-gzip".into()));
+                        let mut encoder =
+                            flate2::write::GzEncoder::new(Vec::new(), Default::default());
+                        encoder.write_all(&receipt.lock().unwrap()).unwrap();
+                        response.body = encoder.finish().unwrap();
+                    }
                     "accepted" | "found" | "pending" => {
                         response.status = 202;
                         response.headers.push(("Location", "/operations/1".into()));
@@ -479,6 +488,18 @@ fn the_receipt_covers_the_anchor_digest() {
         .payload
         .unwrap();
     assert!(!receipt_verifies(&key, &sha(&[&payload]), &receipt.bytes));
+}
+
+#[test]
+fn an_x_gzip_receipt_is_decoded() {
+    let service = service("x-gzip");
+    let statement = statement();
+    let receipt = service.client().submit(&statement).unwrap();
+    assert!(receipt_verifies(
+        &service.key.verifying_key(),
+        &sha(&[&statement]),
+        &receipt.bytes
+    ));
 }
 
 #[test]
