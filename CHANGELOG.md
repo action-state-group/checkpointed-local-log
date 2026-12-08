@@ -27,6 +27,16 @@ its own section.
   `database_identity()`, and each module has `database_identity(connection)`,
   so a caller can check that its own connection is on the store's database
   without taking the write lock (checkpointed-local-log#235).
+- **CLL -04 draft: Receipt registration time and continuity.** A Transparency
+  Service applying a Consistency Registration Policy MUST put `iat` in the
+  protected header of the Receipt for a checkpoint, and a `cll-continuity`
+  assertion naming the checkpoint when the checkpoint extends the service's
+  state for the log, or when the service holds none and `prev_size` is 0. A
+  checkpoint signed again, with the same protected header and payload as one
+  already registered, gets no assertion. A verifier relying on continuity
+  counts at most one matching, fresh Receipt per service. Spec text only: no
+  implementation here reads either yet. Text by Yash Saini, GitHub
+  yashksaini-coder (checkpointed-local-log#194, #211).
 - **ML-DSA checkpoint signing** in Go (COSE `-49` ML-DSA-65 and `-50`
   ML-DSA-87): `checkpoint.NewMLDSASigner` writes them,
   `checkpoint.ParseRecord` reads them and `Record.VerifySignatureWith` checks
