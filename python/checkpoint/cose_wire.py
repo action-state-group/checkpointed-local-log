@@ -175,13 +175,35 @@ def _consistency_proof_to_cbor(p: ConsistencyProof) -> dict:
     }
 
 
+#: No MMR over a 64-bit size has more peaks, or a longer path, than this.
+_MAX_PROOF_ENTRIES = 64
+
+
+def _proof_array(value: object, what: str) -> "list | tuple":
+    if not isinstance(value, (list, tuple)) or len(value) > _MAX_PROOF_ENTRIES:
+        raise ValueError(
+            f"consistency_proof claim is malformed: {what} is not an array of at most "
+            f"{_MAX_PROOF_ENTRIES} entries"
+        )
+    return value
+
+
+def _proof_nodes(value: object, what: str) -> tuple:
+    """The hex form of an array of 32-byte nodes, every node checked before use:
+    ``bytes(n)`` on an integer would allocate ``n`` bytes."""
+    nodes = _proof_array(value, what)
+    if not all(isinstance(n, bytes) and len(n) == 32 for n in nodes):
+        raise ValueError(f"consistency_proof claim is malformed: a {what} node is not a 32-byte string")
+    return tuple(n.hex() for n in nodes)
+
+
 def _consistency_proof_from_cbor(d: dict) -> ConsistencyProof:
     if not isinstance(d, dict):
         raise ValueError("consistency_proof claim is not a map")
     try:
-        old_peaks = tuple(bytes(h).hex() for h in d["old_peaks"])
-        witness = tuple(tuple(bytes(x).hex() for x in w) for w in d["witness"])
-        new_peaks = tuple(bytes(h).hex() for h in d["new_peaks"])
+        old_peaks = _proof_nodes(d["old_peaks"], "old_peaks")
+        witness = tuple(_proof_nodes(w, "witness") for w in _proof_array(d["witness"], "witness"))
+        new_peaks = _proof_nodes(d["new_peaks"], "new_peaks")
         return ConsistencyProof(
             v=1,
             kind="consistency",
