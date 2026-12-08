@@ -49,6 +49,9 @@ def loads(data: bytes) -> object:
 
 #: The deepest nesting :func:`check_structure` allows.
 _MAX_DEPTH = 16
+#: The most array elements and map entries, all levels together, it allows: a
+#: checkpoint with 64 proof paths of 64 nodes each holds under half of this.
+_MAX_ITEMS = 10_000
 
 
 def check_structure(data: bytes, top_tag: int | None = None) -> None:
@@ -58,18 +61,18 @@ def check_structure(data: bytes, top_tag: int | None = None) -> None:
     a small input expand without bound), may allocate from a declared length,
     and hashes array and map keys that can be made to collide. So: no tag but
     ``top_tag`` around the whole item, definite lengths that the input really
-    holds, no array or map as a map key, at most 16 levels, no trailing
-    bytes."""
+    holds, no array or map as a map key, at most 16 levels and 10,000 array
+    elements and map entries in all, no trailing bytes."""
     data = bytes(data)
     try:
-        end = _structure_walk(data, 0, 0, top_tag)
+        end = _structure_walk(data, 0, 0, top_tag, [_MAX_ITEMS])
     except IndexError:
         raise ValueError("CBOR item is truncated") from None
     if end != len(data):
         raise ValueError("trailing bytes after the CBOR item")
 
 
-def _structure_walk(data: bytes, i: int, depth: int, top_tag: int | None) -> int:
+def _structure_walk(data: bytes, i: int, depth: int, top_tag: int | None, left: list) -> int:
     if depth > _MAX_DEPTH:
         raise ValueError(f"CBOR nested more than {_MAX_DEPTH} levels deep")
     major, arg, i = _head(data, i)
@@ -80,18 +83,21 @@ def _structure_walk(data: bytes, i: int, depth: int, top_tag: int | None) -> int
     if major == 6:
         if depth != 0 or arg != top_tag:
             raise ValueError(f"CBOR tag {arg} is not allowed here")
-        return _structure_walk(data, i, depth + 1, None)
+        return _structure_walk(data, i, depth + 1, None, left)
     # A string byte, array element or map entry takes at least one input byte.
     if arg > len(data) - i:
         raise ValueError("CBOR item is truncated")
     if major in (2, 3):
         return i + arg
+    left[0] -= arg
+    if left[0] < 0:
+        raise ValueError(f"CBOR item holds more than {_MAX_ITEMS} elements")
     for _ in range(arg):
         if major == 5:
             if data[i] >> 5 in (4, 5):
                 raise ValueError("an array or map as a CBOR map key is not allowed here")
-            i = _structure_walk(data, i, depth + 1, None)
-        i = _structure_walk(data, i, depth + 1, None)
+            i = _structure_walk(data, i, depth + 1, None, left)
+        i = _structure_walk(data, i, depth + 1, None, left)
     return i
 
 

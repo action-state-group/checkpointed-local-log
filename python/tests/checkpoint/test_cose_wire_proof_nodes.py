@@ -7,6 +7,7 @@ import pytest
 
 from cll.cbor import check_structure
 from cll.checkpoint import core as mmr_core
+from cll.checkpoint import cose_wire
 from cll.checkpoint.cose_wire import (
     _consistency_proof_from_cbor,
     checkpoint_to_cose,
@@ -209,3 +210,19 @@ def test_a_prev_commitment_that_is_not_a_byte_string_is_refused(cose_signer, val
 
 def test_a_bytearray_statement_still_verifies(cose_signer) -> None:
     assert verify_checkpoint_cose_offline(bytearray(_signed(cose_signer))).ok
+
+
+def test_a_statement_with_too_many_elements_is_refused_before_decoding(monkeypatch) -> None:
+    def never(_data):
+        raise AssertionError("decoded")
+
+    monkeypatch.setattr(cose_wire, "cbor_loads", never)
+    many = b"\x99\x4e\x20" + bytes(20_000)
+    _refused(b"\xd2\x84\x40\xa1\x01" + many + b"\x40\x40", "more than 10000 elements")
+
+
+def test_an_oversized_or_released_buffer_is_refused() -> None:
+    _refused(bytearray(10 * 1024 * 1024 + 1), "at most")
+    released = memoryview(b"x")
+    released.release()
+    assert not verify_checkpoint_cose_offline(released).ok

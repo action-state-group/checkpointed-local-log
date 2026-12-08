@@ -459,6 +459,16 @@ class CoseCheckpointVerification:
     errors: list = field(default_factory=list)
 
 
+def _snapshot(data: object) -> bytes:
+    """One immutable copy of a statement, so every check reads the same bytes;
+    the size is checked before copying."""
+    from scitt_cose.cose_sign1 import MAX_MESSAGE_BYTES
+
+    if not isinstance(data, (bytes, bytearray, memoryview)) or memoryview(data).nbytes > MAX_MESSAGE_BYTES:
+        raise ValueError(f"statement is not a byte string of at most {MAX_MESSAGE_BYTES} bytes")
+    return bytes(data)
+
+
 def _extract_kid(cose_bytes: bytes) -> bytes | None:
     """Pull the raw ``kid`` bytes (protected header label 4) out of a
     COSE_Sign1 message WITHOUT verifying the signature -- needed to look up
@@ -473,13 +483,11 @@ def _extract_kid(cose_bytes: bytes) -> bytes | None:
     integer or text string; returns ``None`` if the message is well-formed
     but carries no ``kid``.
     """
-    from scitt_cose.cose_sign1 import MAX_MESSAGE_BYTES, strict_decode
+    from scitt_cose.cose_sign1 import strict_decode
 
     # Every statement passes these checks before any other decoder reads it:
     # no tag but the outer 18, and each element of its own type (``bytes(n)``
     # on an integer would allocate ``n`` bytes).
-    if not isinstance(cose_bytes, (bytes, bytearray)) or len(cose_bytes) > MAX_MESSAGE_BYTES:
-        raise ValueError(f"statement is not a byte string of at most {MAX_MESSAGE_BYTES} bytes")
     check_structure(cose_bytes, top_tag=18)
     value = getattr(cbor_loads(cose_bytes), "value", None)
     if not (
@@ -680,11 +688,8 @@ def verify_checkpoint_cose_offline(cose_bytes: bytes) -> CoseCheckpointVerificat
 
     result = CoseCheckpointVerification()
 
-    # One immutable copy, so every check below reads the same bytes.
-    if isinstance(cose_bytes, (bytearray, memoryview)):
-        cose_bytes = bytes(cose_bytes)
-
     try:
+        cose_bytes = _snapshot(cose_bytes)
         kid = _extract_kid(cose_bytes)
     except CoseError as exc:
         result.errors.append(f"malformed COSE checkpoint statement: {exc}")
