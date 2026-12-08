@@ -52,20 +52,29 @@ general Receipt rules are pinned by `../checkpoint-conformance-vectors/`
   checkpoints are those claims with one change, signed by the same producer
   key (seed `0x07` repeated). Service keys are fixed seeds, and Ed25519 is
   deterministic, so every Receipt is a byte-exact pin.
+- The `-signed-again` checkpoints carry a second valid Ed25519 signature over
+  the same bytes, made with a nonce other than the one RFC 8032 derives. They
+  stand in for a randomized signature scheme and are as deterministic as the
+  rest.
 - Verifier policy for every case: allowance 300 seconds, maximum cadence
   86400, configured cadence 3600, services `ts-a` and `ts-b` configured.
 
 ## Cases
 
 `service` is a sequence of submissions to two services and the outcome of
-each, covering the five registration cases:
+each, covering the registration cases. A **resubmission** is a checkpoint
+whose `protected`, `payload` and `signature` byte strings equal those of one
+the service already registered; the same Sig_structure under a different
+valid signature is not one.
 
 | Submission | Outcome |
 |---|---|
 | `cp1` to a service with no state | first checkpoint, status 0 |
 | `cp2`, `cp4`: `prev` equals the state | continuity checked, status 1 |
 | `cp3`: the log did not grow | continuity checked, status 1 |
-| `cp1` or `cp3` again, same bytes | already registered: the original registration time and status, nothing added |
+| `cp1`, `cp2` or `cp3` again, same bytes | resubmission: the original registration time and status, nothing added |
+| `cp3-signed-again` while it still equals the state | signed again: registered with a new registration time and no assertion; the original Receipt is unchanged |
+| `cp2-signed-again` after the state advanced | not continuous: refused, no Receipt |
 | `cp1` signed again after the state advanced | not continuous: refused, no Receipt |
 | `cp3-again`: a different idle checkpoint | continuity checked, a new registration |
 | `cp2` to a service that first sees the log there | start of history: registered, no assertion; the same on resubmission |

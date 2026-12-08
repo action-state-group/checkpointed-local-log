@@ -79,11 +79,74 @@ def resign(cose: bytes, **changes) -> bytes:
     return c.sign1(c.signing_key(PRODUCER_SEED), protected, c.cbor(claims))
 
 
+# -- a second valid signature ---------------------------------------------------------
+#
+# Ed25519 as RFC 8032 specifies it derives its nonce from the key and the
+# message, so signing the same bytes twice gives the same signature. Any nonce
+# gives a valid signature, though, and a randomized scheme (ML-DSA) gives a new
+# one every time. To get "the same checkpoint, signed again" deterministically,
+# this signs with a nonce derived from an extra salt. Arithmetic follows RFC 8032
+# Section 6.
+
+_P = 2**255 - 19
+_L = 2**252 + 27742317777372353535851937790883648493
+_D = -121665 * pow(121666, _P - 2, _P) % _P
+
+
+def _pt_add(a, b):
+    A, B = (a[1] - a[0]) * (b[1] - b[0]) % _P, (a[1] + a[0]) * (b[1] + b[0]) % _P
+    C, Dd = 2 * a[3] * b[3] * _D % _P, 2 * a[2] * b[2] % _P
+    E, F, G, H = B - A, Dd - C, Dd + C, B + A
+    return E * F % _P, G * H % _P, F * G % _P, E * H % _P
+
+
+def _pt_mul(k: int, pt):
+    out = (0, 1, 1, 0)
+    while k:
+        if k & 1:
+            out = _pt_add(out, pt)
+        pt = _pt_add(pt, pt)
+        k >>= 1
+    return out
+
+
+def _pt_bytes(pt) -> bytes:
+    zinv = pow(pt[2], _P - 2, _P)
+    x, y = pt[0] * zinv % _P, pt[1] * zinv % _P
+    return (y | ((x & 1) << 255)).to_bytes(32, "little")
+
+
+_GY = 4 * pow(5, _P - 2, _P) % _P
+_GX = 15112221349535400772501151409588531511454012693041857206046113283949847762202
+_G = (_GX, _GY, 1, _GX * _GY % _P)
+
+
+def sign_with_other_nonce(seed: bytes, message: bytes, salt: bytes) -> bytes:
+    h = hashlib.sha512(seed).digest()
+    a = (int.from_bytes(h[:32], "little") & ((1 << 254) - 8)) | (1 << 254)
+    public = _pt_bytes(_pt_mul(a, _G))
+    r = int.from_bytes(hashlib.sha512(salt + h[32:] + message).digest(), "little") % _L
+    big_r = _pt_bytes(_pt_mul(r, _G))
+    k = int.from_bytes(hashlib.sha512(big_r + public + message).digest(), "little") % _L
+    return big_r + ((r + k * a) % _L).to_bytes(32, "little")
+
+
+def signed_again(cose: bytes, salt: bytes) -> bytes:
+    """The same protected header and payload under a different valid signature."""
+    protected, payload, sig = split(cose)
+    other = sign_with_other_nonce(PRODUCER_SEED, c.cbor(["Signature1", protected, b"", payload]), salt)
+    if other == sig:
+        raise SystemExit("signed_again produced the original signature")
+    return b"\xd2" + c.cbor([protected, {}, payload, other])
+
+
 def load_checkpoints() -> dict[str, bytes]:
     chain = json.loads((CLL02 / "vectors.json").read_text())["checkpoints"]
     cps = {cp["id"]: bytes.fromhex(cp["cose_hex"]) for cp in chain}
     cps["cp1-resigned"] = resign(cps["cp1"], issued_at="2026-10-13T04:00:00Z")
     cps["cp3-again"] = resign(cps["cp3"], issued_at="2026-10-13T02:30:00Z")
+    cps["cp2-signed-again"] = signed_again(cps["cp2"], b"again")
+    cps["cp3-signed-again"] = signed_again(cps["cp3"], b"again")
     cps["cp2-long-cadence"] = resign(cps["cp2"], cadence=10**9)
     cps["cp2-no-cadence"] = resign(cps["cp2"], cadence=None)
     cps["cp2-text-cadence"] = resign(cps["cp2"], cadence="3600")
@@ -184,15 +247,19 @@ class Service:
         self.name = name
         self.leaves: list[bytes] = []
         self.state: dict = {}       # log identity -> (log_size, commitment)
-        self.registered: dict = {}  # (log identity, digest) -> (index, iat, status)
+        self.registered: dict = {}  # (log identity, protected, payload, signature) -> (index, iat, status)
+        self.digests: set = set()   # (log identity, Sig_structure digest) of every registration
 
     def submit(self, cose: bytes, now: int) -> dict:
         identity, claims = c.parse_and_verify_signature(cose, c.raw_public(c.signing_key(PRODUCER_SEED)))
         c.check_claims(claims)
+        # A resubmission: the protected, payload and signature byte strings of a
+        # checkpoint already registered. Nothing is checked or added.
+        same_bytes = (identity, *split(cose))
+        if same_bytes in self.registered:
+            index, iat, status = self.registered[same_bytes]
+            return self._outcome("resubmission", cose, index, iat, status, registered=False)
         d = digest(cose)
-        if (identity, d) in self.registered:
-            index, iat, status = self.registered[(identity, d)]
-            return self._outcome("already registered", cose, index, iat, status, registered=False)
         last = self.state.get(identity)
         if last is None:
             case, status = ("first checkpoint", 0) if claims["prev_size"] == 0 else ("start of history", None)
@@ -200,10 +267,15 @@ class Service:
             case, status = "continuity checked", 1
         else:
             return {"case": "not continuous", "registered": False, "receipt": None}
+        # The same Sig_structure under another signature is not a resubmission.
+        # It is checked as above and registered, with no assertion.
+        if (identity, d) in self.digests:
+            case, status = "signed again", None
         self.leaves.append(entry_leaf(cose))
         index = len(self.leaves) - 1
         self.state[identity] = (claims["log_size"], claims["commitment"])
-        self.registered[(identity, d)] = (index, now, status)
+        self.registered[same_bytes] = (index, now, status)
+        self.digests.add((identity, d))
         return self._outcome(case, cose, index, now, status, registered=True)
 
     def _outcome(self, case, cose, index, iat, status, *, registered) -> dict:
@@ -222,14 +294,19 @@ class Service:
 SUBMISSIONS = [
     ("ts-a", "cp1", 10, "first checkpoint", 0),  # first checkpoint
     ("ts-a", "cp2", 3610, "continuity checked", 1),  # continuity checked
-    ("ts-a", "cp1", 3700, "already registered", 0),  # the same bytes again: the original registration
+    ("ts-a", "cp1", 3700, "resubmission", 0),  # the same bytes again: the original registration
     ("ts-a", "cp1-resigned", 3800, "not continuous", None),  # an earlier checkpoint signed again: refused
     ("ts-a", "cp3", 7210, "continuity checked", 1),  # the log did not grow: continuity checked
-    ("ts-a", "cp3", 9000, "already registered", 1),  # the idle checkpoint again: no new registration time
+    ("ts-a", "cp3", 9000, "resubmission", 1),  # the idle checkpoint again: no new registration time
+    ("ts-a", "cp3-signed-again", 9003, "signed again", None),  # same claims, new signature: no assertion
+    ("ts-a", "cp3", 9005, "resubmission", 1),  # the original bytes still give the original registration
+    ("ts-a", "cp3-signed-again", 9007, "resubmission", None),  # and so do the second ones
     ("ts-a", "cp3-again", 9010, "continuity checked", 1),  # a different idle checkpoint: registered
     ("ts-a", "cp4", 10810, "continuity checked", 1),
+    ("ts-a", "cp2-signed-again", 11000, "not continuous", None),  # signed again after the state advanced
+    ("ts-a", "cp2", 11010, "resubmission", 1),  # the original bytes are still a resubmission
     ("ts-b", "cp2", 3620, "start of history", None),  # first seen mid-history: no assertion
-    ("ts-b", "cp2", 5000, "already registered", None),  # again: still no assertion
+    ("ts-b", "cp2", 5000, "resubmission", None),  # again: still no assertion
     ("ts-b", "cp3", 7220, "continuity checked", 1),
     ("ts-b", "cp1", 7300, "not continuous", None),  # state held and prev_size 0: refused
 ]
