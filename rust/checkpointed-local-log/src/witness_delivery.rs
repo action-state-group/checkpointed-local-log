@@ -471,15 +471,35 @@ pub(crate) fn no_redirect_agent(timeout: Duration) -> ureq::Agent {
     client_config(timeout).build().into()
 }
 
+/// A response body as the clients read it. ureq decodes `gzip` but not its
+/// alias `x-gzip` (RFC 9110 section 8.4.1.3), so that one is decoded here,
+/// with the decoder ureq uses. Callers cap the decoded bytes. A 204 or 304
+/// has no body whatever coding it names (RFC 9110 section 6.4.1), and either
+/// decoder would fail on the missing gzip header, so it is not read.
+pub(crate) fn body_reader(response: ureq::http::Response<ureq::Body>) -> Box<dyn Read> {
+    if matches!(response.status().as_u16(), 204 | 304) {
+        return Box::new(std::io::empty());
+    }
+    let x_gzip = response
+        .headers()
+        .get(ureq::http::header::CONTENT_ENCODING)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.eq_ignore_ascii_case("x-gzip"));
+    let reader = response.into_body().into_reader();
+    if x_gzip {
+        Box::new(flate2::read::MultiGzDecoder::new(reader))
+    } else {
+        Box::new(reader)
+    }
+}
+
 /// Reads a response body of at most `max` bytes; a longer one is refused.
 pub(crate) fn read_bounded(
     response: ureq::http::Response<ureq::Body>,
     max: usize,
 ) -> std::result::Result<Vec<u8>, SubmitError> {
     let mut raw = Vec::new();
-    response
-        .into_body()
-        .into_reader()
+    body_reader(response)
         .take(max as u64 + 1)
         .read_to_end(&mut raw)
         .map_err(|e| SubmitError::Transport(e.to_string()))?;
@@ -1369,6 +1389,57 @@ mod tests {
         assert!(head.contains("content-type: application/cll-checkpoint+cbor\r\n"));
         assert!(head.contains("accept: application/json\r\n"));
         assert_eq!(request.body, queued(&[]).1);
+    }
+
+    fn x_gzip(coding: &str, body: &[u8]) -> Vec<u8> {
+        let mut out = format!(
+            "HTTP/1.1 200 OK\r\nContent-Encoding: {coding}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        )
+        .into_bytes();
+        out.extend_from_slice(body);
+        out
+    }
+
+    #[test]
+    fn an_x_gzip_response_is_decoded() {
+        let hash = "cd".repeat(32);
+        let body = gzip(json_body("legacy", &hash, "cmVjZWlwdA==").as_bytes());
+        for coding in ["x-gzip", "X-Gzip"] {
+            let (result, _) = submit(x_gzip(coding, &body));
+            assert_eq!(result.unwrap().bytes, b"receipt", "{coding}");
+        }
+    }
+
+    #[test]
+    fn a_corrupt_x_gzip_response_is_a_transport_error() {
+        let (result, _) = submit(x_gzip("x-gzip", b"not gzip"));
+        assert!(
+            matches!(result, Err(SubmitError::Transport(_))),
+            "{result:?}"
+        );
+    }
+
+    /// The cap counts decoded bytes, not those on the wire.
+    #[test]
+    fn an_x_gzip_response_over_the_cap_once_decoded_is_refused() {
+        let body = gzip(&[b' '; 4096]);
+        assert!(body.len() < 1024);
+        let (_, checkpoint) = queued(&[]);
+        let (url, server) = serve_once(x_gzip("x-gzip", &body));
+        let client = HttpWitnessClient::with_options(&url, DEFAULT_REQUEST_TIMEOUT, 1024).unwrap();
+        let result = client.submit(&checkpoint);
+        server.join().unwrap();
+        assert!(
+            matches!(&result, Err(SubmitError::Rejected(m)) if m.contains("exceeds 1024 bytes")),
+            "{result:?}"
+        );
+    }
+
+    fn gzip(data: &[u8]) -> Vec<u8> {
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), Default::default());
+        encoder.write_all(data).unwrap();
+        encoder.finish().unwrap()
     }
 
     #[test]

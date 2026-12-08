@@ -36,6 +36,9 @@ ureq = "3.6"
 # RFC 3986 reference resolution for SCRAPI `Location` answers.
 url = "2"
 base64 = "0.22"
+# The `x-gzip` response coding, which ureq does not decode (it uses flate2
+# for `gzip`).
+flate2 = "1"
 # Database drivers stay optional: default features load none of them.
 rusqlite = { version = "0.40", features = ["bundled"], optional = true }
 mysql = { version = "28", default-features = false, features = ["minimal-rust"], optional = true }

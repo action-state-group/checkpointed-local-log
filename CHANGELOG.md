@@ -7,6 +7,12 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+### Fixed
+
+- The Rust witness, anchor and SCRAPI clients decode a response labeled
+  `Content-Encoding: x-gzip` as `gzip` (RFC 9110 section 8.4.1.3), which
+  crate 0.6.3 did not (checkpointed-local-log#227).
+
 ### Added
 
 - **ML-DSA checkpoint signing** in Go (COSE `-49` ML-DSA-65 and `-50`

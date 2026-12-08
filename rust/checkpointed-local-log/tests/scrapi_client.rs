@@ -328,13 +328,22 @@ fn service_with(mode: &'static str, delay: Duration, elsewhere: Option<String>) 
                         response.headers.push(cose());
                         response.body = receipt.lock().unwrap().clone();
                     }
+                    "x-gzip" => {
+                        response.status = 201;
+                        response.headers.push(cose());
+                        response.headers.push(("Content-Encoding", "x-gzip".into()));
+                        let mut encoder =
+                            flate2::write::GzEncoder::new(Vec::new(), Default::default());
+                        encoder.write_all(&receipt.lock().unwrap()).unwrap();
+                        response.body = encoder.finish().unwrap();
+                    }
                     "accepted" | "found" | "pending" => {
                         response.status = 202;
                         response.headers.push(("Location", "/operations/1".into()));
                     }
                     // draft-ietf-scitt-scrapi-11 section 2.4: the Location
                     // answers 204 while registration runs.
-                    "draft-11" | "running" => {
+                    "draft-11" | "draft-11-gzip" | "draft-11-x-gzip" | "running" => {
                         response.status = 202;
                         response.headers.push(("Location", "/entries/1".into()));
                     }
@@ -378,10 +387,14 @@ fn service_with(mode: &'static str, delay: Duration, elsewhere: Option<String>) 
             }
             ("GET", "/entries/1")
                 if mode == "running"
-                    || (mode == "draft-11" && polls.fetch_add(1, Ordering::SeqCst) < 2) =>
+                    || (mode.starts_with("draft-11")
+                        && polls.fetch_add(1, Ordering::SeqCst) < 2) =>
             {
                 response.status = 204;
                 response.headers.push(("Retry-After", "1".into()));
+                if let Some(coding) = mode.strip_prefix("draft-11-") {
+                    response.headers.push(("Content-Encoding", coding.into()));
+                }
             }
             ("GET", "/entries/1") => {
                 assert_eq!(r.headers["accept"], SCRAPI_CONTENT_TYPE);
@@ -479,6 +492,27 @@ fn the_receipt_covers_the_anchor_digest() {
         .payload
         .unwrap();
     assert!(!receipt_verifies(&key, &sha(&[&payload]), &receipt.bytes));
+}
+
+#[test]
+fn an_x_gzip_receipt_is_decoded() {
+    let service = service("x-gzip");
+    let statement = statement();
+    let receipt = service.client().submit(&statement).unwrap();
+    assert!(receipt_verifies(
+        &service.key.verifying_key(),
+        &sha(&[&statement]),
+        &receipt.bytes
+    ));
+}
+
+/// A bodyless 204 naming a coding still means "running".
+#[test]
+fn a_204_naming_a_gzip_coding_is_polled_again() {
+    for mode in ["draft-11-gzip", "draft-11-x-gzip"] {
+        let service = service(mode);
+        service.client().submit(&statement()).expect(mode);
+    }
 }
 
 #[test]
