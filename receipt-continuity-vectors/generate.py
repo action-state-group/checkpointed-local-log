@@ -177,6 +177,8 @@ def load_checkpoints() -> dict[str, bytes]:
     cps["cp2-long-cadence"] = resign(cps["cp2"], cadence=10**9)
     cps["cp2-no-cadence"] = resign(cps["cp2"], cadence=None)
     cps["cp2-text-cadence"] = resign(cps["cp2"], cadence="3600")
+    cps["cp2-cadence-7200"] = resign(cps["cp2"], cadence=7200)
+    cps["cp2-negative-cadence"] = resign(cps["cp2"], cadence=-1)
     # An integer where the consistency proof holds a node value: fails the
     # checkpoint checks.
     proof = c.decode(c.decode(split(cps["cp2"])[1])["consistency_proof"])
@@ -440,6 +442,9 @@ def count(cose: bytes, raw: bytes, service: str, now: int, policy: dict = POLICY
 # The reason each negative case must be refused for, written here by hand; the
 # reference verifier must agree.
 EXPECTED_REASON = {
+    "neg-declared-cadence-stale": "iat-stale",
+    "neg-cadence-absent-stale": "iat-stale",
+    "neg-cadence-negative": "cadence-not-uint",
     "neg-no-assertion": "no-assertion",
     "neg-first-status-on-later-checkpoint": "status-not-valid-for-prev-size",
     "neg-status-unknown": "status-unknown",
@@ -491,6 +496,13 @@ def counting_cases(cps: dict[str, bytes]) -> list[dict]:
          "cp2", one("cp2", "ts-a", std("cp2")), now=iat + 3600 + 300)
     case("pos-cadence-absent", "no cadence claim: the verifier's configured cadence applies",
          "cp2-no-cadence", one("cp2-no-cadence", "ts-a", std("cp2-no-cadence")), now=iat + 3600 + 300)
+    case("pos-declared-cadence-used", "a declared cadence of 7200, neither the configured value nor the maximum",
+         "cp2-cadence-7200", one("cp2-cadence-7200", "ts-a", std("cp2-cadence-7200")), now=iat + 7200 + 300)
+    case("pos-cadence-above-maximum-inside-the-cap",
+         "declared cadence above the maximum; still fresh by the maximum",
+         "cp2-long-cadence", one("cp2-long-cadence", "ts-a", std("cp2-long-cadence")), now=iat + 86400 + 300)
+    case("pos-iat-at-the-future-limit", "registration time exactly the allowance later than now",
+         "cp2", one("cp2", "ts-a", std("cp2", at=iat + 600 + 300)))
     case("neg-no-assertion", "a later checkpoint whose Receipt has no cll-continuity",
          "cp2", one("cp2", "ts-a", protected_header(iat=iat)))
     case("neg-first-status-on-later-checkpoint", "status 0 for a checkpoint whose prev_size is greater than 0",
@@ -526,6 +538,14 @@ def counting_cases(cps: dict[str, bytes]) -> list[dict]:
          "declared cadence above the verifier's maximum; stale by the maximum, fresh by the declared value",
          "cp2-long-cadence", one("cp2-long-cadence", "ts-a", std("cp2-long-cadence")),
          now=iat + 86400 + 300 + 1)
+    case("neg-declared-cadence-stale", "a declared cadence of 7200, one second past it plus the allowance",
+         "cp2-cadence-7200", one("cp2-cadence-7200", "ts-a", std("cp2-cadence-7200")),
+         now=iat + 7200 + 300 + 1)
+    case("neg-cadence-absent-stale",
+         "no cadence claim: stale by the configured cadence, though fresh by the maximum",
+         "cp2-no-cadence", one("cp2-no-cadence", "ts-a", std("cp2-no-cadence")), now=iat + 3600 + 300 + 1)
+    case("neg-cadence-negative", "the cadence claim is -1; evaluated at the registration time itself",
+         "cp2-negative-cadence", one("cp2-negative-cadence", "ts-a", std("cp2-negative-cadence")), now=iat)
     case("neg-cadence-not-uint", "the cadence claim is a text string",
          "cp2-text-cadence", one("cp2-text-cadence", "ts-a", std("cp2-text-cadence")))
     case("neg-proof-negative-index", "an inclusion proof whose leaf index is -1",

@@ -85,8 +85,10 @@ valid signature is not one.
 `counting` gives one Receipt, the checkpoint it is presented for, the time
 of evaluation and the verdict. Positive cases: status 1 on a later
 checkpoint, status 0 and status 1 on a first checkpoint, an idle checkpoint,
-a registration time exactly at the limit, and a checkpoint with no `cadence`
-claim. Negative cases, each changing one thing:
+a registration time exactly at each limit (cadence plus allowance old, and
+the allowance in the future), a checkpoint with no `cadence` claim, a
+declared cadence of 7200 (neither the configured value nor the maximum), and
+a declared cadence above the maximum that is still fresh by the maximum. Negative cases, each changing one thing:
 
 | id | not counted because |
 |---|---|
@@ -99,7 +101,9 @@ claim. Negative cases, each changing one thing:
 | `neg-iat-missing`, `neg-iat-stale`, `neg-iat-future` | the registration time |
 | `neg-iat-float`, `neg-iat-tagged` | `iat` is not an untagged integer |
 | `neg-cadence-above-maximum` | stale by the verifier's maximum cadence, fresh by the declared one |
-| `neg-cadence-not-uint` | the `cadence` claim is a text string |
+| `neg-declared-cadence-stale` | one second past a declared cadence of 7200 plus the allowance |
+| `neg-cadence-absent-stale` | no `cadence` claim: stale by the configured cadence, fresh by the maximum |
+| `neg-cadence-not-uint`, `neg-cadence-negative` | the `cadence` claim is a text string, or -1 |
 | `neg-service-not-configured`, `neg-signed-by-another-service` | the service or its key |
 
 `sets` gives several Receipts for one checkpoint and the services counted:
