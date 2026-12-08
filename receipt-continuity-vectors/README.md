@@ -14,8 +14,16 @@ They are generated from that text, **without importing any of this
 repository's implementations**. No implementation reads `iat` or
 `cll-continuity` from a Receipt yet, so nothing in `python/`, `go/`, `ts/` or
 `rust/` runs these vectors; `generate.py` evaluates every case with its own
-reference service and verifier on each run, and fails if a case does not
-give the verdict its id states.
+reference service and verifier on each run, against expectations written by
+hand in the generator, and fails on a mismatch:
+
+- a `counting` case must give the verdict its `pos-` or `neg-` id states,
+  and a negative one the pinned `reason`;
+- a `service` submission must give its pinned case and status, and the
+  Receipt issued must carry the pinned registration time and assertion in
+  its signed header; a registration adds exactly one entry and a refusal
+  none;
+- a `sets` case must count exactly its pinned services.
 
 ```
 generate.py     deterministic generator; --check verifies every committed byte
