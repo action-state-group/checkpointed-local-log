@@ -10,7 +10,8 @@ Transparency Service applying a Consistency Registration Policy puts in a
 Receipt for a checkpoint, and which Receipts a verifier relying on continuity
 counts.
 
-Written from that text. The checkpoints and the CBOR and COSE code come from
+Written from that text at d35fb75, with the resubmission ruling given on
+that pull request on 2026-12-08 for draft -04. The checkpoints and the CBOR and COSE code come from
 ``../cll-02-vectors`` (``cll02``, itself written from the draft); no
 checkpointed-local-log implementation code is imported. Keys are fixed seeds
 and Ed25519 is deterministic (RFC 8032), so every byte reproduces.
@@ -624,7 +625,9 @@ def manifest() -> dict:
     pub = {name: hx(c.raw_public(c.signing_key(seed))) for name, seed in SERVICES.items()}
     return {
         "version": 1,
-        "text": "Receipt Requirements and Counting Receipts, as proposed in pull request #194 (issue #142)",
+        "text": "Receipt Requirements and Counting Receipts as proposed for draft -04: pull request #194 "
+                "at d35fb75, with the resubmission ruling of 2026-12-08 on that pull request (issue #142). "
+                "To be replaced by the -04 revision once the text is in it.",
         "conventions": {
             "label": f"cll-continuity is carried under private-use label {LABEL} until a label is assigned",
             "cll-continuity": "[status, SHA-256 of the checkpoint's Sig_structure]",

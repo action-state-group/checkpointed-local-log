@@ -7,6 +7,10 @@ Service applying a Consistency Registration Policy puts in a Receipt for a
 checkpoint, and **Counting Receipts**, which Receipts a verifier relying on
 continuity counts.
 
+The text is not in a draft revision yet. These vectors follow pull request
+#194 at `d35fb75` and the resubmission ruling given on it on 2026-12-08 for
+draft -04; they will name the -04 revision once the text is in it.
+
 They are generated from that text, **without importing any of this
 repository's implementations**. No implementation reads `iat` or
 `cll-continuity` from a Receipt yet, so nothing in `python/`, `go/`, `ts/` or
