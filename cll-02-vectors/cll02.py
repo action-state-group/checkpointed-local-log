@@ -31,7 +31,8 @@ MAX_DEPTH = 16
 
 
 class CheckpointError(ValueError):
-    """A checkpoint fails a MUST of -02. ``code`` names which one."""
+    """The verifier refuses a checkpoint. ``code`` names why: a MUST of -02 it
+    fails, or a limit of this reference decoder (``cbor-depth-limit``)."""
 
     def __init__(self, code: str, detail: str = ""):
         super().__init__(f"{code}: {detail}" if detail else code)

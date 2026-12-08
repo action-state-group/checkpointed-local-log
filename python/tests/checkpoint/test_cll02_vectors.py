@@ -156,15 +156,16 @@ def test_wire_sub_is_the_log():
     assert signer.subject == VECTORS["conventions"]["log_identity"]["sub"]
 
 
-def _cll02():
-    sys.path.insert(0, str(ROOT / "cll-02-vectors"))
+@pytest.fixture
+def c(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "cll-02-vectors"))
     import cll02
 
     return cll02
 
 
-def _refusal(call, *args) -> str:
-    with pytest.raises(_cll02().CheckpointError) as exc:
+def _refusal(c, call, *args) -> str:
+    with pytest.raises(c.CheckpointError) as exc:
         call(*args)
     return exc.value.code
 
@@ -188,19 +189,17 @@ def _nested(depth: int) -> bytes:
     (bytes.fromhex("0000"), "cbor-not-deterministic"),
 ], ids=["non-utf8", "array-key", "map-key", "very-deep", "one-past-limit", "deep-key",
         "non-shortest", "unsorted-keys", "duplicate-keys", "trailing-bytes"])
-def test_02_decode_refuses(data, code):
-    assert _refusal(_cll02().decode, data) == code
+def test_02_decode_refuses(c, data, code):
+    assert _refusal(c, c.decode, data) == code
 
 
-def test_02_decode_accepts_nesting_at_the_limit():
-    c = _cll02()
+def test_02_decode_accepts_nesting_at_the_limit(c):
     assert c.MAX_DEPTH == 16
     assert c.cbor(c.decode(_nested(16))) == _nested(16)
 
 
-def test_02_check_claims_requires_a_map():
-    c = _cll02()
-    assert _refusal(c.check_claims, c.decode(b"\x80")) == "claim-type"
+def test_02_check_claims_requires_a_map(c):
+    assert _refusal(c, c.check_claims, c.decode(b"\x80")) == "claim-type"
 
 
 @pytest.mark.parametrize("protected,payload", [
@@ -208,19 +207,17 @@ def test_02_check_claims_requires_a_map():
     (b"\x80", b""),
     (None, 0),
 ], ids=["protected-not-bstr", "protected-not-map", "payload-not-bstr"])
-def test_02_signed_but_misshapen_cose_is_refused(protected, payload):
-    c = _cll02()
+def test_02_signed_but_misshapen_cose_is_refused(c, protected, payload):
     key = c.signing_key(bytes(32))
     kid = c.raw_public(key)
     if protected is None:
         protected = c.protected_header(kid, "iss", "sub")
     cose = c.sign1(key, protected, payload)
-    assert _refusal(c.parse_and_verify_signature, cose, kid) == "cose-malformed"
+    assert _refusal(c, c.parse_and_verify_signature, cose, kid) == "cose-malformed"
 
 
 @pytest.mark.parametrize("cp", VECTORS["checkpoints"], ids=lambda cp: cp["id"])
-def test_02_reference_verifier_accepts_the_vectors(cp):
-    c = _cll02()
+def test_02_reference_verifier_accepts_the_vectors(c, cp):
     _, claims = c.parse_and_verify_signature(
         bytes.fromhex(cp["cose_hex"]), bytes.fromhex(VECTORS["kid"]))
     c.check_claims(claims)
