@@ -115,9 +115,18 @@ TypeScript) and its drafts are documented here. The format follows
 ### Changed
 
 - The Python ledger no longer grades a stored record `signed` on a re-grade
-  when its carried `capsule_id` is not the one recomputed from its content:
-  such a record, whose content no longer matches its id, is now graded
-  `unsigned`. This applies to Ed25519 records too (checkpointed-local-log#221).
+  when its carried `capsule_id` is not the one recomputed from its content.
+  A signed record whose content no longer matches its id is now graded
+  `invalid`. This applies to Ed25519 records too (checkpointed-local-log#221,
+  #232).
+- The Python ledger's re-grade from storage (`reindex()`, `recover()`, `by_*`
+  lookups answered by the index) has two new `authenticity` values. `unchecked`: a well-formed envelope
+  this reader cannot check (no key supplied, or no ML-DSA backend). `invalid`:
+  a signature that fails, or content not matching a signed record's
+  `capsule_id`. Both read `unsigned` before; `unsigned` now means no signature.
+  Compare with `"signed"` to trust a record. A store indexed by an earlier
+  release keeps its recorded grades until `reindex()`
+  (checkpointed-local-log#232).
 - **MySQL backends** in every language refuse, as `corrupt`, a log in which
   one of the four CLL tables is not on InnoDB (a view included), when the log is
   opened or initialized (checkpointed-local-log#212).
