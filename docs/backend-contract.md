@@ -152,7 +152,9 @@ account for each one.
 - **Python database identity.** The Python SQL stores add `log_id` and
   `database_identity()`, and their modules `database_identity(connection)`, to
   check without the write lock that a caller's connection is on the store's
-  database. They are not backend operations, and the value is not portable.
+  database. They are not backend operations, and the value is not portable:
+  compare it only within one process; it is not comparable across languages or
+  backends.
 - **Python `LedgerStore`.** `cll.ledger.store.LedgerStore` keeps its own
   format and is not part of storage interop. `cll.log.ledger.LedgerEntryStore`
   puts it behind `EntryStore` without the `digest-append` capability, and
