@@ -460,13 +460,16 @@ class CoseCheckpointVerification:
 
 
 def _snapshot(data: object) -> bytes:
-    """One immutable copy of a statement, so every check reads the same bytes;
-    the size is checked before copying."""
+    """One immutable copy of a statement, so every check reads the same bytes.
+    The size is checked and the copy made through one view, which keeps a
+    ``bytearray`` from being resized in between."""
     from scitt_cose.cose_sign1 import MAX_MESSAGE_BYTES
 
-    if not isinstance(data, (bytes, bytearray, memoryview)) or memoryview(data).nbytes > MAX_MESSAGE_BYTES:
-        raise ValueError(f"statement is not a byte string of at most {MAX_MESSAGE_BYTES} bytes")
-    return bytes(data)
+    if isinstance(data, (bytes, bytearray, memoryview)):
+        with memoryview(data) as view:
+            if view.nbytes <= MAX_MESSAGE_BYTES:
+                return view.tobytes()
+    raise ValueError(f"statement is not a byte string of at most {MAX_MESSAGE_BYTES} bytes")
 
 
 def _extract_kid(cose_bytes: bytes) -> bytes | None:

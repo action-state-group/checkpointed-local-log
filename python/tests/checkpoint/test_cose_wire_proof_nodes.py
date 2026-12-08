@@ -217,8 +217,11 @@ def test_a_statement_with_too_many_elements_is_refused_before_decoding(monkeypat
         raise AssertionError("decoded")
 
     monkeypatch.setattr(cose_wire, "cbor_loads", never)
-    many = b"\x99\x4e\x20" + bytes(20_000)
-    _refused(b"\xd2\x84\x40\xa1\x01" + many + b"\x40\x40", "more than 10000 elements")
+    one = b"\x99\x4e\x20" + bytes(20_000)
+    # Each of these 200 arrays is small; only their total is over the limit.
+    nested = b"\x98\xc8" + (b"\x98\x64" + bytes(100)) * 200
+    for many in (one, nested):
+        _refused(b"\xd2\x84\x40\xa1\x01" + many + b"\x40\x40", "more than 10000 elements")
 
 
 def test_an_oversized_or_released_buffer_is_refused() -> None:
