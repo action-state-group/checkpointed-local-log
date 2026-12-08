@@ -60,8 +60,11 @@ general Receipt rules are pinned by `../checkpoint-conformance-vectors/`
   the same bytes, made with a nonce other than the one RFC 8032 derives. They
   stand in for a randomized signature scheme and are as deterministic as the
   rest.
-- Verifier policy for every case: allowance 300 seconds, maximum cadence
-  86400, configured cadence 3600, services `ts-a` and `ts-b` configured.
+- Verifier policy: allowance 300 seconds, maximum cadence 86400, configured
+  cadence 3600, services `ts-a` and `ts-b` configured. A case that carries a
+  `policy` member is evaluated under that one instead (`other_policy`:
+  allowance 60, maximum 7200, configured 1800), so that none of the three
+  values can be hardcoded.
 
 ## Cases
 
@@ -112,6 +115,7 @@ a declared cadence above the maximum that is still fresh by the maximum. Negativ
 | `neg-cadence-above-maximum` | stale by the verifier's maximum cadence, fresh by the declared one |
 | `neg-declared-cadence-stale` | one second past a declared cadence of 7200 plus the allowance |
 | `neg-cadence-absent-stale` | no `cadence` claim: stale by the configured cadence, fresh by the maximum |
+| `neg-other-policy-configured-cadence`, `neg-other-policy-maximum`, `neg-other-policy-future` | one second past each limit of the second policy; the matching `pos-other-policy-*` cases sit exactly on the limits |
 | `neg-cadence-not-uint`, `neg-cadence-negative` | the `cadence` claim is a text string, or -1 |
 | `neg-service-not-configured`, `neg-signed-by-another-service` | the service or its key |
 

@@ -28,6 +28,11 @@
     "max_cadence": 86400,
     "default_cadence": 3600
   },
+  "other_policy": {
+    "allowance": 60,
+    "max_cadence": 7200,
+    "default_cadence": 1800
+  },
   "checkpoints": {
     "cp1": {
       "cose_hex": "d2845865a30132045820ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c0fa201781868747470733a2f2f70726f64756365722e6578616d706c6502781f68747470733a2f2f70726f64756365722e6578616d706c652f6c6f67732f31a058b2a7646b696e646e636c6c2d636865636b706f696e7467636164656e6365190e10686c6f675f73697a6504696973737565645f617474323032362d31302d31335430303a30303a30305a69707265765f73697a65006a636f6d6d69746d656e745840643e9cb5b896b008a16c1333fecce044e510a94de8124c3798d3488277263324857277deb54352114b86f34f5ede1c50a8ab7de359acc5e362efc3c0a46ded4b6f707265765f636f6d6d69746d656e74405840fceb896a72089e7040625fb38e4212e288fce9b4a2887404bf6b716164bc61ca484152e6b3f31313902e3a8f7d3c0925352a3ed4c2b9ca3105d76fbb185f110e",
@@ -448,6 +453,36 @@
       "reason": "counted"
     },
     {
+      "id": "pos-other-policy-configured-cadence",
+      "why": "no cadence claim, at the configured cadence plus the allowance",
+      "checkpoint": "cp2-no-cadence",
+      "service": "ts-a",
+      "now": 1791855070,
+      "policy": {
+        "allowance": 60,
+        "max_cadence": 7200,
+        "default_cadence": 1800
+      },
+      "receipt_hex": "d2845838a401270fa1061a6acd829a19018b013a0001000182015820f875d69cf265e74568782ceb02401f7475e8777af92270230c28ec49d43e057da119018ca120814483010080f65840a5e52a9c300fdf77976510a75ca37455139aaa4beeff387184deab0961efedac08146b7357a4e7b05c56f7f16464d631dd3cf6304438d292a8b73812accf5d0b",
+      "counted": true,
+      "reason": "counted"
+    },
+    {
+      "id": "pos-other-policy-maximum",
+      "why": "declared cadence above the maximum, at the maximum plus the allowance",
+      "checkpoint": "cp2-long-cadence",
+      "service": "ts-a",
+      "now": 1791860470,
+      "policy": {
+        "allowance": 60,
+        "max_cadence": 7200,
+        "default_cadence": 1800
+      },
+      "receipt_hex": "d2845838a401270fa1061a6acd829a19018b013a00010001820158201ec41b522c9cb926c274cc959b0247cacaabc0702258f5c491cf8d7e8bc32efea119018ca120814483010080f6584057c1b8b3a77b4393e9e5404948eb38dcbaec8972355f596cc5a4511deb13d1b1e7c2702ceb9ee1e1a95aad04cbb940eac5399854106c168c5f5156fe16563908",
+      "counted": true,
+      "reason": "counted"
+    },
+    {
       "id": "neg-no-assertion",
       "why": "a later checkpoint whose Receipt has no cll-continuity",
       "checkpoint": "cp2",
@@ -656,6 +691,51 @@
       "receipt_hex": "d2845838a401270fa1061a6acd829a19018b013a0001000182015820037725d4424c4c9b3904cff2c762b5c32af6f895a1e873bfc36a34a6d0a5b060a119018ca120814483010080f658400470a01ac2d28aab1dbe215d5ad5971a573e73a31ecda43f8616d0fc00df051e17420fa77a8316654f441da172deb2c972fdfa40d1a27fc29e95209370278c0f",
       "counted": false,
       "reason": "cadence-not-uint"
+    },
+    {
+      "id": "neg-other-policy-configured-cadence",
+      "why": "no cadence claim, one second past the configured cadence",
+      "checkpoint": "cp2-no-cadence",
+      "service": "ts-a",
+      "now": 1791855071,
+      "policy": {
+        "allowance": 60,
+        "max_cadence": 7200,
+        "default_cadence": 1800
+      },
+      "receipt_hex": "d2845838a401270fa1061a6acd829a19018b013a0001000182015820f875d69cf265e74568782ceb02401f7475e8777af92270230c28ec49d43e057da119018ca120814483010080f65840a5e52a9c300fdf77976510a75ca37455139aaa4beeff387184deab0961efedac08146b7357a4e7b05c56f7f16464d631dd3cf6304438d292a8b73812accf5d0b",
+      "counted": false,
+      "reason": "iat-stale"
+    },
+    {
+      "id": "neg-other-policy-maximum",
+      "why": "declared cadence above the maximum, one second past the maximum",
+      "checkpoint": "cp2-long-cadence",
+      "service": "ts-a",
+      "now": 1791860471,
+      "policy": {
+        "allowance": 60,
+        "max_cadence": 7200,
+        "default_cadence": 1800
+      },
+      "receipt_hex": "d2845838a401270fa1061a6acd829a19018b013a00010001820158201ec41b522c9cb926c274cc959b0247cacaabc0702258f5c491cf8d7e8bc32efea119018ca120814483010080f6584057c1b8b3a77b4393e9e5404948eb38dcbaec8972355f596cc5a4511deb13d1b1e7c2702ceb9ee1e1a95aad04cbb940eac5399854106c168c5f5156fe16563908",
+      "counted": false,
+      "reason": "iat-stale"
+    },
+    {
+      "id": "neg-other-policy-future",
+      "why": "registration time one second past the allowance in the future",
+      "checkpoint": "cp2",
+      "service": "ts-a",
+      "now": 1791853810,
+      "policy": {
+        "allowance": 60,
+        "max_cadence": 7200,
+        "default_cadence": 1800
+      },
+      "receipt_hex": "d2845838a401270fa1061a6acd852f19018b013a0001000182015820ffa5344458803c4f112d948e3b9482391a15018f923a47ddaedbdf6d4fafa319a119018ca120814483010080f65840bf2b0a073a192486def952ba1b955a21f51713e8a6bb733554c2276a4110136dcd25064920615dd5f13d76d08616c4128f43b6fe1d6e7c67bb32ad5ab7d82d06",
+      "counted": false,
+      "reason": "iat-future"
     },
     {
       "id": "neg-cadence-not-uint",

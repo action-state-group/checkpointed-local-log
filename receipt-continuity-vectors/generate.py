@@ -44,6 +44,8 @@ CONFIGURED = ("ts-a", "ts-b")  # services the verifier knows apply the policy
 
 T0 = 1791849600  # 2026-10-13T00:00:00Z, the first checkpoint's issued_at
 POLICY = {"allowance": 300, "max_cadence": 86400, "default_cadence": 3600}
+# A second policy, so that no value of the first can be hardcoded.
+OTHER_POLICY = {"allowance": 60, "max_cadence": 7200, "default_cadence": 1800}
 
 
 def sha(b: bytes) -> bytes:
@@ -465,6 +467,9 @@ def count(cose: bytes, raw: bytes, service: str, now: int, policy: dict = POLICY
 # The reason each negative case must be refused for, written here by hand; the
 # reference verifier must agree.
 EXPECTED_REASON = {
+    "neg-other-policy-configured-cadence": "iat-stale",
+    "neg-other-policy-maximum": "iat-stale",
+    "neg-other-policy-future": "iat-future",
     "neg-proof-for-another-entry": "receipt-not-verified",
     "neg-assertion-only-unprotected": "no-assertion",
     "neg-status-true": "receipt-encoding",
@@ -506,11 +511,12 @@ def counting_cases(cps: dict[str, bytes]) -> list[dict]:
     def std(cp: str, status=1, at: int = iat) -> bytes:
         return protected_header(iat=at, continuity=[status, digest(cps[cp])])
 
-    def case(cid, why, cp, raw, *, service="ts-a", now=iat + 600):
-        counted, reason = count(cps[cp], raw, service, now)
+    def case(cid, why, cp, raw, *, service="ts-a", now=iat + 600, policy=None):
+        counted, reason = count(cps[cp], raw, service, now, policy or POLICY)
         if reason != EXPECTED_REASON.get(cid, "counted") or counted != cid.startswith("pos-"):
             raise SystemExit(f"{cid}: reference verifier says {reason}")
         out.append({"id": cid, "why": why, "checkpoint": cp, "service": service, "now": now,
+                    **({"policy": policy} if policy else {}),
                     "receipt_hex": hx(raw), "counted": counted, "reason": reason})
 
     case("pos-continuity-checked", "status 1 for a later checkpoint, with a fresh registration time",
@@ -532,6 +538,13 @@ def counting_cases(cps: dict[str, bytes]) -> list[dict]:
          "cp2-long-cadence", one("cp2-long-cadence", "ts-a", std("cp2-long-cadence")), now=iat + 86400 + 300)
     case("pos-iat-at-the-future-limit", "registration time exactly the allowance later than now",
          "cp2", one("cp2", "ts-a", std("cp2", at=iat + 600 + 300)))
+    # Under OTHER_POLICY: configured cadence 1800, maximum 7200, allowance 60.
+    case("pos-other-policy-configured-cadence", "no cadence claim, at the configured cadence plus the allowance",
+         "cp2-no-cadence", one("cp2-no-cadence", "ts-a", std("cp2-no-cadence")),
+         now=iat + 1800 + 60, policy=OTHER_POLICY)
+    case("pos-other-policy-maximum", "declared cadence above the maximum, at the maximum plus the allowance",
+         "cp2-long-cadence", one("cp2-long-cadence", "ts-a", std("cp2-long-cadence")),
+         now=iat + 7200 + 60, policy=OTHER_POLICY)
     case("neg-no-assertion", "a later checkpoint whose Receipt has no cll-continuity",
          "cp2", one("cp2", "ts-a", protected_header(iat=iat)))
     case("neg-first-status-on-later-checkpoint", "status 0 for a checkpoint whose prev_size is greater than 0",
@@ -590,6 +603,14 @@ def counting_cases(cps: dict[str, bytes]) -> list[dict]:
          "cp2-no-cadence", one("cp2-no-cadence", "ts-a", std("cp2-no-cadence")), now=iat + 3600 + 300 + 1)
     case("neg-cadence-negative", "the cadence claim is -1; evaluated at the registration time itself",
          "cp2-negative-cadence", one("cp2-negative-cadence", "ts-a", std("cp2-negative-cadence")), now=iat)
+    case("neg-other-policy-configured-cadence", "no cadence claim, one second past the configured cadence",
+         "cp2-no-cadence", one("cp2-no-cadence", "ts-a", std("cp2-no-cadence")),
+         now=iat + 1800 + 60 + 1, policy=OTHER_POLICY)
+    case("neg-other-policy-maximum", "declared cadence above the maximum, one second past the maximum",
+         "cp2-long-cadence", one("cp2-long-cadence", "ts-a", std("cp2-long-cadence")),
+         now=iat + 7200 + 60 + 1, policy=OTHER_POLICY)
+    case("neg-other-policy-future", "registration time one second past the allowance in the future",
+         "cp2", one("cp2", "ts-a", std("cp2", at=iat + 600 + 60 + 1)), policy=OTHER_POLICY)
     case("neg-cadence-not-uint", "the cadence claim is a text string",
          "cp2-text-cadence", one("cp2-text-cadence", "ts-a", std("cp2-text-cadence")))
     case("neg-proof-for-another-entry",
@@ -660,6 +681,7 @@ def manifest() -> dict:
         },
         "services": {name: {"public_key": pub[name], "configured": name in CONFIGURED} for name in SERVICES},
         "policy": POLICY,
+        "other_policy": OTHER_POLICY,
         "checkpoints": {cid: {"cose_hex": hx(cose), "digest": hx(digest(cose))} for cid, cose in cps.items()},
         "service": service_cases(cps),
         "counting": counting_cases(cps),
