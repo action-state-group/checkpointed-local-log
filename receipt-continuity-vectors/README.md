@@ -96,7 +96,8 @@ a declared cadence above the maximum that is still fresh by the maximum. Negativ
 | `neg-first-status-on-later-checkpoint` | status 0 with `prev_size` greater than 0 |
 | `neg-status-unknown`, `neg-status-true`, `neg-status-float` | status 2, `true`, or the float 1.0 |
 | `neg-assertion-only-unprotected`, `neg-iat-only-unprotected` | the value is in the unprotected header, which the signature does not cover |
-| `neg-assertion-bare-integer`, `neg-assertion-short-digest` | the value is not the array |
+| `neg-assertion-bare-integer` | the value is an integer, not the array |
+| `neg-assertion-short-digest` | the value is the array, with a 31-byte digest |
 | `neg-digest-of-another-checkpoint` | the assertion names another checkpoint |
 | `neg-header-moved-to-an-earlier-checkpoint` | the header and signature of the Receipt for `cp4`, with an inclusion proof for `cp1` under the same root. The Receipt verifies as proof of inclusion of `cp1`; only the digest tells the two apart |
 | `neg-proof-for-another-entry` | the assertion is correct and fresh for `cp2`, but the Receipt proves inclusion of `cp1`: condition 1 alone |
@@ -113,5 +114,10 @@ a declared cadence above the maximum that is still fresh by the maximum. Negativ
 `sets` gives several Receipts for one checkpoint and the services counted:
 two services, one service twice (counts once), and one fresh with one stale.
 
-`reason` in each case is this generator's name for the first condition that
-fails. It is informative; `counted` is the verdict.
+`reason`, on `counting` cases only, is this generator's name for the first
+condition that fails. It is informative; `counted` is the verdict.
+
+For a resubmission the `service` cases give the Receipt of the original
+registration. A service may instead refuse a resubmission as a duplicate, so
+that `receipt_hex` is not the only conforming answer; what is fixed is that
+nothing is registered and no new registration time or assertion is issued.
