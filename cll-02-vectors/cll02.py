@@ -309,6 +309,13 @@ def check_claims(m: dict) -> None:
         raise CheckpointError("proof-not-profile-encoding", "shape")
     if content[0] != prev_size or content[1] != log_size:
         raise CheckpointError("proof-sizes")
+    paths, right = content[2], content[3]
+    if not all(isinstance(p, list) for p in paths):
+        raise CheckpointError("proof-not-profile-encoding", "a path is not an array")
+    # The profile code takes len() of each node and hashes it: a node that is not
+    # a bstr would raise TypeError there. It checks the length itself.
+    if not all(isinstance(v, bytes) for p in [*paths, right] for v in p):
+        raise CheckpointError("proof-not-profile-encoding", "a node is not a bstr")
     try:
         acc = pm.verify_consistency_accumulator(prev_size, split_commitment(pc), content)
     except pm.ProofError as exc:

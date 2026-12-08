@@ -221,3 +221,46 @@ def test_02_reference_verifier_accepts_the_vectors(c, cp):
     _, claims = c.parse_and_verify_signature(
         bytes.fromhex(cp["cose_hex"]), bytes.fromhex(VECTORS["kid"]))
     c.check_claims(claims)
+
+
+# (id, where in cp2's proof, replacement, failure code). cp2's proof is
+# [4, 11, [[node], [node, node]], [node, node]].
+_NOT_BYTES, _BAD_LEN = "proof-not-profile-encoding", "proof-invalid"
+BAD_PROOF_NODES = [
+    (f"{where}-{name}", index, value, code)
+    for where, index in (("path", (2, 0, 0)), ("right-peak", (3, 0)))
+    for name, value, code in (
+        ("int", 7, _NOT_BYTES),
+        ("short", bytes(31), _BAD_LEN),
+        ("long", bytes(33), _BAD_LEN),
+        ("text", "a" * 32, _NOT_BYTES),
+        ("array", [bytes(32)], _NOT_BYTES),
+    )
+] + [
+    ("path-is-int", (2, 0), 7, _NOT_BYTES),
+    ("path-is-bytes", (2, 0), bytes(32), _NOT_BYTES),
+    ("path-is-text", (2, 0), "a" * 32, _NOT_BYTES),
+]
+
+
+@pytest.mark.parametrize(
+    "index,value,code", [case[1:] for case in BAD_PROOF_NODES], ids=[case[0] for case in BAD_PROOF_NODES])
+def test_02_check_claims_refuses_bad_proof_node(c, index, value, code):
+    """check_claims refuses with CheckpointError, never TypeError (#239)."""
+    key = c.signing_key(bytes([0x07] * 32))
+    kid = c.raw_public(key)
+    cp2 = VECTORS["checkpoints"][1]
+    _, claims = c.parse_and_verify_signature(bytes.fromhex(cp2["cose_hex"]), kid)
+    c.check_claims(claims)  # the untouched checkpoint passes
+
+    content = c.decode(claims["consistency_proof"])
+    target = content
+    for i in index[:-1]:
+        target = target[i]
+    target[index[-1]] = value
+    claims["consistency_proof"] = c.cbor(content)
+    log = VECTORS["conventions"]["log_identity"]
+    cose = c.sign1(key, c.protected_header(kid, log["iss"], log["sub"]), c.cbor(claims))
+    _, signed = c.parse_and_verify_signature(cose, kid)
+
+    assert _refusal(c, c.check_claims, signed) == code
