@@ -3,7 +3,8 @@
 #
 # Checks the light run leaves to pull_request jobs (workflow: job; the paths
 # that run it, besides the workflow file and this file). If a change should have
-# had one and its path filter skipped it, run `scripts/check.sh --full`.
+# had one and its path filter skipped it, run `asg-local-check --heavy scripts/check.sh --full` (it holds the container
+# gate, which a direct run of the script does not).
 #   storage interlock        storage-interlock.yml: interlock; go, ts, python, rust, *-vectors
 #   checkpoint interop       interop.yml: checkpoint-interop; go, ts, python, rust, *-vectors
 #   crate packaging          crates-package.yml: package; rust, *-vectors

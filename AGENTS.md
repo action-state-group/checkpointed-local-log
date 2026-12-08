@@ -69,7 +69,7 @@ packaging, TypeScript on Node.js 22, Python 3.9 and the spec build (its header
 lists what it needs). Pull requests run all of these in CI, in the workflows
 whose paths the change touches; `.asg-local-check` names them. Run it before a
 push only when the change affects one of those checks and its path filter would
-skip the job.
+skip the job; agents run it as the comment in `.asg-local-check` says.
 
 ## Vectors and the spec
 
