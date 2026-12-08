@@ -86,7 +86,7 @@ valid signature is not one.
 | `cp1` signed again after the state advanced | not continuous: refused, no Receipt |
 | `cp4-fork`: `cp4`'s sizes over a different history: the expected `prev_size`, a different `prev_commitment` | not continuous: refused; `cp4` is then registered |
 | `cp3-again`: a different idle checkpoint | continuity checked, a new registration |
-| `cp2` to a service that first sees the log there | start of history: registered, no assertion; the same on resubmission |
+| `cp2` to a service that has not seen this log before | start of history: registered, no assertion; the same on resubmission |
 
 `counting` gives one Receipt, the checkpoint it is presented for, the time
 of evaluation and the verdict. Positive cases: status 1 on a later
