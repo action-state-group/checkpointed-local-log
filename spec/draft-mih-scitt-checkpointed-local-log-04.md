@@ -665,9 +665,8 @@ log state has a new `issued_at`, so a new digest, and is registered as usual.
 
 A producer that did not receive the response to a registration therefore
 retries with the same bytes. If the first submission was registered, one
-that signs the checkpoint again instead is refused when its log grew, since
-the state has moved past its `prev_size`, and otherwise gets a Receipt that
-is not counted.
+that signs the checkpoint again instead gets a Receipt that is not counted
+if it still passes the checks, and is refused otherwise.
 
 A Receipt carrying `cll-continuity` and registration time t states that the
 named checkpoint became that service's state for the log identity at t. A
