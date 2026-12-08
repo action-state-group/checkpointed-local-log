@@ -140,11 +140,30 @@ def signed_again(cose: bytes, salt: bytes) -> bytes:
     return b"\xd2" + c.cbor([protected, {}, payload, other])
 
 
+def fork_checkpoint(like: bytes, issued_at: str) -> bytes:
+    """A checkpoint with the sizes and log identity of ``like`` over another
+    log: other entries, so the same prev_size with a different
+    prev_commitment. It passes the checkpoint checks on its own."""
+    protected, payload, _sig = split(like)
+    claims = c.decode(payload)
+    entries = [sha(f"receipt-continuity fork entry {k}".encode()) for k in range(claims["leaf_count"])]
+    nodes, _sizes = c.build_log(entries)
+    size, prev = claims["log_size"], claims["prev_size"]
+    fork = c.claims_map(
+        log_size=size, commit=c.commitment(c.accumulator(nodes, size)),
+        prev_size=prev, prev_commit=c.commitment(c.accumulator(nodes, prev)),
+        issued_at=issued_at, cadence=claims["cadence"], leaf_count=claims["leaf_count"],
+        proof_content=c.consistency_proof_content(nodes, prev, size))
+    c.check_claims(fork)
+    return c.sign1(c.signing_key(PRODUCER_SEED), protected, c.cbor(fork))
+
+
 def load_checkpoints() -> dict[str, bytes]:
     chain = json.loads((CLL02 / "vectors.json").read_text())["checkpoints"]
     cps = {cp["id"]: bytes.fromhex(cp["cose_hex"]) for cp in chain}
     cps["cp1-resigned"] = resign(cps["cp1"], issued_at="2026-10-13T04:00:00Z")
     cps["cp3-again"] = resign(cps["cp3"], issued_at="2026-10-13T02:30:00Z")
+    cps["cp4-fork"] = fork_checkpoint(cps["cp4"], "2026-10-13T02:59:00Z")
     cps["cp2-signed-again"] = signed_again(cps["cp2"], b"again")
     cps["cp3-signed-again"] = signed_again(cps["cp3"], b"again")
     # cp4's signed bytes in an envelope whose unprotected header is not empty.
@@ -305,7 +324,8 @@ SUBMISSIONS = [
     ("ts-a", "cp3", 9005, "resubmission", 1),  # the original bytes still give the original registration
     ("ts-a", "cp3-signed-again", 9007, "resubmission", None),  # and so do the second ones
     ("ts-a", "cp3-again", 9010, "continuity checked", 1),  # a different idle checkpoint: registered
-    ("ts-a", "cp4", 10810, "continuity checked", 1),
+    ("ts-a", "cp4-fork", 10800, "not continuous", None),  # right prev_size, another prev_commitment
+    ("ts-a", "cp4", 10810, "continuity checked", 1),  # the real successor is still accepted
     ("ts-a", "cp4-other-unprotected", 10900, "resubmission", 1),  # only the unprotected header differs
     ("ts-a", "cp2-signed-again", 11000, "not continuous", None),  # signed again after the state advanced
     ("ts-a", "cp2", 11010, "resubmission", 1),  # the original bytes are still a resubmission

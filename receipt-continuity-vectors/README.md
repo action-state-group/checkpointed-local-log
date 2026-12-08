@@ -77,6 +77,7 @@ valid signature is not one.
 | `cp3-signed-again` while it still equals the state | signed again: registered with a new registration time and no assertion; the original Receipt is unchanged |
 | `cp2-signed-again` after the state advanced | not continuous: refused, no Receipt |
 | `cp1` signed again after the state advanced | not continuous: refused, no Receipt |
+| `cp4-fork`: `cp4`'s sizes over another log, so the right `prev_size` and a different `prev_commitment` | not continuous: refused; `cp4` is then registered |
 | `cp3-again`: a different idle checkpoint | continuity checked, a new registration |
 | `cp2` to a service that first sees the log there | start of history: registered, no assertion; the same on resubmission |
 
