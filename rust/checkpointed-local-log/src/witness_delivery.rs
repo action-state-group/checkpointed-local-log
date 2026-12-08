@@ -473,8 +473,13 @@ pub(crate) fn no_redirect_agent(timeout: Duration) -> ureq::Agent {
 
 /// A response body as the clients read it. ureq decodes `gzip` but not its
 /// alias `x-gzip` (RFC 9110 section 8.4.1.3), so that one is decoded here,
-/// with the decoder ureq uses. Callers cap the decoded bytes.
+/// with the decoder ureq uses. Callers cap the decoded bytes. A 204 or 304
+/// has no body whatever coding it names (RFC 9110 section 6.4.1), and either
+/// decoder would fail on the missing gzip header, so it is not read.
 pub(crate) fn body_reader(response: ureq::http::Response<ureq::Body>) -> Box<dyn Read> {
+    if matches!(response.status().as_u16(), 204 | 304) {
+        return Box::new(std::io::empty());
+    }
     let x_gzip = response
         .headers()
         .get(ureq::http::header::CONTENT_ENCODING)
