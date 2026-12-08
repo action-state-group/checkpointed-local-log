@@ -1,2 +1,17 @@
+# scripts/check.sh is the light check: lint, vet, format and the suites of the
+# trees the branch changes. scripts/check.sh --full runs everything locally.
+#
+# Checks the light run leaves to pull_request jobs (workflow: job; the paths
+# that run it, besides the workflow file and this file). If a change should have
+# had one and its path filter skipped it, run `asg-local-check --heavy scripts/check.sh --full` (it holds the container
+# gate, which a direct run of the script does not).
+#   storage interlock        storage-interlock.yml: interlock; go, ts, python, rust, *-vectors
+#   checkpoint interop       interop.yml: checkpoint-interop; go, ts, python, rust, *-vectors
+#   crate packaging          crates-package.yml: package; rust, *-vectors
+#   research vectors         research-vectors.yml: reproduce; python, *-vectors, go/go.mod and the
+#                            vector copies (the light run runs it too when *-vectors change)
+#   TypeScript on Node.js 22 ci-ts.yml: test (22); ts, *-vectors
+#   Python 3.9               python.yml: test (3.9); python, *-vectors, .github, scripts/check.sh
+#   spec build               spec.yml: build; spec
 scripts/check.sh
 scripts/check.sh --full

@@ -7,8 +7,15 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+The Python parts of the entries below are released in Python package 0.10.0,
+listed in its own section.
+
 ### Fixed
 
+- The -02 reference verifier (`cll-02-vectors/cll02.py`) refuses a consistency
+  path that is not an array, and a proof node that is not a byte string, with
+  `CheckpointError` `proof-not-profile-encoding`; some of these raised
+  `TypeError` before (checkpointed-local-log#239). No published package or vector changes.
 - The Rust witness, anchor and SCRAPI clients decode a response labeled
   `Content-Encoding: x-gzip` as `gzip` (RFC 9110 section 8.4.1.3), which
   crate 0.6.3 did not (checkpointed-local-log#227).
@@ -69,9 +76,6 @@ TypeScript) and its drafts are documented here. The format follows
   TypeScript (`@action-state-group/cll/postgres`), with the transaction
   capability, on the shared relational schema. It joins the storage interlock
   (#197).
-- `cll.__version__`: the installed distribution's version, read from its
-  metadata (`"0+unknown"` when `cll` is imported from a source tree that was
-  never installed).
 - **MMR profile -01 leaf value and inclusion proof**, in every implementation,
   added beside the existing API (nothing existing changes): `leaf_value`,
   `included_peak` (the profile's `included_root`) and the strict
@@ -127,6 +131,76 @@ TypeScript) and its drafts are documented here. The format follows
   still list it as an unused optional dependency. No public API changes; the
   behavior differences are in `rust/checkpointed-local-log/CHANGELOG.md`
   (checkpointed-local-log#191, checkpointed-local-log#192).
+
+## Python package 0.10.0 (`python/v0.10.0`) — 2026-12-08
+
+### Added
+
+- **ML-DSA producer envelopes in the Python ledger** (checkpointed-local-log#221):
+  `LedgerStore(..., candidate_keys=[...])` takes the ML-DSA public keys that
+  admission and re-grades (`reindex`, `recover`, index-answered `by_*`
+  lookups) resolve an envelope's `kid` against, and `key_id` is that `kid` for
+  `-49` and `-50`. Verifying them needs `cryptography>=48` and an
+  agent-action-capsule release after 0.19.0 that has
+  `verify_producer_envelope(keys=)`: none is published yet, so with this
+  release leave `candidate_keys` empty: a store given any key raises
+  `TypeError` on every envelope it verifies, Ed25519 included. Without
+  `candidate_keys`, Ed25519 is unaffected.
+  Checkpoint signatures in Python are still Ed25519 only.
+- **Transaction capability** on the SQLite and MySQL backends:
+  `store.transaction()` holds the log's write lock in one database transaction
+  for `append`, `commit_cll` and the application's own writes, with
+  `transaction/*` backend conformance cases (checkpointed-local-log#196).
+- **Open without full validation** for SQLite and MySQL:
+  `open(..., validate=False)`, and `cll.log.sqlite.open_read_only`
+  (checkpointed-local-log#196).
+- **PostgreSQL backend** (`cll.log.postgres`, extra `postgres`), with the
+  transaction capability, on the shared relational schema
+  (checkpointed-local-log#219).
+- `cll.__version__`: the installed distribution's version
+  (checkpointed-local-log#157).
+- **MMR profile -01 leaf value and inclusion proof**
+  (`cll.checkpoint.profile01`), added beside the existing API. The default
+  append path still writes the -02 leaf value (checkpointed-local-log#184).
+
+### Changed
+
+- The Python ledger no longer grades a stored record `signed` on a re-grade
+  when its carried `capsule_id` is not the one recomputed from its content.
+  A signed record whose content no longer matches its id is now graded
+  `invalid`. This applies to Ed25519 records too (checkpointed-local-log#221,
+  #232).
+- The Python ledger's re-grade from storage (`reindex()`, `recover()`, `by_*`
+  lookups answered by the index) has two new `authenticity` values. `unchecked`: a well-formed envelope
+  this reader cannot check (no key supplied, or no ML-DSA backend). `invalid`:
+  a signature that fails, or content not matching a signed record's
+  `capsule_id`. Both read `unsigned` before; `unsigned` now means no signature.
+  Compare with `"signed"` to trust a record. A store indexed by an earlier
+  release keeps its recorded grades until `reindex()`
+  (checkpointed-local-log#232).
+- The MySQL backend refuses, as `corrupt`, a log in which one of the four CLL
+  tables is not on InnoDB (a view included), when the log is opened or
+  initialized (checkpointed-local-log#212).
+- The SQLite backend sets `synchronous=FULL` (checkpointed-local-log#196).
+- `append` on the SQLite and MySQL backends reports a stored last sequence
+  outside the portable range as `corrupt` (checkpointed-local-log#196).
+- MySQL connections set `completion_type=NO_CHAIN`
+  (checkpointed-local-log#196).
+
+### Fixed
+
+- Security fix, see the repository's security advisories.
+- `LedgerStore.by_time`, `by_digest`, `by_correlation` and `by_seq_range` no
+  longer return the wrong record from a stale lookup index: each record read is
+  checked against the indexed digest, and a hit that cannot be read or does not
+  match makes the whole query fall back to a full scan
+  (checkpointed-local-log#230).
+  `LookupIndex`'s four query methods take `with_digest=True` to also return
+  each hit's `record_digest` (the default result is unchanged).
+- Equal-size checkpoints (`log_size` equal to `prev_size`) can be made and
+  verified, as CLL -02 allows. Such a checkpoint carries no consistency proof,
+  and a chained checkpoint is bound to its predecessor's root
+  (checkpointed-local-log#174).
 
 ## Go module 0.4.0 (`go/v0.4.0`) — 2026-11-16
 

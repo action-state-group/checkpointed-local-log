@@ -12,8 +12,10 @@
 # to `checkpoint-conformance-vectors/reference_verifier.py` (no Rust
 # scitt-cose verifier exists yet) to check the witness-receipt boundary.
 #
-# The MySQL 8.4 service backs the `cll::log::mysql` tests: with `CI` set they
-# fail rather than skip when CLL_MYSQL_URL is missing.
+# The MySQL 8.4 and PostgreSQL 17 services back the `cll::log::mysql` and
+# `cll::log::postgres` tests: with `CI` set the MySQL tests fail rather than
+# skip when CLL_MYSQL_URL is missing; the PostgreSQL tests skip without
+# CLL_POSTGRES_URL, so keep it set.
 name: Rust CI
 
 on:
@@ -21,7 +23,7 @@ on:
     branches: [main]
   # Pull requests run this workflow only when they touch its inputs.
   pull_request:
-    paths: ["rust/**", "python/**", "*-vectors/**", ".github/workflows/rust.yml"]
+    paths: ["rust/**", "python/**", "*-vectors/**", ".github/workflows/rust.yml", ".asg-local-check"]
 
 # Pull request runs share a group per ref and cancel older runs; every other
 # run gets its own group, so a main or nightly run is never cancelled.
@@ -45,6 +47,18 @@ jobs:
           - 3306:3306
         options: >-
           --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -prust --silent"
+          --health-interval=2s
+          --health-timeout=5s
+          --health-retries=30
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: rust
+          POSTGRES_DB: cll
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -h 127.0.0.1 -U postgres -d cll"
           --health-interval=2s
           --health-timeout=5s
           --health-retries=30
@@ -75,10 +89,13 @@ jobs:
         working-directory: rust
         env:
           CLL_MYSQL_URL: mysql://root:rust@127.0.0.1:3306/cll
+          CLL_POSTGRES_URL: postgresql://postgres:rust@127.0.0.1:5432/cll
         run: cargo test --all-features
 
       - name: cargo test (default features)
         working-directory: rust
+        env:
+          CLL_POSTGRES_URL: postgresql://postgres:rust@127.0.0.1:5432/cll
         run: cargo test
 
       - name: cargo doc (warnings are errors)

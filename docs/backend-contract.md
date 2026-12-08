@@ -634,14 +634,12 @@ A JSONL journal, SQLite database, MySQL log or PostgreSQL log written by one
 language opens,
 continues and verifies in every other, with identical checkpoint roots. The
 [storage interlock workflow](../.github/workflows/storage-interlock.yml) runs
-nightly, on every push to main that changes its inputs, and by hand, and
-`scripts/check.sh` runs it locally, which contributors run before pushing
-(AGENTS.md). For each storage format it runs every language's conformance
+on pull requests and pushes to main that change its inputs, nightly and by
+hand; `scripts/check.sh --full` runs it locally. For each storage format it
+runs every language's conformance
 vectors, then
 [`go/scripts/check-storage-interop.sh`](../go/scripts/check-storage-interop.sh),
 which, for every ordered pair of languages, creates a log in one, continues it
 in the other, and requires every language to read byte-identical entries,
 state, witness rows and checkpoint root. A pull request that adds a language's
-backend adds its driver and conformance step to both. Since pull requests no
-longer run the interlock, a break shows up on main or in the nightly run after
-the merge, and the run opens a `ci-red` issue.
+backend adds its driver and conformance step to both.

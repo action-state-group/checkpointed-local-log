@@ -35,23 +35,25 @@ import os
 import re
 import sqlite3
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from agent_action_capsule import Finding, VerificationResult, compute_capsule_id
 from agent_action_capsule import verify as _verify_capsule
 
 from ..revocation import build_key_timeline, check_time_fenced_revocation
 from .admission import (
+    AUTHENTICITY_INVALID,
     AUTHENTICITY_SIGNED,
     AUTHENTICITY_UNSIGNED,
     UNSIGNED,
     AdmissionRequest,
     ProducerEnvelope,
     resolve_admission,
+    _grade,
 )
 from .api import LedgerAPI, ScanQuery
 from .lookup import LookupIndex, extract_correlation_ids
@@ -81,6 +83,10 @@ class DuplicateRecord(sqlite3.IntegrityError):
         super().__init__(f"capsule_id {capsule_id} is already in the ledger")
         self.capsule_id = capsule_id
         self.record = record
+
+
+class _StaleLookupHit(Exception):
+    """An ``index.sqlite`` hit does not lead to the record it names."""
 
 
 class LedgerCorrupt(RuntimeError):
@@ -141,6 +147,9 @@ def _atomic_write_text(path: Path, text: str) -> None:
     finally:
         os.close(dir_fd)
 
+if TYPE_CHECKING:
+    from agent_action_capsule import cosekey
+
 _LOG = logging.getLogger(__name__)
 
 _SCHEMA = """
@@ -197,6 +206,7 @@ class LedgerStore(LedgerAPI):
         max_segment_bytes: int = DEFAULT_MAX_SEGMENT_BYTES,
         rotate_at_checkpoint: bool = False,
         correlation_fields: tuple[str, ...] = (),
+        candidate_keys: Sequence[cosekey.Key] = (),
     ):
         """``extra_findings`` -- optional store-level verification checks layered
         onto :meth:`verify` IN ADDITION to the default time-fenced key-revocation
@@ -285,6 +295,10 @@ class LedgerStore(LedgerAPI):
         # (manifest.json present) reads it but never writes: its record-count
         # rotation would touch a segment the manifest does not list.
         self._read_only_unmanaged = not self._rotate_at_checkpoint and self._manifest_path.exists()
+
+        # ML-DSA public keys that resolve an envelope's kid, at admission and at
+        # every re-grade. Not persisted: each opener supplies its own.
+        self._candidate_keys = tuple(candidate_keys)
 
         self._correlation_fields = self._resolve_correlation_fields(correlation_fields)
         try:
@@ -549,7 +563,9 @@ class LedgerStore(LedgerAPI):
             segment write, so a rejected submission never reaches the ledger. The
             verifying envelope is persisted bundled with the capsule (in the
             preimage-excluded ``signature``/``key_id`` fields) so
-            re-verify-from-storage needs nothing but the stored record.
+            re-verify-from-storage needs nothing but the stored record (for
+            ML-DSA, also the public key in ``candidate_keys`` and a runtime that
+            can verify ML-DSA).
         """
         self._refuse_read_only_unmanaged("append")
         if admission is None:
@@ -557,7 +573,7 @@ class LedgerStore(LedgerAPI):
 
         # Resolve the contract FIRST — a declared-signed submission that fails
         # authenticity must reject before we touch the segment or the index.
-        resolution = resolve_admission(capsule, admission)
+        resolution = resolve_admission(capsule, admission, self._candidate_keys)
 
         # For a signed entry, persist bundled: embed the first verifying envelope
         # in the preimage-excluded local-only fields, so the stored line carries
@@ -1042,38 +1058,44 @@ class LedgerStore(LedgerAPI):
 
     # -- read path --------------------------------------------------------
 
-    @staticmethod
-    def _reindex_authenticity(capsule: dict) -> str:
-        """Re-derive the recorded authenticity state of an already-admitted entry
-        from the segment (the source of truth), for :meth:`reindex`.
+    def _reindex_authenticity(self, capsule: dict) -> str:
+        """Grade an already-admitted entry from the segment (the source of
+        truth), for :meth:`reindex`, :meth:`recover` and lookup hits.
 
-        This is NOT admission-time inference (which the contract forbids): the
-        entry was already admitted, and a signed entry was persisted bundled with
-        a producer envelope that verified against its recomputed ``capsule_id``.
-        Re-confirming that same envelope still verifies reconstructs the state
-        losslessly; anything else is ``unsigned``. Reuses the published aac
-        verifier — no hand-rolled COSE. Never raises.
+        This is NOT admission-time inference (which the contract forbids): it
+        reports what this reader can establish now about the bundled envelope.
+
+        * ``unsigned``: no ``signature`` (never signed, or stripped). The
+          carried ``capsule_id`` is then only a claim and is not checked.
+        * ``invalid``: the carried ``capsule_id`` is not the one recomputed
+          from the content, or the signature fails.
+        * ``unchecked`` and ``signed``: see :func:`~cll.ledger.admission._grade`.
+
+        An ML-DSA envelope needs its key among this store's ``candidate_keys``,
+        so a rebuild without it records ``unchecked`` until :meth:`reindex` runs
+        with the key. A record that does not verify never raises.
         """
         sig = capsule.get("signature")
         kid = capsule.get("key_id")
-        if not (isinstance(sig, str) and isinstance(kid, str)):
+        if sig is None:
             return AUTHENTICITY_UNSIGNED
-        from agent_action_capsule.producer_envelope import verify_producer_envelope
-
+        if not (isinstance(sig, str) and isinstance(kid, str)):
+            return AUTHENTICITY_INVALID
         try:
             capsule_id = compute_capsule_id(capsule)
-            result = verify_producer_envelope(capsule_id, bytes.fromhex(sig))
-            if result.ok and result.public_key == bytes.fromhex(kid):
-                return AUTHENTICITY_SIGNED
         except (ValueError, TypeError):
-            return AUTHENTICITY_UNSIGNED
-        return AUTHENTICITY_UNSIGNED
+            return AUTHENTICITY_INVALID
+        # The record is read back under the id it carries, so a signature over
+        # other content does not sign it (append refuses the same mismatch).
+        if capsule.get("capsule_id") not in (None, capsule_id):
+            return AUTHENTICITY_INVALID
+        return _grade(capsule_id, ProducerEnvelope(envelope=sig, key_id=kid), self._candidate_keys)
 
     @staticmethod
     def _bundled_envelopes(capsule: dict, authenticity: str) -> tuple[ProducerEnvelope, ...]:
         """Rehydrate the verifying Producer Envelope(s) a signed entry was
         persisted bundled with, from the preimage-excluded ``signature``/
-        ``key_id`` fields on the stored capsule. Empty for unsigned entries."""
+        ``key_id`` fields on the stored capsule. Empty unless ``signed``."""
         if authenticity != AUTHENTICITY_SIGNED:
             return ()
         sig = capsule.get("signature")
@@ -1278,24 +1300,36 @@ class LedgerStore(LedgerAPI):
 
     # -- lookup index ---------------------------------------------------------
 
-    def _resolve_lookup_hit(self, seq: int, segment: str, byte_offset: int) -> LedgerRecord:
+    def _resolve_lookup_hit(self, seq: int, segment: str, byte_offset: int, record_digest: str) -> LedgerRecord:
         """Turn one ``index.sqlite`` hit into a full :class:`LedgerRecord`,
         reading directly from the segment at ``byte_offset`` -- independent
         of the capsule-schema ``index.sqlite3`` table, so this index stays
         useful even if that one is the thing that's corrupt. Honors mount
         state (:meth:`_require_mounted` raises :class:`SegmentUnmounted`
-        exactly as every other read path does).
+        exactly as every other read path does). Raises :class:`_StaleLookupHit`
+        unless the line there is the record ``record_digest`` names.
 
         ``consequential`` cannot be recovered from a record's own content --
         it is ledger-side bookkeeping, not part of the stored payload -- so
         this defaults it to ``True``, the same known limitation
         :meth:`reindex` already accepts for the same reason.
+
+        ``authenticity`` is verified now, with this store's ``candidate_keys``;
+        :meth:`fetch` and :meth:`scan` return the grade the records index holds
+        from the last append or rebuild.
         """
         self._require_mounted(segment)
-        fh = self._get_fh(segment, mode="r")
-        fh.seek(byte_offset)
-        capsule = json.loads(fh.readline())
-        capsule_id = capsule.get("capsule_id") or compute_capsule_id(capsule)
+        try:
+            fh = self._get_fh(segment, mode="r")
+            fh.seek(byte_offset)
+            capsule = json.loads(fh.readline())
+            if not isinstance(capsule, dict):
+                raise _StaleLookupHit(f"seq {seq}: no record at {segment}:{byte_offset}")
+            capsule_id = capsule.get("capsule_id") or compute_capsule_id(capsule)
+        except (FileNotFoundError, IsADirectoryError, NotADirectoryError, TypeError, ValueError) as exc:
+            raise _StaleLookupHit(f"seq {seq}: no record at {segment}:{byte_offset}") from exc
+        if capsule_id != record_digest:
+            raise _StaleLookupHit(f"seq {seq}: {segment}:{byte_offset} holds another record")
         authenticity = self._reindex_authenticity(capsule)
         return LedgerRecord(
             seq=seq,
@@ -1307,18 +1341,36 @@ class LedgerStore(LedgerAPI):
             envelopes=self._bundled_envelopes(capsule, authenticity),
         )
 
+    def _from_lookup(
+        self, name: str, query: Callable[[LookupIndex], list[tuple[int, str, int, str]]]
+    ) -> list[LedgerRecord] | None:
+        """The records ``query``'s hits name, or ``None`` when the caller must
+        scan instead: there is no ``index.sqlite``, it is corrupt (and is then
+        disabled), or any hit is stale. A stale index stays enabled, since
+        every hit is checked; ``cll index rebuild`` repairs it. Called with
+        :attr:`_lock` held."""
+        if self._lookup is None:
+            return None
+        try:
+            return [self._resolve_lookup_hit(*hit) for hit in query(self._lookup)]
+        except sqlite3.DatabaseError:
+            _LOG.warning("lookup index corrupt -- falling back to a full scan for %s", name)
+            self._lookup = None
+        except _StaleLookupHit as exc:
+            _LOG.warning(
+                "lookup index stale (%s) -- falling back to a full scan for %s; run `cll index rebuild`", exc, name
+            )
+        return None
+
     def by_time(self, start: str | None = None, end: str | None = None) -> list[LedgerRecord]:
         """Records with ``timestamp`` in ``[start, end]`` (either bound
         optional), ordered by ``seq``. Falls back to a full :meth:`scan` if
-        ``index.sqlite`` is absent or corrupt -- never fails a read."""
+        ``index.sqlite`` is absent or corrupt, or a hit in it does not lead to
+        the record it names."""
         with self._lock:
-            if self._lookup is not None:
-                try:
-                    hits = self._lookup.by_time(start, end)
-                    return [self._resolve_lookup_hit(*hit) for hit in hits]
-                except sqlite3.DatabaseError:
-                    _LOG.warning("lookup index corrupt -- falling back to a full scan for by_time")
-                    self._lookup = None
+            found = self._from_lookup("by_time", lambda i: i.by_time(start, end, with_digest=True))
+            if found is not None:
+                return found
             return [
                 r
                 for r in self.scan()
@@ -1329,15 +1381,14 @@ class LedgerStore(LedgerAPI):
     def by_digest(self, record_digest: str) -> LedgerRecord | None:
         """The record whose content digest (``capsule_id``) is
         ``record_digest``, or ``None``. Falls back to a full :meth:`scan` if
-        ``index.sqlite`` is absent or corrupt -- never fails a read."""
+        ``index.sqlite`` is absent or corrupt, or a hit in it does not lead to
+        the record it names."""
         with self._lock:
-            if self._lookup is not None:
-                try:
-                    hit = self._lookup.by_digest(record_digest)
-                    return self._resolve_lookup_hit(*hit) if hit is not None else None
-                except sqlite3.DatabaseError:
-                    _LOG.warning("lookup index corrupt -- falling back to a full scan for by_digest")
-                    self._lookup = None
+            found = self._from_lookup(
+                "by_digest", lambda i: [hit] if (hit := i.by_digest(record_digest, with_digest=True)) is not None else []
+            )
+            if found is not None:
+                return found[0] if found else None
             for r in self.scan():
                 if r.capsule_id == record_digest:
                     return r
@@ -1347,15 +1398,12 @@ class LedgerStore(LedgerAPI):
         """Every record whose declared correlation fields (see
         ``correlation_fields`` on :meth:`__init__`) carry ``correlation_id``,
         ordered by ``seq``. Falls back to a full :meth:`scan` if
-        ``index.sqlite`` is absent or corrupt -- never fails a read."""
+        ``index.sqlite`` is absent or corrupt, or a hit in it does not lead to
+        the record it names."""
         with self._lock:
-            if self._lookup is not None:
-                try:
-                    hits = self._lookup.by_correlation(correlation_id)
-                    return [self._resolve_lookup_hit(*hit) for hit in hits]
-                except sqlite3.DatabaseError:
-                    _LOG.warning("lookup index corrupt -- falling back to a full scan for by_correlation")
-                    self._lookup = None
+            found = self._from_lookup("by_correlation", lambda i: i.by_correlation(correlation_id, with_digest=True))
+            if found is not None:
+                return found
             return [
                 r
                 for r in self.scan()
@@ -1364,16 +1412,13 @@ class LedgerStore(LedgerAPI):
 
     def by_seq_range(self, first: int, last: int) -> list[LedgerRecord]:
         """Records with ``seq`` in ``[first, last]``, ordered by ``seq``.
-        Falls back to a full :meth:`scan` if ``index.sqlite`` is absent or
-        corrupt -- never fails a read."""
+        Falls back to a full :meth:`scan` if
+        ``index.sqlite`` is absent or corrupt, or a hit in it does not lead to
+        the record it names."""
         with self._lock:
-            if self._lookup is not None:
-                try:
-                    hits = self._lookup.by_seq_range(first, last)
-                    return [self._resolve_lookup_hit(*hit) for hit in hits]
-                except sqlite3.DatabaseError:
-                    _LOG.warning("lookup index corrupt -- falling back to a full scan for by_seq_range")
-                    self._lookup = None
+            found = self._from_lookup("by_seq_range", lambda i: i.by_seq_range(first, last, with_digest=True))
+            if found is not None:
+                return found
             return [r for r in self.scan() if first <= r.seq <= last]
 
     def rebuild_lookup_index(self) -> None:

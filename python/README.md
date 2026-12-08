@@ -36,6 +36,47 @@ understand. Go also refuses that statement, and more broadly: it refuses any
 claim it does not define, which departs from the same sentence
 ([#99](https://github.com/action-state-group/checkpointed-local-log/issues/99)).
 
+## ML-DSA producer envelopes
+
+`cll.ledger.LedgerStore` verifies Ed25519 envelopes with no configuration. For
+ML-DSA-65 (COSE `-49`) and ML-DSA-87 (`-50`) the envelope names its key by
+thumbprint, so pass the producers' public keys with `candidate_keys`. They
+resolve a signature; `signed` says the record verifies under one of them, not
+that its producer is trusted. An ML-DSA record's `key_id` is the hex of its
+envelope's `kid` (Ed25519 keeps the raw public key):
+
+```python
+from agent_action_capsule import cosekey
+from cll.ledger import LedgerStore
+
+store = LedgerStore(path, candidate_keys=[cosekey.parse(cose_key_bytes)])
+```
+
+Verifying them needs `cryptography>=48` and an agent-action-capsule release
+after 0.19.0. The keys are not stored: `reindex()` or `recover()` without a
+record's key indexes it as `unchecked`, and `reindex()` with the key restores
+`signed`. `fetch()` and `scan()` return the
+grade recorded by the last append or rebuild; a `by_*` lookup answered by the
+lookup index verifies again with the keys the store was opened with, and one
+that falls back to a scan (index missing or corrupt) returns the recorded grade.
+
+A record's `authenticity` is one of (`unchecked` and `invalid` come only from a
+re-grade; admission rejects instead):
+
+| Grade | Meaning |
+|---|---|
+| `signed` | The envelope verified: at append, or at the last re-grade with the keys that reader held. |
+| `unchecked` | A well-formed envelope bound to its `key_id` and `capsule_id` that this reader cannot check: no key supplied, or no ML-DSA backend. |
+| `invalid` | A signature is present, and it fails or the content does not match the carried `capsule_id`. |
+| `unsigned` | No signature: never signed, or stripped (the two cannot be told apart). The content is not checked against the `capsule_id`. |
+
+Trust only `== "signed"`, never `!= "unsigned"`: `unchecked` establishes
+nothing, since anyone can build an envelope that grades that way. This
+vocabulary is not that of agent-action-capsule's `verify_record_signature`,
+which grades an unresolved key `invalid`; the ledger grades it `unchecked`
+because the ledger's caller chose which keys to supply. A store indexed by an
+earlier release keeps its recorded grades until `reindex()`.
+
 ## CLL storage backends
 
 `cll.log` implements the [CLL backend contract](https://github.com/action-state-group/checkpointed-local-log/blob/main/docs/backend-contract.md)

@@ -57,22 +57,19 @@ compares built first; `scripts/check.sh` does that):
 
 ## Before you push
 
-`scripts/check.sh` runs what CI runs, on this machine (about 7 minutes on an
-Apple-silicon Mac). It needs Go, npm, Rust, Python 3.12 (found by `uv python
-find` or as `python3.12`) and a running Docker daemon in any context (set
-`DOCKER_HOST` for a non-default one); its header lists the rest. It runs the
-TypeScript jobs on Node.js 22 and 24, fetched with `npx -p node@<version>`.
+`scripts/check.sh` is the light check: it runs lint, vet, format and the unit
+suites of the trees the branch changes (against the merge base with
+`origin/main`), plus the neutrality checks. It needs only the tools those trees
+use, and a running Docker daemon for their database tests (the current docker
+context is used when `DOCKER_HOST` is unset).
 
-Before pushing a change to `python/` or `spec/`, run `scripts/check.sh
---full` instead (about 9 minutes): it adds Python 3.9 and the spec build, so
-it also needs Python 3.9, kramdown-rfc 1.7.43 and xml2rfc 3.34.1, the
-versions that built the committed `spec/` files (the `spec` workflow
-installs them with `gem install kramdown-rfc -v 1.7.43` and
-`python -m pip install xml2rfc==3.34.1`).
-
-Pull requests run only the fast set, with TypeScript on Node.js 24 only. The
-storage interlock, same-revision interoperability, the research vectors,
-crate packaging and TypeScript on Node.js 22 run nightly and on `main`.
+`scripts/check.sh --full` runs everything locally, including the storage
+interlock, same-revision interoperability, the research vectors, crate
+packaging, TypeScript on Node.js 22, Python 3.9 and the spec build (its header
+lists what it needs). Pull requests run all of these in CI, in the workflows
+whose paths the change touches; `.asg-local-check` names them. Run it before a
+push only when the change affects one of those checks and its path filter would
+skip the job; agents run it as the comment in `.asg-local-check` says.
 
 ## Vectors and the spec
 

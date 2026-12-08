@@ -18,7 +18,9 @@ and re-exports these symbols as thin compatibility wrappers. ``LedgerStore
 as a DEFAULT finding — see ``store.py``'s module docstring.
 """
 from .admission import (
+    AUTHENTICITY_INVALID,
     AUTHENTICITY_SIGNED,
+    AUTHENTICITY_UNCHECKED,
     AUTHENTICITY_UNSIGNED,
     SIGNED,
     UNSIGNED,
@@ -60,6 +62,8 @@ __all__ = [
     "SIGNED",
     "AUTHENTICITY_UNSIGNED",
     "AUTHENTICITY_SIGNED",
+    "AUTHENTICITY_UNCHECKED",
+    "AUTHENTICITY_INVALID",
     "DEFAULT_MAX_SEGMENT_BYTES",
     "Checkpointer",
     "MmrCheckpointer",

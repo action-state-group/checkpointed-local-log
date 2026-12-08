@@ -25,10 +25,14 @@ HASH_LEN = 32
 ALG_ED25519 = -19  # RFC 9864 fully-specified Ed25519
 HDR_ALG, HDR_KID, HDR_CWT_CLAIMS = 1, 4, 15
 CWT_ISS, CWT_SUB = 1, 2
+# A resource limit of this reference decoder, not a -02 rule: the number of
+# arrays and maps that may enclose one another. -02 structures need only a few.
+MAX_DEPTH = 16
 
 
 class CheckpointError(ValueError):
-    """A checkpoint fails a MUST of -02. ``code`` names which one."""
+    """The verifier refuses a checkpoint. ``code`` names why: a MUST of -02 it
+    fails, or a limit of this reference decoder (``cbor-depth-limit``)."""
 
     def __init__(self, code: str, detail: str = ""):
         super().__init__(f"{code}: {detail}" if detail else code)
@@ -66,14 +70,17 @@ def cbor(v) -> bytes:
 
 def decode(b: bytes):
     """Strict decoder: definite lengths, shortest-form heads, sorted unique map
-    keys, no trailing bytes. Anything else is not deterministic CBOR."""
+    keys, no trailing bytes. Anything else is not deterministic CBOR.
+
+    Also refused, as outside what this decoder supports: text that is not
+    UTF-8, an array or map as a map key, and nesting past ``MAX_DEPTH``."""
     v, end = _dec(b, 0)
     if end != len(b):
         raise CheckpointError("cbor-not-deterministic", "trailing bytes")
     return v
 
 
-def _dec(b: bytes, i: int):
+def _dec(b: bytes, i: int, depth: int = 0):
     if i >= len(b):
         raise CheckpointError("cbor-not-deterministic", "truncated")
     ib = b[i]
@@ -99,23 +106,32 @@ def _dec(b: bytes, i: int):
         if i + n > len(b):
             raise CheckpointError("cbor-not-deterministic", "truncated")
         s = b[i:i + n]
-        return (bytes(s) if major == 2 else s.decode("utf-8")), i + n
+        if major == 2:
+            return bytes(s), i + n
+        try:
+            return s.decode("utf-8"), i + n
+        except UnicodeDecodeError as exc:
+            raise CheckpointError("cbor-invalid", "text not UTF-8") from exc
+    if major in (4, 5) and depth >= MAX_DEPTH:
+        raise CheckpointError("cbor-depth-limit")
     if major == 4:
         out = []
         for _ in range(n):
-            x, i = _dec(b, i)
+            x, i = _dec(b, i, depth + 1)
             out.append(x)
         return out, i
     if major == 5:
         out, prev = {}, None
         for _ in range(n):
             ks = i
-            k, i = _dec(b, i)
+            k, i = _dec(b, i, depth + 1)
+            if isinstance(k, (list, dict)):
+                raise CheckpointError("cbor-invalid", "array or map as map key")
             kb = b[ks:i]
             if prev is not None and kb <= prev:
                 raise CheckpointError("cbor-not-deterministic", "map keys unsorted or duplicated")
             prev = kb
-            x, i = _dec(b, i)
+            x, i = _dec(b, i, depth + 1)
             out[k] = x
         return out, i
     raise CheckpointError("cbor-not-deterministic", f"major type {major}")
@@ -218,7 +234,11 @@ def parse_and_verify_signature(cose: bytes, trusted_kid: bytes):
     if not (isinstance(arr, list) and len(arr) == 4):
         raise CheckpointError("cose-malformed")
     protected, _unprotected, payload, sig = arr
+    if not (isinstance(protected, bytes) and isinstance(payload, bytes)):
+        raise CheckpointError("cose-malformed", "protected and payload must be byte strings")
     hdr = decode(protected)
+    if not isinstance(hdr, dict):
+        raise CheckpointError("cose-malformed", "protected header not a map")
     if hdr.get(HDR_ALG) != ALG_ED25519 or hdr.get(HDR_KID) != trusted_kid:
         raise CheckpointError("cose-malformed", "alg or kid")
     try:
@@ -249,6 +269,8 @@ def _bstr(m, k):
 
 def check_claims(m: dict) -> None:
     """Section 4.3: every check a verifier makes on one checkpoint alone."""
+    if not isinstance(m, dict):
+        raise CheckpointError("claim-type", "claims not a map")
     if m.get("kind") != KIND:
         raise CheckpointError("kind")
     log_size, prev_size = _uint(m, "log_size"), _uint(m, "prev_size")
@@ -287,6 +309,13 @@ def check_claims(m: dict) -> None:
         raise CheckpointError("proof-not-profile-encoding", "shape")
     if content[0] != prev_size or content[1] != log_size:
         raise CheckpointError("proof-sizes")
+    paths, right = content[2], content[3]
+    if not all(isinstance(p, list) for p in paths):
+        raise CheckpointError("proof-not-profile-encoding", "a path is not an array")
+    # The profile code takes len() of each node and hashes it: a node that is not
+    # a bstr would raise TypeError there. It checks the length itself.
+    if not all(isinstance(v, bytes) for p in [*paths, right] for v in p):
+        raise CheckpointError("proof-not-profile-encoding", "a node is not a bstr")
     try:
         acc = pm.verify_consistency_accumulator(prev_size, split_commitment(pc), content)
     except pm.ProofError as exc:

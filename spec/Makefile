@@ -8,7 +8,7 @@
 #   gem install kramdown-rfc
 #   python3 -m venv ~/.venvs/x2r && ~/.venvs/x2r/bin/pip install xml2rfc
 
-DRAFT    = draft-mih-scitt-checkpointed-local-log-03
+DRAFT    = draft-mih-scitt-checkpointed-local-log-04
 XML2RFC  ?= ~/.venvs/x2r/bin/xml2rfc
 KDRFC    ?= kramdown-rfc
 
