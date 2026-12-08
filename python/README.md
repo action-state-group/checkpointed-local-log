@@ -111,8 +111,10 @@ string. Importing `cll` or `cll.log`
 loads no database driver.
 
 Each SQL store has `log_id` and `database_identity()`, and each SQL module has
-`database_identity(connection)` for your own connection. Compare the two before
-you write your rows in the store's transaction:
+`database_identity(connection)` for your own connection. Compare the two to
+confirm your connection is on the same database as the store. Writes on your
+connection are not part of the store's transaction; to commit rows with a log
+append, write them on `transaction.connection`.
 
 ```python
 from cll.log import sqlite
