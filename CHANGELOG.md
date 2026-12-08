@@ -23,6 +23,12 @@ its own section.
 
 ### Added
 
+- Conformance vectors for Receipt continuity assertions
+  (`receipt-continuity-vectors/`): what a Transparency Service applying a
+  Consistency Registration Policy puts in a Receipt and which Receipts a
+  verifier counts, as proposed for draft -04. No published package reads these
+  fields yet (checkpointed-local-log#142). Contributed by @yashksaini-coder
+  in checkpointed-local-log#236.
 - The Python SQLite, MySQL and PostgreSQL log stores have `log_id` and
   `database_identity()`, and each module has `database_identity(connection)`,
   so a caller can check that its own connection is on the store's database
