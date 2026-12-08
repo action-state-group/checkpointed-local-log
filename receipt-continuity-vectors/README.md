@@ -133,9 +133,10 @@ two services, one service twice (counts once), and one fresh with one stale.
 condition that fails. It is informative; `counted` is the verdict.
 
 For a resubmission the `service` cases give the Receipt of the original
-registration. A service may instead refuse a resubmission as a duplicate, so
-that `receipt_hex` is not the only conforming answer; what is fixed is that
-nothing is registered and no new registration time or assertion is issued.
+registration. A service may instead refuse a resubmission as a duplicate;
+`receipt_hex` is therefore not the only conforming answer. What is fixed is
+that nothing is registered and no new registration time or assertion is
+issued.
 
 For `cp4-other-unprotected` that Receipt is for the entry registered
 originally. Under the entry convention above (the hash of the whole
