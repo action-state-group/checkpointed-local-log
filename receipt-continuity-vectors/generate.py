@@ -147,6 +147,9 @@ def load_checkpoints() -> dict[str, bytes]:
     cps["cp3-again"] = resign(cps["cp3"], issued_at="2026-10-13T02:30:00Z")
     cps["cp2-signed-again"] = signed_again(cps["cp2"], b"again")
     cps["cp3-signed-again"] = signed_again(cps["cp3"], b"again")
+    # cp4's signed bytes in an envelope whose unprotected header is not empty.
+    protected, payload, sig = split(cps["cp4"])
+    cps["cp4-other-unprotected"] = b"\xd2" + c.cbor([protected, {99: b"retry"}, payload, sig])
     cps["cp2-long-cadence"] = resign(cps["cp2"], cadence=10**9)
     cps["cp2-no-cadence"] = resign(cps["cp2"], cadence=None)
     cps["cp2-text-cadence"] = resign(cps["cp2"], cadence="3600")
@@ -303,6 +306,7 @@ SUBMISSIONS = [
     ("ts-a", "cp3-signed-again", 9007, "resubmission", None),  # and so do the second ones
     ("ts-a", "cp3-again", 9010, "continuity checked", 1),  # a different idle checkpoint: registered
     ("ts-a", "cp4", 10810, "continuity checked", 1),
+    ("ts-a", "cp4-other-unprotected", 10900, "resubmission", 1),  # only the unprotected header differs
     ("ts-a", "cp2-signed-again", 11000, "not continuous", None),  # signed again after the state advanced
     ("ts-a", "cp2", 11010, "resubmission", 1),  # the original bytes are still a resubmission
     ("ts-b", "cp2", 3620, "start of history", None),  # first seen mid-history: no assertion

@@ -73,6 +73,7 @@ valid signature is not one.
 | `cp2`, `cp4`: `prev` equals the state | continuity checked, status 1 |
 | `cp3`: the log did not grow | continuity checked, status 1 |
 | `cp1`, `cp2` or `cp3` again, same bytes | resubmission: the original registration time and status, nothing added |
+| `cp4-other-unprotected`: `cp4` with a different unprotected header | resubmission: the unprotected header is not part of the comparison |
 | `cp3-signed-again` while it still equals the state | signed again: registered with a new registration time and no assertion; the original Receipt is unchanged |
 | `cp2-signed-again` after the state advanced | not continuous: refused, no Receipt |
 | `cp1` signed again after the state advanced | not continuous: refused, no Receipt |
