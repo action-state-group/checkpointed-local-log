@@ -212,6 +212,25 @@ def test_database_identity_follows_a_reconnect_and_never_makes_one(log, store, e
                 query(admin, f"DROP DATABASE IF EXISTS `{other}`")
 
 
+def test_database_identity_of_a_non_ascii_name_ignores_the_connection_charset(log, store):
+    mysql, url, log_id = log
+    import pymysql
+
+    name = f"cll_identit\u00e9_{log_id[-12:].replace('-', '_')}"
+    arguments = mysql.connect_args(url)
+    with closing(pymysql.connect(**arguments, autocommit=True, charset="utf8mb4")) as admin:
+        query(admin, f"CREATE DATABASE `{name}`")
+        try:
+            arguments["database"] = name
+            identities = []
+            for options in ({"charset": "utf8mb4"}, {"charset": "latin1", "use_unicode": False}):
+                with closing(pymysql.connect(**arguments, **options)) as connection:
+                    identities.append(mysql.database_identity(connection))
+            assert identities[0] == identities[1] != store.database_identity()
+        finally:
+            query(admin, f"DROP DATABASE `{name}`")
+
+
 def test_database_identity_needs_an_open_handle_outside_its_transaction(log, store):
     mysql = log[0]
     with store.transaction():

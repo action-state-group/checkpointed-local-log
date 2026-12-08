@@ -320,16 +320,36 @@ def test_database_identity_needs_no_privilege(log, admin):
     postgres = log[0]
     name = f"identity_{uuid.uuid4().hex[:12]}"
     expected = postgres.database_identity(admin)
+    created = False
     try:
         admin.execute(f"CREATE ROLE {name}")
-    except psycopg.errors.InsufficientPrivilege:
-        pytest.skip("the test user cannot create a role")
-    try:
+        created = True
         admin.execute(f"SET ROLE {name}")
         assert postgres.database_identity(admin) == expected
+    except psycopg.errors.InsufficientPrivilege:
+        pytest.skip("the test user cannot create and become a role")
     finally:
         admin.execute("RESET ROLE")
-        admin.execute(f"DROP ROLE {name}")
+        if created:
+            admin.execute(f"DROP ROLE {name}")
+
+
+def test_database_identity_of_a_non_ascii_name_ignores_the_client_encoding(log, admin):
+    postgres, url, _ = log
+    import psycopg
+    from psycopg.conninfo import make_conninfo
+
+    name = f"identit\u00e9_{uuid.uuid4().hex[:12]}"
+    admin.execute(f'CREATE DATABASE "{name}"')
+    try:
+        identities = []
+        for encoding in ("UTF8", "LATIN1", "SQL_ASCII"):
+            with psycopg.connect(make_conninfo(url, dbname=name), autocommit=True) as connection:
+                connection.execute(f"SET client_encoding='{encoding}'")
+                identities.append(postgres.database_identity(connection))
+        assert identities[0] == identities[1] == identities[2] != postgres.database_identity(admin)
+    finally:
+        admin.execute(f'DROP DATABASE "{name}" WITH (FORCE)')
 
 
 def test_database_identity_tells_unix_socket_directories_apart():

@@ -123,11 +123,13 @@ def database_identity(connection: Any) -> tuple:
     Runs one ``SELECT``, which locks no table or row, in the connection's
     current transaction; without ``autocommit`` psycopg opens one for it."""
     with connection.cursor(row_factory=tuple_row) as cursor:
+        # The name in hex, so no client encoding can change it.
         cursor.execute(
             "SELECT s.system_identifier::pg_catalog.text,"
             " COALESCE(pg_catalog.host(pg_catalog.inet_server_addr()),''),"
             " pg_catalog.current_setting('port'),"
-            " pg_catalog.current_database()::pg_catalog.text"
+            " pg_catalog.encode(pg_catalog.convert_to("
+            "pg_catalog.current_database()::pg_catalog.text,'UTF8'),'hex')"
             " FROM pg_catalog.pg_control_system() AS s"
         )
         system, address, port, database = cursor.fetchone()

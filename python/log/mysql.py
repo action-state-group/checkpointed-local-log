@@ -128,7 +128,8 @@ def database_identity(connection: Any) -> tuple:
     from its source; a connection with no database selected is ``invalid``.
     Runs one ``SELECT``, which locks nothing; driver errors propagate."""
     with connection.cursor(pymysql.cursors.Cursor) as cursor:
-        cursor.execute("SELECT @@server_uuid, DATABASE()")
+        # Hex, so no connection character set can change the name.
+        cursor.execute("SELECT @@server_uuid, HEX(CONVERT(DATABASE() USING utf8mb4))")
         server, database = cursor.fetchone()
     if database is None:
         raise InvalidError("the connection has no database selected")

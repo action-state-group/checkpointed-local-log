@@ -62,7 +62,7 @@ class DatabaseIdentity(tuple):
     __slots__ = ()
 
     def __new__(cls, *parts: str | bytes) -> "DatabaseIdentity":
-        # A caller's connection may return text as bytes.
+        # A caller's connection may return text as bytes: ASCII, as queried.
         return super().__new__(cls, (p.decode() if isinstance(p, bytes) else p for p in parts))
 
     def __repr__(self) -> str:
