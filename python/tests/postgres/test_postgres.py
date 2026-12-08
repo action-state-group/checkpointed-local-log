@@ -28,6 +28,16 @@ def entry(n: int) -> AppendInput:
     return AppendInput(bytes([n]) * 32, NOW)
 
 
+@pytest.mark.parametrize(
+    "ci, outcome", [("1", pytest.fail.Exception), ("", pytest.skip.Exception)]
+)
+def test_missing_server_fails_in_ci_and_skips_locally(monkeypatch, ci, outcome):
+    monkeypatch.delenv("CLL_POSTGRES_URL", raising=False)
+    monkeypatch.setenv("CI", ci)
+    with pytest.raises(outcome, match="CLL_POSTGRES_URL"):
+        postgres_url()
+
+
 @pytest.fixture
 def log():
     url = postgres_url()
