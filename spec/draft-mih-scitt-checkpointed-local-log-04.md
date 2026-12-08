@@ -594,8 +594,8 @@ checkpoint that passes them.
 
 | Case | Service state for the log identity | The checkpoint | Outcome |
 |---|---|---|---|
-| resubmission | held | its `protected`, `payload` and `signature` are identical to those of a checkpoint the service registered for the log identity | not registered again; the Receipt of the earlier registration, or refused as a duplicate |
-| signed again | held | not a resubmission; its digest (below) equals that of a checkpoint the service registered for the log identity, and `prev_size` and `prev_commitment` equal the state | registered; no assertion |
+| resubmission | held | a resubmission as {{registration}} defines it | not registered again; the Receipt of the earlier registration, or refused as a duplicate |
+| signed again | held | not a resubmission; its digest (below) equals that of a checkpoint the service registered under its Consistency Registration Policy for the log identity, and `prev_size` and `prev_commitment` equal the state | registered; no assertion |
 | first checkpoint | none | `prev_size` is 0 | may be registered; status 0 |
 | start of history | none | `prev_size` is greater than 0 | may be registered; no assertion |
 | continuity checked | held | `prev_size` and `prev_commitment` equal the state | registered; status 1 |
@@ -651,9 +651,11 @@ is treated like any other: it is the continuity-checked case when its
 7 of {{checkpoint-checks}} means its `commitment` equals that state too.
 
 A checkpoint that is not a resubmission, but whose digest equals that of a
-checkpoint the service has already registered for the log identity, has the
-same protected header and payload under a different signature: the same
-checkpoint, signed again. The service checks it as any other checkpoint
+checkpoint the service has already registered under its Consistency
+Registration Policy for the log identity, has the same protected header and
+payload under a different signature: the same checkpoint, signed again. As
+for a resubmission, a registration made before the service applied the
+policy does not count for this. The service checks it as any other checkpoint
 ({{registration}}). If it passes, the service registers it, with a new
 registration time, and the Receipt MUST NOT carry `cll-continuity`; the
 Receipt of the earlier registration and the state the service holds are
