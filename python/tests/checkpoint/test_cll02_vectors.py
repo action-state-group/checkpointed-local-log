@@ -154,3 +154,73 @@ def test_wire_sub_is_the_log():
     signer = _SubjectCapture()
     checkpoint_to_cose(record, signer, peaks)
     assert signer.subject == VECTORS["conventions"]["log_identity"]["sub"]
+
+
+def _cll02():
+    sys.path.insert(0, str(ROOT / "cll-02-vectors"))
+    import cll02
+
+    return cll02
+
+
+def _refusal(call, *args) -> str:
+    with pytest.raises(_cll02().CheckpointError) as exc:
+        call(*args)
+    return exc.value.code
+
+
+def _nested(depth: int) -> bytes:
+    """``depth`` containers, alternating arrays and map values, around a 0."""
+    return b"".join(b"\x81" if k % 2 else b"\xa1\x00" for k in range(depth)) + b"\x00"
+
+
+@pytest.mark.parametrize("data,code", [
+    (bytes.fromhex("61ff"), "cbor-invalid"),
+    (bytes.fromhex("a18000"), "cbor-invalid"),
+    (bytes.fromhex("a1a000"), "cbor-invalid"),
+    (b"\x81" * 100000 + b"\x00", "cbor-depth-limit"),
+    (_nested(17), "cbor-depth-limit"),
+    # A deeply nested map key hits the depth limit before the key-type check.
+    (b"\xa1" + b"\x81" * 16 + b"\x00\x00", "cbor-depth-limit"),
+    (bytes.fromhex("1800"), "cbor-not-deterministic"),
+    (bytes.fromhex("a202000100"), "cbor-not-deterministic"),
+    (bytes.fromhex("a201000100"), "cbor-not-deterministic"),
+    (bytes.fromhex("0000"), "cbor-not-deterministic"),
+], ids=["non-utf8", "array-key", "map-key", "very-deep", "one-past-limit", "deep-key",
+        "non-shortest", "unsorted-keys", "duplicate-keys", "trailing-bytes"])
+def test_02_decode_refuses(data, code):
+    assert _refusal(_cll02().decode, data) == code
+
+
+def test_02_decode_accepts_nesting_at_the_limit():
+    c = _cll02()
+    assert c.MAX_DEPTH == 16
+    assert c.cbor(c.decode(_nested(16))) == _nested(16)
+
+
+def test_02_check_claims_requires_a_map():
+    c = _cll02()
+    assert _refusal(c.check_claims, c.decode(b"\x80")) == "claim-type"
+
+
+@pytest.mark.parametrize("protected,payload", [
+    (0, b""),
+    (b"\x80", b""),
+    (None, 0),
+], ids=["protected-not-bstr", "protected-not-map", "payload-not-bstr"])
+def test_02_signed_but_misshapen_cose_is_refused(protected, payload):
+    c = _cll02()
+    key = c.signing_key(bytes(32))
+    kid = c.raw_public(key)
+    if protected is None:
+        protected = c.protected_header(kid, "iss", "sub")
+    cose = c.sign1(key, protected, payload)
+    assert _refusal(c.parse_and_verify_signature, cose, kid) == "cose-malformed"
+
+
+@pytest.mark.parametrize("cp", VECTORS["checkpoints"], ids=lambda cp: cp["id"])
+def test_02_reference_verifier_accepts_the_vectors(cp):
+    c = _cll02()
+    _, claims = c.parse_and_verify_signature(
+        bytes.fromhex(cp["cose_hex"]), bytes.fromhex(VECTORS["kid"]))
+    c.check_claims(claims)
