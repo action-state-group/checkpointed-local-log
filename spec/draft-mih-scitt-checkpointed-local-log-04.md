@@ -788,7 +788,10 @@ does not trust: that each committed entry existed no later than the
 registration of the first checkpoint covering it; that no registered
 checkpoint was followed by a rewritten, reordered, or truncated history; and,
 across services, that the producer did not show divergent histories to them
-({{claims}}).
+({{claims}}). Registration alone does not show this: a service can register
+a checkpoint as the start of a log's history without having checked anything
+before it. A verifier establishes it for a checkpoint with counted Receipts
+({{counting}}).
 
 ## What a Checkpoint Does Not Establish
 
