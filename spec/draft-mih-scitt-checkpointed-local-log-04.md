@@ -653,20 +653,23 @@ Registration Policy for the log identity, has the same protected header and
 payload under a different signature: the same checkpoint, signed again. As
 for a resubmission, a registration made before the service applied the
 policy does not count for this. The service checks it as any other checkpoint
-({{registration}}). If it passes, the service registers it, with a new
-registration time, and the Receipt MUST NOT carry `cll-continuity`; the
-Receipt of the earlier registration and the state the service holds are
-unchanged. The service looks the digest up within the atomic step of
-{{registration}}, so that of copies submitted at the same time at most one
-receives an assertion. One digest therefore never has two registrations that
-assert continuity, and a checkpoint whose log did not grow, which still
-equals the state after it is registered, does not gain a later registration
-time by being signed again. A different checkpoint for the same log state
-has a new `issued_at`, so a new digest, and is registered as usual.
+({{registration}}). If it passes, the service registers it. The Receipt
+carries the time of this new registration and MUST NOT carry
+`cll-continuity`, so it cannot be counted ({{counting}}); the Receipt of the
+earlier registration and the state the service holds are unchanged. The
+service looks the digest up within the atomic step of {{registration}}, so
+that of copies submitted at the same time at most one receives an assertion.
+One digest therefore never has two registrations that assert continuity, and
+signing a checkpoint again never yields a later registration time that
+counts. That matters for a checkpoint whose log did not grow, which still
+equals the state after it is registered. A different checkpoint for the same
+log state has a new `issued_at`, so a new digest, and is registered as usual.
 
 A producer that did not receive the response to a registration therefore
-retries with the same bytes. One that signs the checkpoint again instead
-gets a Receipt that is not counted ({{counting}}).
+retries with the same bytes. If the first submission was registered, one
+that signs the checkpoint again instead is refused when its log grew, since
+the state has moved past its `prev_size`, and otherwise gets a Receipt that
+is not counted.
 
 A Receipt carrying `cll-continuity` and registration time t states that the
 named checkpoint became that service's state for the log identity at t. A
