@@ -20,10 +20,13 @@ class LedgerRecord:
     recorded (see :mod:`capsule_ledger.ledger.admission`): ``"unsigned"`` for an
     entry admitted under declared-unsigned mode (no producer envelope was
     required), or ``"signed"`` for one whose producer envelope verified against
-    the recomputed ``capsule_id``. It is an EXPLICIT recorded state, never
+    the recomputed ``capsule_id``. A re-grade from storage can also report
+    ``"unchecked"`` (this reader cannot check the envelope; it establishes
+    nothing) or ``"invalid"`` (the signature fails, or the content is not what
+    the carried ``capsule_id`` names). It is an EXPLICIT recorded state, never
     re-derived from whether ``envelopes`` is populated. ``envelopes`` carries the
     verifying Producer Envelope(s) bundled with a signed entry (empty for
-    unsigned entries) so re-verify-from-storage needs nothing but the record,
+    every other state) so re-verify-from-storage needs nothing but the record,
     plus, for ML-DSA, the signer's public key and a runtime that verifies ML-DSA.
     """
 

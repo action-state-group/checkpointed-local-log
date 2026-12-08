@@ -46,13 +46,14 @@ from agent_action_capsule import verify as _verify_capsule
 
 from ..revocation import build_key_timeline, check_time_fenced_revocation
 from .admission import (
+    AUTHENTICITY_INVALID,
     AUTHENTICITY_SIGNED,
     AUTHENTICITY_UNSIGNED,
     UNSIGNED,
     AdmissionRequest,
     ProducerEnvelope,
     resolve_admission,
-    _verifies,
+    _grade,
 )
 from .api import LedgerAPI, ScanQuery
 from .lookup import LookupIndex, extract_correlation_ids
@@ -1058,39 +1059,43 @@ class LedgerStore(LedgerAPI):
     # -- read path --------------------------------------------------------
 
     def _reindex_authenticity(self, capsule: dict) -> str:
-        """Re-derive the recorded authenticity state of an already-admitted entry
-        from the segment (the source of truth), for :meth:`reindex`.
+        """Grade an already-admitted entry from the segment (the source of
+        truth), for :meth:`reindex`, :meth:`recover` and lookup hits.
 
-        This is NOT admission-time inference (which the contract forbids): the
-        entry was already admitted, and a signed entry was persisted bundled with
-        a producer envelope that verified against its recomputed ``capsule_id``.
-        Re-confirming that same envelope still verifies reconstructs the state
-        losslessly; anything else is ``unsigned``. An ML-DSA envelope needs its
-        key among this store's ``candidate_keys``, so a rebuild without it
-        records ``unsigned`` until :meth:`reindex` runs with the key. Applies
-        admission's own rule. A record that does not verify never raises.
+        This is NOT admission-time inference (which the contract forbids): it
+        reports what this reader can establish now about the bundled envelope.
+
+        * ``unsigned``: no ``signature`` (never signed, or stripped). The
+          carried ``capsule_id`` is then only a claim and is not checked.
+        * ``invalid``: the carried ``capsule_id`` is not the one recomputed
+          from the content, or the signature fails.
+        * ``unchecked`` and ``signed``: see :func:`~cll.ledger.admission._grade`.
+
+        An ML-DSA envelope needs its key among this store's ``candidate_keys``,
+        so a rebuild without it records ``unchecked`` until :meth:`reindex` runs
+        with the key. A record that does not verify never raises.
         """
         sig = capsule.get("signature")
         kid = capsule.get("key_id")
-        if not (isinstance(sig, str) and isinstance(kid, str)):
+        if sig is None:
             return AUTHENTICITY_UNSIGNED
+        if not (isinstance(sig, str) and isinstance(kid, str)):
+            return AUTHENTICITY_INVALID
         try:
             capsule_id = compute_capsule_id(capsule)
         except (ValueError, TypeError):
-            return AUTHENTICITY_UNSIGNED
+            return AUTHENTICITY_INVALID
         # The record is read back under the id it carries, so a signature over
         # other content does not sign it (append refuses the same mismatch).
         if capsule.get("capsule_id") not in (None, capsule_id):
-            return AUTHENTICITY_UNSIGNED
-        if _verifies(capsule_id, ProducerEnvelope(envelope=sig, key_id=kid), self._candidate_keys):
-            return AUTHENTICITY_SIGNED
-        return AUTHENTICITY_UNSIGNED
+            return AUTHENTICITY_INVALID
+        return _grade(capsule_id, ProducerEnvelope(envelope=sig, key_id=kid), self._candidate_keys)
 
     @staticmethod
     def _bundled_envelopes(capsule: dict, authenticity: str) -> tuple[ProducerEnvelope, ...]:
         """Rehydrate the verifying Producer Envelope(s) a signed entry was
         persisted bundled with, from the preimage-excluded ``signature``/
-        ``key_id`` fields on the stored capsule. Empty for unsigned entries."""
+        ``key_id`` fields on the stored capsule. Empty unless ``signed``."""
         if authenticity != AUTHENTICITY_SIGNED:
             return ()
         sig = capsule.get("signature")

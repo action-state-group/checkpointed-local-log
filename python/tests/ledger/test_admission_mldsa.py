@@ -9,8 +9,9 @@ from agent_action_capsule.media_types import CAPSULE_ID_MEDIA_TYPE
 from cryptography.hazmat.primitives.asymmetric import mldsa
 
 from cll.ledger import (
+    AUTHENTICITY_INVALID,
     AUTHENTICITY_SIGNED,
-    AUTHENTICITY_UNSIGNED,
+    AUTHENTICITY_UNCHECKED,
     SIGNED,
     AdmissionRejected,
     AdmissionRequest,
@@ -70,8 +71,17 @@ def test_ml_dsa_admitted_as_signed(tmp_path, alg, embedded):
     store.close()
 
 
-@pytest.mark.parametrize("case", ["no_key", "wrong_key", "key_id_is_public_key", "tampered", "no_backend"])
-def test_ml_dsa_never_signed(tmp_path, monkeypatch, case):
+@pytest.mark.parametrize(
+    "case,regraded",
+    [
+        ("no_key", AUTHENTICITY_UNCHECKED),
+        ("wrong_key", AUTHENTICITY_UNCHECKED),
+        ("key_id_is_public_key", AUTHENTICITY_INVALID),
+        ("tampered", AUTHENTICITY_INVALID),
+        ("no_backend", AUTHENTICITY_UNCHECKED),
+    ],
+)
+def test_ml_dsa_never_signed(tmp_path, monkeypatch, case, regraded):
     capsule = _capsule()
     env, key = _sign(capsule)
     keys = [key]
@@ -99,8 +109,8 @@ def test_ml_dsa_never_signed(tmp_path, monkeypatch, case):
     # The same bytes already in the log are not re-graded as signed either.
     store.append({**capsule, "signature": env.envelope, "key_id": env.key_id})
     store.reindex()
-    assert store.fetch(capsule["capsule_id"]).authenticity == AUTHENTICITY_UNSIGNED
-    assert store.by_digest(capsule["capsule_id"]).authenticity == AUTHENTICITY_UNSIGNED
+    assert store.fetch(capsule["capsule_id"]).authenticity == regraded
+    assert store.by_digest(capsule["capsule_id"]).authenticity == regraded
     store.close()
 
 
@@ -124,14 +134,14 @@ def test_reopen_with_keys_stays_signed(tmp_path):
     store.close()
 
 
-def test_keyless_reindex_downgrades_until_reindexed_with_keys(tmp_path):
+def test_keyless_reindex_is_unchecked_until_reindexed_with_keys(tmp_path):
     capsule_id, key = _admit_one(tmp_path)
     store = LedgerStore(tmp_path)
     store.reindex()
-    assert _grades(store, capsule_id) == {AUTHENTICITY_UNSIGNED}
+    assert _grades(store, capsule_id) == {AUTHENTICITY_UNCHECKED}
     store.close()
     store = LedgerStore(tmp_path, candidate_keys=[key])
-    assert store.fetch(capsule_id).authenticity == AUTHENTICITY_UNSIGNED  # recorded by that rebuild
+    assert store.fetch(capsule_id).authenticity == AUTHENTICITY_UNCHECKED  # recorded by that rebuild
     assert store.by_digest(capsule_id).authenticity == AUTHENTICITY_SIGNED  # verified now
     store.reindex()
     assert _grades(store, capsule_id) == {AUTHENTICITY_SIGNED}
@@ -142,7 +152,7 @@ def test_keyless_open_before_any_rebuild(tmp_path):
     capsule_id, _ = _admit_one(tmp_path)
     store = LedgerStore(tmp_path)
     assert store.fetch(capsule_id).authenticity == AUTHENTICITY_SIGNED  # recorded at append
-    assert store.by_digest(capsule_id).authenticity == AUTHENTICITY_UNSIGNED  # verified now
+    assert store.by_digest(capsule_id).authenticity == AUTHENTICITY_UNCHECKED  # verified now
     store.close()
 
 
@@ -154,9 +164,9 @@ def test_signature_over_other_content_does_not_sign_a_record(tmp_path):
     line = {**other, "capsule_id": claimed, "signature": env.envelope, "key_id": env.key_id}
     store = LedgerStore(tmp_path, candidate_keys=[key])
     store.append(line)
-    assert store.by_digest(claimed).authenticity == AUTHENTICITY_UNSIGNED
+    assert store.by_digest(claimed).authenticity == AUTHENTICITY_INVALID
     store.reindex()
-    assert store.fetch(claimed).authenticity == AUTHENTICITY_UNSIGNED
+    assert store.fetch(claimed).authenticity == AUTHENTICITY_INVALID
     store.close()
 
 
@@ -172,6 +182,6 @@ def test_recover_grades_the_unindexed_tail(tmp_path, with_key):
     store.close()
     store = LedgerStore(managed, candidate_keys=[key] if with_key else [], rotate_at_checkpoint=True)
     store.recover()
-    expected = AUTHENTICITY_SIGNED if with_key else AUTHENTICITY_UNSIGNED
+    expected = AUTHENTICITY_SIGNED if with_key else AUTHENTICITY_UNCHECKED
     assert store.fetch(capsule["capsule_id"]).authenticity == expected
     store.close()
