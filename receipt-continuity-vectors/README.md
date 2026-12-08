@@ -27,6 +27,13 @@ python3 receipt-continuity-vectors/generate.py --check
 needs `cryptography` (for Ed25519) and `../cll-02-vectors/` (the checkpoints,
 and `cll02.py` for deterministic CBOR and COSE_Sign1).
 
+The reference verifier in `generate.py` tests the continuity conditions
+only. It is not a general Receipt verifier: it ignores `crit`, tries only the
+first inclusion proof, and reads a Receipt with the strict decoder of
+`cll02.py`, which also refuses map keys that are merely out of order. The
+general Receipt rules are pinned by `../checkpoint-conformance-vectors/`
+(`receipt-vectors.json`).
+
 ## Conventions
 
 - `cll-continuity` is `[status, checkpoint]`: `status` 0 (first checkpoint)

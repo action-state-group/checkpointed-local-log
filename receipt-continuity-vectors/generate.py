@@ -261,7 +261,13 @@ def parse_receipt(raw: bytes):
 
 
 def count(cose: bytes, raw: bytes, service: str, now: int, policy: dict = POLICY) -> tuple[bool, str]:
-    """Whether a verifier relying on continuity counts this Receipt."""
+    """Whether a verifier relying on continuity counts this Receipt.
+
+    This tests the continuity conditions only. It is not a general Receipt
+    verifier: it ignores ``crit``, tries only the first inclusion proof, and
+    reads the Receipt with the strict -02 decoder, which also refuses map
+    keys out of order. ``../checkpoint-conformance-vectors`` covers those
+    rules."""
     # Receipts are counted only for a checkpoint that passes the checkpoint checks.
     try:
         _identity, claims = c.parse_and_verify_signature(cose, c.raw_public(c.signing_key(PRODUCER_SEED)))
@@ -288,6 +294,8 @@ def count(cose: bytes, raw: bytes, service: str, now: int, policy: dict = POLICY
         return False, "receipt-encoding"
     except (InvalidSignature, KeyError, IndexError, TypeError, ValueError):
         return False, "receipt-not-verified"
+    if not isinstance(header, dict):
+        return False, "receipt-encoding"
     if header.get(HDR_ALG) != ALG_EDDSA or header.get(HDR_VDS) != VDS_RFC9162_SHA256:
         return False, "receipt-not-verified"
     # 2. the continuity assertion, for this checkpoint
