@@ -40,6 +40,12 @@ def _bad_signature(line: dict) -> dict:
     return {**line, "signature": line["signature"][:-2] + last}
 
 
+def _empty_signature(line: dict) -> dict:
+    protected, unprotected, payload, _ = cbor2.loads(bytes.fromhex(line["signature"])).value
+    envelope = cbor2.dumps(cbor2.CBORTag(18, [protected, unprotected, payload, b""]))
+    return {**line, "signature": envelope.hex()}
+
+
 def _stripped(line: dict) -> dict:
     return {k: v for k, v in line.items() if k not in ("signature", "key_id")}
 
@@ -144,6 +150,7 @@ def test_lookup_after_a_keyless_rebuild(tmp_path):
         (lambda line: line, AUTHENTICITY_UNCHECKED),
         (lambda line: {**line, "key_id": "00" * 32}, AUTHENTICITY_INVALID),
         (lambda line: {**line, "signature": "d28440"}, AUTHENTICITY_INVALID),
+        (_empty_signature, AUTHENTICITY_INVALID),
     ],
 )
 @pytest.mark.parametrize("alg", [-49, -50])

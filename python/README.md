@@ -60,13 +60,14 @@ grade recorded by the last append or rebuild; a `by_*` lookup answered by the
 lookup index verifies again with the keys the store was opened with, and one
 that falls back to a scan (index missing or corrupt) returns the recorded grade.
 
-A record's `authenticity` is one of:
+A record's `authenticity` is one of (`unchecked` and `invalid` come only from a
+re-grade; admission rejects instead):
 
 | Grade | Meaning |
 |---|---|
 | `signed` | The envelope verified: at append, or at the last re-grade with the keys that reader held. |
 | `unchecked` | A well-formed envelope bound to its `key_id` and `capsule_id` that this reader cannot check: no key supplied, or no ML-DSA backend. |
-| `invalid` | A signature is present and fails, or the content does not match the carried `capsule_id`. |
+| `invalid` | A signature is present, and it fails or the content does not match the carried `capsule_id`. |
 | `unsigned` | No signature: never signed, or stripped (the two cannot be told apart). |
 
 Trust only `== "signed"`, never `!= "unsigned"`: `unchecked` establishes

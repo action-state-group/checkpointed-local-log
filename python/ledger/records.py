@@ -22,8 +22,8 @@ class LedgerRecord:
     required), or ``"signed"`` for one whose producer envelope verified against
     the recomputed ``capsule_id``. A re-grade from storage can also report
     ``"unchecked"`` (this reader cannot check the envelope; it establishes
-    nothing) or ``"invalid"`` (the signature fails, or the content is not what
-    the carried ``capsule_id`` names). It is an EXPLICIT recorded state, never
+    nothing) or ``"invalid"`` (a signature is present, and it fails or the
+    content is not what the carried ``capsule_id`` names). It is an EXPLICIT recorded state, never
     re-derived from whether ``envelopes`` is populated. ``envelopes`` carries the
     verifying Producer Envelope(s) bundled with a signed entry (empty for
     every other state) so re-verify-from-storage needs nothing but the record,

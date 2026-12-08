@@ -54,7 +54,9 @@ if TYPE_CHECKING:
     from agent_action_capsule import cosekey
 
 _COSE_EDDSA = -8
-_COSE_MLDSA = (-49, -50)
+#: COSE ML-DSA algorithm -> (signature size, allowed kid sizes), as aac's
+#: producer-envelope profile fixes them.
+_COSE_MLDSA = {-49: (3309, (32,)), -50: (4627, (32, 48))}
 
 __all__ = [
     "UNSIGNED",
@@ -223,20 +225,26 @@ def _grade(capsule_id: str, env: ProducerEnvelope, keys: Sequence[cosekey.Key]) 
 
 
 def _is_mldsa_envelope(envelope: bytes, capsule_id: str, key_id: bytes) -> bool:
-    """True iff ``envelope`` is a COSE_Sign1 with an ML-DSA ``alg`` whose
+    """True iff ``envelope`` is shaped as an ML-DSA Producer Envelope whose
     ``kid`` is ``key_id`` and whose payload is ``capsule_id``. Used only with an
     aac release that cannot read ML-DSA envelopes; it verifies nothing."""
+    from agent_action_capsule.media_types import CAPSULE_ID_MEDIA_TYPE
+
     try:
         outer = cbor2.loads(envelope)
         protected_bytes, unprotected, payload, signature = outer.value
         protected = cbor2.loads(protected_bytes)
+        signature_size, kid_sizes = _COSE_MLDSA[protected[1]]
         return (
             outer.tag == 18
             and not unprotected
-            and protected[1] in _COSE_MLDSA
+            and set(protected) == {1, 3, 4}
+            and protected[3] == CAPSULE_ID_MEDIA_TYPE
             and protected[4] == key_id
+            and len(key_id) in kid_sizes
             and payload == bytes.fromhex(capsule_id)
             and isinstance(signature, bytes)
+            and len(signature) == signature_size
         )
     except Exception:  # parser boundary: stored bytes are untrusted
         return False
