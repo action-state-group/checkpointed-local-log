@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from cll.log import AppendInput, ContentionError, CorruptError, InvalidError
+from cll.log import AppendInput, ClosedError, ContentionError, CorruptError, InvalidError, NotFoundError
 from tests.log.conftest import mysql_url, unique_log_id
 
 NOW = datetime(2026, 9, 1, 12, 0, tzinfo=timezone.utc)
@@ -159,3 +159,82 @@ def test_a_probe_that_fails_dooms_a_live_transaction(store, monkeypatch):
                 with pytest.raises(pymysql.MySQLError):
                     transaction.append(entry(2))
     assert store.entry_count() == 0
+
+
+def kill(admin, connection) -> None:
+    query(admin, f"KILL {connection.thread_id()}")
+
+
+def test_database_identity_matches_the_callers_connection_without_the_lock(log, store):
+    mysql, url, log_id = log
+    import pymysql
+
+    arguments = mysql.connect_args(url)
+    with closing(mysql.open(url, log_id)) as writer, writer.transaction() as transaction:
+        with closing(pymysql.connect(**arguments, cursorclass=pymysql.cursors.DictCursor)) as caller:
+            expected = mysql.database_identity(caller)
+        assert store.database_identity() == expected
+        assert mysql.database_identity(transaction.connection) == expected
+        with closing(pymysql.connect(**arguments, use_unicode=False)) as raw:
+            assert mysql.database_identity(raw) == expected
+        with pytest.raises(NotFoundError):
+            store.get_entry(bytes(32))
+        assert store.database_identity() == expected
+        transaction.append(entry(1))
+    assert store.log_id == log_id
+    del arguments["database"]
+    with closing(pymysql.connect(**arguments)) as unselected, pytest.raises(InvalidError):
+        mysql.database_identity(unselected)
+
+
+@pytest.mark.parametrize("elsewhere", [False, True])
+def test_database_identity_follows_a_reconnect_and_never_makes_one(log, store, elsewhere):
+    mysql, url, log_id = log
+    import pymysql
+
+    other = f"cll_identity_{log_id[-12:].replace('-', '_')}"
+    with closing(pymysql.connect(**mysql.connect_args(url), autocommit=True)) as admin:
+        before = store.database_identity()
+        try:
+            if elsewhere:
+                query(admin, f"CREATE DATABASE `{other}`")
+                other_url = url.rsplit("/", 1)[0] + "/" + other
+                mysql.init(other_url, log_id)
+                arguments = mysql.connect_args(other_url)
+                store._connect = lambda: pymysql.connect(**arguments, autocommit=True, binary_prefix=True)
+            kill(admin, store._connection)
+            with pytest.raises(pymysql.MySQLError):
+                store.database_identity()
+            assert store.entry_count() == 0  # reconnects
+            assert (store.database_identity() != before) == elsewhere
+        finally:
+            if elsewhere:
+                query(admin, f"DROP DATABASE IF EXISTS `{other}`")
+
+
+def test_database_identity_of_a_non_ascii_name_ignores_the_connection_charset(log, store):
+    mysql, url, log_id = log
+    import pymysql
+
+    name = f"cll_identit\u00e9_{log_id[-12:].replace('-', '_')}"
+    arguments = mysql.connect_args(url)
+    with closing(pymysql.connect(**arguments, autocommit=True, charset="utf8mb4")) as admin:
+        query(admin, f"CREATE DATABASE `{name}`")
+        try:
+            arguments["database"] = name
+            identities = []
+            for options in ({"charset": "utf8mb4"}, {"charset": "latin1", "use_unicode": False}):
+                with closing(pymysql.connect(**arguments, **options)) as connection:
+                    identities.append(mysql.database_identity(connection))
+            assert identities[0] == identities[1] != store.database_identity()
+        finally:
+            query(admin, f"DROP DATABASE `{name}`")
+
+
+def test_database_identity_needs_an_open_handle_outside_its_transaction(store):
+    with store.transaction():
+        with pytest.raises(InvalidError):
+            store.database_identity()
+    store.close()
+    with pytest.raises(ClosedError):
+        store.database_identity()

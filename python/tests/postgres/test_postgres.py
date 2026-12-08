@@ -4,12 +4,21 @@ from __future__ import annotations
 
 import threading
 import time
-from contextlib import closing
+import uuid
+from contextlib import closing, nullcontext
 from datetime import datetime, timezone
 
 import pytest
 
-from cll.log import AppendInput, ContentionError, CorruptError, InvalidError, WitnessState
+from cll.log import (
+    AppendInput,
+    ClosedError,
+    ContentionError,
+    CorruptError,
+    InvalidError,
+    NotFoundError,
+    WitnessState,
+)
 from tests.postgres.conftest import postgres_url, unique_log_id
 
 NOW = datetime(2026, 9, 1, 12, 0, tzinfo=timezone.utc)
@@ -270,3 +279,123 @@ def test_a_bad_connection_string_does_not_echo_the_password():
     with pytest.raises(InvalidError) as raised:
         postgres.open("postgresql://user:secret@host:port/db?nonsense=1", "log")
     assert "secret" not in str(raised.value)
+
+
+def test_database_identity_matches_the_callers_connection_without_the_lock(log, store, admin):
+    postgres, url, log_id = log
+    from psycopg.rows import dict_row
+
+    admin.row_factory = dict_row
+    expected = postgres.database_identity(admin)
+    with closing(postgres.open(url, log_id)) as writer, writer.transaction() as transaction:
+        assert store.database_identity() == expected
+        assert postgres.database_identity(transaction.connection) == expected
+        with pytest.raises(NotFoundError):
+            store.get_entry(bytes(32))
+        assert store.database_identity() == expected
+        transaction.append(entry(1))
+    assert store.log_id == log_id
+    assert store.entry_count() == 1
+    admin.execute("SET client_encoding='SQL_ASCII'")
+    assert postgres.database_identity(admin) == expected
+
+
+def test_database_identity_ignores_the_search_path(log, admin):
+    postgres = log[0]
+    name = f"identity_{uuid.uuid4().hex[:12]}"
+    expected = postgres.database_identity(admin)
+    admin.execute(f"CREATE SCHEMA {name}")
+    try:
+        admin.execute(f"CREATE FUNCTION {name}.current_database() RETURNS text LANGUAGE sql AS $$SELECT 'x'$$")
+        admin.execute(f"SET search_path={name},pg_catalog")
+        assert postgres.database_identity(admin) == expected
+    finally:
+        admin.execute("RESET search_path")
+        admin.execute(f"DROP SCHEMA {name} CASCADE")
+
+
+def test_database_identity_needs_no_privilege(log, admin):
+    import psycopg
+
+    postgres = log[0]
+    name = f"identity_{uuid.uuid4().hex[:12]}"
+    expected = postgres.database_identity(admin)
+    created = False
+    try:
+        try:
+            admin.execute(f"CREATE ROLE {name}")
+            created = True
+            admin.execute(f"SET ROLE {name}")
+        except psycopg.errors.InsufficientPrivilege:
+            pytest.skip("the test user cannot create and become a role")
+        assert postgres.database_identity(admin) == expected
+    finally:
+        admin.execute("RESET ROLE")
+        if created:
+            admin.execute(f"DROP ROLE {name}")
+
+
+def test_database_identity_of_a_non_ascii_name_ignores_the_client_encoding(log, admin):
+    postgres, url, _ = log
+    import psycopg
+    from psycopg.conninfo import make_conninfo
+
+    name = f"identit\u00e9_{uuid.uuid4().hex[:12]}"
+    # A LATIN1 database, so SQL_ASCII would hand over bytes that are not UTF-8.
+    admin.execute(f"CREATE DATABASE \"{name}\" TEMPLATE template0 ENCODING 'LATIN1' LC_COLLATE 'C' LC_CTYPE 'C'")
+    try:
+        identities = []
+        for encoding in ("UTF8", "LATIN1", "SQL_ASCII"):
+            with psycopg.connect(make_conninfo(url, dbname=name), autocommit=True) as connection:
+                connection.execute(f"SET client_encoding='{encoding}'")
+                identities.append(postgres.database_identity(connection))
+        assert identities[0] == identities[1] == identities[2] != postgres.database_identity(admin)
+    finally:
+        admin.execute(f'DROP DATABASE "{name}" WITH (FORCE)')
+
+
+def test_database_identity_tells_unix_socket_directories_apart():
+    pytest.importorskip("psycopg")
+    from types import SimpleNamespace
+
+    from cll.log import postgres
+
+    def connection(directory):
+        cursor = SimpleNamespace(execute=lambda query: None, fetchone=lambda: ("1", "", "5432", "db"))
+        return SimpleNamespace(cursor=lambda **_: nullcontext(cursor), info=SimpleNamespace(host=directory))
+
+    assert postgres.database_identity(connection("/a")) == postgres.database_identity(connection("/a"))
+    assert postgres.database_identity(connection("/a")) != postgres.database_identity(connection("/b"))
+
+
+@pytest.mark.parametrize("elsewhere", [False, True])
+def test_database_identity_follows_a_reconnect_and_never_makes_one(log, store, admin, elsewhere):
+    postgres, url, log_id = log
+    import psycopg
+    from psycopg.conninfo import make_conninfo
+
+    other = f"identity_{uuid.uuid4().hex[:12]}"
+    before = store.database_identity()
+    try:
+        if elsewhere:
+            admin.execute(f"CREATE DATABASE {other}")
+            other_url = make_conninfo(url, dbname=other)
+            postgres.init(other_url, log_id)
+            store._connect = lambda: psycopg.connect(other_url, autocommit=True)
+        admin.execute("SELECT pg_terminate_backend(%s,5000)", (store._connection.info.backend_pid,))
+        with pytest.raises(psycopg.Error):
+            store.database_identity()
+        assert store.entry_count() == 0  # reconnects
+        assert (store.database_identity() != before) == elsewhere
+    finally:
+        if elsewhere:
+            admin.execute(f"DROP DATABASE IF EXISTS {other} WITH (FORCE)")
+
+
+def test_database_identity_needs_an_open_handle_outside_its_transaction(store):
+    with store.transaction():
+        with pytest.raises(InvalidError):
+            store.database_identity()
+    store.close()
+    with pytest.raises(ClosedError):
+        store.database_identity()

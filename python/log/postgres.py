@@ -33,6 +33,7 @@ from typing import Any, Callable, Iterator
 import psycopg
 from psycopg.conninfo import conninfo_to_dict
 from psycopg.pq import TransactionStatus
+from psycopg.rows import tuple_row
 
 from . import (
     AppendInput,
@@ -49,7 +50,7 @@ from . import (
 from . import sql
 from .engine import check_append, check_expected_attempts, validate_witness
 
-__all__ = ["SCHEMA_STATEMENTS", "PostgresStore", "init", "open"]
+__all__ = ["SCHEMA_STATEMENTS", "PostgresStore", "database_identity", "init", "open"]
 
 SCHEMA_STATEMENTS = (
     """CREATE TABLE IF NOT EXISTS cll_meta (
@@ -102,6 +103,39 @@ def open(url: str, log_id: str, *, validate: bool = True) -> PostgresStore:
     and the log's metadata row, and each read still rejects a malformed row it
     returns."""
     return PostgresStore._open(url, log_id, initialize=False, validate=validate)
+
+
+def database_identity(connection: Any) -> tuple:
+    """Which server and database ``connection`` (psycopg) is on, to compare
+    with ``==`` with that of another connection or of a ``PostgresStore``. The
+    value is opaque and names the server: do not store or log it. It holds the
+    cluster's system identifier, the address (for a Unix socket, the socket
+    directory) and port that accepted the connection, and the database name,
+    all of which survive a restart.
+
+    Equal values do not prove the same data. A physical replica or clone
+    shares the system identifier, so it differs only by address or port, and
+    one that takes over its source's address is not told apart. One database
+    can also resolve other CLL tables through ``search_path``. Unequal values
+    can be one server reached two ways (a Unix socket and TCP, two socket
+    directories, or two addresses).
+
+    Runs one ``SELECT``, which locks no table or row, in the connection's
+    current transaction; without ``autocommit`` psycopg opens one for it."""
+    with connection.cursor(row_factory=tuple_row) as cursor:
+        # The name in hex, so no client encoding can change it.
+        cursor.execute(
+            "SELECT s.system_identifier::pg_catalog.text,"
+            " COALESCE(pg_catalog.host(pg_catalog.inet_server_addr()),''),"
+            " pg_catalog.current_setting('port'),"
+            " pg_catalog.encode(pg_catalog.convert_to("
+            "pg_catalog.current_database()::pg_catalog.text,'UTF8'),'hex')"
+            " FROM pg_catalog.pg_control_system() AS s"
+        )
+        system, address, port, database = cursor.fetchone()
+    # A Unix socket has no server address. Instances on one port listen in
+    # different directories, which only the client knows without privileges.
+    return sql.DatabaseIdentity("postgres", system, address or connection.info.host, port, database)
 
 
 def _check_schema(cursor: Any) -> int:
@@ -163,6 +197,25 @@ class PostgresStore:
         self._lock = threading.RLock()
         self._closed = False
         self._in_transaction = False
+
+    @property
+    def log_id(self) -> str:
+        """The log this handle reads and writes."""
+        return self._log_id
+
+    def database_identity(self) -> tuple:
+        """``database_identity`` of the connection this handle is on, without
+        the database write lock,
+        and without reconnecting: on a dropped connection the driver error
+        propagates, and the next log operation reconnects.
+        It probes the connection as it is now: to attribute a read to it,
+        keep other users of this handle out between the read and this call.
+        Inside ``transaction()`` it is ``invalid``: pass the transaction's
+        ``connection`` to the module's ``database_identity`` instead."""
+        with self._lock:
+            self._check_usable()
+            with self._classified():
+                return database_identity(self._connection)
 
     @classmethod
     def _open(cls, url: str, log_id: str, initialize: bool, validate: bool = True) -> PostgresStore:
