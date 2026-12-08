@@ -96,9 +96,9 @@ jobs:
         working-directory: go
         run: |
           case "${{ matrix.backend }}" in
-            mysql) go test -count=1 -run 'TestContractAndCrossHandle' ./store/mysql ;;
-            postgres) go test -count=1 -run 'TestContractAndCrossHandle' ./store/postgres ;;
-            *) go test -count=1 -run 'TestConformanceVectors' "./store/${{ matrix.backend }}" ;;
+            mysql) go test -v -count=1 -run 'TestContractAndCrossHandle' ./store/mysql ;;
+            postgres) go test -v -count=1 -run 'TestContractAndCrossHandle' ./store/postgres ;;
+            *) go test -v -count=1 -run 'TestConformanceVectors' "./store/${{ matrix.backend }}" ;;
           esac
       - name: TypeScript conformance vectors
         working-directory: ts
