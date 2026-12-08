@@ -104,8 +104,9 @@ TypeScript) and its drafts are documented here. The format follows
 ### Changed
 
 - The Python ledger no longer grades a stored record `signed` on a re-grade
-  when its carried `capsule_id` is not the one recomputed from its content.
-  This applies to Ed25519 records too (checkpointed-local-log#221).
+  when its carried `capsule_id` is not the one recomputed from its content:
+  such a record, whose content no longer matches its id, is now graded
+  `unsigned`. This applies to Ed25519 records too (checkpointed-local-log#221).
 - **MySQL backends** in every language refuse, as `corrupt`, a log in which
   one of the four CLL tables is not on InnoDB (a view included), when the log is
   opened or initialized (checkpointed-local-log#212).
