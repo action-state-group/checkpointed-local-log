@@ -97,7 +97,7 @@ jobs:
           workspaces: rust
           shared-key: storage-interlock-measure # temporary: measurement
           env-vars: ImageOS ImageVersion
-          save-if: true # temporary: measurement
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build the Rust driver
         working-directory: rust
         run: cargo build -p checkpointed-local-log --features sqlite,mysql,postgres --example storage_interop
