@@ -426,6 +426,26 @@
       "reason": "cadence-not-uint"
     },
     {
+      "id": "neg-proof-negative-index",
+      "why": "an inclusion proof whose leaf index is -1",
+      "checkpoint": "cp2",
+      "service": "ts-a",
+      "now": 1791853810,
+      "receipt_hex": "d2845838a401270fa1061a6acd829a19018b013a0001000182015820ffa5344458803c4f112d948e3b9482391a15018f923a47ddaedbdf6d4fafa319a119018ca120814483012080f65840c577f5f98ff436d04eefa46a49f3573f2211941552082866d509616ae0b7a4c621227116d22331bfd025fb3644e55b8f045d80deb9584c0a8978a18092ea3904",
+      "counted": false,
+      "reason": "receipt-not-verified"
+    },
+    {
+      "id": "neg-proof-path-not-an-array",
+      "why": "an inclusion proof whose path is a byte string",
+      "checkpoint": "cp2",
+      "service": "ts-a",
+      "now": 1791853810,
+      "receipt_hex": "d2845838a401270fa1061a6acd829a19018b013a0001000182015820ffa5344458803c4f112d948e3b9482391a15018f923a47ddaedbdf6d4fafa319a119018ca120814483010040f65840c577f5f98ff436d04eefa46a49f3573f2211941552082866d509616ae0b7a4c621227116d22331bfd025fb3644e55b8f045d80deb9584c0a8978a18092ea3904",
+      "counted": false,
+      "reason": "receipt-not-verified"
+    },
+    {
       "id": "neg-service-not-configured",
       "why": "a valid Receipt from a service the verifier has not configured",
       "checkpoint": "cp2",

@@ -117,8 +117,10 @@ def audit_path(index: int, leaves: list[bytes]) -> list[bytes]:
 
 
 def root_from_path(leaf: bytes, index: int, size: int, path: list[bytes]):
-    """RFC 9162 Section 2.1.3.2; None if the path does not fit."""
-    if index >= size:
+    """RFC 9162 Section 2.1.3.2; None if the proof is malformed or does not fit."""
+    if type(size) is not int or type(index) is not int or not 0 <= index < size:
+        return None
+    if not isinstance(path, list) or any(not isinstance(p, bytes) or len(p) != 32 for p in path):
         return None
     fn, sn, r = index, size - 1, leaf
     for p in path:
@@ -156,9 +158,11 @@ def protected_header(*, iat=None, continuity=None, iat_raw: bytes | None = None,
     return raw_map(pairs)
 
 
-def receipt(service: str, protected: bytes, leaves: list[bytes], index: int) -> bytes:
-    """A Receipt for leaf ``index`` of the service's log ``leaves``."""
-    proof = c.cbor([len(leaves), index, audit_path(index, leaves)])
+def receipt(service: str, protected: bytes, leaves: list[bytes], index: int,
+            proof: list | None = None) -> bytes:
+    """A Receipt for leaf ``index`` of the service's log ``leaves``. ``proof``
+    replaces the inclusion proof; the signature still covers the real root."""
+    proof = c.cbor([len(leaves), index, audit_path(index, leaves)] if proof is None else proof)
     unprotected = c.cbor({HDR_VDP: {-1: [proof]}})
     sig = c.signing_key(SERVICES[service]).sign(
         c.cbor(["Signature1", protected, b"", root_of(leaves)]))
@@ -268,8 +272,10 @@ def count(cose: bytes, raw: bytes, service: str, now: int, policy: dict = POLICY
         protected, header, proof, sig = parse_receipt(raw)
         size, index, path = proof
         root = root_from_path(entry_leaf(cose), index, size, path)
+        if root is None:
+            return False, "receipt-not-verified"
         key = c.signing_key(SERVICES[service]).public_key()
-        key.verify(sig, c.cbor(["Signature1", protected, b"", root or b""]))
+        key.verify(sig, c.cbor(["Signature1", protected, b"", root]))
     except c.CheckpointError:
         return False, "receipt-encoding"
     except (InvalidSignature, KeyError, IndexError, TypeError, ValueError):
@@ -370,6 +376,10 @@ def counting_cases(cps: dict[str, bytes]) -> list[dict]:
          now=iat + 86400 + 300 + 1)
     case("neg-cadence-not-uint", "the cadence claim is a text string",
          "cp2-text-cadence", one("cp2-text-cadence", "ts-a", std("cp2-text-cadence")))
+    case("neg-proof-negative-index", "an inclusion proof whose leaf index is -1",
+         "cp2", receipt("ts-a", std("cp2"), [entry_leaf(cps["cp2"])], 0, proof=[1, -1, []]))
+    case("neg-proof-path-not-an-array", "an inclusion proof whose path is a byte string",
+         "cp2", receipt("ts-a", std("cp2"), [entry_leaf(cps["cp2"])], 0, proof=[1, 0, b""]))
     case("neg-service-not-configured", "a valid Receipt from a service the verifier has not configured",
          "cp2", one("cp2", "ts-unknown", std("cp2")), service="ts-unknown")
     case("neg-signed-by-another-service", "presented as ts-a's, signed with ts-b's key",
