@@ -322,12 +322,13 @@ def test_database_identity_needs_no_privilege(log, admin):
     expected = postgres.database_identity(admin)
     created = False
     try:
-        admin.execute(f"CREATE ROLE {name}")
-        created = True
-        admin.execute(f"SET ROLE {name}")
+        try:
+            admin.execute(f"CREATE ROLE {name}")
+            created = True
+            admin.execute(f"SET ROLE {name}")
+        except psycopg.errors.InsufficientPrivilege:
+            pytest.skip("the test user cannot create and become a role")
         assert postgres.database_identity(admin) == expected
-    except psycopg.errors.InsufficientPrivilege:
-        pytest.skip("the test user cannot create and become a role")
     finally:
         admin.execute("RESET ROLE")
         if created:
@@ -340,7 +341,8 @@ def test_database_identity_of_a_non_ascii_name_ignores_the_client_encoding(log, 
     from psycopg.conninfo import make_conninfo
 
     name = f"identit\u00e9_{uuid.uuid4().hex[:12]}"
-    admin.execute(f'CREATE DATABASE "{name}"')
+    # A LATIN1 database, so SQL_ASCII would hand over bytes that are not UTF-8.
+    admin.execute(f"CREATE DATABASE \"{name}\" TEMPLATE template0 ENCODING 'LATIN1' LC_COLLATE 'C' LC_CTYPE 'C'")
     try:
         identities = []
         for encoding in ("UTF8", "LATIN1", "SQL_ASCII"):
