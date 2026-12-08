@@ -7,8 +7,9 @@ Service applying a Consistency Registration Policy puts in a Receipt for a
 checkpoint, and **Counting Receipts**, which Receipts a verifier relying on
 continuity counts.
 
-Draft -04 does not carry the text yet. These vectors follow pull request
-#194 at `ca8bfab`; they will name the draft and its sections once it does.
+No posted revision of the draft carries this text yet. These vectors follow
+pull request #194 at `ca8bfab62bb64e403af291b42cfc1c390f62d578`; they will
+name the draft revision and its sections once one does.
 
 They are generated from that text, **without importing any of this
 repository's implementations**. No implementation reads `iat` or
