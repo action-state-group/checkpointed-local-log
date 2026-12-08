@@ -131,7 +131,8 @@ from dataclasses import dataclass, field
 import cbor2
 
 from ..cbor import loads as cbor_loads
-from .core import ConsistencyProof, commitment_object, root_from_peaks, verify_consistency
+from ..cbor import check_structure
+from .core import MAX_MMR_SIZE, ConsistencyProof, commitment_object, root_from_peaks, verify_consistency
 from .core import peaks as mmr_peaks
 from .emit import CheckpointRecord
 
@@ -175,18 +176,46 @@ def _consistency_proof_to_cbor(p: ConsistencyProof) -> dict:
     }
 
 
+#: No MMR over a 64-bit size has more peaks, or a longer path, than this.
+_MAX_PROOF_ENTRIES = 64
+
+
+def _proof_array(value: object, what: str) -> "list | tuple":
+    if not isinstance(value, (list, tuple)) or len(value) > _MAX_PROOF_ENTRIES:
+        raise ValueError(
+            f"consistency_proof claim is malformed: {what} is not an array of at most "
+            f"{_MAX_PROOF_ENTRIES} entries"
+        )
+    return value
+
+
+def _proof_nodes(value: object, what: str) -> tuple:
+    """The hex form of an array of 32-byte nodes, every node checked before use:
+    ``bytes(n)`` on an integer would allocate ``n`` bytes."""
+    nodes = _proof_array(value, what)
+    if not all(isinstance(n, bytes) and len(n) == 32 for n in nodes):
+        raise ValueError(f"consistency_proof claim is malformed: a {what} node is not a 32-byte string")
+    return tuple(n.hex() for n in nodes)
+
+
+def _proof_size(value: object, what: str) -> int:
+    if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value < MAX_MMR_SIZE:
+        raise ValueError(f"consistency_proof claim is malformed: {what} is not an MMR size")
+    return value
+
+
 def _consistency_proof_from_cbor(d: dict) -> ConsistencyProof:
     if not isinstance(d, dict):
         raise ValueError("consistency_proof claim is not a map")
     try:
-        old_peaks = tuple(bytes(h).hex() for h in d["old_peaks"])
-        witness = tuple(tuple(bytes(x).hex() for x in w) for w in d["witness"])
-        new_peaks = tuple(bytes(h).hex() for h in d["new_peaks"])
+        old_peaks = _proof_nodes(d["old_peaks"], "old_peaks")
+        witness = tuple(_proof_nodes(w, "witness") for w in _proof_array(d["witness"], "witness"))
+        new_peaks = _proof_nodes(d["new_peaks"], "new_peaks")
         return ConsistencyProof(
             v=1,
             kind="consistency",
-            size_a=int(d["size_a"]),
-            size_b=int(d["size_b"]),
+            size_a=_proof_size(d["size_a"], "size_a"),
+            size_b=_proof_size(d["size_b"], "size_b"),
             old_peaks=old_peaks,
             witness=witness,
             new_peaks=new_peaks,
@@ -430,6 +459,19 @@ class CoseCheckpointVerification:
     errors: list = field(default_factory=list)
 
 
+def _snapshot(data: object) -> bytes:
+    """One immutable copy of a statement, so every check reads the same bytes.
+    The size is checked and the copy made through one view, which keeps a
+    ``bytearray`` from being resized in between."""
+    from scitt_cose.cose_sign1 import MAX_MESSAGE_BYTES
+
+    if isinstance(data, (bytes, bytearray, memoryview)):
+        with memoryview(data) as view:
+            if view.nbytes <= MAX_MESSAGE_BYTES:
+                return view.tobytes()
+    raise ValueError(f"statement is not a byte string of at most {MAX_MESSAGE_BYTES} bytes")
+
+
 def _extract_kid(cose_bytes: bytes) -> bytes | None:
     """Pull the raw ``kid`` bytes (protected header label 4) out of a
     COSE_Sign1 message WITHOUT verifying the signature -- needed to look up
@@ -446,25 +488,32 @@ def _extract_kid(cose_bytes: bytes) -> bytes | None:
     """
     from scitt_cose.cose_sign1 import strict_decode
 
-    outer = strict_decode(cose_bytes)
-    # strict_decode's re-encoded-length check misses a key collapse whose
-    # lost bytes another item's longer re-encoding makes up
-    # (checkpointed-local-log#104), so check every map in the message, the
-    # unprotected header included, here too.
-    cbor_loads(cose_bytes)
-    value = outer.value
-    if not isinstance(value, (list, tuple)) or len(value) != 4:
-        return None
+    # Every statement passes these checks before any other decoder reads it:
+    # no tag but the outer 18, and each element of its own type (``bytes(n)``
+    # on an integer would allocate ``n`` bytes).
+    check_structure(cose_bytes, top_tag=18)
+    value = getattr(cbor_loads(cose_bytes), "value", None)
+    if not (
+        isinstance(value, (list, tuple))
+        and len(value) == 4
+        and isinstance(value[0], bytes)
+        and hasattr(value[1], "keys")
+        and isinstance(value[2], bytes)
+        and isinstance(value[3], bytes)
+    ):
+        raise ValueError("statement is not a COSE_Sign1 with a byte-string header, payload and signature")
+    check_structure(value[0])
+    strict_decode(cose_bytes)
     _check_labels(value[1], "unprotected header")
     protected_bstr = value[0]
     if not protected_bstr:
         return None
-    protected = cbor_loads(bytes(protected_bstr))
+    protected = cbor_loads(protected_bstr)
     _check_labels(protected, "protected header")
     if hasattr(protected, "get"):
         _check_labels(protected.get(_HDR_CWT_CLAIMS, {}), "CWT claims")
     kid = protected.get(_HDR_KID) if hasattr(protected, "get") else None
-    return bytes(kid) if isinstance(kid, (bytes, bytearray)) else None
+    return kid if isinstance(kid, bytes) else None
 
 
 def _check_labels(header: object, what: str) -> None:
@@ -476,7 +525,7 @@ def _check_labels(header: object, what: str) -> None:
         return
     for label in header.keys():
         if isinstance(label, bool) or not isinstance(label, (int, str)):
-            raise ValueError(f"{what} label {label!r} is not an integer or a text string")
+            raise ValueError(f"{what} has a label that is not an integer or a text string")
 
 
 def _ed25519_pubkey_pem(raw: bytes) -> bytes:
@@ -494,9 +543,12 @@ def _decode_commitment(raw: bytes, *, what: str) -> tuple:
     :func:`cll.cbor.loads`, then the same shape checks ``commitment_object`` itself
     enforces on encode (a list of 32-byte strings)."""
     try:
-        peaks = cbor_loads(bytes(raw))
+        check_structure(raw)
+        peaks = cbor_loads(raw)
     except Exception as exc:  # noqa: BLE001 -- total verifier, never raises
         raise ValueError(f"{what} is not valid CBOR: {exc}") from exc
+    if isinstance(peaks, list) and len(peaks) > _MAX_PROOF_ENTRIES:
+        raise ValueError(f"{what} holds more than {_MAX_PROOF_ENTRIES} peaks")
     if not isinstance(peaks, list) or not all(
         isinstance(p, (bytes, bytearray)) and len(p) == 32 for p in peaks
     ):
@@ -524,7 +576,7 @@ def _decode_claims(claims, *, issuer: str | None, subject: str | None, key_id: s
     if not hasattr(claims, "get"):
         raise ValueError("claims payload is not a map")
     if claims.get("kind") != WIRE_KIND:
-        raise ValueError(f"claims 'kind' is {claims.get('kind')!r}, expected {WIRE_KIND!r}")
+        raise ValueError(f"claims 'kind' is not {WIRE_KIND!r}")
     if not issuer:
         raise ValueError("statement carries no CWT issuer (log identity)")
 
@@ -542,7 +594,7 @@ def _decode_claims(claims, *, issuer: str | None, subject: str | None, key_id: s
         raise ValueError("commitment must be a CBOR byte string")
     new_peak_hashes = _decode_commitment(commitment, what="commitment")
     root = root_from_peaks(list(new_peak_hashes)).hex()
-    if prev_commitment and not isinstance(prev_commitment, (bytes, bytearray)):
+    if not isinstance(prev_commitment, (bytes, bytearray)):
         raise ValueError("prev_commitment must be a CBOR byte string or empty")
     if prev_commitment:
         prev_peak_hashes = _decode_commitment(prev_commitment, what="prev_commitment")
@@ -556,7 +608,7 @@ def _decode_claims(claims, *, issuer: str | None, subject: str | None, key_id: s
     # The log's own id is what -02 requires; "<log>#<size>" is the pre-02 form, still accepted
     # so stored checkpoints keep verifying.
     if subject not in (issuer, f"{issuer}#{mmr_size}"):
-        raise ValueError(f"CWT subject {subject!r} must be the log id {issuer!r} (or the pre-02 '<log>#<size>' with this checkpoint's size)")
+        raise ValueError("CWT subject must be the log id (or the pre-02 '<log>#<size>' with this checkpoint's size)")
 
     cadence = claims.get("cadence")
     if cadence is not None and (not isinstance(cadence, int) or isinstance(cadence, bool)):
@@ -640,6 +692,7 @@ def verify_checkpoint_cose_offline(cose_bytes: bytes) -> CoseCheckpointVerificat
     result = CoseCheckpointVerification()
 
     try:
+        cose_bytes = _snapshot(cose_bytes)
         kid = _extract_kid(cose_bytes)
     except CoseError as exc:
         result.errors.append(f"malformed COSE checkpoint statement: {exc}")
@@ -677,10 +730,11 @@ def verify_checkpoint_cose_offline(cose_bytes: bytes) -> CoseCheckpointVerificat
         return result
 
     if parsed["content_type"] != CLL_CHECKPOINT_CONTENT_TYPE:
-        result.errors.append(f"unexpected content_type {parsed['content_type']!r}")
+        result.errors.append("unexpected content_type")
         return result
 
     try:
+        check_structure(parsed["payload"])
         claims = cbor_loads(parsed["payload"])
     except Exception as exc:  # noqa: BLE001
         result.errors.append(f"payload is not valid CBOR: {exc}")

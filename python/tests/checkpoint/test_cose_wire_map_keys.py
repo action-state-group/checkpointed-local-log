@@ -127,7 +127,7 @@ def test_protected_header_collision_scitt_cose_misses_is_refused(signer: Ed25519
     )
     result = verify_checkpoint_cose_offline(_sign1(signer, protected=protected, payload=_map(claims)))
     assert not result.ok
-    assert any(COLLIDING in e for e in result.errors), result.errors
+    assert any("CBOR tag 1 is not allowed" in e for e in result.errors), result.errors
 
 
 @pytest.mark.parametrize("pair", PAIRS)
@@ -141,7 +141,7 @@ def test_unprotected_header_collision_scitt_cose_misses_is_refused(signer: Ed255
     unprotected = _map([(b"\x01", cbor2.dumps("x" * 18)), (b"\xf5", b"\x27"), (b"\x18\x63", b"\xc1\x00")])
     result = verify_checkpoint_cose_offline(_statement(signer, unprotected=unprotected))
     assert not result.ok
-    assert any(COLLIDING in e for e in result.errors), result.errors
+    assert any("CBOR tag 1 is not allowed" in e for e in result.errors), result.errors
 
 
 @pytest.mark.parametrize("pair", PAIRS)
