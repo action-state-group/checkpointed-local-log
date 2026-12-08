@@ -40,10 +40,20 @@ def _bad_signature(line: dict) -> dict:
     return {**line, "signature": line["signature"][:-2] + last}
 
 
-def _empty_signature(line: dict) -> dict:
-    protected, unprotected, payload, _ = cbor2.loads(bytes.fromhex(line["signature"])).value
-    envelope = cbor2.dumps(cbor2.CBORTag(18, [protected, unprotected, payload, b""]))
-    return {**line, "signature": envelope.hex()}
+def _reshaped(part: int, value):
+    """The line with one of the four COSE_Sign1 members replaced by ``value``."""
+
+    def change(line: dict) -> dict:
+        members = list(cbor2.loads(bytes.fromhex(line["signature"])).value)
+        members[part] = value(members[part])
+        return {**line, "signature": cbor2.dumps(cbor2.CBORTag(18, members)).hex()}
+
+    return change
+
+
+def _float_alg(protected: bytes) -> bytes:
+    header = cbor2.loads(protected)
+    return cbor2.dumps({**header, 1: float(header[1])})
 
 
 def _stripped(line: dict) -> dict:
@@ -150,7 +160,10 @@ def test_lookup_after_a_keyless_rebuild(tmp_path):
         (lambda line: line, AUTHENTICITY_UNCHECKED),
         (lambda line: {**line, "key_id": "00" * 32}, AUTHENTICITY_INVALID),
         (lambda line: {**line, "signature": "d28440"}, AUTHENTICITY_INVALID),
-        (_empty_signature, AUTHENTICITY_INVALID),
+        (_reshaped(3, lambda _: b""), AUTHENTICITY_INVALID),
+        (_reshaped(1, lambda _: None), AUTHENTICITY_INVALID),
+        (_reshaped(0, _float_alg), AUTHENTICITY_INVALID),
+        (lambda line: {**line, "signature": line["signature"] + "00"}, AUTHENTICITY_INVALID),
     ],
 )
 @pytest.mark.parametrize("alg", [-49, -50])

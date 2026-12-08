@@ -227,19 +227,22 @@ def _grade(capsule_id: str, env: ProducerEnvelope, keys: Sequence[cosekey.Key]) 
 def _is_mldsa_envelope(envelope: bytes, capsule_id: str, key_id: bytes) -> bool:
     """True iff ``envelope`` is shaped as an ML-DSA Producer Envelope whose
     ``kid`` is ``key_id`` and whose payload is ``capsule_id``. Used only with an
-    aac release that cannot read ML-DSA envelopes; it verifies nothing."""
+    aac release that cannot read ML-DSA envelopes; it verifies nothing. Decodes
+    with the strict decoder that release uses."""
     from agent_action_capsule.media_types import CAPSULE_ID_MEDIA_TYPE
+    from scitt_cose.cose_sign1 import strict_decode
 
     try:
-        outer = cbor2.loads(envelope)
+        outer = strict_decode(envelope)
         protected_bytes, unprotected, payload, signature = outer.value
         protected = cbor2.loads(protected_bytes)
+        if outer.tag != 18 or dict(unprotected.items()) or any(type(label) is not int for label in protected):
+            return False
+        if set(protected) != {1, 3, 4} or type(protected[1]) is not int:
+            return False
         signature_size, kid_sizes = _COSE_MLDSA[protected[1]]
         return (
-            outer.tag == 18
-            and not unprotected
-            and set(protected) == {1, 3, 4}
-            and protected[3] == CAPSULE_ID_MEDIA_TYPE
+            protected[3] == CAPSULE_ID_MEDIA_TYPE
             and protected[4] == key_id
             and len(key_id) in kid_sizes
             and payload == bytes.fromhex(capsule_id)
