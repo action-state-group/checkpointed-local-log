@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "text": "Receipt Requirements and Counting Receipts as proposed for draft -04: pull request #194 at d35fb75, with the resubmission ruling of 2026-12-08 on that pull request (issue #142). To be replaced by the -04 revision once the text is in it.",
+  "text": "Receipt Requirements and Counting Receipts as proposed for draft -04: pull request #194 at ca8bfab (issue #142). To be replaced by the draft and its section names once -04 carries the text.",
   "conventions": {
     "label": "cll-continuity is carried under private-use label -65538 until a label is assigned",
     "cll-continuity": "[status, SHA-256 of the checkpoint's Sig_structure]",
