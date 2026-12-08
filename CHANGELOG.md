@@ -7,8 +7,9 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
-The Python parts of the entries below are released in Python package 0.10.0,
-listed in its own section.
+The Python parts of the entries below, except the database identity one
+(checkpointed-local-log#235), are released in Python package 0.10.0, listed in
+its own section.
 
 ### Fixed
 
@@ -22,6 +23,10 @@ listed in its own section.
 
 ### Added
 
+- The Python SQLite, MySQL and PostgreSQL log stores have `log_id` and
+  `database_identity()`, and each module has `database_identity(connection)`,
+  so a caller can check that its own connection is on the store's database
+  without taking the write lock (checkpointed-local-log#235).
 - **ML-DSA checkpoint signing** in Go (COSE `-49` ML-DSA-65 and `-50`
   ML-DSA-87): `checkpoint.NewMLDSASigner` writes them,
   `checkpoint.ParseRecord` reads them and `Record.VerifySignatureWith` checks

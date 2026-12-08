@@ -42,7 +42,7 @@ from . import (
 )
 from . import sql
 
-__all__ = ["SCHEMA", "SqliteStore", "init", "open", "open_read_only"]
+__all__ = ["SCHEMA", "SqliteStore", "database_identity", "init", "open", "open_read_only"]
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS cll_meta (
   log_id TEXT PRIMARY KEY,
@@ -125,6 +125,28 @@ def open_read_only(path: str | os.PathLike, log_id: str, *, immutable: bool = Fa
     return store
 
 
+def database_identity(connection: sqlite3.Connection) -> tuple:
+    """Which database file ``connection`` is on, to compare with ``==`` with
+    that of another connection or of a ``SqliteStore``. The value is opaque and
+    holds a local path: do not store or log it. It names the path of the
+    ``main`` database with symbolic links resolved, so two hard links to one
+    file differ, and a file replaced at that path is not noticed. A database
+    without a file (in memory) is ``invalid``. Takes no write lock."""
+    with _classified():
+        cursor = connection.cursor()
+        try:
+            cursor.row_factory = None
+            cursor.execute("PRAGMA database_list")
+            databases = cursor.fetchall()
+        finally:
+            cursor.close()
+    for _, schema, path in databases:
+        # The caller's text_factory may return bytes.
+        if schema in ("main", b"main") and path:
+            return sql.DatabaseIdentity("sqlite", os.path.realpath(os.fsdecode(path)))
+    raise InvalidError("an in-memory or temporary database has no identity")
+
+
 def _absolute(path: str | os.PathLike, log_id: str) -> str:
     if not os.fspath(path) or not validate_identifier(log_id):
         raise InvalidError("database path and log ID are required")
@@ -172,6 +194,22 @@ class SqliteStore:
         self._closed = False
         self._read_only = False
         self._in_transaction = False
+
+    @property
+    def log_id(self) -> str:
+        """The log this handle reads and writes."""
+        return self._log_id
+
+    def database_identity(self) -> tuple:
+        """``database_identity`` of the connection this handle is on, without
+        the database write lock.
+        It probes the connection as it is now: to attribute a read to it,
+        keep other users of this handle out between the read and this call.
+        Inside ``transaction()`` it is ``invalid``: pass the transaction's
+        ``connection`` to the module's ``database_identity`` instead."""
+        with self._lock:
+            self._check_usable(write=False)
+            return database_identity(self._connection)
 
     @classmethod
     def _open(cls, path: str | os.PathLike, log_id: str, initialize: bool, validate: bool = True) -> SqliteStore:

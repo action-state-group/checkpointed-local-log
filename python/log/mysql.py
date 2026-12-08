@@ -32,6 +32,7 @@ from typing import Any, Callable, Iterator
 from urllib.parse import unquote, urlsplit
 
 import pymysql
+import pymysql.cursors
 from pymysql.constants import CLIENT, SERVER_STATUS
 
 from . import (
@@ -48,7 +49,7 @@ from . import (
 )
 from . import sql
 
-__all__ = ["SCHEMA_STATEMENTS", "MysqlStore", "init", "open", "connect_args"]
+__all__ = ["SCHEMA_STATEMENTS", "MysqlStore", "database_identity", "init", "open", "connect_args"]
 
 SCHEMA_STATEMENTS = (
     """CREATE TABLE IF NOT EXISTS cll_meta (
@@ -119,6 +120,22 @@ def open(url: str, log_id: str, *, validate: bool = True) -> MysqlStore:
     return MysqlStore._open(url, log_id, initialize=False, validate=validate)
 
 
+def database_identity(connection: Any) -> tuple:
+    """Which server and database ``connection`` (PyMySQL) is on, to compare
+    with ``==`` with that of another connection or of a ``MysqlStore``. The
+    value is opaque and names the server: do not store or log it. It is the
+    server's ``server_uuid`` and the selected database, so a replica differs
+    from its source; a connection with no database selected is ``invalid``.
+    Runs one ``SELECT``, which locks nothing; driver errors propagate."""
+    with connection.cursor(pymysql.cursors.Cursor) as cursor:
+        # Hex, so no connection character set can change the name.
+        cursor.execute("SELECT @@server_uuid, HEX(CONVERT(DATABASE() USING utf8mb4))")
+        server, database = cursor.fetchone()
+    if database is None:
+        raise InvalidError("the connection has no database selected")
+    return sql.DatabaseIdentity("mysql", server, database)
+
+
 _TABLES = ("cll_meta", "cll_entries", "cll_nodes", "cll_witnesses")
 
 
@@ -171,6 +188,25 @@ class MysqlStore:
         self._lock = threading.RLock()
         self._closed = False
         self._in_transaction = False
+
+    @property
+    def log_id(self) -> str:
+        """The log this handle reads and writes."""
+        return self._log_id
+
+    def database_identity(self) -> tuple:
+        """``database_identity`` of the connection this handle is on, without
+        the database write lock,
+        and without reconnecting: on a dropped connection the driver error
+        propagates, and the next log operation reconnects.
+        It probes the connection as it is now: to attribute a read to it,
+        keep other users of this handle out between the read and this call.
+        Inside ``transaction()`` it is ``invalid``: pass the transaction's
+        ``connection`` to the module's ``database_identity`` instead."""
+        with self._lock:
+            self._check_usable()
+            with self._classified():
+                return database_identity(self._connection)
 
     @classmethod
     def _open(cls, url: str, log_id: str, initialize: bool, validate: bool = True) -> MysqlStore:

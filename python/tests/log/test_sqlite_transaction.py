@@ -326,3 +326,46 @@ def test_two_processes_write_in_turns(path):
     assert seqs == [1, 2, 3, 4, 5, 6]
     with closing(sqlite.open(path, LOG)) as store:
         assert [e.value for e in store.scan_entries(0, 10)] == [entry(n).value for n in range(1, 7)]
+
+
+def test_database_identity_matches_the_callers_connection(tmp_path, path, store):
+    from cll.log import NotFoundError
+
+    link = tmp_path / "link.db"
+    link.symlink_to(path)
+    with closing(connect(link)) as same, closing(connect(tmp_path / "other.db")) as other:
+        same.row_factory = sqlite.sqlite3.Row
+        expected = sqlite.database_identity(same)
+        assert store.database_identity() == expected
+        assert sqlite.database_identity(other) != expected
+        assert str(expected) == repr(expected) == "DatabaseIdentity(...)"
+        same.text_factory = bytes
+        assert sqlite.database_identity(same) == expected
+        with pytest.raises(NotFoundError):
+            store.get_entry(bytes(32))
+        assert store.database_identity() == expected
+    assert store.log_id == LOG
+
+
+def test_database_identity_does_not_take_the_write_lock(path, store):
+    with closing(sqlite.open(path, LOG)) as writer, writer.transaction() as transaction:
+        transaction.append(entry(1))
+        assert store.database_identity() == sqlite.database_identity(transaction.connection)
+    with closing(sqlite.open_read_only(path, LOG)) as reader:
+        assert reader.database_identity() == store.database_identity()
+
+
+def test_database_identity_needs_an_open_handle_outside_its_transaction(store):
+    with store.transaction() as transaction:
+        with pytest.raises(InvalidError):
+            store.database_identity()
+        assert sqlite.database_identity(transaction.connection)[0] == "sqlite"
+        transaction.append(entry(1))
+    store.close()
+    with pytest.raises(ClosedError):
+        store.database_identity()
+
+
+def test_an_in_memory_database_has_no_identity():
+    with closing(sqlite.sqlite3.connect(":memory:")) as connection, pytest.raises(InvalidError):
+        sqlite.database_identity(connection)
