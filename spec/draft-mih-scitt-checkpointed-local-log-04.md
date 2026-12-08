@@ -537,7 +537,9 @@ other is a resubmission. A Signed Statement that differs in any of those
 parts, including one with the same claims and a different signature, is not
 a resubmission: it is checked as above against the state the service holds,
 and refused as evidence of log mutation when its `prev_size` and
-`prev_commitment` do not equal that state.
+`prev_commitment` do not equal that state. When they do equal it, which can
+happen only for a checkpoint whose log did not grow, the statement is
+registered, and {{receipt-requirements}} says what its Receipt carries.
 
 Checkpoints for one log identity can be submitted at the same time. For each
 log identity, a Transparency Service applying a Consistency Registration
