@@ -9,6 +9,10 @@ TypeScript) and its drafts are documented here. The format follows
 
 ### Fixed
 
+- The -02 reference verifier (`cll-02-vectors/cll02.py`) refuses a consistency
+  path that is not an array, and a proof node that is not a byte string, with
+  `CheckpointError` `proof-not-profile-encoding`; some of these raised
+  `TypeError` before (checkpointed-local-log#239). No published package or vector changes.
 - The Rust witness, anchor and SCRAPI clients decode a response labeled
   `Content-Encoding: x-gzip` as `gzip` (RFC 9110 section 8.4.1.3), which
   crate 0.6.3 did not (checkpointed-local-log#227).
