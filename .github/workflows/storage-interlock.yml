@@ -88,6 +88,16 @@ jobs:
         uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # master
         with:
           toolchain: stable
+      # Dependencies only: the action drops the workspace's own build outputs,
+      # so cargo build still compiles the driver. The key holds the toolchain,
+      # the lock file and the runner image; only main saves it.
+      - name: Cache the Rust build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust
+          shared-key: storage-interlock-measure # temporary: measurement
+          env-vars: ImageOS ImageVersion
+          save-if: true # temporary: measurement
       - name: Build the Rust driver
         working-directory: rust
         run: cargo build -p checkpointed-local-log --features sqlite,mysql,postgres --example storage_interop
