@@ -217,28 +217,32 @@ class Service:
                             "tree_size": len(self.leaves), "receipt_hex": hx(raw)}}
 
 
-# (service, checkpoint id, seconds after T0)
+# (service, checkpoint id, seconds after T0, expected case, expected status).
+# The expectations are written here by hand; the reference service must agree.
 SUBMISSIONS = [
-    ("ts-a", "cp1", 10),             # first checkpoint
-    ("ts-a", "cp2", 3610),           # continuity checked
-    ("ts-a", "cp1", 3700),           # the same bytes again: the original registration
-    ("ts-a", "cp1-resigned", 3800),  # an earlier checkpoint signed again: refused
-    ("ts-a", "cp3", 7210),           # the log did not grow: continuity checked
-    ("ts-a", "cp3", 9000),           # the idle checkpoint again: no new registration time
-    ("ts-a", "cp3-again", 9010),     # a different idle checkpoint: registered
-    ("ts-a", "cp4", 10810),
-    ("ts-b", "cp2", 3620),           # first seen mid-history: no assertion
-    ("ts-b", "cp2", 5000),           # again: still no assertion
-    ("ts-b", "cp3", 7220),
-    ("ts-b", "cp1", 7300),           # state held and prev_size 0: refused
+    ("ts-a", "cp1", 10, "first checkpoint", 0),  # first checkpoint
+    ("ts-a", "cp2", 3610, "continuity checked", 1),  # continuity checked
+    ("ts-a", "cp1", 3700, "already registered", 0),  # the same bytes again: the original registration
+    ("ts-a", "cp1-resigned", 3800, "not continuous", None),  # an earlier checkpoint signed again: refused
+    ("ts-a", "cp3", 7210, "continuity checked", 1),  # the log did not grow: continuity checked
+    ("ts-a", "cp3", 9000, "already registered", 1),  # the idle checkpoint again: no new registration time
+    ("ts-a", "cp3-again", 9010, "continuity checked", 1),  # a different idle checkpoint: registered
+    ("ts-a", "cp4", 10810, "continuity checked", 1),
+    ("ts-b", "cp2", 3620, "start of history", None),  # first seen mid-history: no assertion
+    ("ts-b", "cp2", 5000, "already registered", None),  # again: still no assertion
+    ("ts-b", "cp3", 7220, "continuity checked", 1),
+    ("ts-b", "cp1", 7300, "not continuous", None),  # state held and prev_size 0: refused
 ]
 
 
 def service_cases(cps: dict[str, bytes]) -> list[dict]:
     services = {name: Service(name) for name in CONFIGURED}
     out = []
-    for name, cp, dt in SUBMISSIONS:
+    for name, cp, dt, case, status in SUBMISSIONS:
         result = services[name].submit(cps[cp], T0 + dt)
+        got = (result["case"], (result["receipt"] or {}).get("status"))
+        if got != (case, status):
+            raise SystemExit(f"{name} {cp}: expected {(case, status)}, reference service says {got}")
         out.append({"service": name, "checkpoint": cp, "submitted_at": T0 + dt, **result})
     return out
 
@@ -326,6 +330,31 @@ def count(cose: bytes, raw: bytes, service: str, now: int, policy: dict = POLICY
     return True, "counted"
 
 
+# The reason each negative case must be refused for, written here by hand; the
+# reference verifier must agree.
+EXPECTED_REASON = {
+    "neg-no-assertion": "no-assertion",
+    "neg-first-status-on-later-checkpoint": "status-not-valid-for-prev-size",
+    "neg-status-unknown": "status-unknown",
+    "neg-assertion-bare-integer": "assertion-malformed",
+    "neg-assertion-short-digest": "assertion-malformed",
+    "neg-digest-of-another-checkpoint": "checkpoint-digest-mismatch",
+    "neg-header-moved-to-an-earlier-checkpoint": "checkpoint-digest-mismatch",
+    "neg-iat-missing": "iat-missing",
+    "neg-iat-stale": "iat-stale",
+    "neg-iat-future": "iat-future",
+    "neg-iat-float": "receipt-encoding",
+    "neg-iat-tagged": "receipt-encoding",
+    "neg-cadence-above-maximum": "iat-stale",
+    "neg-cadence-not-uint": "cadence-not-uint",
+    "neg-proof-negative-index": "receipt-not-verified",
+    "neg-proof-path-not-an-array": "receipt-not-verified",
+    "neg-checkpoint-fails-its-checks": "checkpoint-malformed",
+    "neg-service-not-configured": "service-not-configured",
+    "neg-signed-by-another-service": "receipt-not-verified",
+}
+
+
 def counting_cases(cps: dict[str, bytes]) -> list[dict]:
     out = []
     iat = T0 + 3610
@@ -338,7 +367,7 @@ def counting_cases(cps: dict[str, bytes]) -> list[dict]:
 
     def case(cid, why, cp, raw, *, service="ts-a", now=iat + 600):
         counted, reason = count(cps[cp], raw, service, now)
-        if counted != cid.startswith("pos-"):
+        if reason != EXPECTED_REASON.get(cid, "counted") or counted != cid.startswith("pos-"):
             raise SystemExit(f"{cid}: reference verifier says {reason}")
         out.append({"id": cid, "why": why, "checkpoint": cp, "service": service, "now": now,
                     "receipt_hex": hx(raw), "counted": counted, "reason": reason})
@@ -416,13 +445,18 @@ def set_cases(cps: dict[str, bytes]) -> list[dict]:
         return {"service": service, "receipt_hex": hx(receipt(service, header, leaf, 0))}
 
     out = []
-    for sid, why, receipts in (
-        ("two-services", "one Receipt from each of two services", [r("ts-a", iat), r("ts-b", iat)]),
-        ("one-service-twice", "two valid Receipts from one service count once", [r("ts-a", iat), r("ts-a", iat + 5)]),
-        ("one-valid-one-stale", "a fresh Receipt does not carry a stale one", [r("ts-a", iat), r("ts-b", iat - 10**6)]),
+    for sid, why, receipts, expected in (
+        ("two-services", "one Receipt from each of two services",
+         [r("ts-a", iat), r("ts-b", iat)], ["ts-a", "ts-b"]),
+        ("one-service-twice", "two valid Receipts from one service count once",
+         [r("ts-a", iat), r("ts-a", iat + 5)], ["ts-a"]),
+        ("one-valid-one-stale", "a fresh Receipt does not carry a stale one",
+         [r("ts-a", iat), r("ts-b", iat - 10**6)], ["ts-a"]),
     ):
         counted = sorted({x["service"] for x in receipts
                           if count(cps["cp4"], bytes.fromhex(x["receipt_hex"]), x["service"], now)[0]})
+        if counted != expected:
+            raise SystemExit(f"{sid}: expected {expected}, reference verifier counts {counted}")
         out.append({"id": sid, "why": why, "checkpoint": "cp4", "now": now, "receipts": receipts,
                     "counted_services": counted, "meets_q_2": len(counted) >= 2})
     return out
