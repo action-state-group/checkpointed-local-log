@@ -87,6 +87,11 @@ def load_checkpoints() -> dict[str, bytes]:
     cps["cp2-long-cadence"] = resign(cps["cp2"], cadence=10**9)
     cps["cp2-no-cadence"] = resign(cps["cp2"], cadence=None)
     cps["cp2-text-cadence"] = resign(cps["cp2"], cadence="3600")
+    # An integer where the consistency proof holds a node value: fails the
+    # checkpoint checks.
+    proof = c.decode(c.decode(split(cps["cp2"])[1])["consistency_proof"])
+    proof[2][0][0] = 5
+    cps["cp2-bad-proof"] = resign(cps["cp2"], consistency_proof=c.cbor(proof))
     return cps
 
 
@@ -257,11 +262,14 @@ def parse_receipt(raw: bytes):
 
 def count(cose: bytes, raw: bytes, service: str, now: int, policy: dict = POLICY) -> tuple[bool, str]:
     """Whether a verifier relying on continuity counts this Receipt."""
+    # Receipts are counted only for a checkpoint that passes the checkpoint checks.
     try:
         _identity, claims = c.parse_and_verify_signature(cose, c.raw_public(c.signing_key(PRODUCER_SEED)))
         c.check_claims(claims)
     except c.CheckpointError as exc:
         return False, "checkpoint-" + exc.code
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+        return False, "checkpoint-malformed"  # the borrowed -02 checks raised on a wrong type
     cadence = claims.get("cadence", policy["default_cadence"])
     if isinstance(cadence, bool) or not isinstance(cadence, int) or cadence < 0:
         return False, "cadence-not-uint"
@@ -380,6 +388,9 @@ def counting_cases(cps: dict[str, bytes]) -> list[dict]:
          "cp2", receipt("ts-a", std("cp2"), [entry_leaf(cps["cp2"])], 0, proof=[1, -1, []]))
     case("neg-proof-path-not-an-array", "an inclusion proof whose path is a byte string",
          "cp2", receipt("ts-a", std("cp2"), [entry_leaf(cps["cp2"])], 0, proof=[1, 0, b""]))
+    case("neg-checkpoint-fails-its-checks",
+         "a correct Receipt for a signed checkpoint whose consistency proof holds an integer for a node",
+         "cp2-bad-proof", one("cp2-bad-proof", "ts-a", std("cp2-bad-proof")))
     case("neg-service-not-configured", "a valid Receipt from a service the verifier has not configured",
          "cp2", one("cp2", "ts-unknown", std("cp2")), service="ts-unknown")
     case("neg-signed-by-another-service", "presented as ts-a's, signed with ts-b's key",
