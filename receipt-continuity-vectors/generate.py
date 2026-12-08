@@ -412,8 +412,6 @@ def count(cose: bytes, raw: bytes, service: str, now: int, policy: dict = POLICY
         c.check_claims(claims)
     except c.CheckpointError as exc:
         return False, "checkpoint-" + exc.code
-    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
-        return False, "checkpoint-malformed"  # the borrowed -02 checks raised on a wrong type
     cadence = claims.get("cadence", policy["default_cadence"])
     if isinstance(cadence, bool) or not isinstance(cadence, int) or cadence < 0:
         return False, "cadence-not-uint"
