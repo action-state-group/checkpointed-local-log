@@ -149,8 +149,7 @@ def raw_map(pairs: list[tuple[bytes, bytes]]) -> bytes:
     return bytes([0xA0 | len(pairs)]) + b"".join(k + v for k, v in pairs)
 
 
-def protected_header(*, iat=None, continuity=None, iat_raw: bytes | None = None,
-                     crit: list | None = None) -> bytes:
+def protected_header(*, iat=None, continuity=None, iat_raw: bytes | None = None) -> bytes:
     pairs = [(c.cbor(HDR_ALG), c.cbor(ALG_EDDSA)), (c.cbor(HDR_VDS), c.cbor(VDS_RFC9162_SHA256))]
     if iat_raw is not None:
         pairs.append((c.cbor(HDR_CWT), raw_map([(c.cbor(CWT_IAT), iat_raw)])))
@@ -158,8 +157,6 @@ def protected_header(*, iat=None, continuity=None, iat_raw: bytes | None = None,
         pairs.append((c.cbor(HDR_CWT), c.cbor({CWT_IAT: iat})))
     if continuity is not None:
         pairs.append((c.cbor(LABEL), c.cbor(continuity)))
-    if crit is not None:
-        pairs.append((c.cbor(HDR_CRIT), c.cbor(crit)))
     return raw_map(pairs)
 
 
@@ -212,6 +209,9 @@ class Service:
     def _outcome(self, case, cose, index, iat, status, *, registered) -> dict:
         continuity = None if status is None else [status, digest(cose)]
         raw = receipt(self.name, protected_header(iat=iat, continuity=continuity), list(self.leaves), index)
+        # The service MUST NOT list cll-continuity in crit.
+        if LABEL in parse_receipt(raw)[1].get(HDR_CRIT, []):
+            raise SystemExit(f"{self.name}: a Receipt lists cll-continuity in crit")
         return {"case": case, "registered": registered,
                 "receipt": {"iat": iat, "status": status, "leaf_index": index,
                             "tree_size": len(self.leaves), "receipt_hex": hx(raw)}}
