@@ -75,8 +75,10 @@ accumulator and the consistency proof — inside a SCITT Signed Statement, so it
 can be registered with one or more independent Transparency Services without
 any change to them. A CLL upgrades a set of point receipts into a stream with
 provable order, contemporaneity, and completeness, and states precisely what
-it does not establish. It defines no new proof format, no change to SCITT
-Registration or Receipts, and no payload semantics.
+it does not establish. It defines no new proof format and no payload
+semantics. A Transparency Service that checks the continuity of checkpoints
+adds a registration time and a continuity assertion to the Receipts it
+issues for them.
 
 --- middle
 
@@ -551,15 +553,15 @@ or two different first checkpoints of one log, could each pass the check and
 each get a Receipt.
 
 The {{RFC9942}} Receipt the Transparency Service returns proves that the
-checkpoint is included in the Transparency Service's log, and the time of
-registration if and only if the Receipt carries a signed time claim. A
-Receipt is an inclusion proof; it is not the service's agreement with the
-checkpoint. Continuity follows from the published Registration Policy: where
-that policy is a Consistency Registration Policy, inclusion under it shows
-the check passed. A Transparency Service that registers a checkpoint without
-the check returns a Receipt that proves inclusion and nothing about
-continuity. A verifier SHOULD know which Registration Policy the
-Transparency Service applied, and relies on continuity only when it does.
+checkpoint is included in the Transparency Service's log. A Receipt is an
+inclusion proof; by itself it is not the service's agreement with the
+checkpoint. A Transparency Service that registers a checkpoint without the
+continuity check returns a Receipt that proves inclusion and nothing about
+continuity. {{receipt-requirements}} defines what a Transparency Service
+applying a Consistency Registration Policy adds to the Receipt, so that a
+verifier can tell from the Receipt that the check ran, and when.
+{{counting}} defines which Receipts a verifier relying on continuity
+counts.
 
 **Scope of the Consistency Registration Policy.** {{RFC9943}} defines a
 Registration Policy over the non-opaque header and metadata of the COSE
@@ -578,6 +580,128 @@ Registering the same checkpoint with more than one Transparency Service
 (presenting different histories to different parties): an equivocating
 producer must present a consistent history to every one of them
 ({{security}}).
+
+## Receipt Requirements {#receipt-requirements}
+
+A checkpoint submitted to a Transparency Service applying a Consistency
+Registration Policy, and passing {{checkpoint-checks}}, is in one of five
+cases ({{registration}}). The first is decided before the others:
+
+| Case | Service state for the log identity | The checkpoint | Outcome |
+|---|---|---|---|
+| already registered | any | its digest (below) equals that of a checkpoint the service registered for the log identity | not registered again; the Receipt of the original registration, or refused |
+| first checkpoint | none | `prev_size` is 0 | may be registered; status 0 |
+| start of history | none | `prev_size` is greater than 0 | may be registered; no assertion |
+| continuity checked | held | `prev_size` and `prev_commitment` equal the state | registered; status 1 |
+| not continuous | held | anything else | refused; no Receipt |
+{: #continuity-cases title="Registration outcomes under a Consistency Registration Policy"}
+
+In the protected header of every Receipt it issues for a checkpoint, such a
+service:
+
+1. MUST include the CWT_Claims header parameter {{RFC9597}} with an `iat`
+   claim {{RFC8392}}, encoded as an untagged integer number of seconds: the
+   service's own clock when it registered the checkpoint. It is never taken from the checkpoint's `issued_at`, which
+   the producer asserts, and it does not change if the service issues a
+   Receipt for the same registration again later.
+2. MUST include the `cll-continuity` header parameter ({{iana-continuity}})
+   with status 0 in the first-checkpoint case and status 1 in the
+   continuity-checked case, and MUST NOT include it in any other Receipt.
+3. MUST NOT list `cll-continuity` in the `crit` header parameter. A Receipt
+   verifier that does not process it can then still use the Receipt as proof
+   of inclusion.
+
+The value of `cll-continuity` is:
+
+    cll-continuity = [
+      status: 0 / 1,
+      checkpoint: bstr .size 32
+    ]
+
+where `checkpoint` is the SHA-256 digest of the checkpoint's Sig_structure
+({{Section 4.4 of RFC9052}}, with empty external_aad): the bytes its
+signature is computed over, which cover its protected header and its
+payload.
+
+The digest is what ties the assertion to one checkpoint. A Receipt's
+signature covers its protected header and the root of the service's log; the
+inclusion proof travels in the unprotected header ({{RFC9942}}). Without the
+digest, the protected header of a Receipt for one checkpoint, and with it the
+assertion and the `iat`, could be presented with an inclusion proof for any
+other entry under the same root, such as an earlier checkpoint of the same
+log.
+
+A checkpoint whose `log_size` equals its `prev_size` (the log did not grow)
+is treated like any other: it is the continuity-checked case when its
+`prev_size` and `prev_commitment` equal the service's state, which by check
+7 of {{checkpoint-checks}} means its `commitment` equals that state too.
+
+A service asked to register a checkpoint whose digest equals that of a
+checkpoint it has already registered for the log identity MUST NOT register
+it again, and MUST NOT give it a new registration time or a new assertion.
+It returns a Receipt for the original registration, with that registration's
+`iat` and its `cll-continuity` or lack of one, or it refuses. The decision is
+part of the atomic step of {{registration}}. The rule matters for a
+checkpoint whose log did not grow, which still equals the state after it is
+registered: without it, submitting a stale one again would yield a new
+registration time, and one first registered as the start of a log's history
+would gain status 1 although nothing before it was checked. A different
+checkpoint for the same log state has a new `issued_at`, so a new digest, and
+is registered as usual.
+
+A Receipt carrying `cll-continuity` and registration time t states that the
+named checkpoint became that service's state for the log identity at t. A
+copy of an earlier checkpoint, signed again and submitted after the state
+advanced, is the not-continuous case: the service refuses it and issues no
+Receipt.
+
+## Counting Receipts {#counting}
+
+A verifier relying on continuity requires counted Receipts for a checkpoint
+from a number of distinct Transparency Services. For this purpose it
+configures only Transparency Services it knows to apply a Consistency
+Registration Policy; `cll-continuity` in a Receipt from any other service has
+no meaning defined here. It MAY treat services run by one operator as one
+service.
+
+Receipts are counted only for a checkpoint that passes
+{{checkpoint-checks}}. The verifier counts at most one Receipt per
+Transparency Service, and counts a Receipt only if all of the following
+hold. They are evaluated for each Receipt separately, so a fresh Receipt
+does not carry a stale one.
+
+1. The Receipt verifies, under a key the verifier has configured for that
+   Transparency Service, as proof of inclusion of the checkpoint.
+2. `cll-continuity` is present in the Receipt's protected header and is the
+   array of {{receipt-requirements}}. Its `checkpoint` equals the digest the
+   verifier computes from the checkpoint presented. Its `status` is 1, or,
+   only if the checkpoint's `prev_size` is 0, either 0 or 1.
+3. `iat` is present in the Receipt's protected CWT_Claims and is an untagged
+   integer.
+4. `iat` is no older, at the time of evaluation, than the cadence plus an
+   allowance, and no later than the time of evaluation plus the allowance.
+
+A Receipt that fails any of these MUST NOT be counted. That includes a
+Receipt with no `cll-continuity`, with a `status` other than 0 or 1, with
+status 0 for a checkpoint whose `prev_size` is greater than 0, with no
+`iat`, with an `iat` that is not an untagged integer, or with a stale `iat`.
+
+The allowance is verifier policy; this document gives no default. The
+cadence is the checkpoint's `cadence` claim when present, and the verifier's
+own configured value otherwise. A verifier MUST also configure a maximum
+cadence and use the lower of the two: the producer signs the `cadence`
+claim, and could otherwise declare one so long that no Receipt goes stale.
+If the `cadence` claim is present and is not an unsigned integer, the
+verifier counts no Receipt for that checkpoint.
+
+Freshness means that only a recent checkpoint can have counted Receipts. A
+verifier examining an older entry relies on a recent checkpoint that
+includes it ({{verification}}), not on the Receipts of the checkpoint that
+first covered it.
+
+A verifier that does not rely on continuity can use a Receipt that fails
+only conditions 2 to 4 as proof of inclusion, which is all {{RFC9942}} gives
+it.
 
 # Relationship to the MMR Profile {#relationship}
 
@@ -732,7 +856,10 @@ using only the proof formats of {{I-D.ietf-scitt-receipts-mmr-profile}}:
 Given a checkpoint registered under a Consistency Registration Policy, each
 of these claims additionally holds against a party who does not trust the
 producer, to the extent the verifier trusts that the Transparency Services
-are independent of the producer and apply their published policy.
+are independent of the producer and apply their published policy. A verifier
+establishes that with counted Receipts ({{counting}}). Registration alone is
+not enough: a service can register a checkpoint as the start of a log's
+history without having checked anything before it.
 
 # What a CLL Does and Does Not Establish {#claims}
 
@@ -811,6 +938,10 @@ leaf, so those vectors apply to this revision; their logs were built with
 the -02 leaf value, so their node values are not those of a log built as
 {{log-structure}} specifies.
 
+None of the four reads the `iat` or the `cll-continuity` of a Receipt, so
+none applies {{counting}}, and no vectors for {{receipt-requirements}} and
+{{counting}} are published with this revision.
+
 # Security Considerations {#security}
 
 The security considerations of {{I-D.ietf-scitt-receipts-mmr-profile}} apply.
@@ -832,6 +963,27 @@ meaningful number of independent Transparency Services economically
 plausible. Verifiers SHOULD require Receipts from more than one Transparency
 Service where the threat model includes collusion between the producer and a
 service operator.
+
+**Counted Receipts.** Take two verifiers configured with the same n
+Transparency Services, each requiring counted Receipts ({{counting}}) from q
+distinct services. The services whose Receipts they count overlap in at
+least 2q - n. Each of those, if it applies its policy and keeps its state,
+holds one state per log identity, because the check and the state update are
+one atomic step ({{registration}}). Showing the two verifiers different
+histories therefore takes at least max(0, 2q - n) colluding services.
+
+That bound is a number of services. It is a number of operators only when
+the n services have n different operators, none of them the producer. An
+operator that runs several of the services can supply all of their Receipts
+alone: with q = n = 3 and one operator running all three, that operator
+alone can show two histories; with n = 4, q = 3 and one operator running two
+of the services, one colluding operator is enough. A verifier that wants a
+bound in operators treats the services of one operator as one service
+({{counting}}). The bound is zero unless 2q is greater than n, and it says
+nothing about verifiers that rely on different sets of services. It does not protect a
+verifier that sees a log for the first time from being shown a fork, unless
+verifiers compare the (`log_size`, `commitment`) pairs they accepted; this
+document does not specify that exchange.
 
 **Log identity.** Continuity is enforced per (`iss`, `sub`). A producer that
 changes `sub` between checkpoints, or registers a checkpoint under a new log
@@ -887,9 +1039,36 @@ not define a padding scheme. The privacy considerations of
 to entries: an entry that is the digest of a guessable record can be
 confirmed by anyone who obtains an inclusion proof for it.
 
+A Receipt issued under {{receipt-requirements}} discloses the time the
+checkpoint was registered. Its `checkpoint` digest lets anyone who holds
+Receipts from different Transparency Services tell that they are for the
+same checkpoint.
+
 # IANA Considerations
 
-This document makes no IANA requests.
+## COSE Header Parameter {#iana-continuity}
+
+IANA is requested to register the following in the "COSE Header Parameters"
+registry {{RFC9052}}:
+
+Name:
+: `cll-continuity`
+
+Label:
+: TBD1
+
+Value Type:
+: array
+
+Value Registry:
+: none
+
+Description:
+: continuity assertion of a Transparency Service for a checkpoint
+  ({{receipt-requirements}} of this document)
+
+Reference:
+: this document
 
 ## Artifact Type Declaration for Payload Binding
 
@@ -943,6 +1122,20 @@ example log (`commitment_sha256`).
   grown. Deciding whether a checkpoint is a resubmission is part of the
   atomic step per log identity. Any other checkpoint is checked against the
   held state as before.
+* {{receipt-requirements}}: a Transparency Service applying a Consistency
+  Registration Policy MUST put a registration time (`iat`) in the protected
+  header of the Receipt, and a `cll-continuity` assertion naming the
+  checkpoint when it checked continuity or registered a first checkpoint. -03
+  said a Receipt proves the time of registration only if it carries a signed
+  time claim, and left continuity to knowledge of the service's policy.
+* {{counting}}: which Receipts a verifier relying on continuity counts: one
+  per Transparency Service known to apply the policy, with an assertion for
+  the checkpoint presented and a registration time that is fresh against a
+  capped cadence. A checkpoint already registered is not registered again.
+  New security consideration on counted Receipts.
+* {{iana-continuity}} requests a COSE header parameter. -03 made no IANA
+  request. The abstract no longer says the document changes nothing about
+  Receipts.
 
 # Changes since -02
 {:removeinrfc="true"}
