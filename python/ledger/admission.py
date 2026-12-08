@@ -43,10 +43,16 @@ primitive ``capsule_emit.signing.verify_capsule_signature`` reuses.
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from agent_action_capsule import compute_capsule_id
+
+if TYPE_CHECKING:
+    from agent_action_capsule import cosekey
+
+_COSE_EDDSA = -8
 
 __all__ = [
     "UNSIGNED",
@@ -99,9 +105,10 @@ class ProducerEnvelope:
 
     ``envelope`` is a hex-encoded COSE_Sign1 producer envelope over the raw
     32-byte ``capsule_id`` digest (the frozen AAC producer-envelope profile);
-    ``key_id`` is the raw Ed25519 public key, hex-encoded. This is exactly the
-    ``(signature, key_id)`` pair ``capsule_emit.signing.sign_producer_envelope``
-    returns, kept as a separate object from the capsule because a Capsule ID is
+    ``key_id`` names the signing key, hex-encoded: the raw public key for Ed25519
+    (COSE -8), the envelope's ``kid`` (a COSE Key Thumbprint) for ML-DSA-65 (-49)
+    and ML-DSA-87 (-50). For Ed25519 this is exactly the ``(signature, key_id)``
+    pair ``capsule_emit.signing.sign_producer_envelope`` returns. It is kept as a separate object from the capsule because a Capsule ID is
     signer-independent — the capsule does not need to know who will sign it.
     """
 
@@ -168,21 +175,38 @@ def _candidate_envelopes(capsule: dict, request: AdmissionRequest) -> list[Produ
     return candidates
 
 
-def _verifies(capsule_id: str, env: ProducerEnvelope) -> bool:
+def _verifies(capsule_id: str, env: ProducerEnvelope, keys: Sequence[cosekey.Key]) -> bool:
     """True iff ``env`` is a valid Producer Envelope over ``capsule_id`` signed
-    by the key it names. Reuses the published aac verifier verbatim (no
-    hand-rolled COSE) and applies the same key_id-binding check
-    ``capsule_emit.signing.verify_capsule_signature`` applies. Never raises."""
+    by the key ``env.key_id`` names. The one rule admission and every re-grade
+    from storage share. Reuses the published aac verifier (no hand-rolled COSE).
+
+    ``keys`` are the ML-DSA public keys that resolve a ``kid``;
+    Ed25519 needs none. An unresolved ``kid`` or a runtime with no ML-DSA backend
+    is not ``ok``, so it is never reported as verified. Malformed hex returns
+    False. The verifier itself never raises on bad input, so anything it raises
+    (such as a release without ``keys`` when keys were given) propagates rather
+    than grading records unsigned.
+    """
     from agent_action_capsule.producer_envelope import verify_producer_envelope
 
     try:
-        result = verify_producer_envelope(capsule_id, bytes.fromhex(env.envelope))
-        return bool(result.ok) and result.public_key == bytes.fromhex(env.key_id)
+        envelope = bytes.fromhex(env.envelope)
+        key_id = bytes.fromhex(env.key_id)
     except (ValueError, TypeError):
         return False
+    # keys is passed only when there are some, so Ed25519 keeps working on a
+    # release that has no such argument (and no result.alg).
+    result = verify_producer_envelope(capsule_id, envelope, **({"keys": keys} if keys else {}))
+    # ok first: the verifier fills kid in before it checks the signature.
+    if not result.ok:
+        return False
+    # -8 is the only algorithm whose kid is the raw public key.
+    return key_id == (result.public_key if getattr(result, "alg", _COSE_EDDSA) == _COSE_EDDSA else result.kid)
 
 
-def resolve_admission(capsule: dict, request: AdmissionRequest) -> _Resolution:
+def resolve_admission(
+    capsule: dict, request: AdmissionRequest, keys: Sequence[cosekey.Key] = ()
+) -> _Resolution:
     """Apply the three-state contract; return the authenticity state to record.
 
     Dispatches SOLELY on ``request.mode``:
@@ -211,7 +235,7 @@ def resolve_admission(capsule: dict, request: AdmissionRequest) -> _Resolution:
             "entry requires at least one envelope verifying against the recomputed "
             "capsule_id",
         )
-    verified = tuple(env for env in candidates if _verifies(capsule_id, env))
+    verified = tuple(env for env in candidates if _verifies(capsule_id, env, keys))
     if not verified:
         raise AdmissionRejected(
             "envelope_invalid",

@@ -23,7 +23,8 @@ class LedgerRecord:
     the recomputed ``capsule_id``. It is an EXPLICIT recorded state, never
     re-derived from whether ``envelopes`` is populated. ``envelopes`` carries the
     verifying Producer Envelope(s) bundled with a signed entry (empty for
-    unsigned entries) so re-verify-from-storage needs nothing but the record.
+    unsigned entries) so re-verify-from-storage needs nothing but the record,
+    plus, for ML-DSA, the signer's public key and a runtime that verifies ML-DSA.
     """
 
     seq: int
