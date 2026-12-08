@@ -281,18 +281,21 @@ class Service:
         self.name = name
         self.leaves: list[bytes] = []
         self.state: dict = {}       # log identity -> (log_size, commitment)
-        self.registered: dict = {}  # (log identity, protected, payload, signature) -> (index, iat, status)
+        self.registered: dict = {}  # (protected, payload, signature) -> (index, iat, status)
         self.digests: set = set()   # (log identity, Sig_structure digest) of every registration
 
     def submit(self, cose: bytes, now: int) -> dict:
-        identity, claims = c.parse_and_verify_signature(cose, c.raw_public(c.signing_key(PRODUCER_SEED)))
-        c.check_claims(claims)
         # A resubmission: the protected, payload and signature byte strings of a
-        # checkpoint already registered. Nothing is checked or added.
-        same_bytes = (identity, *split(cose))
+        # checkpoint already registered. It is recognized before any check, so
+        # nothing is checked or added (the protected header carries the log
+        # identity, so equal bytes are the same log identity).
+        same_bytes = split(cose)
         if same_bytes in self.registered:
             index, iat, status = self.registered[same_bytes]
             return self._outcome("resubmission", cose, index, iat, status, registered=False)
+        # Only a new submission is checked.
+        identity, claims = c.parse_and_verify_signature(cose, c.raw_public(c.signing_key(PRODUCER_SEED)))
+        c.check_claims(claims)
         d = digest(cose)
         last = self.state.get(identity)
         if last is None:
