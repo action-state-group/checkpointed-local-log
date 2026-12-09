@@ -732,6 +732,9 @@ def verify_checkpoint_cose_offline(
     if _header_alg(cose_bytes) in (-49, -50):
         # An ML-DSA statement names its key by thumbprint: the self-carried Ed25519 key it
         # does not have is not why it fails, a missing trusted key is.
+        if _wrong_signature_shape(cose_bytes):
+            result.errors.append("COSE checkpoint statement has a wrong signature length")
+            return result
         result.unverifiable = True
         result.errors.append("an ML-DSA checkpoint statement needs trusted_keys to verify")
         return result
@@ -769,6 +772,18 @@ def _header_alg(cose_bytes: bytes) -> object:
         return None
 
 
+def _wrong_signature_shape(cose_bytes: bytes) -> bool:
+    """Whether the statement's algorithm is not accepted or its signature has
+    the wrong length for it: both are known without any key, so such a
+    statement is bad, not merely unverifiable here."""
+    from ..ed25519 import cose_sign1_signature
+
+    signature = cose_sign1_signature(cose_bytes)
+    alg = _header_alg(cose_bytes)
+    expected = signature_length(alg) if isinstance(alg, int) and not isinstance(alg, bool) else 0
+    return signature is None or expected == 0 or len(signature) != expected
+
+
 def _verify_trusted(
     cose_bytes: bytes,
     kid: bytes | None,
@@ -787,14 +802,7 @@ def _verify_trusted(
         if isinstance(key, TrustedKey) and key.fits() and key.key_id() == kid
     ]
     if not candidates:
-        # The algorithm and the signature length need no key: a statement wrong
-        # in either is bad, not merely unverifiable here.
-        from ..ed25519 import cose_sign1_signature
-
-        signature = cose_sign1_signature(cose_bytes)
-        alg = _header_alg(cose_bytes)
-        expected = signature_length(alg) if isinstance(alg, int) and not isinstance(alg, bool) else 0
-        if signature is None or expected == 0 or len(signature) != expected:
+        if _wrong_signature_shape(cose_bytes):
             result.errors.append("COSE checkpoint statement has an unaccepted algorithm or a wrong signature length")
             return result
         result.unverifiable = True

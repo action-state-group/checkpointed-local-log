@@ -193,6 +193,6 @@ def test_a_wrong_signature_length_is_bad_even_when_no_trusted_key_matches(signer
     item = list(cbor2.loads(statement).value)
     item[3] = b""
     empty = cbor2.dumps(cbor2.CBORTag(18, item), canonical=True)
-    for trusted in ([], [MlDsaSigner(signer.alg).trusted()]):
+    for trusted in (None, [], [MlDsaSigner(signer.alg).trusted()]):
         result = verify_checkpoint_cose_offline(empty, trusted_keys=trusted)
         assert not result.ok and not result.unverifiable
