@@ -33,6 +33,12 @@ def test_vectors(case):
         assert code is None
         assert payload == payloads[case["payload"]]
         assert key_id(key, case["profile"]).hex() == case["kid"]
+    elif case["expect"] == "commitment-length":
+        # Check 4 with the profile's node value size (32 or 48 bytes per peak)
+        # follows the signature rules, and only Go applies it to these vectors.
+        # Their signatures are valid, which is what this layer checks.
+        assert code is None
+        assert payload == payloads[case["payload"]]
     else:
         assert (payload, code) == (None, case["expect"])
 

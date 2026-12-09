@@ -35,6 +35,7 @@ jobs:
       - run: python cll-02-vectors/generate.py --check
       - run: python mmr-profile-01-vectors/generate.py --check
       - run: python receipt-continuity-vectors/generate.py --check
+      - run: python mmr-sha384-vectors/generate.py --check
       - run: go run cll-03-signature-vectors/generate.go -check
       - run: python backend-conformance-vectors/generate.py --check
       - run: python checkpoint-conformance-vectors/generate_ed25519.py --check

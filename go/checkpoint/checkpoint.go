@@ -355,8 +355,12 @@ func (r Record) VerifySignatureWith(signer TrustedSigner) error {
 	if signer.logID != r.signedLog || r.signedLog == "" {
 		return sigErr("kid-mismatch")
 	}
-	_, err := VerifySignatureProfile(r.statement, signer.key, signer.profile)
-	return err
+	if _, err := VerifySignatureProfile(r.statement, signer.key, signer.profile); err != nil {
+		return err
+	}
+	// The profile fixes the log hash: a CNSA 2.0 checkpoint is over an
+	// MMR_SHA384 log, so its peaks are 48 bytes (-04 check 4).
+	return CheckNodeValues(signer.profile, r.NewPeaks, r.PrevPeaks)
 }
 
 // Ed25519Signer emits checkpoint records whose key_id is the raw public key.

@@ -39,6 +39,7 @@ normative:
   I-D.ietf-scitt-scrapi:
 
 informative:
+  RFC9054:
   RFC9162:
   I-D.mih-sokolov-scitt-payload-binding:
   I-D.mih-scitt-agent-action-capsule:
@@ -63,6 +64,10 @@ informative:
   CLL-CONTINUITY-VECTORS:
     title: "Receipt continuity vectors for the checkpointed local log"
     target: https://github.com/action-state-group/checkpointed-local-log/tree/f038c61be08190d36ab46b870c0dd35b51501c97/receipt-continuity-vectors
+    date: 2026-12
+  MMR-SHA384-VECTORS:
+    title: "MMR_SHA384 log and proof vectors"
+    target: https://github.com/action-state-group/checkpointed-local-log/tree/main/mmr-sha384-vectors
     date: 2026-12
 
 --- abstract
@@ -144,8 +149,10 @@ entry-digest, inclusion proof, consistency proof, Receipt of consistency,
 `consistent_roots` are used as defined in
 {{I-D.ietf-scitt-receipts-mmr-profile}}.
 
-**Entry:** a 32-byte value appended to the log, typically the SHA-256 digest
-of a signed record produced by the operator or received from another party.
+**Entry:** a digest appended to the log: 32 bytes, typically the SHA-256
+digest of a signed record produced by the operator or received from another
+party, or 48 bytes, a SHA-384 digest, in an MMR_SHA384 log
+({{log-structure}}).
 Entries are otherwise opaque to this specification. The binding between an
 entry and the record it commits to MAY be expressed using a declared digest
 context (e.g., {{I-D.mih-sokolov-scitt-payload-binding}}), including contexts
@@ -227,15 +234,18 @@ existed, since the checkpoint chain already proves it did.
 # The Log Structure {#log-structure}
 
 A CLL is an MMR as specified by {{I-D.ietf-scitt-receipts-mmr-profile}}, with
-verifiable data structure algorithm MMR_SHA256: SHA-256 node values,
+verifiable data structure algorithm MMR_SHA256 (SHA-256 node values) by
+default, or MMR_SHA384 (below) under the CNSA 2.0 profile ({{signature}}):
 interior nodes formed by `hash_pospair64`, leaf values formed by
-`leaf_value`, and nodes added by `add_leaf_hash`. This document changes none
-of that. It fixes only the two inputs of `leaf_value` that the profile leaves
+`leaf_value`, and nodes added by `add_leaf_hash`, each with the log's hash H.
+This document changes none of that. It fixes only the two inputs of
+`leaf_value` that the profile leaves
 to the application ({{Section 4 of I-D.ietf-scitt-receipts-mmr-profile}}):
 
-* **entry-digest** is the entry. An entry is already a 32-byte digest, so it
-  is used as the profile's entry-digest unchanged. When the entry is the
-  SHA-256 digest of a record, as it typically is, the record is the
+* **entry-digest** is the entry. An entry is already a digest under the
+  log's hash H (32 bytes for MMR_SHA256, 48 for MMR_SHA384), so it is used
+  as the profile's entry-digest unchanged. When the entry is the H digest of
+  a record, as it typically is, the record is the
   profile's entry ({{Section 4.1 of I-D.ietf-scitt-receipts-mmr-profile}},
   other applications), and the leaf is the one the profile computes for that
   record at the same index with empty ts-leaf-data.
@@ -245,9 +255,10 @@ to the application ({{Section 4 of I-D.ietf-scitt-receipts-mmr-profile}}):
 
 The leaf at index `i` is therefore
 
-    leaf value = SHA-256(0x00 || pos || SHA-256("") || entry)
+    leaf value = H(0x00 || pos || H("") || entry)
 
-where `pos` is `i + 1` as 8 bytes big-endian. The leaf value is the input `f`
+where H is SHA-256 for MMR_SHA256 and SHA-384 for MMR_SHA384, and `pos` is
+`i + 1` as 8 bytes big-endian. The leaf value is the input `f`
 to `add_leaf_hash`, and `i` is the log size before the append. Because the
 leaf commits its position, the same entry appended twice gives two different
 leaf values. Inclusion proofs for CLL leaves never carry ts-leaf-data, because
@@ -257,6 +268,23 @@ the profile omits it when empty
 The log size is always a complete MMR size: `add_leaf_hash` returns one after
 every append, and a checkpoint is only ever taken between appends. The
 number of entries at log size `s` is `leaf_count(s - 1)` (0 when `s` is 0).
+
+**MMR_SHA384.** This document registers MMR_SHA384 ({{iana-vds}}), the MMR
+of {{I-D.ietf-scitt-receipts-mmr-profile}} with H = SHA-384 (COSE algorithm
+-43, {{RFC9054}}) and a node value size of 48 bytes; SHA-384 meets the
+requirements of {{Section 3 of I-D.ietf-scitt-receipts-mmr-profile}}, and the
+encodings and algorithms of MMR_SHA384 are those of that document, by
+normative reference, with that H and node value size substituted.
+
+**One hash per log.** A log uses one hash for its lifetime
+({{Section 12.4 of I-D.ietf-scitt-receipts-mmr-profile}}). Its entries, node
+values, commitments and proofs are all values of that hash. A checkpoint
+carries no identifier of the hash. The verifier holds it with the key it
+trusts for the log identity: MMR_SHA256, or MMR_SHA384 when it applies the
+CNSA 2.0 profile to the log ({{signature}}). A producer that moves to the
+profile starts a new log, with a new log identity ({{registration}}) and a
+first checkpoint whose `prev_size` is 0. The old log's checkpoints still
+verify under the hash they were made with.
 
 # The Checkpoint {#checkpoint}
 
@@ -345,17 +373,23 @@ The signer uses ML-DSA-87 (-50) only, and the AKP `kid` is the COSE Key
 Thumbprint computed with SHA-384 (48 bytes) in place of SHA-256, which
 {{Section 3 of RFC9679}} permits. A verifier applying the profile MUST reject
 any other `alg`, and any `kid` that is not the SHA-384 thumbprint. The profile
-covers the checkpoint signature and its key identifier only. The log's node
-values and commitment remain MMR_SHA256, which
-{{I-D.ietf-scitt-receipts-mmr-profile}} fixes; whether such a log meets a
-deployment's CNSA 2.0 obligations is outside this document.
+also uses MMR_SHA384 as the log's hash: a log under it is an MMR_SHA384 log
+({{log-structure}}), so its entries, node values and commitments are SHA-384
+values of 48 bytes, and a verifier applying it rejects a checkpoint whose
+commitments are not 48 bytes per peak (check 4 of {{checkpoint-checks}}).
+SHA-256 (MMR_SHA256) remains the default for every other log. A checkpoint
+under the profile has a 48-byte `kid`, so a verifier that does not apply the
+profile to the log rejects it under the rules above, and no verifier reads
+an MMR_SHA384 log as an MMR_SHA256 one.
 
 **Changing the signing key or algorithm.** The log identity is (`iss`,
 `sub`), not the key. A producer that moves a log to a new key or algorithm,
 for example from Ed25519 to ML-DSA, continues the log: the first checkpoint
 signed with the new key carries the `log_size` and `commitment` of the last
 checkpoint signed with the old one as its `prev_size` and `prev_commitment`,
-and passes {{checkpoint-checks}} against the new key. How a relying party
+and passes {{checkpoint-checks}} against the new key. A move to the CNSA 2.0
+profile also changes the log's hash, so it starts a new log instead
+({{log-structure}}). How a relying party
 comes to trust the new key is outside this document. Extending the
 evidential life of checkpoints registered under an algorithm that no longer
 holds is re-anchoring. This document defines no re-anchoring mechanism;
@@ -368,13 +402,14 @@ pattern to registered checkpoints.
 `commitment` and `prev_commitment` carry the MMR profile accumulator for
 their size: the node values of the peaks, concatenated in descending height
 order (tallest first), with no length prefix, separator, or further
-combination. For MMR_SHA256 each node value is 32 bytes, so the encoding is
-32 times the number of peaks long, and the empty log (size 0) has a
-zero-length commitment.
+combination. Each node value is N bytes, where N is the node value size of
+the log's hash: 32 for MMR_SHA256 and 48 for MMR_SHA384 ({{log-structure}}).
+The encoding is therefore N times the number of peaks long, and the empty
+log (size 0) has a zero-length commitment.
 
 These are exactly the bytes {{Section 7 of I-D.ietf-scitt-receipts-mmr-profile}}
 specifies as the detached payload of a Receipt of consistency for that size. A verifier recovers the
-accumulator by splitting the value into 32-byte node values; the number of
+accumulator by splitting the value into N-byte node values; the number of
 node values is fixed by the size and MUST match it.
 
 An implementation MAY additionally fold the accumulator into a single "bagged
@@ -418,9 +453,10 @@ identity MUST reject the checkpoint unless all of the following hold:
    {{claims-table}}.
 3. `log_size` and `prev_size` are complete MMR sizes, and `prev_size` is not
    greater than `log_size`.
-4. The length of `commitment` is 32 times the number of peaks of `log_size`,
-   and the length of `prev_commitment` is 32 times the number of peaks of
-   `prev_size`.
+4. The length of `commitment` is N times the number of peaks of `log_size`,
+   and the length of `prev_commitment` is N times the number of peaks of
+   `prev_size`, where N is the node value size of the log's hash
+   ({{commitment}}).
 5. If `leaf_count` is present, it equals `leaf_count(log_size - 1)` (0 when
    `log_size` is 0).
 6. If `prev_size` is 0, `consistency_proof` is absent.
@@ -431,7 +467,13 @@ identity MUST reject the checkpoint unless all of the following hold:
    `log_size`; and applying the verification steps of the MMR profile for a
    Receipt of consistency — `consistent_roots` from `prev_size` and the
    accumulator in `prev_commitment`, followed by the right-peaks — yields an
-   accumulator whose encoding ({{commitment}}) equals `commitment`.
+   accumulator whose encoding ({{commitment}}) equals `commitment`. Every
+   node value in the proof is N bytes
+   ({{Section 5 of I-D.ietf-scitt-receipts-mmr-profile}}).
+
+A checkpoint that mixes the two hashes fails these checks: a `commitment` or
+`prev_commitment` of the other hash's size fails step 4, and a consistency
+proof with a node value of the other hash's size fails step 8.
 
 Step 8 is the step a Receipt of consistency verifier performs before checking
 its signature, with `prev_commitment` as the trusted accumulator. It
@@ -637,9 +679,9 @@ signature is computed over, which cover its protected header and its
 payload.
 
 The digest is SHA-256 for every checkpoint, including one signed under the
-CNSA 2.0 profile of {{signature}}, whose `kid` uses SHA-384: that profile
-covers only the checkpoint signature and its key identifier, and the log the
-checkpoint commits to remains MMR_SHA256.
+CNSA 2.0 profile of {{signature}}, whose `kid` uses SHA-384 and whose log is
+an MMR_SHA384 log: the digest names a Signed Statement the service
+registered, and is not a value of the producer's log.
 
 The digest is what ties the assertion to one checkpoint. A Receipt's
 signature covers its protected header and the root of the service's log; the
@@ -755,7 +797,7 @@ Registration at a Transparency Service.
 
 ## A Checkpoint and a Receipt of Consistency
 
-A Receipt of consistency for an MMR_SHA256 log is a COSE_Sign1 whose detached
+A Receipt of consistency for an MMR_SHA256 or MMR_SHA384 log is a COSE_Sign1 whose detached
 payload is the accumulator at tree-size-2, whose protected header carries
 tree-size-2, and whose unprotected header carries one or more consistency
 proofs. A checkpoint carries the same three things — `commitment` is the
@@ -843,8 +885,8 @@ without losing what the local log already proved:
 3. **The log operated as a Transparency Service.** A producer that wants
    every record registered as it is produced can operate (or delegate) its
    log as a Transparency Service whose verifiable data structure is
-   MMR_SHA256. Its Receipts of inclusion and of consistency then come
-   directly from the MMR profile, and checkpoints become unnecessary for
+   MMR_SHA256, or MMR_SHA384 ({{iana-vds}}). Its Receipts of inclusion and
+   of consistency then come directly from the MMR profile, and checkpoints become unnecessary for
    that log; the continuity a Consistency Registration Policy gave is then
    given by Receipts of consistency verified from trusted state. The log's
    existing nodes need no conversion, since they were built with the
@@ -960,9 +1002,17 @@ The Go implementation also verifies checkpoint signatures under
 library's ML-DSA without using the implementation, reproduce the key
 identifiers of {{RFC9964}} Appendix A, and cover ML-DSA-65 and ML-DSA-87,
 Ed25519 under -19 and -8, the CNSA 2.0 profile, and a negative case for each
-rejection rule. The Go implementation can also sign checkpoints with ML-DSA-65
-and ML-DSA-87; the other three still sign checkpoints with Ed25519 under -8
-only.
+rejection rule. Under the CNSA 2.0 profile those vectors sign checkpoints
+of an MMR_SHA384 log, and they include checkpoints that mix the two hashes;
+the Go implementation applies check 4 of {{checkpoint-checks}} with the
+profile's node value size to them. The MMR_SHA384 log, its inclusion and
+consistency proofs, and proofs that mix in SHA-256 node values are in
+{{MMR-SHA384-VECTORS}}, generated from the python blocks of
+{{I-D.ietf-scitt-receipts-mmr-profile}} with H = SHA-384. No implementation
+builds an MMR_SHA384 log yet. The Go implementation can also sign
+checkpoints with ML-DSA-65 or ML-DSA-87 under the default profile; its CNSA
+2.0 signer refuses its own MMR_SHA256 logs. The other three still sign
+checkpoints with Ed25519 under -8 only.
 
 As of this revision, all four still append with the leaf value of -02
 (`SHA-256(0x00 || entry)`) by default, and still emit the checkpoint wire
@@ -1074,12 +1124,17 @@ holds, which re-anchoring addresses ({{signature}}). The verifier checks of
 parameters do not fit its `alg`, and a signature of the wrong length before
 any signature is computed.
 
-**Cryptographic agility.** The signature algorithm and the verifiable data
-structure are independent: {{signature}} sets the first, and this revision
-defines checkpoints for logs using MMR_SHA256 only. The node value size, and therefore the commitment length
-rule of {{checkpoint-checks}}, follows from that identifier. A log using
-another verifiable data structure algorithm registered for the MMR profile in
-the future would need a claim naming it; this document does not define one.
+**Cryptographic agility.** {{signature}} sets the signature algorithm, and the
+log's hash is MMR_SHA256, or MMR_SHA384 under the CNSA 2.0 profile
+({{log-structure}}). The node value size, and therefore the commitment length
+rule of {{checkpoint-checks}}, follows from the hash. A verifier that checked
+a consistency proof without fixing the log's hash could be left holding
+peaks computed with two hashes
+({{Section 12.4 of I-D.ietf-scitt-receipts-mmr-profile}}). Fixing the hash
+per log, and checking the size of every node value, prevents that. A log
+using another verifiable data structure algorithm registered for the MMR
+profile in the future would need a profile naming it; this document does not
+define one.
 
 # Privacy Considerations
 
@@ -1122,6 +1177,30 @@ Description:
 Reference:
 : this document
 
+## COSE Verifiable Data Structure Algorithms {#iana-vds}
+
+IANA is requested to add the following value to the "COSE Verifiable Data
+Structure Algorithms" registry established by {{RFC9942}}, as
+{{Section 3 of I-D.ietf-scitt-receipts-mmr-profile}} describes:
+
+| Name | Value | Description | Change Controller | Reference |
+|---|---|---|---|---|
+| MMR_SHA384 | TBD2 | SHA-384 Merkle Mountain Range | IETF | this document |
+{: title="Addition to the COSE Verifiable Data Structure Algorithms registry"}
+
+## COSE Verifiable Data Structure Proofs {#iana-vds-proofs}
+
+{{Section 8.2.1 of RFC9942}} requires each entry in the "COSE Verifiable
+Data Structure Algorithms" registry to have corresponding entries in the
+"COSE Verifiable Data Structure Proofs" registry. IANA is requested to add
+the following entries for MMR_SHA384 to that registry:
+
+| Verifiable Data Structure | Name | Label | CBOR Type | Description | Change Controller | Reference |
+|---|---|---|---|---|---|---|
+| TBD2 | inclusion proofs | -1 | array (of bstr) | Proof of inclusion under an accumulator peak | IETF | this document |
+| TBD2 | consistency proofs | -2 | array (of bstr) | Proof of append-only property | IETF | this document |
+{: title="Additions to the COSE Verifiable Data Structure Proofs registry"}
+
 ## Artifact Type Declaration for Payload Binding
 
 This section declares, for use with
@@ -1146,7 +1225,9 @@ Byte-boundary selector:
 
 Hash function and representation:
 : SHA-256; 64-character lowercase hexadecimal, as the `as-transmitted`
-  registration fixes.
+  registration fixes, for an MMR_SHA256 and an MMR_SHA384 log alike. The
+  selected bytes are the commitment of either size ({{commitment}}); the
+  digest names them for payload binding and is not a value of the log.
 
 Composite:
 : no. The commitment embeds no other artifact type's payload bytes;
@@ -1154,7 +1235,8 @@ Composite:
   digest reference.
 
 The test vectors {{CLL-VECTORS}} give this digest for every log size of the
-example log (`commitment_sha256`).
+example log (`commitment_sha256`), and {{MMR-SHA384-VECTORS}} gives it for
+the MMR_SHA384 log.
 
 --- back
 
@@ -1189,7 +1271,22 @@ example log (`commitment_sha256`).
   signed again is checked and registered like any other, and its Receipt
   carries no `cll-continuity`.
 * {{iana-continuity}} requests a COSE header parameter. -03 made no IANA
-  request. The abstract no longer says the document changes nothing about
+  request.
+* MMR_SHA384, the MMR of {{I-D.ietf-scitt-receipts-mmr-profile}} with
+  H = SHA-384 and 48-byte node values, is registered by this document
+  ({{iana-vds}}, {{iana-vds-proofs}}), as Section 3 of the profile provides,
+  and the CNSA 2.0 profile of {{signature}} uses it as the log's hash
+  ({{log-structure}}). Entries, node values and commitments of such a log
+  are 48 bytes per value, checks 4 and 8 of {{checkpoint-checks}} use that
+  size, and a log never mixes the two hashes. MMR_SHA256 stays the default,
+  and every MMR_SHA256 checkpoint is unchanged. The -03 statement that under
+  the CNSA 2.0 profile the log's node values and commitment remain
+  MMR_SHA256, which the MMR profile fixes, was wrong: the profile fixes no
+  single hash, and the sentence is removed. The payload-binding declaration
+  covers MMR_SHA384 logs, with the same SHA-256 digest.
+* Added {{RFC9054}} as an informative reference, and MMR_SHA384 vectors
+  {{MMR-SHA384-VECTORS}}; the checkpoint signature vectors
+  {{CLL03-SIG-VECTORS}} sign CNSA 2.0 checkpoints over an MMR_SHA384 log. The abstract no longer says the document changes nothing about
   Receipts.
 
 # Changes since -02

@@ -63,9 +63,12 @@ func (t TrustedSigner) KeyID() (string, error) {
 // ML-DSA-87 (-50), pure ML-DSA with the empty context (RFC 9964). Its key_id
 // and protected kid are the RFC 9679 thumbprint of the AKP key that
 // KeyID(TrustedKey, profile) derives: SHA-256, or SHA-384 under ProfileCNSA2.
-// Like Ed25519Signer it is a reference Signer (runner.go); the log identity,
-// MMR_SHA256 and the claims are the same, so a key or algorithm change
-// continues the log.
+// Like Ed25519Signer it is a reference Signer (runner.go); under
+// ProfileDefault the log identity, MMR_SHA256 and the claims are the same, so
+// a key or algorithm change continues the log. Under ProfileCNSA2 the log is
+// MMR_SHA384 (-04 "The Log Structure"), which this package does not build, so
+// the check of every newly signed checkpoint (VerifyCheckpoint) refuses every
+// tree it is given (commitment-length).
 var _ Signer = (*MLDSASigner)(nil)
 
 type MLDSASigner struct {
@@ -149,8 +152,10 @@ func (s *MLDSASigner) VerifyCheckpoint(payload, statement []byte) error {
 	if record.Payload() != parsedPayload || record.KeyID != s.keyID || record.Alg != s.alg {
 		return fmt.Errorf("checkpoint payload mismatch")
 	}
-	_, err = VerifySignatureProfile(statement, s.trusted.key, s.trusted.profile)
-	return err
+	if _, err := VerifySignatureProfile(statement, s.trusted.key, s.trusted.profile); err != nil {
+		return err
+	}
+	return CheckNodeValues(s.trusted.profile, record.NewPeaks, record.PrevPeaks)
 }
 
 // mldsaCOSESigner is the cose.Signer go-cose lacks for ML-DSA: it signs the

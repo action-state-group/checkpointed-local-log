@@ -8,8 +8,10 @@ import (
 	"crypto/sha512"
 	"errors"
 	"fmt"
+	"math/bits"
 
 	"github.com/action-state-group/checkpointed-local-log/go/internal/ed25519strict"
+	"github.com/action-state-group/checkpointed-local-log/go/mmr"
 	"github.com/fxamacker/cbor/v2"
 )
 
@@ -17,8 +19,9 @@ import (
 // and Key Identifiers"): which COSE algorithms a verifier accepts, which key
 // each needs, the key identifier each key has, and the signature length each
 // algorithm fixes. It checks a COSE_Sign1 against a key the verifier already
-// trusts; it does not parse the claims. The vectors in
-// cll-03-signature-vectors/ pin every rule.
+// trusts. Of the claims it reads only the sizes and commitments, for the
+// commitment length each profile's log hash fixes (CheckCommitmentLengths).
+// The vectors in cll-03-signature-vectors/ pin every rule.
 
 // COSE algorithm identifiers of the -03 verify set (IANA COSE Algorithms).
 const (
@@ -35,14 +38,15 @@ const (
 	CurveEd25519 int64 = 6
 )
 
-// SignatureProfile selects the algorithms a verifier accepts and the hash of
-// an AKP key identifier.
+// SignatureProfile selects the algorithms a verifier accepts, the hash of an
+// AKP key identifier, and the log's hash (its node value size).
 type SignatureProfile int
 
 const (
 	// ProfileDefault accepts -19, -8, -49 and -50; AKP kids use SHA-256.
 	ProfileDefault SignatureProfile = iota
-	// ProfileCNSA2 accepts -50 only; AKP kids use SHA-384.
+	// ProfileCNSA2 accepts -50 only; AKP kids use SHA-384; the log is
+	// MMR_SHA384.
 	ProfileCNSA2
 )
 
@@ -57,7 +61,8 @@ type TrustedKey struct {
 
 // SignatureError names the rule a checkpoint signature broke. Code is one of
 // cose-malformed, alg-not-accepted, alg-key-mismatch, kid-mismatch,
-// signature-length, signature-invalid.
+// signature-length, signature-invalid, and, from CheckCommitmentLengths,
+// payload-malformed and commitment-length.
 type SignatureError struct{ Code string }
 
 func (e *SignatureError) Error() string { return "checkpoint signature: " + e.Code }
@@ -223,4 +228,59 @@ func verifyAlg(alg int64, pub, message, signature []byte) bool {
 func IsSignatureError(err error, code string) bool {
 	var e *SignatureError
 	return errors.As(err, &e) && e.Code == code
+}
+
+// NodeSize is the node value size of the log hash profile fixes: 32 bytes
+// (MMR_SHA256) by default, 48 (MMR_SHA384, the MMR profile with H = SHA-384)
+// under CNSA 2.0.
+func NodeSize(profile SignatureProfile) int {
+	if profile == ProfileCNSA2 {
+		return 48
+	}
+	return 32
+}
+
+// CheckNodeValues requires every peak of each accumulator to be
+// NodeSize(profile) bytes: the per-node form of check 4 of -04, for the
+// record form that carries peaks as a list. A peak of the other log hash
+// fails it with commitment-length.
+func CheckNodeValues(profile SignatureProfile, accumulators ...[][]byte) error {
+	for _, peaks := range accumulators {
+		for _, peak := range peaks {
+			if len(peak) != NodeSize(profile) {
+				return sigErr("commitment-length")
+			}
+		}
+	}
+	return nil
+}
+
+// CheckCommitmentLengths is check 4 of -04 "Checking a Checkpoint" on a
+// checkpoint payload: log_size and prev_size are complete MMR sizes, and
+// commitment and prev_commitment are NodeSize(profile) bytes per peak of
+// their size. A checkpoint that mixes the two log hashes fails it with
+// commitment-length.
+func CheckCommitmentLengths(payload []byte, profile SignatureProfile) error {
+	var claims struct {
+		LogSize        *uint64 `cbor:"log_size"`
+		PrevSize       *uint64 `cbor:"prev_size"`
+		Commitment     []byte  `cbor:"commitment"`
+		PrevCommitment []byte  `cbor:"prev_commitment"`
+	}
+	if err := strictDecode.Unmarshal(payload, &claims); err != nil || claims.LogSize == nil || claims.PrevSize == nil || claims.Commitment == nil || claims.PrevCommitment == nil {
+		return sigErr("payload-malformed")
+	}
+	for _, f := range []struct {
+		size       uint64
+		commitment []byte
+	}{{*claims.LogSize, claims.Commitment}, {*claims.PrevSize, claims.PrevCommitment}} {
+		leaves, ok := mmr.LeafCount(f.size)
+		if !ok {
+			return sigErr("payload-malformed")
+		}
+		if len(f.commitment) != NodeSize(profile)*bits.OnesCount64(leaves) {
+			return sigErr("commitment-length")
+		}
+	}
+	return nil
 }
