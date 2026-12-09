@@ -76,13 +76,19 @@ class Verifier(Protocol):
     def verify(self, checkpoint: bytes, receipt: WitnessReceipt) -> None: ...
 
 
+class _UntrustedError(RejectedError):
+    """The statement may be sound but no configured key covers it: fixed by
+    configuration, so it is retried rather than made permanent."""
+
+
 def _verified_checkpoint(checkpoint: bytes, keys=None):
     """The decoded checkpoint of a statement that verifies, under ``keys``
     (:class:`~cll.checkpoint.sigprofile.TrustedKey` values) when given, else
     under its own Ed25519 ``kid``. Raises ``RejectedError`` if it does not."""
     verified = verify_checkpoint_cose_offline(checkpoint, trusted_keys=keys)
     if not verified.ok or verified.decoded is None:
-        raise RejectedError(f"signed checkpoint failed verification: {verified.errors}")
+        error = _UntrustedError if verified.untrusted else RejectedError
+        raise error(f"signed checkpoint failed verification: {verified.errors}")
     return verified.decoded
 
 
@@ -415,6 +421,10 @@ class WitnessDeliveryRunner:
             raise InvalidError(f"no configured client and verifier for witness {item.witness_id!r}")
         try:
             prev_size = _verified_checkpoint(item.checkpoint, self._checkpoint_keys).prev_size
+        except _UntrustedError:
+            # No configured key covers it: correcting the keys and restarting delivers it.
+            self._fail(now, item, False, "stored checkpoint is not covered by the configured checkpoint keys")
+            return False, False
         except RejectedError:
             self._fail(now, item, True, "stored checkpoint failed verification")
             return False, False

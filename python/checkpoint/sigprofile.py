@@ -46,6 +46,10 @@ _MLDSA_PUBLIC_LENGTH = {ALG_ML_DSA_65: 1952, ALG_ML_DSA_87: 2592}
 _SIGNATURE_LENGTH = {ALG_EDDSA: 64, ALG_ED25519: 64, ALG_ML_DSA_65: 3309, ALG_ML_DSA_87: 4627}
 _HDR_ALG = 1
 _HDR_KID = 4
+#: The protected-header labels the checkpoint statement processes (alg, crit,
+#: content type, kid, CWT claims), so a header marked critical among them is
+#: accepted and any other critical header is refused (RFC 9052 Section 3.1).
+_UNDERSTOOD_LABELS = frozenset({1, 2, 3, 4, 15})
 
 
 @dataclass(frozen=True)
@@ -64,10 +68,18 @@ class TrustedKey:
     alg: int
     public_key: bytes
 
+    def __post_init__(self) -> None:
+        # One immutable copy, so the identifier comparison and the signature
+        # check cannot read two different keys out of a bytearray a caller still holds.
+        if isinstance(self.public_key, (bytes, bytearray, memoryview)):
+            object.__setattr__(self, "public_key", bytes(self.public_key))
+
     def fits(self) -> bool:
         if not isinstance(self.log_id, str) or not self.log_id:
             return False
-        if not isinstance(self.public_key, (bytes, bytearray)):
+        if isinstance(self.alg, bool) or not isinstance(self.alg, int):
+            return False
+        if not isinstance(self.public_key, bytes):
             return False
         if self.alg in _ED25519_ALGS:
             return len(self.public_key) == 32
@@ -114,7 +126,7 @@ def _accepted(alg: object, profile: str) -> bool:
 
 
 def _key_fits_alg(key: TrustedKey, alg: int) -> bool:
-    if not isinstance(key.public_key, (bytes, bytearray)):
+    if not isinstance(key.public_key, bytes) or isinstance(key.alg, bool) or not isinstance(key.alg, int):
         return False
     if alg in _ED25519_ALGS:
         return key.alg in _ED25519_ALGS and len(key.public_key) == 32
@@ -210,7 +222,7 @@ def _verify(statement: bytes, key: TrustedKey, profile: str) -> tuple[bytes | No
     else:
         cose_key = {1: 7, 3: alg, -1: bytes(key.public_key)}
     try:
-        verify_sign1(statement, cose_key=cose_key)
+        verify_sign1(statement, cose_key=cose_key, understood_labels=_UNDERSTOOD_LABELS)
     except (InvalidSignature, CoseError):
         return None, "signature-invalid"
     return payload, None

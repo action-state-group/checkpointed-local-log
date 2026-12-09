@@ -15,6 +15,7 @@ import cbor2
 import pytest
 from cryptography.hazmat.primitives.asymmetric import mldsa
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat
 
 from cll.checkpoint import core as mmr_core
 from cll.checkpoint.bundle import Bundle, verify_bundle_log_integrity
@@ -46,12 +47,12 @@ class MlDsaSigner:
     def sign(self, digest_hex: str) -> str:
         return self._private.sign(digest_hex.encode("ascii")).hex()
 
-    def sign_cose_statement(self, payload, *, content_type, issuer, subject) -> bytes:
+    def sign_cose_statement(self, payload, *, content_type, issuer, subject, crit=None) -> bytes:
         # Deterministic CBOR (RFC 8949 Section 4.2.1), as Go's signer encodes the header.
-        protected = cbor2.dumps(
-            {1: self.alg, 3: content_type, 4: bytes.fromhex(self.key_id), 15: {1: issuer, 2: subject}},
-            canonical=True,
-        )
+        header = {1: self.alg, 3: content_type, 4: bytes.fromhex(self.key_id), 15: {1: issuer, 2: subject}}
+        if crit is not None:
+            header[2] = crit
+        protected = cbor2.dumps(header, canonical=True)
         to_sign = cbor2.dumps(["Signature1", protected, b"", payload], canonical=True)
         signature = self._private.sign(to_sign)
         return cbor2.dumps(cbor2.CBORTag(18, [protected, {}, payload, signature]), canonical=True)
@@ -440,44 +441,223 @@ def test_runner_with_keys_refuses_a_checkpoint_of_a_key_it_does_not_trust(signer
 # --- the witness paths --------------------------------------------------------------
 
 
-def _statement(signer) -> bytes:
-    return _cose(signer)
+def _log_store_and_runner(signer, keys, witness_ids=("w-a",)):
+    store = _store(2)
+    runner = CheckpointRunner(store, signer, LOG, witness_ids=witness_ids, cadence_entries=2, checkpoint_keys=keys)
+    assert runner.run_once(T0)
+    return store
 
 
-def test_witness_client_refuses_an_unverifiable_ml_dsa_checkpoint_and_accepts_it_under_a_key(signer):
-    statement = _statement(signer)
-    keyed = HttpWitnessClient("http://127.0.0.1:9", checkpoint_keys=[signer.trusted()])
-    # Verification passes, so the failure is reaching the witness, not the checkpoint.
-    with pytest.raises(Exception) as reached:
-        keyed.submit(statement)
-    assert not isinstance(reached.value, RejectedError) or "failed verification" not in str(reached.value)
-    for client in (
-        HttpWitnessClient("http://127.0.0.1:9"),
-        HttpWitnessClient("http://127.0.0.1:9", checkpoint_keys=[]),
-        HttpWitnessClient("http://127.0.0.1:9", checkpoint_keys=[signer.trusted("log-b")]),
-    ):
+def _witness_server(statement: bytes, keys, authority):
+    import base64
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from scitt_cose import build_receipt
+
+    from cll.checkpoint.witness import ENTRY_HASH_SCHEME_CHECKPOINT_DIGEST
+
+    decoded = verify_checkpoint_cose_offline(statement, trusted_keys=keys).decoded
+    entry = hashlib.sha256(bytes.fromhex(decoded.to_checkpoint_record().digest())).hexdigest()
+    pem = authority.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption())
+    raw = build_receipt(leaf_entry_hex=entry, leaf_index=0, tree_entries_hex=[entry], alg="EdDSA", log_private_key_pem=pem)
+    body = json.dumps(
+        {
+            "receipt_b64": base64.b64encode(raw).decode(),
+            "entry_hash": entry,
+            "entry_hash_scheme": ENTRY_HASH_SCHEME_CHECKPOINT_DIGEST,
+            "leaf_index": 0,
+            "tree_size": 1,
+        }
+    ).encode()
+    posted = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            posted.append(self.rfile.read(int(self.headers["Content-Length"])))
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, posted
+
+
+def test_ml_dsa_checkpoint_is_delivered_to_a_witness_and_its_receipt_stored(signer):
+    keys = [signer.trusted()]
+    store = _log_store_and_runner(signer, keys)
+    statement = store.load_cll().checkpoint.bytes
+    authority = Ed25519PrivateKey.from_private_bytes(bytes([3]) * 32)
+    server, posted = _witness_server(statement, keys, authority)
+    try:
+        delivery = WitnessDeliveryRunner(
+            store,
+            {"w-a": HttpWitnessClient(f"http://127.0.0.1:{server.server_port}", checkpoint_keys=keys)},
+            {"w-a": ReceiptVerifier(authority.public_key().public_bytes_raw(), checkpoint_keys=keys)},
+            jitter=False,
+            checkpoint_keys=keys,
+        )
+        assert delivery.run_once(T0) == 1
+    finally:
+        server.shutdown()
+    assert posted == [statement]
+    row = store.load_cll().witnesses[0]
+    assert row.receipt is not None and not row.permanent
+
+
+def test_witness_client_and_receipt_verifier_refuse_without_a_covering_key(signer):
+    keys = [signer.trusted()]
+    statement = _log_store_and_runner(signer, keys).load_cll().checkpoint.bytes
+    authority = Ed25519PrivateKey.from_private_bytes(bytes([3]) * 32)
+    server, posted = _witness_server(statement, keys, authority)
+    try:
+        url = f"http://127.0.0.1:{server.server_port}"
+        for wrong in (None, [], [signer.trusted("log-b")]):
+            with pytest.raises(RejectedError, match="failed verification"):
+                HttpWitnessClient(url, checkpoint_keys=wrong).submit(statement)
+        assert posted == []  # refused before anything was sent
+        receipt = HttpWitnessClient(url, checkpoint_keys=keys).submit(statement)
+    finally:
+        server.shutdown()
+    for wrong in (None, [], [signer.trusted("log-b")]):
         with pytest.raises(RejectedError, match="failed verification"):
-            client.submit(statement)
+            ReceiptVerifier(authority.public_key().public_bytes_raw(), checkpoint_keys=wrong).verify(statement, receipt)
+    ReceiptVerifier(authority.public_key().public_bytes_raw(), checkpoint_keys=keys).verify(statement, receipt)
 
 
-def test_receipt_verifier_binds_the_checkpoint_to_the_trusted_keys(signer):
-    from cll.log import WitnessReceipt
+def test_a_delivery_runner_without_the_right_keys_does_not_make_the_row_permanent(signer):
+    keys = [signer.trusted()]
+    store = _log_store_and_runner(signer, keys)
+    statement = store.load_cll().checkpoint.bytes
+    authority = Ed25519PrivateKey.from_private_bytes(bytes([3]) * 32)
 
-    receipt = WitnessReceipt(b"x", "sha256-checkpoint-digest", 1, 0, 1)
-    for keys in (None, [], [signer.trusted("log-b")]):
-        verifier = ReceiptVerifier(bytes(32), checkpoint_keys=keys)
-        with pytest.raises(RejectedError):
-            verifier.verify(_statement(signer), receipt)
+    class Untouched:
+        calls = 0
 
+        def submit(self, checkpoint):
+            self.calls += 1
+            raise AssertionError("an unverified checkpoint must not be sent")
 
-def test_delivery_runner_verifies_stored_checkpoints_under_its_keys(signer):
-    runner = WitnessDeliveryRunner(
-        MemoryStore(), {"w-a": object()}, {"w-a": object()}, checkpoint_keys=[signer.trusted()]
+        def verify(self, checkpoint, receipt):
+            raise AssertionError("unreachable")
+
+    client = Untouched()
+    misconfigured = WitnessDeliveryRunner(
+        store, {"w-a": client}, {"w-a": client}, jitter=False, checkpoint_keys=[signer.trusted("log-b")]
     )
-    from cll.checkpoint.witness import _verified_checkpoint
+    assert misconfigured.run_once(T0) == 0
+    row = store.load_cll().witnesses[0]
+    assert client.calls == 0 and not row.permanent and row.attempts == 1 and row.receipt is None
+    # Restarted with the right keys, the same row is delivered.
+    server, _ = _witness_server(statement, keys, authority)
+    try:
+        fixed = WitnessDeliveryRunner(
+            store,
+            {"w-a": HttpWitnessClient(f"http://127.0.0.1:{server.server_port}", checkpoint_keys=keys)},
+            {"w-a": ReceiptVerifier(authority.public_key().public_bytes_raw(), checkpoint_keys=keys)},
+            jitter=False,
+            checkpoint_keys=keys,
+        )
+        assert fixed.run_once(T0 + timedelta(minutes=5)) == 1
+    finally:
+        server.shutdown()
+    assert store.load_cll().witnesses[0].receipt is not None
 
-    assert _verified_checkpoint(_statement(signer), runner._checkpoint_keys).log_id == LOG
-    with pytest.raises(RejectedError):
-        _verified_checkpoint(_statement(signer), ())
-    with pytest.raises(RejectedError):
-        _verified_checkpoint(_statement(signer))
+
+def test_a_really_invalid_stored_checkpoint_is_still_permanent(signer):
+    keys = [signer.trusted()]
+    store = _log_store_and_runner(signer, keys)
+    row = store.load_cll().witnesses[0]
+    item = list(cbor2.loads(row.checkpoint).value)
+    item[3] = item[3][:-1] + bytes([item[3][-1] ^ 1])
+    bad = cbor2.dumps(cbor2.CBORTag(18, item), canonical=True)
+
+    class Bad(MemoryStore):
+        def pending_witnesses_for(self, witness_id, now, limit):
+            return [dataclasses.replace(row, checkpoint=bad)]
+
+        def commit_witness(self, expected_attempts, next):
+            store.commit_witness(expected_attempts, dataclasses.replace(next, checkpoint=row.checkpoint))
+
+    class Never:
+        def submit(self, checkpoint):
+            raise AssertionError("must not be sent")
+
+        verify = submit
+
+    WitnessDeliveryRunner(Bad(), {"w-a": Never()}, {"w-a": Never()}, jitter=False, checkpoint_keys=keys).run_once(T0)
+    assert store.load_cll().witnesses[0].permanent
+
+
+# --- review findings: logs, critical headers, runner writes, key objects ---------
+
+
+def test_bundle_across_two_trusted_logs_is_refused(signer):
+    b = _bundle(signer, prior_log_id="log-b")
+    both = [signer.trusted(), signer.trusted("log-b")]
+    # Each checkpoint verifies under the key of its own log...
+    assert verify_checkpoint_signature_offline(b.checkpoint, trusted_keys=both)
+    assert verify_checkpoint_signature_offline(b.prior_checkpoint, trusted_keys=both)
+    # ...but the prior is not the covering checkpoint's log.
+    ok, errors = verify_bundle_log_integrity(b, checkpoint_keys=both)
+    assert not ok and "prior_checkpoint is of another log than checkpoint" in errors
+
+
+def test_a_signed_critical_header_the_checkpoint_understands_verifies(signer):
+    keys = [signer.trusted()]
+    b = _bundle(signer)
+    statement = b.checkpoint_cose
+    item = list(cbor2.loads(statement).value)
+    header = cbor2.loads(item[0])
+    header[2] = [4, 3, 15]
+    # Re-sign the changed header: the signature covers the protected bytes.
+    protected = cbor2.dumps(header, canonical=True)
+    signature = signer._private.sign(cbor2.dumps(["Signature1", protected, b"", item[2]], canonical=True))
+    resigned = cbor2.dumps(cbor2.CBORTag(18, [protected, {}, item[2], signature]), canonical=True)
+    result = verify_checkpoint_cose_offline(resigned, trusted_keys=keys)
+    assert result.ok, result.errors
+    # A critical label nothing here processes is still refused.
+    header[2] = [99]
+    header[99] = 1
+    protected = cbor2.dumps(header, canonical=True)
+    signature = signer._private.sign(cbor2.dumps(["Signature1", protected, b"", item[2]], canonical=True))
+    unknown = cbor2.dumps(cbor2.CBORTag(18, [protected, {}, item[2], signature]), canonical=True)
+    assert not verify_checkpoint_cose_offline(unknown, trusted_keys=keys).ok
+
+
+def test_runner_refuses_to_write_a_checkpoint_its_keys_would_not_reload(signer):
+    store = _store(2)
+    runner = CheckpointRunner(store, signer, LOG, cadence_entries=2, checkpoint_keys=[signer.trusted()])
+    # The signer rotates to a key nobody trusted after the runner was built.
+    rotated = MlDsaSigner(signer.alg)
+    signer._private, signer.public_key, signer.key_id = rotated._private, rotated.public_key, rotated.key_id
+    with pytest.raises(InvalidError):
+        runner.run_once(T0)
+    assert store.load_cll().checkpoint is None
+
+
+def test_runner_reads_a_generator_of_keys_once(signer):
+    store = _store(2)
+    runner = CheckpointRunner(store, signer, LOG, cadence_entries=2, checkpoint_keys=(k for k in [signer.trusted()]))
+    assert runner.run_once(T0)
+    again = CheckpointRunner(store, signer, LOG, cadence_entries=2, checkpoint_keys=iter([signer.trusted()]))
+    assert not again.run_once(T0 + timedelta(minutes=1))
+
+
+def test_a_trusted_key_copies_its_bytes_and_never_raises_for_a_strange_algorithm(signer):
+    raw = bytearray(signer.public_key)
+    key = TrustedKey(LOG, signer.alg, raw)
+    raw[0] ^= 1
+    assert key.public_key == signer.public_key and isinstance(key.public_key, bytes)
+    cose = _cose(signer)
+    for odd in ([], {}, "x", None, 1.5, True):
+        strange = TrustedKey(LOG, odd, signer.public_key)
+        assert not strange.fits()
+        assert not verify_checkpoint_cose_offline(cose, trusted_keys=[strange]).ok
+        assert not verify_checkpoint_signature_offline(_record(signer, size=3, store=_store3()), trusted_keys=[strange])

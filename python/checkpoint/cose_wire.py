@@ -136,7 +136,7 @@ from ..cbor import check_structure
 from .core import MAX_MMR_SIZE, ConsistencyProof, commitment_object, root_from_peaks, verify_consistency
 from .core import peaks as mmr_peaks
 from .emit import CheckpointRecord
-from .sigprofile import ALG_ED25519, ALG_EDDSA, ALG_ML_DSA_65, TrustedKey, verify_signature_profile
+from .sigprofile import TrustedKey, verify_signature_profile
 
 __all__ = [
     "CLL_CHECKPOINT_CONTENT_TYPE",
@@ -459,6 +459,10 @@ class CoseCheckpointVerification:
     ok: bool = False
     decoded: DecodedCheckpointCose | None = None
     errors: list = field(default_factory=list)
+    #: Only with ``trusted_keys``: no key the caller supplied covers this
+    #: statement (its ``kid`` or its log), so the failure is the caller's
+    #: configuration, not a bad signature.
+    untrusted: bool = False
 
 
 def _snapshot(data: object) -> bytes:
@@ -749,17 +753,6 @@ def verify_checkpoint_cose_offline(
     return _check_parsed(parsed, kid, result)
 
 
-def _public_pem(key: TrustedKey) -> bytes:
-    from cryptography.hazmat.primitives.asymmetric import mldsa
-    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-
-    raw = bytes(key.public_key)
-    if key.alg in (ALG_EDDSA, ALG_ED25519):
-        return _ed25519_pubkey_pem(raw)
-    cls = mldsa.MLDSA65PublicKey if key.alg == ALG_ML_DSA_65 else mldsa.MLDSA87PublicKey
-    return cls.from_public_bytes(raw).public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)
-
-
 def _verify_trusted(
     cose_bytes: bytes,
     kid: bytes | None,
@@ -769,8 +762,6 @@ def _verify_trusted(
     """The ``trusted_keys`` branch of :func:`verify_checkpoint_cose_offline`.
     ``cose_bytes`` is the snapshot whose structure and labels ``_extract_kid``
     already checked."""
-    from scitt_cose.statement import parse_signed_statement
-
     if kid is None:
         result.errors.append("COSE checkpoint statement carries no kid (label 4)")
         return result
@@ -780,31 +771,43 @@ def _verify_trusted(
         if isinstance(key, TrustedKey) and key.fits() and key.key_id() == kid
     ]
     if not candidates:
+        result.untrusted = True
         result.errors.append("no trusted key has the statement's kid")
         return result
     errors: list = []
+    untrusted = True
     for key in candidates:
-        _, code = verify_signature_profile(cose_bytes, key)
+        payload, code = verify_signature_profile(cose_bytes, key)
         if code is not None:
+            untrusted = False
             errors.append(f"COSE checkpoint signature profile: {code}")
             continue
-        try:
-            parsed = parse_signed_statement(cose_bytes, public_key_pem=_public_pem(key))
-        except Exception as exc:  # noqa: BLE001 -- total verifier, never raises
-            errors.append(f"statement could not be parsed: {exc}")
-            continue
-        if not parsed["signature_verified"]:
-            errors.append("COSE checkpoint signature does not verify under its trusted key")
-            continue
-        checked = _check_parsed(parsed, kid, CoseCheckpointVerification())
+        checked = _check_parsed(_verified_fields(cose_bytes, payload), kid, CoseCheckpointVerification())
         if checked.ok and checked.decoded.log_id != key.log_id:
             errors.append("the statement's log is not the log its trusted key is for")
             continue
+        untrusted = False
         if checked.ok:
             return checked
         errors.extend(checked.errors)
+    result.untrusted = untrusted
     result.errors.extend(errors)
     return result
+
+
+def _verified_fields(cose_bytes: bytes, payload: bytes) -> dict:
+    """The ``parse_signed_statement`` fields of a statement whose signature
+    ``verify_signature_profile`` verified: content type and CWT identity come
+    from its protected header."""
+    protected = cbor2.loads(cbor2.loads(cose_bytes).value[0])
+    claims = protected.get(_HDR_CWT_CLAIMS)
+    claims = claims if isinstance(claims, dict) else {}
+    return {
+        "content_type": protected.get(3),
+        "issuer": claims.get(1),
+        "subject": claims.get(2),
+        "payload": payload,
+    }
 
 
 def _check_parsed(parsed: dict, kid: bytes, result: CoseCheckpointVerification) -> CoseCheckpointVerification:

@@ -396,6 +396,10 @@ def verify_bundle_log_integrity(
         if b.prior_checkpoint is not None:
             if not verify_checkpoint_signature_offline(b.prior_checkpoint, trusted_keys=checkpoint_keys):
                 errors.append("prior checkpoint signature does not verify")
+            if checkpoint_keys is not None and b.prior_checkpoint.log_id != b.checkpoint.log_id:
+                # Each key is trusted for its own log, so two logs' checkpoints can
+                # each verify; the prior must still be the covering checkpoint's log.
+                errors.append("prior_checkpoint is of another log than checkpoint")
             if b.checkpoint.prev_size != b.prior_checkpoint.mmr_size:
                 errors.append("checkpoint.prev_size does not match prior_checkpoint.mmr_size")
             if b.checkpoint.prev_root != b.prior_checkpoint.root:

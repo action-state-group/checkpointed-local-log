@@ -170,14 +170,14 @@ class CheckpointRunner:
             raise InvalidError("duplicate witness ID")
         authorized = None
         if checkpoint_keys is not None:
+            checkpoint_keys = tuple(checkpoint_keys)  # once: a generator would be spent by the check below
             authorized = frozenset(
                 key.key_id().hex()
-                for key in tuple(checkpoint_keys)
+                for key in checkpoint_keys
                 if isinstance(key, TrustedKey) and key.fits() and key.log_id == log_id
             )
             if getattr(signer, "key_id", None) not in authorized:
                 raise InvalidError("the signer's key is not among the trusted checkpoint keys for this log")
-            checkpoint_keys = tuple(checkpoint_keys)
         self._checkpoint_keys = checkpoint_keys
         self._authorized_key_ids = authorized
         self._store = store
@@ -323,6 +323,12 @@ class CheckpointRunner:
                 prev_peak_hashes=None if checkpoint is None else list(checkpoint.peaks),
                 consistency_proof=None if checkpoint is None else core.consistency_proof(nodes, checkpoint.size, size),
             )
+            if self._checkpoint_keys is not None:
+                # A signer that changed keys after construction must not leave a
+                # checkpoint the next reload refuses.
+                written = verify_checkpoint_cose_offline(statement, trusted_keys=self._checkpoint_keys)
+                if not written.ok or written.decoded.log_id != self._log_id:
+                    raise InvalidError("the signer's checkpoint does not verify under the trusted checkpoint keys")
             checkpoint = CheckpointState(statement, size, indexed, tuple(peaks))
             first_pending = None
             witnesses = witnesses + tuple(
