@@ -118,7 +118,7 @@ Internet-Draft                     CLL                     December 2026
    Appendix B.  Changes since -02  . . . . . . . . . . . . . . . . .  34
    Appendix C.  Changes since -01  . . . . . . . . . . . . . . . . .  36
    Appendix D.  Changes since -00  . . . . . . . . . . . . . . . . .  37
-   Acknowledgments . . . . . . . . . . . . . . . . . . . . . . . . .  37
+   Acknowledgments . . . . . . . . . . . . . . . . . . . . . . . . .  38
    Author's Address  . . . . . . . . . . . . . . . . . . . . . . . .  38
 
 1.  Introduction
@@ -1479,8 +1479,11 @@ Internet-Draft                     CLL                     December 2026
    are not those of a log built as Section 3 specifies.
 
    None of the four reads the iat or the cll-continuity of a Receipt, so
-   none applies Section 4.8, and no vectors for Section 4.7 and
-   Section 4.8 are published with this revision.
+   none applies Section 4.8.  Known-answer vectors for Section 4.7 and
+   Section 4.8 exist [CLL-CONTINUITY-VECTORS], but no implementation
+   runs them.  They are checked only by their own generator, which
+   contains a reference Transparency Service and a reference verifier
+   written from this text and uses none of the four implementations.
 
 9.  Security Considerations
 
@@ -1503,9 +1506,6 @@ Internet-Draft                     CLL                     December 2026
    logarithmic proof from the previous commitment, holding no entry
    data) is what makes registration with a meaningful number of
    independent Transparency Services economically plausible.  Verifiers
-   SHOULD require Receipts from more than one Transparency Service where
-   the threat model includes collusion between the producer and a
-   service operator.
 
 
 
@@ -1513,6 +1513,10 @@ Mih                       Expires 10 June 2027                 [Page 27]
 
 Internet-Draft                     CLL                     December 2026
 
+
+   SHOULD require Receipts from more than one Transparency Service where
+   the threat model includes collusion between the producer and a
+   service operator.
 
    *Counted Receipts.* Take two verifiers configured with the same n
    Transparency Services, each requiring counted Receipts (Section 4.8)
@@ -1557,10 +1561,6 @@ Internet-Draft                     CLL                     December 2026
    the first registered checkpoint covering it.  The backdating window
    is therefore the declared cadence plus registration latency.
    Producers wanting a smaller window declare a shorter cadence.
-
-
-
-
 
 
 
@@ -1777,6 +1777,23 @@ Internet-Draft                     CLL                     December 2026
               action-state-group/checkpointed-local-log/tree/main/cll-
               03-signature-vectors>.
 
+   [CLL-CONTINUITY-VECTORS]
+              "Receipt continuity vectors for the checkpointed local
+              log", December 2026, <https://github.com/action-state-
+              group/checkpointed-local-
+              log/tree/ed2161545c1a75c9016ade8db62a2414cd002810/receipt-
+              continuity-vectors>.
+
+
+
+
+
+
+Mih                       Expires 10 June 2027                 [Page 32]
+
+Internet-Draft                     CLL                     December 2026
+
+
    [CLL-VECTORS]
               "draft-mih-scitt-checkpointed-local-log-02 test vectors",
               October 2026, <https://github.com/action-state-group/
@@ -1786,13 +1803,6 @@ Internet-Draft                     CLL                     December 2026
               Security Algorithm Suite 2.0 and Quantum Computing FAQ",
               December 2024, <https://media.defense.gov/2022/
               Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF>.
-
-
-
-Mih                       Expires 10 June 2027                 [Page 32]
-
-Internet-Draft                     CLL                     December 2026
-
 
    [I-D.mih-scitt-agent-action-capsule]
               Mih, S., "An Agent Action Capsule Profile for SCITT", Work
@@ -1832,16 +1842,6 @@ Appendix A.  Changes since -03
       with the Receipt of the earlier registration or the means to
       obtain it, and otherwise MUST refuse it as a duplicate, never as
       log mutation.  Under -03, such a retry was refused as log mutation
-      once the state had advanced, and registered a second time when the
-      log had not grown.  Deciding whether a checkpoint is a
-      resubmission is part of the atomic step per log identity.  Any
-      other checkpoint is checked against the held state as before.
-
-
-
-
-
-
 
 
 
@@ -1849,6 +1849,11 @@ Mih                       Expires 10 June 2027                 [Page 33]
 
 Internet-Draft                     CLL                     December 2026
 
+
+      once the state had advanced, and registered a second time when the
+      log had not grown.  Deciding whether a checkpoint is a
+      resubmission is part of the atomic step per log identity.  Any
+      other checkpoint is checked against the held state as before.
 
    *  Section 4.7: a Transparency Service applying a Consistency
       Registration Policy MUST put a registration time (iat) in the
@@ -1893,11 +1898,6 @@ Appendix B.  Changes since -02
       step per log identity, with no Receipt before they are committed.
       -02 did not say how concurrent submissions are handled.
 
-   Wire change (a break from -02 for producers and verifiers):
-
-   *  The leaf value is the leaf_value of
-      [I-D.ietf-scitt-receipts-mmr-profile] -01 with entry-digest = the
-      entry and empty ts-leaf-data: SHA-256(0x00 || pos || SHA-
 
 
 
@@ -1906,6 +1906,11 @@ Mih                       Expires 10 June 2027                 [Page 34]
 Internet-Draft                     CLL                     December 2026
 
 
+   Wire change (a break from -02 for producers and verifiers):
+
+   *  The leaf value is the leaf_value of
+      [I-D.ietf-scitt-receipts-mmr-profile] -01 with entry-digest = the
+      entry and empty ts-leaf-data: SHA-256(0x00 || pos || SHA-
       256("") || entry), 73 bytes of pre-image. -02 specified SHA-
       256(0x00 || entry), 33 bytes, which the profile then left to the
       application.  Every leaf value, and every node value above it,
@@ -1948,11 +1953,6 @@ Internet-Draft                     CLL                     December 2026
 
    *  New checkpoint signature vectors [CLL03-SIG-VECTORS].
 
-   *  New leaf and root vectors [MMR01-VECTORS].  The checkpoint vectors
-      [CLL-VECTORS] still exercise every check of Section 4.4; their
-      node values are -02 node values.
-
-
 
 
 
@@ -1961,6 +1961,10 @@ Mih                       Expires 10 June 2027                 [Page 35]
 
 Internet-Draft                     CLL                     December 2026
 
+
+   *  New leaf and root vectors [MMR01-VECTORS].  The checkpoint vectors
+      [CLL-VECTORS] still exercise every check of Section 4.4; their
+      node values are -02 node values.
 
 Appendix C.  Changes since -01
 
@@ -2007,10 +2011,6 @@ Appendix C.  Changes since -01
       checkpoint does and does not establish, and the path to full
       Registration.
 
-   *  Aligned terminology with [RFC9943].  Removed the "Witness"
-      definition.  The role is now a Transparency Service that registers
-      checkpoints under a Consistency Registration Policy; added
-
 
 
 Mih                       Expires 10 June 2027                 [Page 36]
@@ -2018,6 +2018,9 @@ Mih                       Expires 10 June 2027                 [Page 36]
 Internet-Draft                     CLL                     December 2026
 
 
+   *  Aligned terminology with [RFC9943].  Removed the "Witness"
+      definition.  The role is now a Transparency Service that registers
+      checkpoints under a Consistency Registration Policy; added
       Section 1.2.  Stated that a Receipt proves inclusion (and the time
       of registration only if it carries a signed time claim), not
       agreement, and carries no continuity meaning of its own.  Replaced
@@ -2058,12 +2061,9 @@ Appendix D.  Changes since -00
 
    *  No checkpoint claim names were renamed.
 
-Acknowledgments
 
-   The Merkle Mountain Range structure and its COSE proof formats are
-   the work of the authors of [I-D.ietf-scitt-receipts-mmr-profile];
-   this document exists because that structure makes streaming local
-   commitment practical.
+
+
 
 
 
@@ -2074,18 +2074,18 @@ Mih                       Expires 10 June 2027                 [Page 37]
 Internet-Draft                     CLL                     December 2026
 
 
+Acknowledgments
+
+   The Merkle Mountain Range structure and its COSE proof formats are
+   the work of the authors of [I-D.ietf-scitt-receipts-mmr-profile];
+   this document exists because that structure makes streaming local
+   commitment practical.
+
 Author's Address
 
    Steven Mih
    Action State Group
    Email: steven@actionstate.ai
-
-
-
-
-
-
-
 
 
 
