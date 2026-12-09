@@ -1,7 +1,7 @@
 {
- "description": "MMR_SHA384 vectors for draft-mih-scitt-checkpointed-local-log-03: the MMR of draft-ietf-scitt-receipts-mmr-profile-01 with H = SHA-384, and negatives that mix in SHA-256 material.",
+ "description": "MMR_SHA384 vectors for draft-mih-scitt-checkpointed-local-log-04: the MMR of draft-ietf-scitt-receipts-mmr-profile-01 with H = SHA-384, and negatives that mix in SHA-256 material.",
  "identifier": "MMR_SHA384",
- "registry_value": null,
+ "registry_value": "TBD2",
  "hash": {
   "name": "SHA-384",
   "cose_alg": -43,
@@ -13,6 +13,7 @@
   "node_value": "SHA-384(pos || left || right)",
   "entry_digest": "SHA-384 of the entry (Section 4.1 of -01: H of the entry bytes), 48 bytes",
   "commitment": "the concatenation of the accumulator's peaks, 48 bytes each",
+  "commitment_sha256": "SHA-256 of the commitment bytes, lowercase hex: the payload-binding digest of the cll-checkpoint artifact type (as-transmitted), which is SHA-256 for MMR_SHA384 logs too",
   "cbor": "deterministic encoding, RFC 8949 Section 4.2.1",
   "codes": "node-size, then inclusion-mismatch or consistency-mismatch"
  },
@@ -219,6 +220,7 @@
    "7a05814a625f762ff8975a7cf8a36787f5b05c6a6487c23630922bfd0bd3f3f08a71500643e96ed46a325ab911c87178"
   ],
   "commitment": "d476960fb7b8c15f6d9cf8ead58361eb7123ce75408f34caf0a8b50eeb0d63bec9238df081ca1b0582017b6930873d7f3407e4ec5c6b3c23c71678b79248da6fe505a0ac84deb3244b213fd4b6253cbe16ebf8ebeba3dd1d5c7d87be344ec7ca7a05814a625f762ff8975a7cf8a36787f5b05c6a6487c23630922bfd0bd3f3f08a71500643e96ed46a325ab911c87178",
+  "commitment_sha256": "44cc198290fcdb7767f3777fc376a08b81fcfb1f5bcca0b5152be313e8abdaf8",
   "inclusion": [
    {
     "index": 0,

@@ -1,14 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Deterministic generator for the MMR_SHA384 vectors of CLL -03.
+"""Deterministic generator for the MMR_SHA384 vectors of CLL -04.
 
     python3 mmr-sha384-vectors/generate.py            # rewrite vectors.json and SHA256SUMS
     python3 mmr-sha384-vectors/generate.py --check    # exit 1 if any committed byte differs
 
 MMR_SHA384 is the MMR of draft-ietf-scitt-receipts-mmr-profile-01 with H =
 SHA-384 (COSE algorithm -43) and 48-byte node values, as
-draft-mih-scitt-checkpointed-local-log-03 ("The Log Structure") defines it in
-text. It has no value in the COSE Verifiable Data Structure Algorithms
-registry, so the vectors name it and carry no integer.
+draft-mih-scitt-checkpointed-local-log-04 ("The Log Structure") registers it.
+IANA has not assigned its value in the COSE Verifiable Data Structure
+Algorithms registry, so the vectors carry the draft's TBD2, not an integer.
 
 Every value comes from the -01 python blocks as posted
 (``../mmr-profile-01-vectors/mmr01_profile.py``), loaded a second time with
@@ -28,8 +28,9 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 PROFILE01 = ROOT / "mmr-profile-01-vectors" / "mmr01_profile.py"
 
-# The textual name CLL -03 gives the structure; no registry value exists.
+# The name CLL -04 registers; IANA has not assigned the value (TBD2).
 IDENTIFIER = "MMR_SHA384"
+REGISTRY_VALUE = "TBD2"
 NODE_SIZE = {"SHA-256": 32, "SHA-384": 48}
 
 
@@ -235,11 +236,11 @@ def build() -> dict:
         assert c["expect"] == want.get(c["id"], "node-size"), c["id"]
 
     return {
-        "description": "MMR_SHA384 vectors for draft-mih-scitt-checkpointed-local-log-03: the MMR of "
+        "description": "MMR_SHA384 vectors for draft-mih-scitt-checkpointed-local-log-04: the MMR of "
                        "draft-ietf-scitt-receipts-mmr-profile-01 with H = SHA-384, and negatives that mix in "
                        "SHA-256 material.",
         "identifier": IDENTIFIER,
-        "registry_value": None,
+        "registry_value": REGISTRY_VALUE,
         "hash": {"name": "SHA-384", "cose_alg": -43, "node_value_size": 48},
         "profile": "draft-ietf-scitt-receipts-mmr-profile-01, Section 3 (further values), python blocks as "
                    "posted, H bound to SHA-384",
@@ -248,6 +249,9 @@ def build() -> dict:
             "node_value": "SHA-384(pos || left || right)",
             "entry_digest": "SHA-384 of the entry (Section 4.1 of -01: H of the entry bytes), 48 bytes",
             "commitment": "the concatenation of the accumulator's peaks, 48 bytes each",
+            "commitment_sha256": "SHA-256 of the commitment bytes, lowercase hex: the payload-binding digest "
+                                 "of the cll-checkpoint artifact type (as-transmitted), which is SHA-256 for "
+                                 "MMR_SHA384 logs too",
             "cbor": "deterministic encoding, RFC 8949 Section 4.2.1",
             "codes": "node-size, then inclusion-mismatch or consistency-mismatch",
         },
@@ -262,6 +266,7 @@ def build() -> dict:
             "leaf_count": len(leaves),
             "accumulator": [hx(a) for a in acc],
             "commitment": hx(b"".join(acc)),
+            "commitment_sha256": hashlib.sha256(b"".join(acc)).hexdigest(),
             "inclusion": inclusion,
             "consistency": consist,
         },
