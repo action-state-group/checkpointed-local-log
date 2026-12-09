@@ -3,8 +3,8 @@
 (in-tree, not yet posted): "Checking a Checkpoint". Verify only. This package
 still emits and stores the -01 form (:mod:`cll.checkpoint.cose_wire`).
 
-Only an Ed25519 producer key (COSE -19 or -8) is supported: an ML-DSA
-checkpoint is refused.
+The producer key is a raw public key: Ed25519 (COSE -19 or -8), ML-DSA-65
+(-49) or ML-DSA-87 (-50), told apart by its length.
 """
 from __future__ import annotations
 
@@ -13,14 +13,13 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from .. import cbor as cll_cbor
-from .. import ed25519
 from . import core
+from .sigprofile import key_fits_alg, raw_trusted_key, verify_raw_signature
 
 __all__ = ["Wire02Checkpoint", "Wire02Error", "verify_wire02_checkpoint"]
 
 _ALG, _CRIT, _KID, _CWT = 1, 2, 4, 15
 _CWT_ISS, _CWT_SUB = 1, 2
-_ED25519_ALGS = (-19, -8)
 _UNDERSTOOD_LABELS = (1, 3, 4, 15)
 _MAX_CHECKPOINT_BYTES = 1 << 20
 _MAX_UINT = (1 << 64) - 1
@@ -47,11 +46,12 @@ class Wire02Checkpoint:
 
 
 def verify_wire02_checkpoint(statement: bytes, producer_key: bytes) -> Wire02Checkpoint:
-    """Check ``statement`` against ``producer_key``, the raw 32-byte Ed25519
-    key the caller already trusts for the log. Raises :class:`Wire02Error`."""
-    if not isinstance(producer_key, (bytes, bytearray)) or len(producer_key) != 32:
-        raise Wire02Error("producer key must be a raw 32-byte Ed25519 public key")
-    producer_key = bytes(producer_key)
+    """Check ``statement`` against ``producer_key``, the raw Ed25519, ML-DSA-65
+    or ML-DSA-87 public key the caller already trusts for the log. Raises
+    :class:`Wire02Error`."""
+    key = raw_trusted_key(producer_key)
+    if key is None:
+        raise Wire02Error("producer key must be a raw Ed25519 or ML-DSA public key")
     statement = bytes(statement)
     if len(statement) > _MAX_CHECKPOINT_BYTES:
         raise Wire02Error("checkpoint is too large")
@@ -69,13 +69,13 @@ def verify_wire02_checkpoint(statement: bytes, producer_key: bytes) -> Wire02Che
     if not isinstance(headers, Mapping):
         raise Wire02Error("protected header is not a map")
     alg = headers.get(_ALG)
-    if type(alg) is not int or alg not in _ED25519_ALGS:
-        raise Wire02Error("alg is not Ed25519")
+    if not key_fits_alg(key, alg):
+        raise Wire02Error("alg does not fit the trusted producer key")
     _check_crit(headers)
-    if headers.get(_KID) != producer_key:
+    if headers.get(_KID) != key.key_id():
         raise Wire02Error("kid is not the trusted producer key")
     sig_structure = _sig_structure(protected, payload)
-    if len(signature) != 64 or not ed25519.verify(producer_key, sig_structure, signature):
+    if not verify_raw_signature(key, sig_structure, signature):
         raise Wire02Error("signature does not verify")
     cwt = headers.get(_CWT)
     if not isinstance(cwt, Mapping):

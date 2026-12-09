@@ -356,6 +356,18 @@ pub(crate) struct ReceiptParts {
 
 /// [`decode_receipt`], keeping the protected header and signature.
 pub(crate) fn decode_receipt_parts(raw: &[u8]) -> std::result::Result<ReceiptParts, String> {
+    // ES256 as well as EdDSA: SCRAPI -11's Receipt examples use ES256, and
+    // the host's verifier (agent-action-capsule `verify_scrapi_receipt`)
+    // accepts both. Go accepts EdDSA only (checkpointed-local-log#179).
+    decode_receipt_parts_alg(raw, |alg| matches!(alg, ALG_EDDSA | ALG_ES256))
+}
+
+/// [`decode_receipt_parts`] with the caller's rule for the protected `alg`:
+/// counting takes the algorithms its configured service key signs with.
+pub(crate) fn decode_receipt_parts_alg(
+    raw: &[u8],
+    accepts: impl Fn(i128) -> bool,
+) -> std::result::Result<ReceiptParts, String> {
     let item = strict_receipt_item(raw, true)
         .ok_or("receipt is not one CBOR item under the receipt encoding rule")?;
     let ReceiptItem::Tag(18, body) = item else {
@@ -391,14 +403,11 @@ pub(crate) fn decode_receipt_parts(raw: &[u8]) -> std::result::Result<ReceiptPar
     if protected.get(&ReceiptItem::Int(HEADER_VDS)) != Some(&ReceiptItem::Int(VDS_RFC9162)) {
         return Err("receipt protected header requires RFC9162 VDS".into());
     }
-    // ES256 as well as EdDSA: SCRAPI -11's Receipt examples use ES256, and
-    // the host's verifier (agent-action-capsule `verify_scrapi_receipt`)
-    // accepts both. Go accepts EdDSA only (checkpointed-local-log#179).
     if !matches!(
         protected.get(&ReceiptItem::Int(HEADER_ALG)),
-        Some(ReceiptItem::Int(ALG_EDDSA | ALG_ES256))
+        Some(ReceiptItem::Int(alg)) if accepts(*alg)
     ) {
-        return Err("receipt must use EdDSA or ES256".into());
+        return Err("receipt alg is not accepted".into());
     }
     check_critical(&protected)?;
     if !matches!(unprotected, ReceiptItem::Map(_)) {

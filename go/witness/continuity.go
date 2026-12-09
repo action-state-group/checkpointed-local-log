@@ -4,13 +4,11 @@ package witness
 // not yet posted).
 
 import (
-	"crypto/ed25519"
 	"crypto/sha256"
 	"fmt"
 	"math/bits"
 
 	"github.com/action-state-group/checkpointed-local-log/go/checkpoint"
-	"github.com/action-state-group/checkpointed-local-log/go/internal/ed25519strict"
 )
 
 // ContinuityLabel is the protected header label of cll-continuity: a
@@ -28,12 +26,14 @@ type ContinuityPolicy struct {
 }
 
 // ContinuityService is a Transparency Service the verifier counts Receipts
-// from, and the Ed25519 key it configured for it. Entries with one ID are one
+// from, and the raw public key it configured for it: Ed25519 (Receipts under
+// COSE -8 or -19), ML-DSA-65 (-49) or ML-DSA-87 (-50), told apart by its
+// length. Entries with one ID are one
 // service. Configure only services known to apply a Consistency Registration
 // Policy.
 type ContinuityService struct {
 	ID        string
-	PublicKey ed25519.PublicKey
+	PublicKey []byte
 }
 
 // ContinuityReceipt is a Receipt and the service that issued it.
@@ -55,17 +55,20 @@ type ContinuityResult struct {
 }
 
 // CountReceipts counts receipts for statement, a signed checkpoint in the
-// current wire form, as of now (seconds). producer is the Ed25519 key the
-// verifier trusts for the log. A checkpoint that fails the checkpoint checks
+// current wire form, as of now (seconds). producer is the raw Ed25519,
+// ML-DSA-65 or ML-DSA-87 key the verifier trusts for the log. A checkpoint that fails the checkpoint checks
 // counts nothing. A service's log entry for a checkpoint is taken to be the
 // SHA-256 of its signed COSE_Sign1 bytes. An error reports a service key that
-// is not Ed25519.
-func CountReceipts(statement []byte, receipts []ContinuityReceipt, services []ContinuityService, policy ContinuityPolicy, producer ed25519.PublicKey, now int64) (ContinuityResult, error) {
+// is none of those.
+func CountReceipts(statement []byte, receipts []ContinuityReceipt, services []ContinuityService, policy ContinuityPolicy, producer []byte, now int64) (ContinuityResult, error) {
 	result := ContinuityResult{Counted: map[string]bool{}}
-	for _, service := range services {
-		if len(service.PublicKey) != ed25519.PublicKeySize {
-			return result, fmt.Errorf("service %q needs an Ed25519 public key", service.ID)
+	keys := make([]checkpoint.TrustedKey, len(services))
+	for i, service := range services {
+		key, err := checkpoint.RawTrustedKey(service.PublicKey)
+		if err != nil {
+			return result, fmt.Errorf("service %q: %w", service.ID, err)
 		}
+		keys[i] = key
 	}
 	decoded, err := checkpoint.VerifyWire02(statement, producer)
 	var cadence uint64
@@ -81,11 +84,11 @@ func CountReceipts(statement []byte, receipts []ContinuityReceipt, services []Co
 	entry := sha256.Sum256(statement)
 	for _, r := range receipts {
 		reason := "service not configured"
-		for _, service := range services {
+		for i, service := range services {
 			if service.ID != r.ServiceID {
 				continue
 			}
-			if reason = refusal(decoded, r.Receipt, entry[:], service.PublicKey, policy, cadence, now); reason == "" {
+			if reason = refusal(decoded, r.Receipt, entry[:], keys[i], policy, cadence, now); reason == "" {
 				break
 			}
 		}
@@ -111,7 +114,7 @@ func continuityCadence(cp checkpoint.Wire02, policy ContinuityPolicy) (uint64, e
 }
 
 // refusal returns why a Receipt is not counted, or "".
-func refusal(cp checkpoint.Wire02, receipt, entry []byte, key ed25519.PublicKey, policy ContinuityPolicy, cadence uint64, now int64) string {
+func refusal(cp checkpoint.Wire02, receipt, entry []byte, key checkpoint.TrustedKey, policy ContinuityPolicy, cadence uint64, now int64) string {
 	headers, ok := verifiedHeaders(receipt, entry, key)
 	if !ok {
 		return "receipt does not verify"
@@ -170,17 +173,17 @@ func refusal(cp checkpoint.Wire02, receipt, entry []byte, key ed25519.PublicKey,
 
 // verifiedHeaders returns the protected header of a Receipt that verifies,
 // under key, as proof of inclusion of entry.
-func verifiedHeaders(receipt, entry []byte, key ed25519.PublicKey) (map[any]any, bool) {
+func verifiedHeaders(receipt, entry []byte, key checkpoint.TrustedKey) (map[any]any, bool) {
 	if len(receipt) == 0 || len(receipt) > DefaultMaxResponseBytes {
 		return nil, false
 	}
-	decoded, err := decodeReceipt(receipt)
+	decoded, err := decodeReceiptAlg(receipt, key.Accepts)
 	if err != nil {
 		return nil, false
 	}
 	for _, proof := range decoded.proofs {
 		root, ok := rootFromProof(entry, proof.index, proof.size, proof.path)
-		if !ok || !ed25519strict.Verify(key, sigStructure(decoded.protected, root), decoded.signature) {
+		if !ok || !key.Verify(decoded.alg, sigStructure(decoded.protected, root), decoded.signature) {
 			continue
 		}
 		value, err := strictReceiptItem(decoded.protected, false)

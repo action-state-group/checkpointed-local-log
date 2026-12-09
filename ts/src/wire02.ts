@@ -8,13 +8,20 @@ import {
   decodeReceiptItem,
 } from "./cbor-strict.js";
 import { encode, rfc8949EncodeOptions } from "cborg";
-import { createHash } from "node:crypto";
-import { verifyEd25519 } from "./ed25519.js";
+import { sha256 } from "./sha256.js";
+import { keyAlgs, keyId, verifySignature } from "./signature.js";
 import { leafCount, rootFromPeaks, verifyConsistency } from "./mmr.js";
 
 export const MAX_CHECKPOINT_BYTES = 1 << 20;
-const sha = (...parts: readonly Uint8Array[]): Uint8Array =>
-  createHash("sha256").update(Buffer.concat(parts)).digest();
+const sha = (...parts: readonly Uint8Array[]): Uint8Array => {
+  const joined = new Uint8Array(parts.reduce((n, part) => n + part.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    joined.set(part, at);
+    at += part.length;
+  }
+  return sha256(joined);
+};
 const mmrHash = (...parts: readonly Uint8Array[]): Promise<Uint8Array> =>
   Promise.resolve(sha(...parts));
 const bytesEqual = (a: Uint8Array, b: Uint8Array): boolean =>
@@ -63,15 +70,16 @@ const mountains = (leaves: bigint): bigint[] => {
 };
 
 /**
- * Check `statement` against `producerKey`, the raw 32-byte Ed25519 key the
- * caller already trusts for the log. Throws when a check fails. An ML-DSA
- * checkpoint is refused.
+ * Check `statement` against `producerKey`, the raw public key the caller
+ * already trusts for the log: Ed25519 (COSE -19 or -8), ML-DSA-65 (-49) or
+ * ML-DSA-87 (-50), told apart by its length. Throws when a check fails.
  */
 export async function verifyWire02Checkpoint(
   statement: Uint8Array,
   producerKey: Uint8Array,
 ): Promise<Wire02Checkpoint> {
-  if (producerKey.length !== 32) fail("producer key is not 32 bytes");
+  const algs = keyAlgs(producerKey);
+  if (algs === undefined) fail("producer key is not an Ed25519 or ML-DSA key");
   if (statement.length > MAX_CHECKPOINT_BYTES) fail("is too large");
   // Copies: the caller may reuse its buffers while this awaits.
   statement = new Uint8Array(statement);
@@ -92,7 +100,8 @@ export async function verifyWire02Checkpoint(
     "protected header",
   );
   const alg = headers.get(1n);
-  if (alg !== -19n && alg !== -8n) fail("alg is not Ed25519");
+  if (typeof alg !== "bigint" || !algs!.includes(alg))
+    fail("alg does not fit the trusted producer key");
   if (headers.has(2n)) {
     const crit = headers.get(2n);
     // Looked up once: crit may repeat a label many times.
@@ -108,13 +117,18 @@ export async function verifyWire02Checkpoint(
     )
       fail("crit names a header this verifier does not understand");
   }
-  if (!bytesEqual(bytes(headers.get(4n), "kid"), producerKey))
+  if (
+    !bytesEqual(
+      bytes(headers.get(4n), "kid"),
+      keyId(producerKey, alg as bigint),
+    )
+  )
     fail("kid is not the trusted producer key");
   const sigStructure = encode(
     ["Signature1", protectedBytes, new Uint8Array(), payload],
     rfc8949EncodeOptions,
   );
-  if (!verifyEd25519(producerKey, sigStructure, signature))
+  if (!verifySignature(producerKey, alg as bigint, sigStructure, signature))
     fail("signature does not verify");
   const cwt = asMap(headers.get(15n) ?? null, "CWT claims");
   const iss = cwt.get(1n);

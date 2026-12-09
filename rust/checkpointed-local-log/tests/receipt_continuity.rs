@@ -36,7 +36,7 @@ fn services(v: &Value) -> Vec<ContinuityService> {
         .filter(|(_, s)| s["configured"].as_bool().unwrap())
         .map(|(id, s)| ContinuityService {
             service_id: id.clone(),
-            public_key: key(&s["public_key"]),
+            public_key: unhex(&s["public_key"]),
         })
         .collect()
 }

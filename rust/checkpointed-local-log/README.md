@@ -75,7 +75,11 @@ code applies that number.
 
 - The allowance, maximum cadence and default cadence (for a checkpoint with no
   `cadence` claim) are your policy; the library has no defaults.
-- Receipt keys and the producer's key are Ed25519 only.
+- The producer's key and each service's key are raw public keys: Ed25519
+  (32 bytes), ML-DSA-65 (1952) or ML-DSA-87 (2592), told apart by length. An
+  ML-DSA checkpoint's `kid` is the key's SHA-256 COSE Key Thumbprint
+  (RFC 9679). A service signs Receipts under COSE `-8` or `-19` (Ed25519),
+  `-49` or `-50`, matching its key.
 - A service's log entry for a checkpoint is taken to be the SHA-256 of the
   signed COSE_Sign1 bytes (the draft leaves this to the service).
 - `cll-continuity` is read under label -65538, a private-use stand-in for the

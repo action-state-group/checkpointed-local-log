@@ -6,11 +6,9 @@ package checkpoint
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"crypto/sha256"
 	"fmt"
 
-	"github.com/action-state-group/checkpointed-local-log/go/internal/ed25519strict"
 	"github.com/action-state-group/checkpointed-local-log/go/mmr"
 	dtmmr "github.com/datatrails/go-datatrails-merklelog/mmr"
 	"github.com/fxamacker/cbor/v2"
@@ -52,12 +50,14 @@ const (
 	wire02SizeBound = 1 << 50 // MMR sizes are below this in every library
 )
 
-// VerifyWire02 checks statement against producer, the Ed25519 key the caller
-// already trusts for the log. An ML-DSA checkpoint is refused.
-func VerifyWire02(statement []byte, producer ed25519.PublicKey) (Wire02, error) {
+// VerifyWire02 checks statement against producer, the raw public key the
+// caller already trusts for the log: an Ed25519 (COSE -19 or -8), ML-DSA-65
+// (-49) or ML-DSA-87 (-50) key, told apart by its length (see RawTrustedKey).
+func VerifyWire02(statement, producer []byte) (Wire02, error) {
 	var out Wire02
-	if len(producer) != ed25519.PublicKeySize {
-		return out, fmt.Errorf("producer key must be an Ed25519 public key")
+	key, err := RawTrustedKey(producer)
+	if err != nil {
+		return out, fmt.Errorf("producer key: %w", err)
 	}
 	if len(statement) == 0 || len(statement) > wire02MaxBytes || statement[0] != wire02TagSign1 {
 		return out, fmt.Errorf("checkpoint is not a tagged COSE_Sign1 within the size limit")
@@ -83,20 +83,25 @@ func VerifyWire02(statement []byte, producer ed25519.PublicKey) (Wire02, error) 
 	if err != nil {
 		return out, err
 	}
-	if alg, ok := headers[uint64(1)].(int64); !ok || (alg != -19 && alg != -8) {
-		return out, fmt.Errorf("checkpoint alg is not Ed25519")
+	alg, ok := headers[uint64(1)].(int64)
+	if !ok || !key.Accepts(alg) {
+		return out, fmt.Errorf("checkpoint alg does not fit the trusted producer key")
 	}
 	if err := wire02Critical(headers); err != nil {
 		return out, err
 	}
-	if kid, ok := headers[uint64(4)].([]byte); !ok || !bytes.Equal(kid, producer) {
+	wantKID, err := KeyID(key, ProfileDefault)
+	if err != nil {
+		return out, err
+	}
+	if kid, ok := headers[uint64(4)].([]byte); !ok || !bytes.Equal(kid, wantKID) {
 		return out, fmt.Errorf("checkpoint kid is not the trusted producer key")
 	}
 	sigStructure, err := canonicalCBOR.Marshal([]any{"Signature1", protected, []byte{}, payload})
 	if err != nil {
 		return out, err
 	}
-	if !ed25519strict.Verify(producer, sigStructure, signature) {
+	if !key.Verify(alg, sigStructure, signature) {
 		return out, fmt.Errorf("checkpoint signature does not verify")
 	}
 	cwt, ok := headers[uint64(15)].(map[any]any)

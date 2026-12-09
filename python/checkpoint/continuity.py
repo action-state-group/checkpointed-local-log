@@ -4,8 +4,8 @@ counts: "Counting Receipts" of draft-mih-scitt-checkpointed-local-log-04
 (in-tree, not yet posted).
 
 Configure only services known to apply a Consistency Registration Policy;
-``cll-continuity`` from any other service means nothing. Receipt keys are
-Ed25519 only, and a service's log entry for a checkpoint is taken to be the
+``cll-continuity`` from any other service means nothing. Receipt keys are raw
+Ed25519, ML-DSA-65 or ML-DSA-87 public keys, and a service's log entry for a checkpoint is taken to be the
 SHA-256 of the checkpoint's signed COSE_Sign1 bytes.
 """
 from __future__ import annotations
@@ -16,6 +16,7 @@ from dataclasses import dataclass
 
 from ..cbor import receipt_item
 from ..log import RejectedError
+from .sigprofile import ALG_ML_DSA_65, ALG_ML_DSA_87, TrustedKey, key_fits_alg, raw_trusted_key
 from .witness import MAX_WITNESS_RESPONSE_BYTES, _check_receipt_rules
 from .wire02 import Wire02Checkpoint, Wire02Error, verify_wire02_checkpoint
 
@@ -31,7 +32,7 @@ __all__ = [
 #: for the draft's ``TBD1``, to be replaced when IANA assigns a label.
 CLL_CONTINUITY_LABEL = -65538
 
-_ALG, _CWT, _CWT_IAT, _EDDSA = 1, 15, 6, -8
+_ALG, _CWT, _CWT_IAT = 1, 15, 6
 
 
 @dataclass(frozen=True)
@@ -54,15 +55,16 @@ class ContinuityPolicy:
 @dataclass(frozen=True)
 class ContinuityService:
     """A Transparency Service the verifier counts Receipts from, and the raw
-    32-byte Ed25519 key it configured for it. Entries with one
+    public key it configured for it: Ed25519 (Receipts under COSE -8 or -19),
+    ML-DSA-65 (-49) or ML-DSA-87 (-50), told apart by length. Entries with one
     ``service_id`` are one service (an operator's services may share one)."""
 
     service_id: str
     public_key: bytes
 
     def __post_init__(self) -> None:
-        if not isinstance(self.public_key, (bytes, bytearray)) or len(self.public_key) != 32:
-            raise ValueError("public_key must be a raw 32-byte Ed25519 public key")
+        if raw_trusted_key(self.public_key) is None:
+            raise ValueError("public_key must be a raw Ed25519 or ML-DSA public key")
 
 
 @dataclass(frozen=True)
@@ -85,8 +87,8 @@ def count_receipts(
 ) -> ContinuityResult:
     """Count ``receipts`` (``(service_id, receipt bytes)``) for ``checkpoint``,
     a signed statement in the current wire form, as of ``now`` (integer
-    seconds). ``producer_key`` is the Ed25519 key the verifier trusts for the
-    log. A checkpoint that fails the checkpoint checks counts nothing."""
+    seconds). ``producer_key`` is the raw Ed25519 or ML-DSA key the verifier trusts
+    for the log. A checkpoint that fails the checkpoint checks counts nothing."""
     if type(now) is not int:
         raise ValueError("now must be an integer")
     receipts = list(receipts)
@@ -156,10 +158,19 @@ def _refusal(
     return None
 
 
+def _public_key(key: TrustedKey):
+    if key.alg == ALG_ML_DSA_65 or key.alg == ALG_ML_DSA_87:
+        from cryptography.hazmat.primitives.asymmetric import mldsa
+
+        cls = mldsa.MLDSA65PublicKey if key.alg == ALG_ML_DSA_65 else mldsa.MLDSA87PublicKey
+    else:
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey as cls
+    return cls.from_public_bytes(key.public_key)
+
+
 def _verified_headers(receipt: bytes, entry: str, key: bytes) -> Mapping | None:
     """The protected header of a Receipt that verifies, under ``key``, as
     proof of inclusion of ``entry``; ``None`` for any other."""
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
     from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
     from ..ed25519 import verify_receipt
@@ -169,9 +180,8 @@ def _verified_headers(receipt: bytes, entry: str, key: bytes) -> Mapping | None:
     receipt = bytes(receipt)
     try:
         _check_receipt_rules(receipt)
-        pem = Ed25519PublicKey.from_public_bytes(bytes(key)).public_bytes(
-            Encoding.PEM, PublicFormat.SubjectPublicKeyInfo
-        )
+        trusted = raw_trusted_key(key)
+        pem = _public_key(trusted).public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)
         if not verify_receipt(receipt, leaf_entry_hex=entry, log_public_key_pem=pem).ok:
             return None
         protected = receipt_item(receipt, top_tag=True).value[0]
@@ -180,7 +190,7 @@ def _verified_headers(receipt: bytes, entry: str, key: bytes) -> Mapping | None:
         return None
     if (
         not isinstance(headers, Mapping)
-        or headers.get(_ALG) != _EDDSA
+        or not key_fits_alg(trusted, headers.get(_ALG))
         # vds 1 (RFC9162_SHA256): the verifier above also takes CCF proofs.
         or headers.get(395) != 1
     ):

@@ -102,6 +102,36 @@ def key_id(key: TrustedKey, profile: str = "default") -> bytes:
     return (hashlib.sha384 if profile == "cnsa2" else hashlib.sha256)(encoded).digest()
 
 
+def raw_trusted_key(public_key: object) -> TrustedKey | None:
+    """The key a raw public key is, its length giving the algorithm: 32 bytes
+    Ed25519, 1952 ML-DSA-65, 2592 ML-DSA-87; ``None`` for any other input.
+    ``log_id`` is empty: the caller binds the log itself."""
+    if not isinstance(public_key, (bytes, bytearray)):
+        return None
+    alg = {32: ALG_ED25519, 1952: ALG_ML_DSA_65, 2592: ALG_ML_DSA_87}.get(len(public_key))
+    return None if alg is None else TrustedKey("", alg, bytes(public_key))
+
+
+def key_fits_alg(key: TrustedKey, alg: object) -> bool:
+    """Whether ``key`` signs checkpoints and Receipts under COSE ``alg``."""
+    return type(alg) is int and _accepted(alg, "default") and _key_fits_alg(key, alg)
+
+
+def verify_raw_signature(key: TrustedKey, message: bytes, signature: bytes) -> bool:
+    """Check ``signature`` over ``message`` under ``key``: Ed25519 strictly,
+    ML-DSA with the empty context. Never raises."""
+    try:
+        if len(signature) != signature_length(key.alg):
+            return False
+        if key.alg in _ED25519_ALGS:
+            from ..ed25519 import verify
+
+            return verify(bytes(key.public_key), message, signature)
+        return _mldsa_verify(key.alg, bytes(key.public_key), message, signature)
+    except Exception:
+        return False
+
+
 def signature_length(alg: int) -> int:
     """The signature length ``alg`` fixes, 0 outside the verify set."""
     return _SIGNATURE_LENGTH.get(alg, 0)

@@ -121,6 +121,21 @@ export function verifyReceiptInclusion(
   publicKey: Uint8Array,
   entry: Uint8Array,
   receiptBytes: Uint8Array,
+  // The protected `alg` values accepted and the signature check. The default
+  // is the witness profile; counting passes its service key's.
+  algorithms: {
+    readonly algs: readonly bigint[];
+    readonly verify: (
+      publicKey: Uint8Array,
+      alg: bigint,
+      message: Uint8Array,
+      signature: Uint8Array,
+    ) => boolean;
+  } = {
+    algs: [-8n],
+    verify: (key, _alg, message, signature) =>
+      verifyEd25519(key, message, signature),
+  },
 ): { headers: CborMap; proof: InclusionProof } | undefined {
   // agent-action-capsule's VerifyCOSEReceipt profile, so both accept the
   // same receipts (checkpoint-conformance-vectors/receipt-vectors.json).
@@ -150,7 +165,7 @@ export function verifyReceiptInclusion(
       : decodeReceiptItem(protectedBytes, false);
   if (
     !(protectedHeaders instanceof CborMap) ||
-    protectedHeaders.get(ALG) !== -8n ||
+    !algorithms.algs.includes(protectedHeaders.get(ALG) as bigint) ||
     protectedHeaders.get(VDS) !== 1n ||
     !criticalUnderstood(protectedHeaders)
   )
@@ -173,8 +188,9 @@ export function verifyReceiptInclusion(
     // The strict verifier, not Node's OpenSSL, which on some builds
     // accepts a signature by a small-order key that needs no private key.
     if (
-      !verifyEd25519(
+      !algorithms.verify(
         publicKey,
+        protectedHeaders.get(ALG) as bigint,
         encodeCanonical(["Signature1", protectedBytes, new Uint8Array(), root]),
         signature,
       )

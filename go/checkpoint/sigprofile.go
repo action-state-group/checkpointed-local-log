@@ -55,6 +55,39 @@ type TrustedKey struct {
 	Pub []byte
 }
 
+// ML-DSA public key lengths (RFC 9964 Table 1).
+const (
+	mldsa65PublicKeySize = 1952
+	mldsa87PublicKeySize = 2592
+)
+
+// RawTrustedKey is the TrustedKey for a raw public key, whose length gives its
+// algorithm: 32 bytes is Ed25519, 1952 ML-DSA-65 and 2592 ML-DSA-87.
+func RawTrustedKey(public []byte) (TrustedKey, error) {
+	pub := append([]byte(nil), public...)
+	switch len(public) {
+	case ed25519.PublicKeySize:
+		return TrustedKey{Kty: KeyTypeOKP, Crv: CurveEd25519, Pub: pub}, nil
+	case mldsa65PublicKeySize:
+		return TrustedKey{Kty: KeyTypeAKP, Alg: AlgMLDSA65, Pub: pub}, nil
+	case mldsa87PublicKeySize:
+		return TrustedKey{Kty: KeyTypeAKP, Alg: AlgMLDSA87, Pub: pub}, nil
+	}
+	return TrustedKey{}, fmt.Errorf("public key of %d bytes is not an Ed25519, ML-DSA-65 or ML-DSA-87 key", len(public))
+}
+
+// Accepts reports whether alg is a signature algorithm this key signs with
+// under the default profile.
+func (k TrustedKey) Accepts(alg int64) bool {
+	return acceptedAlg(alg, ProfileDefault) && keyFitsAlg(k, alg)
+}
+
+// Verify checks signature over message under alg, which the key must Accept.
+// Ed25519 is verified strictly; ML-DSA with the empty context.
+func (k TrustedKey) Verify(alg int64, message, signature []byte) bool {
+	return k.Accepts(alg) && len(signature) == SignatureLength(alg) && verifyAlg(alg, k.Pub, message, signature)
+}
+
 // SignatureError names the rule a checkpoint signature broke. Code is one of
 // cose-malformed, alg-not-accepted, alg-key-mismatch, kid-mismatch,
 // signature-length, signature-invalid.
