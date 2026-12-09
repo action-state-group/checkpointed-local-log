@@ -15,6 +15,10 @@ its own section.
 
 ### Added
 
+- The Receipt continuity vectors (`receipt-continuity-vectors/`) name draft
+  -04 and its Receipt Requirements and Counting Receipts sections as the text
+  they follow, in place of the pull request that proposed it. No case changes
+  (checkpointed-local-log#253).
 - **A witness that reads the new `Checkpoint-Key` header can check an ML-DSA
   log's first checkpoint** (checkpointed-local-log#275, #277).
   For an ML-DSA statement the Python `HttpWitnessClient` and `register_checkpoint`
