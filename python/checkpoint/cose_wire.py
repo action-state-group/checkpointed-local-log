@@ -136,7 +136,7 @@ from ..cbor import check_structure
 from .core import MAX_MMR_SIZE, ConsistencyProof, commitment_object, root_from_peaks, verify_consistency
 from .core import peaks as mmr_peaks
 from .emit import CheckpointRecord
-from .sigprofile import TrustedKey, verify_signature_profile
+from .sigprofile import TrustedKey, signature_length, verify_signature_profile
 
 __all__ = [
     "CLL_CHECKPOINT_CONTENT_TYPE",
@@ -787,6 +787,16 @@ def _verify_trusted(
         if isinstance(key, TrustedKey) and key.fits() and key.key_id() == kid
     ]
     if not candidates:
+        # The algorithm and the signature length need no key: a statement wrong
+        # in either is bad, not merely unverifiable here.
+        from ..ed25519 import cose_sign1_signature
+
+        signature = cose_sign1_signature(cose_bytes)
+        alg = _header_alg(cose_bytes)
+        expected = signature_length(alg) if isinstance(alg, int) and not isinstance(alg, bool) else 0
+        if signature is None or expected == 0 or len(signature) != expected:
+            result.errors.append("COSE checkpoint statement has an unaccepted algorithm or a wrong signature length")
+            return result
         result.unverifiable = True
         result.errors.append("no trusted key has the statement's kid")
         return result

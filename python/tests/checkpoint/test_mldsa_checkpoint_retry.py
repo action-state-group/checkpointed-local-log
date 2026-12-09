@@ -162,3 +162,37 @@ def test_a_statement_whose_text_headers_are_byte_strings_verifies_as_before(sign
     assert result.decoded.log_id == LOG
     other = verify_checkpoint_cose_offline(statement, trusted_keys=[signer.trusted("log-b")])
     assert not other.ok and other.unverifiable
+
+
+def test_runner_refuses_to_write_a_statement_that_misstates_its_predecessor(signer, monkeypatch):
+    import dataclasses
+
+    from cll.checkpoint import runner as runner_module
+
+    store = _store(2)
+    keys = [signer.trusted()]
+    assert CheckpointRunner(store, signer, LOG, cadence_entries=2, checkpoint_keys=keys).run_once(T0)
+    first = store.load_cll().checkpoint.bytes
+    real = runner_module.checkpoint_to_cose
+
+    def first_of_its_log(record, signer, peaks, **kwargs):
+        # A valid, current statement that claims to be the log's first.
+        return real(dataclasses.replace(record, prev_size=0, prev_root=""), signer, peaks)
+
+    monkeypatch.setattr(runner_module, "checkpoint_to_cose", first_of_its_log)
+    store.append(AppendInput(bytes([9]) * 32, T0 + timedelta(minutes=1)))
+    store.append(AppendInput(bytes([10]) * 32, T0 + timedelta(minutes=1)))
+    runner = CheckpointRunner(store, signer, LOG, cadence_entries=2, checkpoint_keys=keys)
+    with pytest.raises(InvalidError):
+        runner.run_once(T0 + timedelta(minutes=2))
+    assert store.load_cll().checkpoint.bytes == first
+
+
+def test_a_wrong_signature_length_is_bad_even_when_no_trusted_key_matches(signer):
+    store, keys, statement = _row_store(signer)
+    item = list(cbor2.loads(statement).value)
+    item[3] = b""
+    empty = cbor2.dumps(cbor2.CBORTag(18, item), canonical=True)
+    for trusted in ([], [MlDsaSigner(signer.alg).trusted()]):
+        result = verify_checkpoint_cose_offline(empty, trusted_keys=trusted)
+        assert not result.ok and not result.unverifiable

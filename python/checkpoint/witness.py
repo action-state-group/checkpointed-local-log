@@ -422,9 +422,9 @@ class WitnessDeliveryRunner:
             raise InvalidError(f"no configured client and verifier for witness {item.witness_id!r}")
         try:
             prev_size = _verified_checkpoint(item.checkpoint, self._checkpoint_keys).prev_size
-        except _UntrustedError:
+        except _UntrustedError as exc:
             # No configured key covers it: correcting the keys and restarting delivers it.
-            self._fail(now, item, False, "stored checkpoint is not covered by the configured checkpoint keys")
+            self._fail(now, item, False, f"stored checkpoint cannot be verified here: {exc}")
             return False, True
         except RejectedError:
             self._fail(now, item, True, "stored checkpoint failed verification")

@@ -263,6 +263,9 @@ class CheckpointRunner:
         verified = verify_checkpoint_cose_offline(checkpoint.bytes, trusted_keys=self._checkpoint_keys)
         decoded = verified.decoded
         if not verified.ok or decoded is None:
+            if verified.unverifiable:
+                # Not found bad: no configured key covers it, or the runtime lacks the algorithm.
+                raise CorruptError(f"stored checkpoint cannot be verified here: {'; '.join(verified.errors)}")
             raise CorruptError("stored checkpoint signature mismatch")
         if not self._describes(decoded, checkpoint):
             raise CorruptError("stored checkpoint metadata mismatch")
@@ -333,8 +336,14 @@ class CheckpointRunner:
                 # A signer that changed keys, or returned an earlier statement, must not
                 # leave a checkpoint the next reload refuses: write what reload accepts.
                 written = verify_checkpoint_cose_offline(statement, trusted_keys=self._checkpoint_keys)
-                if not written.ok or not self._describes(written.decoded, checkpoint):
-                    raise InvalidError("the signer's checkpoint does not verify under the trusted checkpoint keys")
+                if (
+                    not written.ok
+                    or not self._describes(written.decoded, checkpoint)
+                    or written.decoded.prev_size != record.prev_size
+                    or written.decoded.prev_root != record.prev_root
+                ):
+                    reason = "; ".join(written.errors) if written.unverifiable else "it does not describe this checkpoint"
+                    raise InvalidError(f"the signer's checkpoint is not accepted under the trusted checkpoint keys: {reason}")
             first_pending = None
             witnesses = witnesses + tuple(
                 WitnessState(witness_id, size, statement, 0, now) for witness_id in self._witness_ids
