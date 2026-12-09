@@ -52,8 +52,8 @@ from cll.ledger import LedgerStore
 store = LedgerStore(path, candidate_keys=[cosekey.parse(cose_key_bytes)])
 ```
 
-Verifying them needs `cryptography>=48` and an agent-action-capsule release
-after 0.19.0. The keys are not stored: `reindex()` or `recover()` without a
+Verifying them needs `cryptography>=48` and `agent-action-capsule>=0.20.0`,
+which this package requires. The keys are not stored: `reindex()` or `recover()` without a
 record's key indexes it as `unchecked`, and `reindex()` with the key restores
 `signed`. `fetch()` and `scan()` return the
 grade recorded by the last append or rebuild; a `by_*` lookup answered by the
@@ -137,7 +137,7 @@ code applies that number.
   (RFC 9679). A service signs Receipts under COSE `-8` or `-19` (Ed25519),
   `-49` or `-50`, matching its key. The posted draft (-03) does not
   report this ML-DSA support; the -04 working copy does. The CNSA 2.0 profile, whose `kid` is a
-  SHA-384 thumbprint, is not supported here yet (checkpointed-local-log#221).
+  SHA-384 thumbprint, is not supported here yet (checkpointed-local-log#273).
 - The checkpoint verifier takes at most 16 levels of CBOR nesting and 10,000
   array elements and map entries in each separately encoded object. These are
   this library's limits, not rules of the draft.

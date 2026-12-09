@@ -8,11 +8,11 @@ resolution-markers = [
 
 [[package]]
 name = "agent-action-capsule"
-version = "0.16.0"
+version = "0.20.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/d5/4b/7a7d91d4e0d680a1124407745ab4d0a417a0c910d59c6649656e97abb248/agent_action_capsule-0.16.0.tar.gz", hash = "sha256:3ab5904e55bc70fa60846d1f236f11ea96126bf98b2e45ed87932254fb97736d", size = 514476, upload-time = "2026-11-09T05:08:48.104Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/e1/c5/113059960100ed4c1a6a7df86a445c9545de0fc50dafe887b3c049032e54/agent_action_capsule-0.20.0.tar.gz", hash = "sha256:1959c55df3a45b399d39dc055efac16c9a51335596312538f5f6e02da108d6bd", size = 585430, upload-time = "2026-12-09T10:18:02.483Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c8/3a/bba95fe35d17b165aefcdd45f0a3c54b744282efb28c6d375d5d666d9143/agent_action_capsule-0.16.0-py3-none-any.whl", hash = "sha256:69f70bfcc3ebac683b57b11b56edb58e99b5eaa28176398a06a634efbac1c954", size = 249316, upload-time = "2026-11-09T05:08:46.556Z" },
+    { url = "https://files.pythonhosted.org/packages/65/1e/8e9c26bba468f36fd9742fb3a920d26b8d9fc0d5759ac087f242913dffa1/agent_action_capsule-0.20.0-py3-none-any.whl", hash = "sha256:3617a62f52475acee2f48c1e845a2ba49a4c49af2b93f9454ef6f97be2ac0b4b", size = 279989, upload-time = "2026-12-09T10:18:00.682Z" },
 ]
 
 [[package]]
@@ -366,7 +366,7 @@ postgres = [
 
 [package.metadata]
 requires-dist = [
-    { name = "agent-action-capsule", specifier = ">=0.16.0" },
+    { name = "agent-action-capsule", specifier = ">=0.20.0" },
     { name = "cbor2", specifier = ">=5.5" },
     { name = "cryptography", specifier = ">=48.0" },
     { name = "psycopg", extras = ["binary"], marker = "extra == 'postgres'", specifier = ">=3.1" },

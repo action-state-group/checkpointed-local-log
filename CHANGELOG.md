@@ -14,6 +14,10 @@ its own section.
 
 ### Fixed
 
+- The Python package requires `agent-action-capsule>=0.20.0`, up from 0.16.0:
+  0.20.0 is the first release whose `verify_producer_envelope` takes `keys=`,
+  so with an older release, opening a ledger with `candidate_keys` raised
+  `TypeError`. The fallbacks for older releases are removed (checkpointed-local-log#221).
 - The Python README says a `by_*` lookup also falls back to a scan when a hit in
   the lookup index does not lead to the record it names, not only when the index
   is missing or corrupt (checkpointed-local-log#230).
@@ -62,7 +66,7 @@ its own section.
   checkpoint and the attached COSE statement), `CheckpointRunner`,
   `HttpWitnessClient`, `ReceiptVerifier` and `WitnessDeliveryRunner`. Behavior
   without keys is unchanged. The CNSA 2.0 profile is not covered yet:
-  checkpointed-local-log#221 stays open for it.
+  checkpointed-local-log#273 tracks it.
 - Conformance vectors for Receipt continuity assertions
   (`receipt-continuity-vectors/`): what a Transparency Service applying a
   Consistency Registration Policy puts in a Receipt and which Receipts a
