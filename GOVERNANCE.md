@@ -19,9 +19,8 @@ RFC. This file states how the repository is run.
   join, a lightweight Technical Steering Committee will take over
   cross-repository and cross-cutting decisions, in the standard
   Linux-Foundation-style model.
-- **Authors**: the authors named in the Internet-Draft. Authorship is an IETF
-  matter under BCP 78 and BCP 79, and this file neither confers nor removes
-  it.
+- **Authors**: the authors named in the Internet-Draft, who submit its
+  revisions. This file neither confers nor removes authorship.
 
 ## Where it stands today
 
