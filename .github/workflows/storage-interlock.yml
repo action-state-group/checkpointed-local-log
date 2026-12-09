@@ -33,9 +33,11 @@ jobs:
       max-parallel: 4
       matrix:
         backend: [jsonl, sqlite, mysql, postgres]
+    # An empty image skips the service: each leg starts only the database it
+    # uses, and the jsonl and sqlite legs start none.
     services:
       mysql:
-        image: mysql:8.4
+        image: ${{ matrix.backend == 'mysql' && 'mysql:8.4' || '' }}
         env:
           MYSQL_ROOT_PASSWORD: interop
           MYSQL_DATABASE: cll
@@ -47,7 +49,7 @@ jobs:
           --health-timeout=5s
           --health-retries=30
       postgres:
-        image: postgres:17
+        image: ${{ matrix.backend == 'postgres' && 'postgres:17' || '' }}
         env:
           POSTGRES_PASSWORD: interop
           POSTGRES_DB: cll
