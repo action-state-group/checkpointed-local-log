@@ -79,7 +79,8 @@ func TestPythonMMRConformanceVectors(t *testing.T) {
 	require.NoError(t, json.Unmarshal(contents, &vectors))
 	require.Len(t, vectors.Cases, 26)
 
-	tree, err := New(nil)
+	// mmr-conformance-vectors pin logs built with the -02 leaf.
+	tree, err := NewWithLeafFormat(nil, LeafFormatCLL02)
 	require.NoError(t, err)
 	for sequence := 1; sequence <= 7; sequence++ {
 		body := sha256.Sum256([]byte(fmt.Sprintf("asg-ledger-mmr-vector-leaf-%d", sequence)))
@@ -99,7 +100,7 @@ func TestPythonMMRConformanceVectors(t *testing.T) {
 			case "inclusion":
 				var expected inclusionVectorProof
 				require.NoError(t, json.Unmarshal(vector.Proof, &expected))
-				verified := VerifyInclusion(mustHex(t, vector.RootHex), vector.Size, vector.LeafIndex, mustHex(t, vector.BodyDigestHex), inclusionProofFromVector(t, expected))
+				verified := VerifyInclusionWithLeafFormat(LeafFormatCLL02, mustHex(t, vector.RootHex), vector.Size, vector.LeafIndex, mustHex(t, vector.BodyDigestHex), inclusionProofFromVector(t, expected))
 				require.Equal(t, expect, verified)
 				if expect {
 					proof, err := tree.InclusionProof(vector.LeafIndex, vector.Size)
@@ -123,7 +124,7 @@ func TestPythonMMRConformanceVectors(t *testing.T) {
 				var expected rangeVectorProof
 				require.NoError(t, json.Unmarshal(vector.Proof, &expected))
 				bodies := hexes(t, vector.BodyDigests)
-				verified := VerifyRange(mustHex(t, vector.RootHex), vector.Size, vector.FromIndex, vector.ToIndex, bodies, rangeProofFromVector(t, expected))
+				verified := VerifyRangeWithLeafFormat(LeafFormatCLL02, mustHex(t, vector.RootHex), vector.Size, vector.FromIndex, vector.ToIndex, bodies, rangeProofFromVector(t, expected))
 				require.Equal(t, expect, verified)
 				if expect {
 					proof, err := tree.RangeProof(vector.FromIndex, vector.ToIndex, vector.Size)

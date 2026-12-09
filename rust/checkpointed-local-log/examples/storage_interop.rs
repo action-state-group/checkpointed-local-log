@@ -151,6 +151,9 @@ fn advance(store: &dyn Backend) -> Result<(), Failure> {
 
     let state = store.load_cll()?;
     let mut mmr = tree(&state.nodes)?;
+    // The portable fixture is a log written with the -02 leaf (`leaf_hash`),
+    // as every implementation wrote before the MMR profile -01 leaf became
+    // the default, so a pre-01 log still crosses every backend.
     add_leaf(&mut mmr, leaf_hash(&hash(&identity)?))?;
     let checkpoint = checkpoint_for(sequence);
     let previous = state.checkpoint.clone();

@@ -11,12 +11,13 @@
 //! Run: `cargo run --quiet --example interop_checkpoint -- <mode> <path>`.
 
 use cll::checkpoint::{cut_checkpoint, verify_checkpoint_cose_offline};
-use cll::mmr::{add_leaf, leaf_hash, MemoryNodeStore, NodeReader};
+use cll::mmr::{add_leaf, LeafFormat, MemoryNodeStore, NodeReader};
 use ed25519_dalek::SigningKey;
 use std::process::ExitCode;
 
-// The fixture the Go and TypeScript writers share: seed bytes 0..31, one leaf
-// of 32 bytes of 0x11, this log id and timestamp.
+// The fixture the Go and TypeScript writers share: seed bytes 0..31, one
+// entry of 32 bytes of 0x11 appended with the default leaf format, this log
+// id and timestamp.
 const LOG_ID: &str = "interop-log";
 const TIMESTAMP: &str = "2026-08-27T12:34:56Z";
 
@@ -24,7 +25,10 @@ fn write(path: &str, heartbeat: bool) -> Result<(), String> {
     let seed: [u8; 32] = std::array::from_fn(|i| i as u8);
     let signer = SigningKey::from_bytes(&seed);
     let mut nodes = MemoryNodeStore::new();
-    add_leaf(&mut nodes, leaf_hash(&[0x11; 32])).map_err(|e| e.to_string())?;
+    let leaf = LeafFormat::default()
+        .leaf(nodes.size(), &[0x11; 32])
+        .map_err(|e| e.to_string())?;
+    add_leaf(&mut nodes, leaf).map_err(|e| e.to_string())?;
     let size = nodes.size();
     let prev_size = if heartbeat { size } else { 0 };
     let statement = cut_checkpoint(&nodes, size, prev_size, LOG_ID, TIMESTAMP, &signer)

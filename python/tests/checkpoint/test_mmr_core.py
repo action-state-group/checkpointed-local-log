@@ -39,7 +39,7 @@ def _build_mmr(n: int) -> tuple[MemoryNodeStore, list[bytes]]:
     for i in range(n):
         bd = _body_digest(i)
         digests.append(bd)
-        core.add_leaf(store, core.leaf_hash(bd))
+        core.add_leaf(store, core.leaf_for(core.DEFAULT_LEAF_FORMAT, store.size(), bd))
     return store, digests
 
 
@@ -227,7 +227,7 @@ def test_inclusion_proof_verifies_for_every_leaf_at_every_size_1_to_256():
     for size in range(1, 257):
         bd = _body_digest(size + 100_000)
         digests.append(bd)
-        core.add_leaf(store, core.leaf_hash(bd))
+        core.add_leaf(store, core.leaf_for(core.DEFAULT_LEAF_FORMAT, store.size(), bd))
         mmr_size = store.size()
         root = _root_at(store, mmr_size)
 
@@ -243,7 +243,7 @@ def test_inclusion_proof_spot_checks_at_4096_leaves():
     for i in range(n):
         bd = _body_digest(i + 200_000)
         digests.append(bd)
-        core.add_leaf(store, core.leaf_hash(bd))
+        core.add_leaf(store, core.leaf_for(core.DEFAULT_LEAF_FORMAT, store.size(), bd))
     mmr_size = store.size()
     root = _root_at(store, mmr_size)
 
@@ -371,7 +371,7 @@ def test_consistency_proof_verifies_for_all_pairs_up_to_128_leaves():
     root_at_size = {0: core.root_from_peaks([])}
     running = MemoryNodeStore()
     for bd in digests:
-        core.add_leaf(running, core.leaf_hash(bd))
+        core.add_leaf(running, core.leaf_for(core.DEFAULT_LEAF_FORMAT, running.size(), bd))
         root_at_size[running.size()] = _root_at(running, running.size())
 
     for a in range(0, max_leaves + 1, 8):  # sampled: full 128x128 matrix is slow in pure Python
@@ -389,7 +389,7 @@ def test_consistency_root_a_forged_fails():
     running = MemoryNodeStore()
     root_at_size = {0: core.root_from_peaks([])}
     for bd in digests:
-        core.add_leaf(running, core.leaf_hash(bd))
+        core.add_leaf(running, core.leaf_for(core.DEFAULT_LEAF_FORMAT, running.size(), bd))
         root_at_size[running.size()] = _root_at(running, running.size())
 
     for a, b in ((0, 60), (1, 60), (30, 60), (59, 60), (60, 60)):
@@ -415,14 +415,14 @@ def test_consistency_verifies_old_roots_against_a_replayed_log():
     root_at_size = {0: core.root_from_peaks([])}
     running = MemoryNodeStore()
     for bd in digests:
-        core.add_leaf(running, core.leaf_hash(bd))
+        core.add_leaf(running, core.leaf_for(core.DEFAULT_LEAF_FORMAT, running.size(), bd))
         root_at_size[running.size()] = _root_at(running, running.size())
 
     for a in (0, 1, 2, 5, 33, 64, 89, 90):
         size_a = core.node_count(a)
         replay = MemoryNodeStore()
         for i in range(a):
-            core.add_leaf(replay, core.leaf_hash(_body_digest(i)))
+            core.add_leaf(replay, core.leaf_for(core.DEFAULT_LEAF_FORMAT, replay.size(), _body_digest(i)))
         replayed_root = _root_at(replay, replay.size())
         assert replayed_root == root_at_size[size_a]
 

@@ -100,8 +100,13 @@ def verify_range(
     to_seq: int,
     body_digests: list[bytes],
     proof: RangeProof,
+    *,
+    leaf_format: str = core.DEFAULT_LEAF_FORMAT,
 ) -> bool:
     """Pure range verification. No reader, never raises.
+
+    ``leaf_format`` is the leaf format of the log the proof is from
+    (:attr:`MmrLedger.leaf_format`).
 
     ``body_digests`` must hold every record's body digest in the range,
     ordered ``body_digests[i]`` == the digest for seq ``from_seq + i`` --
@@ -116,16 +121,32 @@ def verify_range(
         if core.leaf_count(proof.size) != to_seq:
             return False
         core_proof = core.RangeProof(1, "range", proof.size, proof.from_index, proof.to_index, proof.witness)
-        return core.verify_range(root, proof.size, from_seq - 1, to_seq - 1, body_digests, core_proof)
+        return core.verify_range(
+            root, proof.size, from_seq - 1, to_seq - 1, body_digests, core_proof, leaf_format=leaf_format
+        )
     except Exception:
         return False
 
 
 class MmrLedger:
-    """MMR-backed inclusion/range-proof index over any ``LogSource`` binding."""
+    """MMR-backed inclusion/range-proof index over any ``LogSource`` binding.
 
-    def __init__(self, ledger: LogSource, *, node_store: core.NodeAppender | None = None) -> None:
+    Leaves are written in ``leaf_format``: the MMR profile -01 leaf by
+    default, or ``core.LEAF_FORMAT_CLL02`` to index a log whose proofs were
+    already issued with that earlier leaf. The format is fixed for the
+    index's life; verifiers of its proofs pass the same value."""
+
+    def __init__(
+        self,
+        ledger: LogSource,
+        *,
+        node_store: core.NodeAppender | None = None,
+        leaf_format: str = core.DEFAULT_LEAF_FORMAT,
+    ) -> None:
+        if leaf_format not in core.LEAF_FORMATS:
+            raise core.InvalidArgumentError(f"unknown leaf format {leaf_format!r}")
         self._ledger = ledger
+        self.leaf_format = leaf_format
         self._nodes: core.NodeAppender = node_store if node_store is not None else MemoryNodeStore()
         self._body_digests: list[bytes] = []  # index i = leaf_index i's body_digest (== capsule_id bytes)
 
@@ -173,7 +194,7 @@ class MmrLedger:
                 "gapless, seq-ordered log"
             )
         body_digest = bytes.fromhex(record.capsule_id)
-        core.add_leaf(self._nodes, core.leaf_hash(body_digest))
+        core.add_leaf(self._nodes, core.leaf_for(self.leaf_format, self._nodes.size(), body_digest))
         self._body_digests.append(body_digest)
 
     # -- read surface -----------------------------------------------------

@@ -34,6 +34,12 @@ type RunnerConfig struct {
 	// signed by any other key than the current signer or one of these is
 	// refused and nothing is appended. Build each with NewTrustedSigner.
 	PriorSigners []TrustedSigner
+	// LeafFormat is the leaf format the runner writes when it indexes a log
+	// that has no indexed entries yet. The zero value means
+	// mmr.DefaultLeafFormat. A log that already has indexed entries is
+	// continued in the format of its own leaf 0 (mmr.DetectLeafFormat),
+	// whatever this field says; its nodes are never rewritten.
+	LeafFormat mmr.LeafFormat
 }
 
 // DefaultRunnerConfig returns the interoperable initial cadence.
@@ -48,6 +54,9 @@ type Runner struct {
 	store  cll.CheckpointStore
 	signer Signer
 	notify chan struct{}
+	// logFormat is the format detected from the log's leaf 0, once the log
+	// has one; a log's leaf 0 never changes, so it is detected once.
+	logFormat mmr.LeafFormat
 }
 
 // NewRunner validates dependencies without starting background work.
@@ -60,6 +69,12 @@ func NewRunner(config RunnerConfig, store cll.CheckpointStore, signer Signer) (*
 	}
 	if len(config.WitnessIDs) > cll.MaxWitnesses {
 		return nil, fmt.Errorf("%w: too many witnesses", cll.ErrInvalid)
+	}
+	if config.LeafFormat == "" {
+		config.LeafFormat = mmr.DefaultLeafFormat
+	}
+	if err := config.LeafFormat.Validate(); err != nil {
+		return nil, fmt.Errorf("%w: %v", cll.ErrInvalid, err)
 	}
 	config.PriorSigners = append([]TrustedSigner(nil), config.PriorSigners...)
 	for _, prior := range config.PriorSigners {
@@ -141,7 +156,11 @@ func (r *Runner) loadRunnerState(ctx context.Context) (*runnerState, error) {
 	if err != nil {
 		return nil, err
 	}
-	tree, err := mmr.New(state.Nodes)
+	format, err := r.leafFormat(ctx, state)
+	if err != nil {
+		return nil, err
+	}
+	tree, err := mmr.NewWithLeafFormat(state.Nodes, format)
 	if err != nil {
 		return nil, fmt.Errorf("%w: restore MMR: %v", cll.ErrCorrupt, err)
 	}
@@ -154,6 +173,33 @@ func (r *Runner) loadRunnerState(ctx context.Context) (*runnerState, error) {
 		return nil, err
 	}
 	return &runnerState{state: state, tree: tree, previous: previous}, nil
+}
+
+// leafFormat returns the format to append state's next leaves in: the format
+// of the log's leaf 0 when it has indexed entries, else the configured one.
+func (r *Runner) leafFormat(ctx context.Context, state cll.State) (mmr.LeafFormat, error) {
+	if state.IndexedSeq == 0 {
+		return r.config.LeafFormat, nil
+	}
+	if r.logFormat != "" {
+		return r.logFormat, nil
+	}
+	if len(state.Nodes) == 0 {
+		return "", fmt.Errorf("%w: MMR size does not match indexed sequence", cll.ErrCorrupt)
+	}
+	entries, err := r.store.ScanEntries(ctx, 0, 1)
+	if err != nil {
+		return "", err
+	}
+	if len(entries) != 1 || entries[0].Seq != 1 {
+		return "", fmt.Errorf("%w: indexed log has no entry 1", cll.ErrCorrupt)
+	}
+	format, err := mmr.DetectLeafFormat(state.Nodes[0], entries[0].Value)
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", cll.ErrCorrupt, err)
+	}
+	r.logFormat = format
+	return format, nil
 }
 
 func (r *Runner) advanceOnce(ctx context.Context, now time.Time, current *runnerState) (bool, error) {

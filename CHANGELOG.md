@@ -152,6 +152,46 @@ its own section.
 
 ### Changed
 
+- **Every implementation now appends the MMR profile -01 leaf by default**, as
+  draft -03 specifies ("The Log Structure"): `SHA-256(0x00 || pos ||
+  SHA-256("") || entry)`, where `pos` is the leaf's MMR node index plus one as
+  8 bytes big-endian. Until now the default was the -02 leaf,
+  `SHA-256(0x00 || entry)`. Both are named leaf formats, `"mmr-profile-01"`
+  (the default) and `"cll-02"`.
+  - **Existing logs are read in the format they were written in, never
+    rewritten.** The checkpoint runner of each language recomputes leaf 0 from
+    entry 1 when it loads a log that already has a leaf, and keeps appending in
+    whichever format that leaf is; a leaf 0 that is neither is `corrupt`. A
+    runner's new leaf-format setting applies only to a log with no leaf yet.
+    So a pre-01 log opens, continues with `cll-02` leaves and its stored
+    checkpoints still verify, with no migration and no configuration. Runners
+    in different languages taking turns on one log agree on its format for the
+    same reason.
+  - **Verifiers default to the -01 leaf.** An inclusion or range proof from a
+    `cll-02` log verifies only when the caller names that format. Python:
+    `verify_inclusion(..., leaf_format=LEAF_FORMAT_CLL02)`, likewise
+    `verify_range`; `MmrLedger(..., leaf_format=...)`; `leaf_for`,
+    `detect_leaf_format`. Go: `mmr.LeafFormat`, `VerifyInclusionWithLeafFormat`,
+    `VerifyRangeWithLeafFormat`, `NewWithLeafFormat`,
+    `RebuildFileNodeStoreFromLeavesWithLeafFormat`, `DetectLeafFormat`,
+    `RunnerConfig.LeafFormat`. TypeScript: `LeafFormat`, `cllLeaf`,
+    `detectLeafFormat`, a final `leafFormat` argument to `verifyInclusionValue`,
+    `verifyHexInclusion` and `verifyRange`, `new MmrTree(..., { leafFormat })`,
+    and the runner's `leafFormat`. Rust: `mmr::LeafFormat`,
+    `detect_leaf_format`, `verify_inclusion_with_format`,
+    `range_proof::verify_range_with_format`, `RunnerConfig::leaf_format`.
+  - The storage interoperability drivers keep writing `cll-02` logs, so that
+    check now also shows a pre-01 log read back in every language.
+  - **Python bundles record their leaf format** in a new `leaf_format` member.
+    `bundle()` finds it (the format whose rebuilt MMR has the covering
+    checkpoint's root) unless the caller names it, and
+    `verify_bundle_log_integrity` checks inclusion under it. A serialized
+    bundle without the member predates it and is read as `"cll-02"`, so
+    existing bundles still verify.
+  - The runner conformance vectors are regenerated: their logs are new, so
+    their node values and checkpoint bytes are those of -01 leaves. The other
+    vector sets, built with the -02 leaf, are unchanged and their tests name
+    `cll-02`.
 - The Python package requires `scitt-cose>=0.6.0` and `cryptography>=48`, which
   verify ML-DSA, and so excludes Python 3.9.0 and 3.9.1, which `cryptography` 48
   does not support (checkpointed-local-log#221).

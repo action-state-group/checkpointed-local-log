@@ -109,9 +109,10 @@ def _peaks(nodes: MemoryNodeStore, size: int) -> list:
 class _Loaded:
     """The durable state of one pass and the MMR rebuilt from its nodes."""
 
-    def __init__(self, state: CllState, nodes: MemoryNodeStore) -> None:
+    def __init__(self, state: CllState, nodes: MemoryNodeStore, leaf_format: str) -> None:
         self.state = state
         self.nodes = nodes
+        self.leaf_format = leaf_format
 
 
 class CheckpointRunner:
@@ -130,6 +131,13 @@ class CheckpointRunner:
     algorithm changed restarts from the checkpoint the older key signed; the
     signer's own ``key_id`` must be one of them, or nothing it writes would
     reload.
+
+    Entries are indexed in the log's leaf format (``cll.checkpoint.core``
+    ``LEAF_FORMAT_*``). A log that already has a leaf keeps the format its
+    leaf 0 was written in, found by recomputing that leaf from entry 1, so a
+    log indexed before the MMR profile -01 leaf became the default keeps
+    ``"cll-02"`` leaves and is never rewritten. ``leaf_format`` (default the
+    -01 leaf) applies only to a log with no leaf yet.
     """
 
     def __init__(
@@ -144,6 +152,7 @@ class CheckpointRunner:
         scan_limit: int = DEFAULT_SCAN_LIMIT,
         poll_interval: timedelta = timedelta(minutes=1),
         checkpoint_keys=None,
+        leaf_format: str = core.DEFAULT_LEAF_FORMAT,
     ) -> None:
         witness_ids = tuple(witness_ids)
         if (
@@ -160,6 +169,7 @@ class CheckpointRunner:
             or cadence_age <= timedelta(0)
             or not isinstance(poll_interval, timedelta)
             or poll_interval <= timedelta(0)
+            or leaf_format not in core.LEAF_FORMATS
         ):
             raise InvalidError("invalid runner configuration")
         if len(witness_ids) > MAX_WITNESSES:
@@ -188,6 +198,8 @@ class CheckpointRunner:
         self._cadence_age = cadence_age
         self._scan_limit = scan_limit
         self._poll_interval = poll_interval.total_seconds()
+        self._new_log_leaf_format = leaf_format
+        self._log_leaf_format: str | None = None  # found from leaf 0; leaf 0 never changes
         self._lock = threading.Lock()
         self._wake = threading.Event()
 
@@ -246,7 +258,22 @@ class CheckpointRunner:
         if leaves != state.indexed_seq or state.size != len(state.nodes):
             raise CorruptError("MMR size does not match indexed sequence")
         self._verify_checkpoint(state, nodes)
-        return _Loaded(state, nodes)
+        return _Loaded(state, nodes, self._leaf_format(state))
+
+    def _leaf_format(self, state: CllState) -> str:
+        """The leaf format of the stored log: its leaf 0's, or the configured
+        one for a log with no leaf yet."""
+        if state.indexed_seq == 0:
+            return self._new_log_leaf_format
+        if self._log_leaf_format is None:
+            first = self._store.scan_entries(0, 1)
+            if not first or first[0].seq != 1:
+                raise CorruptError("CLL entry 1 is missing")
+            try:
+                self._log_leaf_format = core.detect_leaf_format(state.nodes[0], first[0].value)
+            except (core.IntegrityError, ValueError) as exc:
+                raise CorruptError("MMR leaf 0 is not entry 1's leaf under any leaf format") from exc
+        return self._log_leaf_format
 
     def _verify_checkpoint(self, state: CllState, nodes: MemoryNodeStore) -> None:
         checkpoint = state.checkpoint
@@ -295,7 +322,7 @@ class CheckpointRunner:
             if entry.seq != indexed + 1:
                 raise CorruptError("CLL entry sequence is not contiguous")
             try:
-                core.add_leaf(nodes, core.leaf_hash(entry.value))
+                core.add_leaf(nodes, core.leaf_for(loaded.leaf_format, nodes.size(), entry.value))
             except ValueError as exc:
                 raise CorruptError("CLL entry value is invalid") from exc
             appended_at = normalize_time(entry.appended_at, CorruptError)

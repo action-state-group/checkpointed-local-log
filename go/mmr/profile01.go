@@ -6,8 +6,9 @@ package mmr
 // proof an optional third element, ts-leaf-data (Section 5). Interior node
 // values, sizes, accumulators and consistency proofs are unchanged. A CLL
 // entry is the profile's entry-digest with empty ts-leaf-data; its leaf is
-// LeafValue(size, nil, entry), appended with Tree.AppendLeafValue, where
-// size is the tree size before the append (Section 9.1). The vectors in
+// LeafValue(size, nil, entry), where size is the tree size before the append
+// (Section 9.1). Tree.Append writes that leaf by default (LeafFormatMMR01);
+// Tree.AppendLeafValue appends a leaf value the caller computed. The vectors in
 // mmr-profile-01-vectors/ pin every value these produce; this mirrors
 // python/checkpoint/profile01.py.
 
