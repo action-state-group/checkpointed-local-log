@@ -1,0 +1,285 @@
+package checkpoint
+
+// Verify-only support for the checkpoint wire form of draft-mih-scitt-checkpointed-local-log-04
+// (in-tree, not yet posted), "Checking a Checkpoint". This package still emits
+// and parses the -01 form (ParseRecord).
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"fmt"
+
+	"github.com/action-state-group/checkpointed-local-log/go/internal/ed25519strict"
+	"github.com/action-state-group/checkpointed-local-log/go/mmr"
+	dtmmr "github.com/datatrails/go-datatrails-merklelog/mmr"
+	"github.com/fxamacker/cbor/v2"
+)
+
+// Wire02 is a checkpoint that passed the checkpoint checks.
+type Wire02 struct {
+	Issuer, Subject            string
+	LogSize, PrevSize          uint64
+	Commitment, PrevCommitment []byte
+	// Claims is the signed payload, so a claim keeps its CBOR type
+	// ("cadence" in particular).
+	Claims map[any]any
+	// Digest is SHA-256 of the Sig_structure.
+	Digest [sha256.Size]byte
+}
+
+// wire02Decoding decodes a checkpoint's CBOR: no repeated key, no indefinite
+// length, no tag, bounded nesting and size.
+var wire02Decoding = func() cbor.DecMode {
+	mode, err := cbor.DecOptions{
+		DupMapKey:        cbor.DupMapKeyEnforcedAPF,
+		IndefLength:      cbor.IndefLengthForbidden,
+		TagsMd:           cbor.TagsForbidden,
+		BignumTag:        cbor.BignumTagForbidden,
+		MaxNestedLevels:  16,
+		MaxArrayElements: 10000,
+		MaxMapPairs:      10000,
+	}.DecMode()
+	if err != nil {
+		panic(err)
+	}
+	return mode
+}()
+
+const wire02TagSign1 = 0xd2
+
+// VerifyWire02 checks statement against producer, the Ed25519 key the caller
+// already trusts for the log. An ML-DSA checkpoint is refused.
+func VerifyWire02(statement []byte, producer ed25519.PublicKey) (Wire02, error) {
+	var out Wire02
+	if len(producer) != ed25519.PublicKeySize {
+		return out, fmt.Errorf("producer key must be an Ed25519 public key")
+	}
+	if len(statement) == 0 || len(statement) > MaxEncodedBytes || statement[0] != wire02TagSign1 {
+		return out, fmt.Errorf("checkpoint is not a tagged COSE_Sign1 within the size limit")
+	}
+	var parts []any
+	if err := wire02Decoding.Unmarshal(statement[1:], &parts); err != nil {
+		return out, fmt.Errorf("decode checkpoint: %w", err)
+	}
+	if len(parts) != 4 {
+		return out, fmt.Errorf("checkpoint is not a COSE_Sign1")
+	}
+	protected, protectedOK := parts[0].([]byte)
+	_, unprotectedOK := parts[1].(map[any]any)
+	payload, payloadOK := parts[2].([]byte)
+	signature, signatureOK := parts[3].([]byte)
+	if !protectedOK || !unprotectedOK || !payloadOK || !signatureOK {
+		return out, fmt.Errorf("checkpoint is not a COSE_Sign1 with an attached payload")
+	}
+	headers, err := wire02Map(protected, "protected header")
+	if err != nil {
+		return out, err
+	}
+	if alg, ok := headers[uint64(1)].(int64); !ok || (alg != -19 && alg != -8) {
+		return out, fmt.Errorf("checkpoint alg is not Ed25519")
+	}
+	if err := wire02Critical(headers); err != nil {
+		return out, err
+	}
+	if kid, ok := headers[uint64(4)].([]byte); !ok || !bytes.Equal(kid, producer) {
+		return out, fmt.Errorf("checkpoint kid is not the trusted producer key")
+	}
+	sigStructure, err := canonicalCBOR.Marshal([]any{"Signature1", protected, []byte{}, payload})
+	if err != nil {
+		return out, err
+	}
+	if !ed25519strict.Verify(producer, sigStructure, signature) {
+		return out, fmt.Errorf("checkpoint signature does not verify")
+	}
+	cwt, ok := headers[uint64(15)].(map[any]any)
+	if !ok {
+		return out, fmt.Errorf("checkpoint CWT claims are missing")
+	}
+	issuer, issuerOK := cwt[uint64(1)].(string)
+	subject, subjectOK := cwt[uint64(2)].(string)
+	if !issuerOK || !subjectOK {
+		return out, fmt.Errorf("checkpoint CWT claims lack a text iss and sub")
+	}
+	claims, err := wire02Map(payload, "payload")
+	if err != nil {
+		return out, err
+	}
+	out = Wire02{Issuer: issuer, Subject: subject, Claims: claims, Digest: sha256.Sum256(sigStructure)}
+	if err := checkWire02Claims(&out); err != nil {
+		return Wire02{}, err
+	}
+	return out, nil
+}
+
+func wire02Map(data []byte, name string) (map[any]any, error) {
+	var value any
+	if err := wire02Decoding.Unmarshal(data, &value); err != nil {
+		return nil, fmt.Errorf("decode checkpoint %s: %w", name, err)
+	}
+	m, ok := value.(map[any]any)
+	if !ok {
+		return nil, fmt.Errorf("checkpoint %s is not a map", name)
+	}
+	return m, nil
+}
+
+func wire02Critical(headers map[any]any) error {
+	raw, present := headers[uint64(2)]
+	if !present {
+		return nil
+	}
+	labels, ok := raw.([]any)
+	if !ok || len(labels) == 0 {
+		return fmt.Errorf("checkpoint crit must be a non-empty array")
+	}
+	for _, label := range labels {
+		value, ok := label.(uint64)
+		if !ok || (value != 1 && value != 3 && value != 4 && value != 15) {
+			return fmt.Errorf("checkpoint crit names a header this verifier does not understand")
+		}
+		if _, listed := headers[value]; !listed {
+			return fmt.Errorf("checkpoint crit lists an absent header")
+		}
+	}
+	return nil
+}
+
+func checkWire02Claims(cp *Wire02) error {
+	claims := cp.Claims
+	if kind, _ := claims["kind"].(string); kind != wireKind {
+		return fmt.Errorf("checkpoint kind is invalid")
+	}
+	var ok bool
+	if cp.LogSize, ok = claims["log_size"].(uint64); !ok {
+		return fmt.Errorf("checkpoint log_size is not an unsigned integer")
+	}
+	if cp.PrevSize, ok = claims["prev_size"].(uint64); !ok {
+		return fmt.Errorf("checkpoint prev_size is not an unsigned integer")
+	}
+	if cp.Commitment, ok = claims["commitment"].([]byte); !ok {
+		return fmt.Errorf("checkpoint commitment is not a byte string")
+	}
+	if cp.PrevCommitment, ok = claims["prev_commitment"].([]byte); !ok {
+		return fmt.Errorf("checkpoint prev_commitment is not a byte string")
+	}
+	if _, ok := claims["issued_at"].(string); !ok {
+		return fmt.Errorf("checkpoint issued_at is not text")
+	}
+	newPeaks, err := splitPeaks(cp.Commitment)
+	if err != nil {
+		return err
+	}
+	prevPeaks, err := splitPeaks(cp.PrevCommitment)
+	if err != nil {
+		return err
+	}
+	if err := checkSizesAndPeaks(cp.LogSize, cp.PrevSize, newPeaks, prevPeaks); err != nil {
+		return err
+	}
+	if raw, present := claims["leaf_count"]; present {
+		count, ok := raw.(uint64)
+		leaves, _ := mmr.LeafCount(cp.LogSize)
+		if !ok || count != leaves {
+			return fmt.Errorf("checkpoint leaf_count is invalid")
+		}
+	}
+	proof, hasProof := claims["consistency_proof"]
+	if cp.PrevSize == 0 || cp.PrevSize == cp.LogSize {
+		if hasProof {
+			return fmt.Errorf("checkpoint consistency_proof must be absent")
+		}
+		if cp.PrevSize == cp.LogSize && !bytes.Equal(cp.Commitment, cp.PrevCommitment) {
+			return fmt.Errorf("checkpoint commitment changed without growth")
+		}
+		return nil
+	}
+	if !hasProof {
+		return fmt.Errorf("checkpoint consistency_proof is missing")
+	}
+	return checkWire02Consistency(proof, cp.PrevSize, cp.LogSize, prevPeaks, newPeaks)
+}
+
+func splitPeaks(commitment []byte) ([][]byte, error) {
+	if len(commitment)%sha256.Size != 0 {
+		return nil, fmt.Errorf("checkpoint commitment length is invalid")
+	}
+	peaks := make([][]byte, 0, len(commitment)/sha256.Size)
+	for i := 0; i < len(commitment); i += sha256.Size {
+		peaks = append(peaks, commitment[i:i+sha256.Size])
+	}
+	return peaks, nil
+}
+
+// checkWire02Consistency verifies the MMR profile's consistency proof,
+// [tree-size-1, tree-size-2, consistency-paths, right-peaks].
+func checkWire02Consistency(raw any, prevSize, logSize uint64, prevPeaks, newPeaks [][]byte) error {
+	data, ok := raw.([]byte)
+	if !ok {
+		return fmt.Errorf("checkpoint consistency_proof is not a byte string")
+	}
+	var content []any
+	if err := wire02Decoding.Unmarshal(data, &content); err != nil || len(content) != 4 {
+		return fmt.Errorf("checkpoint consistency_proof shape is invalid")
+	}
+	size1, ok1 := content[0].(uint64)
+	size2, ok2 := content[1].(uint64)
+	if !ok1 || !ok2 || size1 != prevSize || size2 != logSize {
+		return fmt.Errorf("checkpoint consistency_proof sizes are invalid")
+	}
+	paths, ok := content[2].([]any)
+	if !ok {
+		return fmt.Errorf("checkpoint consistency_proof paths are not an array")
+	}
+	witness := make([][][]byte, len(paths))
+	for i, path := range paths {
+		nodes, err := wire02Nodes(path)
+		if err != nil {
+			return err
+		}
+		witness[i] = nodes
+	}
+	right, err := wire02Nodes(content[3])
+	if err != nil {
+		return err
+	}
+	// The right peaks are the new peaks no path reaches. The paths cover a
+	// prefix of the new accumulator, so they are its tail.
+	newPositions := dtmmr.Peaks(logSize - 1)
+	covered := map[int]bool{}
+	for _, old := range dtmmr.Peaks(prevSize - 1) {
+		for i, position := range newPositions {
+			if position >= old {
+				covered[i] = true
+				break
+			}
+		}
+	}
+	if len(right) != len(newPeaks)-len(covered) || !equalPeaks(right, newPeaks[len(newPeaks)-len(right):]) {
+		return fmt.Errorf("checkpoint consistency_proof right-peaks are invalid")
+	}
+	proof := mmr.ConsistencyProof{
+		V: 1, Kind: "consistency", OldSize: prevSize, NewSize: logSize,
+		OldPeaks: prevPeaks, Witness: witness, NewPeaks: newPeaks,
+	}
+	if !mmr.VerifyConsistency(mmr.RootFromPeaks(prevPeaks), mmr.RootFromPeaks(newPeaks), proof) {
+		return fmt.Errorf("checkpoint consistency proof is invalid")
+	}
+	return nil
+}
+
+func wire02Nodes(value any) ([][]byte, error) {
+	items, ok := value.([]any)
+	if !ok {
+		return nil, fmt.Errorf("checkpoint consistency_proof path is not an array")
+	}
+	nodes := make([][]byte, len(items))
+	for i, item := range items {
+		node, ok := item.([]byte)
+		if !ok || len(node) != sha256.Size {
+			return nil, fmt.Errorf("checkpoint consistency_proof node is not 32 bytes")
+		}
+		nodes[i] = node
+	}
+	return nodes, nil
+}
