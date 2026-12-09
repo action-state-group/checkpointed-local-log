@@ -6,3 +6,5 @@ export * from "./checkpoint.js";
 export * from "./witness.js";
 export * from "./receipt.js";
 export * from "./checkpoint-runner.js";
+export * from "./wire02.js";
+export * from "./continuity.js";

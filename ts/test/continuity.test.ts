@@ -1,0 +1,140 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  CLL_CONTINUITY_LABEL,
+  countReceipts,
+  verifyWire02Checkpoint,
+  type ContinuityPolicy,
+} from "../src/index.js";
+
+type Policy = {
+  allowance: number;
+  max_cadence: number;
+  default_cadence: number;
+};
+const read = <T>(path: string): T =>
+  JSON.parse(readFileSync(resolve(path), "utf8")) as T;
+const v = read<{
+  conventions: { producer_key: string; label: string };
+  services: Record<string, { public_key: string; configured: boolean }>;
+  policy: Policy;
+  checkpoints: Record<string, { cose_hex: string; digest: string }>;
+  counting: {
+    id: string;
+    checkpoint: string;
+    service: string;
+    receipt_hex: string;
+    now: number;
+    counted: boolean;
+    policy?: Policy;
+  }[];
+  sets: {
+    id: string;
+    checkpoint: string;
+    now: number;
+    receipts: { service: string; receipt_hex: string }[];
+    counted_services: string[];
+    policy?: Policy;
+  }[];
+}>("../receipt-continuity-vectors/vectors.json");
+const cll02 = read<{
+  kid: string;
+  checkpoints: { id: string; cose_hex: string }[];
+  negative: { id: string; cose_hex: string }[];
+}>("../cll-02-vectors/vectors.json");
+
+const hex = (value: string): Uint8Array =>
+  Uint8Array.from(Buffer.from(value, "hex"));
+const producerKey = hex(v.conventions.producer_key);
+const services = Object.entries(v.services)
+  .filter(([, s]) => s.configured)
+  .map(([serviceId, s]) => ({ serviceId, publicKey: hex(s.public_key) }));
+const policy = (p: Policy = v.policy): ContinuityPolicy => ({
+  allowance: p.allowance,
+  maxCadence: p.max_cadence,
+  defaultCadence: p.default_cadence,
+});
+const cose = (name: string): Uint8Array => hex(v.checkpoints[name]!.cose_hex);
+
+describe("counting Receipts", () => {
+  it("has the vectors' cases", () => {
+    expect(v.counting).toHaveLength(42);
+    expect(v.sets.length).toBeGreaterThan(0);
+    expect(v.conventions.label).toContain(String(CLL_CONTINUITY_LABEL));
+  });
+  it.each(v.counting)("$id", async (c) => {
+    const result = await countReceipts(
+      cose(c.checkpoint),
+      [{ serviceId: c.service, receipt: hex(c.receipt_hex) }],
+      { services, policy: policy(c.policy), producerKey, now: c.now },
+    );
+    expect(result.counted.has(c.service)).toBe(c.counted);
+    expect(result.refused.length > 0).toBe(!c.counted);
+  });
+  it.each(v.sets)("$id", async (c) => {
+    const result = await countReceipts(
+      cose(c.checkpoint),
+      c.receipts.map((r) => ({
+        serviceId: r.service,
+        receipt: hex(r.receipt_hex),
+      })),
+      { services, policy: policy(c.policy), producerKey, now: c.now },
+    );
+    expect([...result.counted].sort()).toEqual([...c.counted_services].sort());
+  });
+  it("refuses a bad policy or service key", async () => {
+    const options = { services, policy: policy(), producerKey, now: 0 };
+    await expect(
+      countReceipts(cose("cp1"), [], {
+        ...options,
+        policy: { ...policy(), allowance: -1 },
+      }),
+    ).rejects.toThrow(TypeError);
+    await expect(
+      countReceipts(cose("cp1"), [], {
+        ...options,
+        services: [{ serviceId: "x", publicKey: new Uint8Array(31) }],
+      }),
+    ).rejects.toThrow(TypeError);
+  });
+});
+
+describe("the current checkpoint wire form", () => {
+  it.each(["cp1", "cp2", "cp4"])("accepts vector %s", async (name) => {
+    const decoded = await verifyWire02Checkpoint(cose(name), producerKey);
+    expect(Buffer.from(decoded.digest).toString("hex")).toBe(
+      v.checkpoints[name]!.digest,
+    );
+  });
+  it("rejects the checkpoint that fails its checks", async () => {
+    const c = v.counting.find(
+      (x) => x.id === "neg-checkpoint-fails-its-checks",
+    )!;
+    await expect(
+      verifyWire02Checkpoint(cose(c.checkpoint), producerKey),
+    ).rejects.toThrow("consistency_proof");
+  });
+  it("refuses another producer key", async () => {
+    await expect(
+      verifyWire02Checkpoint(cose("cp1"), new Uint8Array(32)),
+    ).rejects.toThrow("kid");
+  });
+  it.each(cll02.checkpoints)("accepts cll-02 $id", async (c) => {
+    await verifyWire02Checkpoint(hex(c.cose_hex), hex(cll02.kid));
+  });
+  // The other two negatives are the service's continuity state.
+  const single = cll02.negative.filter(
+    (n) =>
+      n.id !== "fail-registration-not-continuous" &&
+      n.id !== "sub-per-checkpoint-is-first-seen",
+  );
+  it("has 13 single-checkpoint negatives", () => {
+    expect(single).toHaveLength(13);
+  });
+  it.each(single)("refuses cll-02 $id", async (c) => {
+    await expect(
+      verifyWire02Checkpoint(hex(c.cose_hex), hex(cll02.kid)),
+    ).rejects.toThrow();
+  });
+});

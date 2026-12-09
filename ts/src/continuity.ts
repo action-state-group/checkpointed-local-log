@@ -1,0 +1,153 @@
+// "Counting Receipts" of draft-mih-scitt-checkpointed-local-log-04 (in-tree,
+// not yet posted).
+import { createHash } from "node:crypto";
+import { CborMap } from "./cbor-strict.js";
+import { verifyReceiptInclusion } from "./receipt.js";
+import { limits } from "./types.js";
+import { verifyWire02Checkpoint, type Wire02Checkpoint } from "./wire02.js";
+
+/**
+ * The protected header label of `cll-continuity`: a private-use stand-in for
+ * the draft's TBD1, to be replaced when IANA assigns a label.
+ */
+export const CLL_CONTINUITY_LABEL = -65538n;
+
+/** The verifier's policy, in seconds. No value has a default. */
+export interface ContinuityPolicy {
+  readonly allowance: number;
+  readonly maxCadence: number;
+  /** The cadence of a checkpoint with no `cadence` claim. */
+  readonly defaultCadence: number;
+}
+
+/**
+ * A Transparency Service the verifier counts Receipts from, and the raw
+ * 32-byte Ed25519 key it configured for it. Entries with one `serviceId` are
+ * one service. Configure only services known to apply a Consistency
+ * Registration Policy.
+ */
+export interface ContinuityService {
+  readonly serviceId: string;
+  readonly publicKey: Uint8Array;
+}
+
+export interface ContinuityReceipt {
+  readonly serviceId: string;
+  readonly receipt: Uint8Array;
+}
+
+export interface ContinuityResult {
+  /** The services counted, each once. */
+  readonly counted: ReadonlySet<string>;
+  /** The Receipts not counted, and why. */
+  readonly refused: readonly {
+    readonly serviceId: string;
+    readonly reason: string;
+  }[];
+}
+
+const seconds = (value: number, name: string): bigint => {
+  if (!Number.isSafeInteger(value) || value < 0)
+    throw new TypeError(`${name} must be a non-negative integer`);
+  return BigInt(value);
+};
+
+/**
+ * Count `receipts` for `checkpoint`, a signed statement in the current wire
+ * form, as of `now` (integer seconds). `producerKey` is the Ed25519 key the
+ * verifier trusts for the log. A checkpoint that fails the checkpoint checks
+ * counts nothing. A service's log entry for a checkpoint is taken to be the
+ * SHA-256 of its signed COSE_Sign1 bytes. Throws for a bad policy or a
+ * service key that is not 32 bytes.
+ */
+export async function countReceipts(
+  checkpoint: Uint8Array,
+  receipts: readonly ContinuityReceipt[],
+  options: {
+    readonly services: readonly ContinuityService[];
+    readonly policy: ContinuityPolicy;
+    readonly producerKey: Uint8Array;
+    readonly now: number;
+  },
+): Promise<ContinuityResult> {
+  const { services, policy, producerKey } = options;
+  const allowance = seconds(policy.allowance, "allowance");
+  const maxCadence = seconds(policy.maxCadence, "maxCadence");
+  const defaultCadence = seconds(policy.defaultCadence, "defaultCadence");
+  if (!Number.isSafeInteger(options.now))
+    throw new TypeError("now must be an integer");
+  const now = BigInt(options.now);
+  for (const service of services)
+    if (service.publicKey.length !== 32)
+      throw new TypeError("service key must be a 32-byte Ed25519 public key");
+
+  const counted = new Set<string>();
+  const refused: { serviceId: string; reason: string }[] = [];
+  let decoded: Wire02Checkpoint;
+  let cadence: bigint;
+  try {
+    decoded = await verifyWire02Checkpoint(checkpoint, producerKey);
+    const claim = decoded.claims.has("cadence")
+      ? decoded.claims.get("cadence")
+      : defaultCadence;
+    if (typeof claim !== "bigint" || claim < 0n)
+      throw new SyntaxError("cadence claim is not an unsigned integer");
+    cadence = claim < maxCadence ? claim : maxCadence;
+  } catch (error) {
+    const reason = `checkpoint: ${(error as Error).message}`;
+    return {
+      counted,
+      refused: receipts.map(({ serviceId }) => ({ serviceId, reason })),
+    };
+  }
+  const entry = createHash("sha256").update(checkpoint).digest();
+
+  const refusal = (
+    receipt: Uint8Array,
+    key: Uint8Array,
+  ): string | undefined => {
+    let headers: CborMap | undefined;
+    try {
+      if (receipt.length > 0 && receipt.length <= limits.receipt)
+        headers = verifyReceiptInclusion(key, entry, receipt)?.headers;
+    } catch {
+      headers = undefined;
+    }
+    if (headers === undefined) return "receipt does not verify";
+    const value = headers.get(CLL_CONTINUITY_LABEL);
+    if (!Array.isArray(value) || value.length !== 2)
+      return "cll-continuity is absent or malformed";
+    const [status, named] = value as readonly unknown[];
+    if (
+      typeof status !== "bigint" ||
+      !(named instanceof Uint8Array) ||
+      named.length !== 32
+    )
+      return "cll-continuity is absent or malformed";
+    if (
+      (status !== 0n && status !== 1n) ||
+      (status === 0n && decoded.previousSize !== 0n)
+    )
+      return "cll-continuity status does not apply";
+    if (!Buffer.from(named).equals(Buffer.from(decoded.digest)))
+      return "cll-continuity names another checkpoint";
+    const cwt = headers.get(15n);
+    const iat = cwt instanceof CborMap ? cwt.get(6n) : undefined;
+    if (typeof iat !== "bigint") return "iat is absent or not an integer";
+    if (iat < now - cadence - allowance) return "iat is stale";
+    if (iat > now + allowance) return "iat is in the future";
+    return undefined;
+  };
+
+  for (const { serviceId, receipt } of receipts) {
+    let reason: string | undefined = "service not configured";
+    for (const service of services) {
+      if (service.serviceId !== serviceId) continue;
+      reason = refusal(receipt, service.publicKey);
+      if (reason === undefined) break;
+    }
+    if (reason === undefined) counted.add(serviceId);
+    else refused.push({ serviceId, reason });
+  }
+  return { counted, refused };
+}

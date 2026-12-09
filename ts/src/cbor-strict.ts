@@ -19,7 +19,10 @@ export type CborValue =
   | Uint8Array
   | readonly CborValue[]
   | CborMap
-  | CborTag;
+  | CborTag
+  | CborFloat;
+/** A float, decoded only where the caller allows floats; never read. */
+export class CborFloat {}
 export class CborMap {
   public constructor(
     public readonly entries: readonly (readonly [CborValue, CborValue])[],
@@ -47,11 +50,13 @@ const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
  * integers from -2^63 to 2^64 - 1, integer or text map keys, valid UTF-8, no
  * float, no simple value but false, true and null, no tag but an outer 18
  * when `topTag`, and at most 16 levels. Map order is not checked. Throws
- * otherwise.
+ * otherwise. `floats` accepts floats, as {@link CborFloat}: a checkpoint may
+ * carry claims a verifier must ignore.
  */
 export function decodeReceiptItem(
   data: Uint8Array,
   topTag: boolean,
+  floats = false,
 ): CborValue {
   let offset = 0;
   const byte = (): number => {
@@ -86,6 +91,10 @@ export function decodeReceiptItem(
       if (add === 20) return false;
       if (add === 21) return true;
       if (add === 22) return null;
+      if (floats && add >= 25 && add <= 27) {
+        take(BigInt(1 << (add - 24)));
+        return new CborFloat();
+      }
       throw new SyntaxError("a float or a simple value");
     }
     const length = argument(add);

@@ -1,0 +1,206 @@
+// Verify-only support for the checkpoint wire form of
+// draft-mih-scitt-checkpointed-local-log-04 (in-tree, not yet posted),
+// "Checking a Checkpoint". This package still signs and reads the -01 form.
+import {
+  CborMap,
+  CborTag,
+  type CborValue,
+  decodeReceiptItem,
+} from "./cbor-strict.js";
+import { encode, rfc8949EncodeOptions } from "cborg";
+import { createHash } from "node:crypto";
+import { verifyEd25519 } from "./ed25519.js";
+import { leafCount, rootFromPeaks, verifyConsistency } from "./mmr.js";
+
+const MAX_BYTES = 1 << 20;
+const sha = (...parts: readonly Uint8Array[]): Uint8Array =>
+  createHash("sha256").update(Buffer.concat(parts)).digest();
+const mmrHash = (...parts: readonly Uint8Array[]): Promise<Uint8Array> =>
+  Promise.resolve(sha(...parts));
+const bytesEqual = (a: Uint8Array, b: Uint8Array): boolean =>
+  a.length === b.length && a.every((byte, i) => byte === b[i]);
+
+/** A checkpoint in the current wire form that passed the checkpoint checks. */
+export interface Wire02Checkpoint {
+  readonly iss: string;
+  readonly sub: string;
+  readonly logSize: bigint;
+  readonly previousSize: bigint;
+  readonly commitment: Uint8Array;
+  readonly previousCommitment: Uint8Array;
+  /** The signed payload, so a claim keeps its CBOR type (`cadence`). */
+  readonly claims: CborMap;
+  /** SHA-256 of the Sig_structure. */
+  readonly digest: Uint8Array;
+}
+
+const fail = (reason: string): never => {
+  throw new SyntaxError(`checkpoint ${reason}`);
+};
+const asMap = (value: CborValue, name: string): CborMap =>
+  value instanceof CborMap ? value : fail(`${name} is not a map`);
+const bytes = (value: CborValue | undefined, name: string): Uint8Array =>
+  value instanceof Uint8Array ? value : fail(`${name} is not a byte string`);
+const uint = (value: CborValue | undefined, name: string): bigint =>
+  typeof value === "bigint" && value >= 0n
+    ? value
+    : fail(`${name} is not an unsigned integer`);
+
+const split = (commitment: Uint8Array): Uint8Array[] => {
+  if (commitment.length % 32 !== 0) fail("commitment length");
+  const peaks: Uint8Array[] = [];
+  for (let i = 0; i < commitment.length; i += 32)
+    peaks.push(commitment.subarray(i, i + 32));
+  return peaks;
+};
+
+/** The leaf count of each peak of a log of `leaves` entries, tallest first. */
+const mountains = (leaves: bigint): bigint[] => {
+  const out: bigint[] = [];
+  for (let bit = 1n << 62n; bit > 0n; bit >>= 1n)
+    if ((leaves & bit) !== 0n) out.push(bit);
+  return out;
+};
+
+/**
+ * Check `statement` against `producerKey`, the raw 32-byte Ed25519 key the
+ * caller already trusts for the log. Throws when a check fails. An ML-DSA
+ * checkpoint is refused.
+ */
+export async function verifyWire02Checkpoint(
+  statement: Uint8Array,
+  producerKey: Uint8Array,
+): Promise<Wire02Checkpoint> {
+  if (producerKey.length !== 32) fail("producer key is not 32 bytes");
+  if (statement.length > MAX_BYTES) fail("is too large");
+  const message = decodeReceiptItem(statement, true, true);
+  if (!(message instanceof CborTag) || message.tag !== 18n)
+    fail("is not a tagged COSE_Sign1");
+  const items = (message as CborTag).value;
+  if (!Array.isArray(items) || items.length !== 4) fail("is not a COSE_Sign1");
+  const [protectedRaw, unprotected, payloadRaw, signatureRaw] =
+    items as readonly CborValue[];
+  const protectedBytes = bytes(protectedRaw, "protected header");
+  const payload = bytes(payloadRaw, "payload");
+  const signature = bytes(signatureRaw, "signature");
+  asMap(unprotected!, "unprotected header");
+  const headers = asMap(
+    decodeReceiptItem(protectedBytes, false, true),
+    "protected header",
+  );
+  const alg = headers.get(1n);
+  if (alg !== -19n && alg !== -8n) fail("alg is not Ed25519");
+  if (headers.has(2n)) {
+    const crit = headers.get(2n);
+    if (
+      !Array.isArray(crit) ||
+      crit.length === 0 ||
+      !(crit as readonly CborValue[]).every(
+        (label) =>
+          typeof label === "bigint" &&
+          [1n, 3n, 4n, 15n].includes(label) &&
+          headers.has(label),
+      )
+    )
+      fail("crit names a header this verifier does not understand");
+  }
+  if (!bytesEqual(bytes(headers.get(4n), "kid"), producerKey))
+    fail("kid is not the trusted producer key");
+  const sigStructure = encode(
+    ["Signature1", protectedBytes, new Uint8Array(), payload],
+    rfc8949EncodeOptions,
+  );
+  if (!verifyEd25519(producerKey, sigStructure, signature))
+    fail("signature does not verify");
+  const cwt = asMap(headers.get(15n) ?? null, "CWT claims");
+  const iss = cwt.get(1n);
+  const sub = cwt.get(2n);
+  if (typeof iss !== "string" || typeof sub !== "string")
+    fail("CWT claims lack a text iss and sub");
+
+  const claims = asMap(decodeReceiptItem(payload, false, true), "payload");
+  if (claims.get("kind") !== "cll-checkpoint") fail("kind");
+  const logSize = uint(claims.get("log_size"), "log_size");
+  const previousSize = uint(claims.get("prev_size"), "prev_size");
+  const commitment = bytes(claims.get("commitment"), "commitment");
+  const previousCommitment = bytes(
+    claims.get("prev_commitment"),
+    "prev_commitment",
+  );
+  if (typeof claims.get("issued_at") !== "string") fail("issued_at");
+  const leaves = leafCount(logSize);
+  const previousLeaves = leafCount(previousSize);
+  if (leaves === undefined || previousLeaves === undefined)
+    fail("size is not a complete MMR size");
+  if (previousSize > logSize) fail("prev_size is greater than log_size");
+  const peaks = split(commitment);
+  const previousPeaks = split(previousCommitment);
+  if (
+    peaks.length !== mountains(leaves!).length ||
+    previousPeaks.length !== mountains(previousLeaves!).length
+  )
+    fail("commitment length does not match its size");
+  if (claims.has("leaf_count") && claims.get("leaf_count") !== leaves)
+    fail("leaf_count");
+  const hasProof = claims.has("consistency_proof");
+  if (previousSize === 0n || previousSize === logSize) {
+    if (hasProof) fail("consistency_proof must be absent");
+    if (previousSize === logSize && !bytesEqual(commitment, previousCommitment))
+      fail("commitment changed without growth");
+  } else {
+    const content = decodeReceiptItem(
+      bytes(claims.get("consistency_proof"), "consistency_proof"),
+      false,
+    );
+    if (!Array.isArray(content) || content.length !== 4)
+      fail("consistency_proof shape");
+    const [size1, size2, paths, right] = content as readonly CborValue[];
+    if (size1 !== previousSize || size2 !== logSize)
+      fail("consistency_proof sizes");
+    const nodes = (value: CborValue | undefined): Uint8Array[] => {
+      if (!Array.isArray(value)) return fail("consistency_proof path");
+      return (value as readonly CborValue[]).map((node) => {
+        const out = bytes(node, "consistency_proof node");
+        return out.length === 32 ? out : fail("consistency_proof node");
+      });
+    };
+    if (!Array.isArray(paths)) fail("consistency_proof paths");
+    const witness = (paths as readonly CborValue[]).map(nodes);
+    const rightPeaks = nodes(right);
+    // The right peaks are the new peaks no path reaches. The paths cover a
+    // prefix of the new accumulator (every new peak starting before the old
+    // log ended), so they are its tail.
+    let start = 0n;
+    let covered = 0;
+    for (const size of mountains(leaves!)) {
+      if (start < previousLeaves!) covered += 1;
+      start += size;
+    }
+    if (
+      rightPeaks.length !== peaks.length - covered ||
+      !rightPeaks.every((node, i) => bytesEqual(node, peaks[covered + i]!))
+    )
+      fail("consistency_proof right-peaks");
+    const proof = {
+      oldSize: previousSize,
+      newSize: logSize,
+      oldPeaks: previousPeaks,
+      witness,
+      newPeaks: peaks,
+    };
+    const oldRoot = await rootFromPeaks(mmrHash, previousPeaks);
+    const newRoot = await rootFromPeaks(mmrHash, peaks);
+    if (!(await verifyConsistency(mmrHash, oldRoot, newRoot, proof)))
+      fail("consistency_proof does not verify");
+  }
+  return {
+    iss: iss as string,
+    sub: sub as string,
+    logSize,
+    previousSize,
+    commitment,
+    previousCommitment,
+    claims,
+    digest: sha(sigStructure),
+  };
+}
