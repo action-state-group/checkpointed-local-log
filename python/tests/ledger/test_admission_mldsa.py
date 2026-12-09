@@ -194,7 +194,13 @@ def test_ml_dsa_87_key_id_under_the_other_hash_is_invalid(tmp_path, kid_hash, ot
     other = cosekey.thumbprint(key, other_hash).hex()
     assert other != env.key_id
     swapped = ProducerEnvelope(envelope=env.envelope, key_id=other)
-    store = LedgerStore(tmp_path, candidate_keys=[key])
+    # Control: under its own kid the same envelope is admitted.
+    control = LedgerStore(tmp_path / "control", candidate_keys=[key])
+    control.append(capsule, admission=_signed(env))
+    assert control.fetch(capsule["capsule_id"]).authenticity == AUTHENTICITY_SIGNED
+    control.close()
+
+    store = LedgerStore(tmp_path / "swapped", candidate_keys=[key])
     with pytest.raises(AdmissionRejected):
         store.append(capsule, admission=_signed(swapped))
     assert list(store.scan()) == []
