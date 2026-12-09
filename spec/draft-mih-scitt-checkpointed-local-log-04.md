@@ -975,8 +975,9 @@ the -02 leaf value, so their node values are not those of a log built as
 {{log-structure}} specifies.
 
 Each of the four also verifies, on a verify-only path, a checkpoint in the
-form specified here, and applies {{counting}} to Receipts, with Ed25519
-producer and Transparency Service keys only. Until IANA assigns TBD1, each
+form specified here, and applies {{counting}} to Receipts, with Ed25519,
+ML-DSA-65 and ML-DSA-87 producer and Transparency Service keys. Until IANA
+assigns TBD1, each
 reads `cll-continuity` under the private-use label -65538, and each takes the service's log entry for a checkpoint to be the
 SHA-256 of its signed COSE_Sign1 bytes, a convention of the vectors that this
 document leaves to the service. Receipts for the
