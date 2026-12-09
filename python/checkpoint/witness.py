@@ -76,20 +76,21 @@ class Verifier(Protocol):
     def verify(self, checkpoint: bytes, receipt: WitnessReceipt) -> None: ...
 
 
-def _verified_checkpoint(checkpoint: bytes):
-    """The decoded checkpoint of a statement that verifies. Raises
-    ``RejectedError`` if it does not."""
-    verified = verify_checkpoint_cose_offline(checkpoint)
+def _verified_checkpoint(checkpoint: bytes, keys=None):
+    """The decoded checkpoint of a statement that verifies, under ``keys``
+    (:class:`~cll.checkpoint.sigprofile.TrustedKey` values) when given, else
+    under its own Ed25519 ``kid``. Raises ``RejectedError`` if it does not."""
+    verified = verify_checkpoint_cose_offline(checkpoint, trusted_keys=keys)
     if not verified.ok or verified.decoded is None:
         raise RejectedError(f"signed checkpoint failed verification: {verified.errors}")
     return verified.decoded
 
 
-def _checkpoint_entry_hash(checkpoint: bytes) -> str:
+def _checkpoint_entry_hash(checkpoint: bytes, keys=None) -> str:
     """The witness log's entry hash for a verified checkpoint statement:
     SHA-256 of the checkpoint digest's bytes. Raises ``RejectedError`` if
     the statement does not verify."""
-    digest = _verified_checkpoint(checkpoint).to_checkpoint_record().digest()
+    digest = _verified_checkpoint(checkpoint, keys).to_checkpoint_record().digest()
     return hashlib.sha256(bytes.fromhex(digest)).hexdigest()
 
 
@@ -101,7 +102,10 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 class HttpWitnessClient:
     """Posts checkpoints to ``base_url + "/checkpoints"``. Redirects are not
     followed, the response is bounded by ``max_response_bytes``, and every
-    receipt field the runner stores is validated."""
+    receipt field the runner stores is validated. ``checkpoint_keys`` (default
+    ``None``: the checkpoint's own Ed25519 ``kid``) are the
+    :class:`~cll.checkpoint.sigprofile.TrustedKey` values it is submitted under,
+    so an ML-DSA checkpoint can be sent."""
 
     def __init__(
         self,
@@ -109,7 +113,9 @@ class HttpWitnessClient:
         *,
         timeout: float = 30.0,
         max_response_bytes: int = MAX_WITNESS_RESPONSE_BYTES,
+        checkpoint_keys=None,
     ) -> None:
+        self._checkpoint_keys = None if checkpoint_keys is None else tuple(checkpoint_keys)
         parsed = urllib.parse.urlsplit(base_url)
         if (
             parsed.scheme not in ("http", "https")
@@ -128,7 +134,7 @@ class HttpWitnessClient:
         self._opener = urllib.request.build_opener(_NoRedirect)
 
     def submit(self, checkpoint: bytes) -> WitnessReceipt:
-        _checkpoint_entry_hash(checkpoint)
+        _checkpoint_entry_hash(checkpoint, self._checkpoint_keys)
         request = urllib.request.Request(
             self._endpoint,
             data=checkpoint,
@@ -203,9 +209,14 @@ class ReceiptVerifier:
     encoding rule, ``vds``'s type and ``crit``), then
     ``cll.ed25519.verify_receipt``, which is ``scitt_cose.verify_receipt``
     plus the small-order and canonical-encoding checks. It therefore refuses
-    some receipts scitt-cose alone accepts."""
+    some receipts scitt-cose alone accepts.
 
-    def __init__(self, public_key: bytes) -> None:
+    ``checkpoint_keys`` (default ``None``) are the
+    :class:`~cll.checkpoint.sigprofile.TrustedKey` values the checkpoint the
+    receipt covers must verify under, as for ``HttpWitnessClient``."""
+
+    def __init__(self, public_key: bytes, *, checkpoint_keys=None) -> None:
+        self._checkpoint_keys = None if checkpoint_keys is None else tuple(checkpoint_keys)
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
         from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
@@ -222,7 +233,7 @@ class ReceiptVerifier:
         _check_receipt_rules(receipt.bytes)
         if receipt.entry_hash_scheme != ENTRY_HASH_SCHEME_CHECKPOINT_DIGEST:
             raise RejectedError(f"unsupported receipt entry hash scheme {receipt.entry_hash_scheme!r}")
-        entry_hash = _checkpoint_entry_hash(checkpoint)
+        entry_hash = _checkpoint_entry_hash(checkpoint, self._checkpoint_keys)
         if receipt.entry_hash != entry_hash:
             raise RejectedError("entry hash does not bind signed checkpoint")
         result = verify_receipt(receipt.bytes, leaf_entry_hex=entry_hash, log_public_key_pem=self._pem)
@@ -308,6 +319,8 @@ class WitnessDeliveryRunner:
     and drawn uniformly below that when ``jitter`` is set. A row of a witness
     whose predecessor row (its ``prev_size``) has no receipt, permanent or not,
     is held, so a permanent row stops all later checkpoints for that witness.
+    ``checkpoint_keys`` (default ``None``) verifies each stored checkpoint under
+    those :class:`~cll.checkpoint.sigprofile.TrustedKey` values.
     """
 
     def __init__(
@@ -320,7 +333,9 @@ class WitnessDeliveryRunner:
         base_backoff: timedelta = timedelta(seconds=1),
         max_backoff: timedelta = timedelta(hours=1),
         jitter: bool = True,
+        checkpoint_keys=None,
     ) -> None:
+        self._checkpoint_keys = None if checkpoint_keys is None else tuple(checkpoint_keys)
         if (
             store is None
             or not isinstance(poll_interval, timedelta)
@@ -399,7 +414,7 @@ class WitnessDeliveryRunner:
         if client is None or verifier is None:
             raise InvalidError(f"no configured client and verifier for witness {item.witness_id!r}")
         try:
-            prev_size = _verified_checkpoint(item.checkpoint).prev_size
+            prev_size = _verified_checkpoint(item.checkpoint, self._checkpoint_keys).prev_size
         except RejectedError:
             self._fail(now, item, True, "stored checkpoint failed verification")
             return False, False

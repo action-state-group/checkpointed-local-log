@@ -49,7 +49,9 @@ enters this module.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Sequence
+
+from .sigprofile import TrustedKey
 
 __all__ = ["Bundle", "BundleError", "bundle", "verify_bundle_log_integrity"]
 
@@ -296,7 +298,10 @@ def bundle(
 
 
 def verify_bundle_log_integrity(
-    b: Bundle, *, trust_anchor: dict[str, bytes | str] | None = None
+    b: Bundle,
+    *,
+    trust_anchor: dict[str, bytes | str] | None = None,
+    checkpoint_keys: Sequence[TrustedKey] | None = None,
 ) -> tuple[bool, list[str]]:
     """Pure, offline verification of everything the LOG itself proves about
     a standalone :class:`Bundle` — no reader, no network, never raises.
@@ -359,6 +364,14 @@ def verify_bundle_log_integrity(
          production-time COSE-serialization failure) is non-fatal — this
          field is additive, never required.
 
+    ``checkpoint_keys`` (default ``None``: each checkpoint's own Ed25519
+    ``key_id``) are the :class:`~cll.checkpoint.sigprofile.TrustedKey` values
+    the caller trusts for this log, Ed25519 or ML-DSA-65/-87. With them the
+    covering and the prior checkpoint's JSON signatures and the attached COSE
+    statement (steps 2, 3 and 5) must each verify under one of them, and a
+    key trusted for another log vouches for none of them. An empty sequence
+    trusts nothing, so nothing verifies.
+
     Returns ``(ok, errors)`` — ``ok`` is false iff a FATAL problem was
     found; ``errors`` also carries non-fatal notices — so it is not empty
     on plenty of fully-passing bundles, not just the mixed-witness case.
@@ -377,11 +390,11 @@ def verify_bundle_log_integrity(
         ):
             errors.append("inclusion proof does not verify against the covering checkpoint's root")
 
-        if not verify_checkpoint_signature_offline(b.checkpoint):
+        if not verify_checkpoint_signature_offline(b.checkpoint, trusted_keys=checkpoint_keys):
             errors.append("covering checkpoint signature does not verify")
 
         if b.prior_checkpoint is not None:
-            if not verify_checkpoint_signature_offline(b.prior_checkpoint):
+            if not verify_checkpoint_signature_offline(b.prior_checkpoint, trusted_keys=checkpoint_keys):
                 errors.append("prior checkpoint signature does not verify")
             if b.checkpoint.prev_size != b.prior_checkpoint.mmr_size:
                 errors.append("checkpoint.prev_size does not match prior_checkpoint.mmr_size")
@@ -420,7 +433,7 @@ def verify_bundle_log_integrity(
                 )
 
         if b.checkpoint_cose is not None:
-            cose_result = verify_checkpoint_cose_offline(b.checkpoint_cose)
+            cose_result = verify_checkpoint_cose_offline(b.checkpoint_cose, trusted_keys=checkpoint_keys)
             if not cose_result.ok:
                 errors.append(
                     "checkpoint COSE-wire statement failed to verify: "

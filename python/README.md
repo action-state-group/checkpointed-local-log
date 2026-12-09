@@ -58,7 +58,8 @@ record's key indexes it as `unchecked`, and `reindex()` with the key restores
 `signed`. `fetch()` and `scan()` return the
 grade recorded by the last append or rebuild; a `by_*` lookup answered by the
 lookup index verifies again with the keys the store was opened with, and one
-that falls back to a scan (index missing or corrupt) returns the recorded grade.
+that falls back to a scan (index missing or corrupt, or a hit that does not lead to the record
+it names) returns the recorded grade.
 
 A record's `authenticity` is one of (`unchecked` and `invalid` come only from a
 re-grade; admission rejects instead):
@@ -76,6 +77,41 @@ vocabulary is not that of agent-action-capsule's `verify_record_signature`,
 which grades an unresolved key `invalid`; the ledger grades it `unchecked`
 because the ledger's caller chose which keys to supply. A store indexed by an
 earlier release keeps its recorded grades until `reindex()`.
+
+## Checkpoint signatures under a trusted key
+
+A checkpoint signed with ML-DSA-65 (COSE `-49`) or ML-DSA-87 (`-50`) names its
+key only by thumbprint, so a verifier needs the public key. Pass it as a
+`TrustedKey` for the log it vouches for (`-8` or `-19` for an Ed25519 key). The
+key identifier is the raw public key for Ed25519 and the RFC 9679 SHA-256 thumbprint
+of the key for ML-DSA, the `key_id` and COSE `kid` a producer writes:
+
+```python
+from cll.checkpoint import TrustedKey, verify_bundle_log_integrity
+
+key = TrustedKey("my-log", -49, ml_dsa_65_public_key_bytes)
+ok, errors = verify_bundle_log_integrity(bundle, checkpoint_keys=[key])
+```
+
+`checkpoint_keys` verifies the covering and the previous checkpoint's JSON
+signatures and the attached COSE statement, each under a key trusted for that
+log; a key trusted for another log, or an empty list, verifies nothing. The same
+`trusted_keys=` is on `verify_checkpoint_signature_offline` and
+`verify_checkpoint_cose_offline`, `checkpoint_keys=` on `CheckpointRunner` (a
+restart then reloads a checkpoint signed by any trusted key, including one from
+before a key or algorithm change; the runner's own signer must be one of them),
+`HttpWitnessClient`, `ReceiptVerifier` and `WitnessDeliveryRunner`. Without keys
+every function behaves as before: Ed25519 under the key the checkpoint carries.
+
+The trusted-key path accepts `-8`, `-19`, `-49` and `-50` (the -03 default
+profile) and refuses the others, ECDSA included. It also requires the protected
+header in deterministic CBOR (RFC 8949 Section 4.2.1), as Go's and the
+vectors' signers write it; a statement whose header another encoder ordered
+differently verifies only without keys. The CNSA 2.0 profile (ML-DSA-87 only,
+SHA-384 thumbprints) is not covered. Verifying ML-DSA needs `cryptography>=48`.
+Python has no ML-DSA checkpoint producer: a record's JSON signature is checked
+as the bare signature over the ASCII checkpoint digest, the bytes capsule-emit's
+signer signs.
 
 ## CLL storage backends
 

@@ -41,6 +41,7 @@ from ..log.wire import normalize_time
 from . import core
 from .cose_wire import checkpoint_to_cose, verify_checkpoint_cose_offline
 from .emit import CheckpointRecord
+from .sigprofile import TrustedKey
 from .store import MemoryNodeStore
 
 __all__ = ["CheckpointSigner", "CheckpointRunner", "Ed25519CheckpointSigner", "checkpoint_timestamp"]
@@ -49,8 +50,9 @@ _COSE_ALG_EDDSA = -8
 
 
 class CheckpointSigner(Protocol):
-    """What the runner needs from a signer: the raw Ed25519 public key as
-    lowercase hex, and the ``sign_cose_statement`` shape that
+    """What the runner needs from a signer: its key identifier as lowercase
+    hex (the raw Ed25519 public key, or with ``checkpoint_keys`` an ML-DSA
+    key's thumbprint), and the ``sign_cose_statement`` shape that
     ``cose_wire.checkpoint_to_cose`` calls."""
 
     key_id: str
@@ -120,6 +122,14 @@ class CheckpointRunner:
     and either ``cadence_entries`` of them are, or the oldest has waited
     ``cadence_age``. ``witness_ids`` get one delivery row per checkpoint,
     for a ``WitnessDeliveryRunner`` to deliver.
+
+    ``checkpoint_keys`` (default ``None``: a stored checkpoint must carry the
+    signer's own Ed25519 ``key_id``) are the :class:`~cll.checkpoint.sigprofile
+    .TrustedKey` values trusted for ``log_id``, Ed25519 or ML-DSA. A reload then
+    accepts a stored checkpoint signed under any of them, so a log whose key or
+    algorithm changed restarts from the checkpoint the older key signed; the
+    signer's own ``key_id`` must be one of them, or nothing it writes would
+    reload.
     """
 
     def __init__(
@@ -133,6 +143,7 @@ class CheckpointRunner:
         cadence_age: timedelta = timedelta(minutes=15),
         scan_limit: int = DEFAULT_SCAN_LIMIT,
         poll_interval: timedelta = timedelta(minutes=1),
+        checkpoint_keys=None,
     ) -> None:
         witness_ids = tuple(witness_ids)
         if (
@@ -157,6 +168,18 @@ class CheckpointRunner:
             raise InvalidError("invalid witness ID")
         if len(set(witness_ids)) != len(witness_ids):
             raise InvalidError("duplicate witness ID")
+        authorized = None
+        if checkpoint_keys is not None:
+            authorized = frozenset(
+                key.key_id().hex()
+                for key in tuple(checkpoint_keys)
+                if isinstance(key, TrustedKey) and key.fits() and key.log_id == log_id
+            )
+            if getattr(signer, "key_id", None) not in authorized:
+                raise InvalidError("the signer's key is not among the trusted checkpoint keys for this log")
+            checkpoint_keys = tuple(checkpoint_keys)
+        self._checkpoint_keys = checkpoint_keys
+        self._authorized_key_ids = authorized
         self._store = store
         self._signer = signer
         self._log_id = log_id
@@ -237,13 +260,17 @@ class CheckpointRunner:
             raise CorruptError("invalid stored checkpoint position")
         if _peaks(nodes, checkpoint.size) != list(checkpoint.peaks):
             raise CorruptError("stored checkpoint peaks mismatch")
-        verified = verify_checkpoint_cose_offline(checkpoint.bytes)
+        verified = verify_checkpoint_cose_offline(checkpoint.bytes, trusted_keys=self._checkpoint_keys)
         decoded = verified.decoded
         if not verified.ok or decoded is None:
             raise CorruptError("stored checkpoint signature mismatch")
         if (
             decoded.log_id != self._log_id
-            or decoded.key_id != self._signer.key_id
+            or (
+                decoded.key_id != self._signer.key_id
+                if self._authorized_key_ids is None
+                else decoded.key_id not in self._authorized_key_ids
+            )
             or decoded.mmr_size != checkpoint.size
             or list(decoded.new_peak_hashes) != list(checkpoint.peaks)
             or decoded.root != core.root_from_peaks(list(checkpoint.peaks)).hex()

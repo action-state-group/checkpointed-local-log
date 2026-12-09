@@ -7,7 +7,7 @@ name = "checkpointed-local-log"
 version = "0.10.0"
 description = "CLL: an append-only local log backed by a Merkle Mountain Range (MMR), with periodic signed COSE checkpoints and third-party witnessing -- the reference implementation for draft-mih-scitt-checkpointed-local-log."
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.9,!=3.9.0,!=3.9.1"
 license = { text = "Apache-2.0" }
 authors = [{ name = "Action State Group" }]
 keywords = ["scitt", "mmr", "merkle-mountain-range", "merkle", "transparency", "checkpoint", "audit"]
@@ -25,9 +25,9 @@ classifiers = [
 # docstring for why that is today's honest scope, not a neutrality claim.
 dependencies = [
     "cbor2>=5.5",
-    "scitt-cose>=0.5.0",
+    "scitt-cose>=0.6.0",
     "agent-action-capsule>=0.16.0",
-    "cryptography>=42.0",
+    "cryptography>=48.0",
 ]
 
 [project.urls]

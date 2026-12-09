@@ -8,11 +8,21 @@ TypeScript) and its drafts are documented here. The format follows
 ## Unreleased
 
 The Python parts of the entries below, except the database identity one
-(checkpointed-local-log#235), are released in Python package 0.10.0, listed in
+(checkpointed-local-log#235) and the checkpoint key ones
+(checkpointed-local-log#221), are released in Python package 0.10.0, listed in
 its own section.
+
+### Changed
+
+- The Python package requires `scitt-cose>=0.6.0` and `cryptography>=48`, which
+  verify ML-DSA, and so excludes Python 3.9.0 and 3.9.1, which `cryptography` 48
+  does not support (checkpointed-local-log#221).
 
 ### Fixed
 
+- The Python README says a `by_*` lookup also falls back to a scan when a hit in
+  the lookup index does not lead to the record it names, not only when the index
+  is missing or corrupt (checkpointed-local-log#230).
 - The -02 reference verifier (`cll-02-vectors/cll02.py`) refuses a consistency
   path that is not an array, and a proof node that is not a byte string, with
   `CheckpointError` `proof-not-profile-encoding`; some of these raised
@@ -27,6 +37,15 @@ its own section.
   and says that their own reference service and verifier check them and that
   none of the four implementations reads `iat` or `cll-continuity` yet
   (checkpointed-local-log#253).
+- The Python checkpoint verifiers verify ML-DSA-65 (`-49`) and ML-DSA-87 (`-50`)
+  checkpoints, and Ed25519 under `-8` or `-19`, under a caller-supplied
+  `cll.checkpoint.TrustedKey` bound to the log: `trusted_keys=` on
+  `verify_checkpoint_signature_offline` and `verify_checkpoint_cose_offline`,
+  `checkpoint_keys=` on `verify_bundle_log_integrity` (covering and previous
+  checkpoint and the attached COSE statement), `CheckpointRunner`,
+  `HttpWitnessClient`, `ReceiptVerifier` and `WitnessDeliveryRunner`. Behavior
+  without keys is unchanged. The CNSA 2.0 profile is not covered
+  (checkpointed-local-log#221).
 - Conformance vectors for Receipt continuity assertions
   (`receipt-continuity-vectors/`): what a Transparency Service applying a
   Consistency Registration Policy puts in a Receipt and which Receipts a
