@@ -53,6 +53,10 @@ informative:
     title: "draft-mih-scitt-checkpointed-local-log-02 test vectors"
     target: https://github.com/action-state-group/checkpointed-local-log/tree/main/cll-02-vectors
     date: 2026-10
+  HORIZON-SHIELD:
+    title: "horizon-shield"
+    target: https://github.com/ogasurfproject-jpg/horizon-shield
+    date: 2026-12
   MMR01-VECTORS:
     title: "draft-ietf-scitt-receipts-mmr-profile-01 leaf and root vectors"
     target: https://github.com/action-state-group/checkpointed-local-log/tree/main/mmr-profile-01-vectors
@@ -1040,6 +1044,15 @@ none runs the vectors' `service` cases. The vectors' generator checks every
 case against expectations written by hand, using its own reference
 Transparency Service and reference verifier, which are written from an earlier
 text of those two sections and use none of the four implementations.
+
+An independent implementation by The HORIZONs Co., Ltd.
+{{HORIZON-SHIELD}} of the log of -02 of this document (its leaf value,
+`SHA-256(0x00 || entry)`, not the -01 leaf value of the MMR profile that
+this revision uses) reproduces the -02 test vectors {{CLL-VECTORS}} with two
+separately written readers and builds that log over a production ledger,
+publishing inclusion and consistency proofs that a third-party verifier
+checks nightly; it does not yet emit the checkpoint wire form, sign
+checkpoints or register them.
 
 # Security Considerations {#security}
 

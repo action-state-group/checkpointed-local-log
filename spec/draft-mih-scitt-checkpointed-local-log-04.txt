@@ -1514,6 +1514,15 @@ Mih                       Expires 10 June 2027                 [Page 27]
 Internet-Draft                     CLL                     December 2026
 
 
+   An independent implementation by The HORIZONs Co., Ltd.
+   [HORIZON-SHIELD] of the log of -02 of this document (its leaf value,
+   SHA-256(0x00 || entry), not the -01 leaf value of the MMR profile
+   that this revision uses) reproduces the -02 test vectors
+   [CLL-VECTORS] with two separately written readers and builds that log
+   over a production ledger, publishing inclusion and consistency proofs
+   that a third-party verifier checks nightly; it does not yet emit the
+   checkpoint wire form, sign checkpoints or register them.
+
 9.  Security Considerations
 
    The security considerations of [I-D.ietf-scitt-receipts-mmr-profile]
@@ -1550,15 +1559,6 @@ Internet-Draft                     CLL                     December 2026
    verifiers that accept a checkpoint and its successor within the
    freshness window hold different, compatible histories, which takes no
    collusion.
-
-
-
-
-
-
-
-
-
 
 
 
@@ -1906,6 +1906,10 @@ Mih                       Expires 10 June 2027                 [Page 34]
 Internet-Draft                     CLL                     December 2026
 
 
+   [HORIZON-SHIELD]
+              "horizon-shield", December 2026,
+              <https://github.com/ogasurfproject-jpg/horizon-shield>.
+
    [I-D.mih-scitt-agent-action-capsule]
               Mih, S., "An Agent Action Capsule Profile for SCITT", Work
               in Progress, Internet-Draft, draft-mih-scitt-agent-action-
@@ -1950,10 +1954,6 @@ Appendix A.  Changes since -03
       the log identity (for example, a producer retrying after it lost
       the response): it does not treat it as log mutation, does not
       check or register it again or change its state, and SHOULD answer
-      with the Receipt of the earlier registration or the means to
-      obtain it, and otherwise MUST refuse it as a duplicate, never as
-      log mutation.  Under -03, such a retry was refused as log mutation
-      once the state had advanced, and registered a second time when the
 
 
 
@@ -1962,6 +1962,10 @@ Mih                       Expires 10 June 2027                 [Page 35]
 Internet-Draft                     CLL                     December 2026
 
 
+      with the Receipt of the earlier registration or the means to
+      obtain it, and otherwise MUST refuse it as a duplicate, never as
+      log mutation.  Under -03, such a retry was refused as log mutation
+      once the state had advanced, and registered a second time when the
       log had not grown.  Deciding whether a checkpoint is a
       resubmission is part of the atomic step per log identity.  Any
       other checkpoint is checked against the held state as before.
@@ -2002,11 +2006,7 @@ Internet-Draft                     CLL                     December 2026
       sentence is removed.  The payload-binding declaration covers
       MMR_SHA384 logs, with the same SHA-256 digest.
 
-   *  Added [RFC9054] as an informative reference, and MMR_SHA384
-      vectors [MMR-SHA384-VECTORS]; the checkpoint signature vectors
-      [CLL03-SIG-VECTORS] sign CNSA 2.0 checkpoints over an MMR_SHA384
-      log.  The abstract no longer says the document changes nothing
-      about Receipts.
+
 
 
 
@@ -2017,6 +2017,12 @@ Mih                       Expires 10 June 2027                 [Page 36]
 
 Internet-Draft                     CLL                     December 2026
 
+
+   *  Added [RFC9054] as an informative reference, and MMR_SHA384
+      vectors [MMR-SHA384-VECTORS]; the checkpoint signature vectors
+      [CLL03-SIG-VECTORS] sign CNSA 2.0 checkpoints over an MMR_SHA384
+      log.  The abstract no longer says the document changes nothing
+      about Receipts.
 
 Appendix B.  Changes since -02
 
@@ -2061,18 +2067,18 @@ Appendix B.  Changes since -02
       verifies as before; a verifier that supports Ed25519 only rejects
       an ML-DSA checkpoint.
 
-   Other changes:
-
-   *  Cite [I-D.ietf-scitt-receipts-mmr-profile] -01, the working group
-      revision, in place of draft-bryce-cose-receipts-mmr-profile-03 and
-      its editors' copy, which -01 supersedes.
-
 
 
 Mih                       Expires 10 June 2027                 [Page 37]
 
 Internet-Draft                     CLL                     December 2026
 
+
+   Other changes:
+
+   *  Cite [I-D.ietf-scitt-receipts-mmr-profile] -01, the working group
+      revision, in place of draft-bryce-cose-receipts-mmr-profile-03 and
+      its editors' copy, which -01 supersedes.
 
    *  Section 3 states both application inputs of leaf_value; Section 6
       states that a verifier computes the leaf value itself; new
@@ -2116,12 +2122,6 @@ Appendix C.  Changes since -01
       number of entries.  Added the OPTIONAL leaf_count claim for the
       entry count.
 
-   *  Added the consistency_proof claim, carrying the MMR profile's
-      consistency-proof, REQUIRED when the log grew since a previous
-      checkpoint. -01 required the proof to be "made available" without
-      saying how.
-
-
 
 
 
@@ -2129,6 +2129,11 @@ Mih                       Expires 10 June 2027                 [Page 38]
 
 Internet-Draft                     CLL                     December 2026
 
+
+   *  Added the consistency_proof claim, carrying the MMR profile's
+      consistency-proof, REQUIRED when the log grew since a previous
+      checkpoint. -01 required the proof to be "made available" without
+      saying how.
 
    *  sub is the log and MUST be the same in every checkpoint of a log,
       per Section 6.3 of [RFC9943].  A sub that varies per checkpoint
@@ -2172,11 +2177,6 @@ Internet-Draft                     CLL                     December 2026
    *  Added the cll-checkpoint artifact type declaration for payload
       binding, moved here from the payload-binding provisional registry.
 
-   *  Added Implementation Status, Privacy Considerations, and security
-      considerations on log identity, declared sizes, and the signature
-      algorithm.
-
-   *  New test vectors [CLL-VECTORS].
 
 
 
@@ -2185,6 +2185,12 @@ Mih                       Expires 10 June 2027                 [Page 39]
 
 Internet-Draft                     CLL                     December 2026
 
+
+   *  Added Implementation Status, Privacy Considerations, and security
+      considerations on log identity, declared sizes, and the signature
+      algorithm.
+
+   *  New test vectors [CLL-VECTORS].
 
 Appendix D.  Changes since -00
 
@@ -2213,12 +2219,6 @@ Author's Address
    Steven Mih
    Action State Group
    Email: steven@actionstate.ai
-
-
-
-
-
-
 
 
 
