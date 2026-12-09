@@ -4,7 +4,11 @@ import { createHash } from "node:crypto";
 import { CborMap } from "./cbor-strict.js";
 import { verifyReceiptInclusion } from "./receipt.js";
 import { limits } from "./types.js";
-import { verifyWire02Checkpoint, type Wire02Checkpoint } from "./wire02.js";
+import {
+  MAX_CHECKPOINT_BYTES,
+  verifyWire02Checkpoint,
+  type Wire02Checkpoint,
+} from "./wire02.js";
 
 /**
  * The protected header label of `cll-continuity`: a private-use stand-in for
@@ -81,8 +85,12 @@ export async function countReceipts(
     if (service.publicKey.length !== 32)
       throw new TypeError("service key must be a 32-byte Ed25519 public key");
 
-  // A copy: the log entry hashed below must be the bytes verified.
-  const statement = new Uint8Array(checkpoint);
+  // A copy: the log entry hashed below must be the bytes verified. An
+  // oversized input is refused by the verifier, so it is not copied.
+  const statement =
+    checkpoint.length <= MAX_CHECKPOINT_BYTES
+      ? new Uint8Array(checkpoint)
+      : checkpoint;
   const counted = new Set<string>();
   const refused: { serviceId: string; reason: string }[] = [];
   let decoded: Wire02Checkpoint;

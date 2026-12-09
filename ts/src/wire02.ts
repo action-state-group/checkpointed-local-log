@@ -12,7 +12,7 @@ import { createHash } from "node:crypto";
 import { verifyEd25519 } from "./ed25519.js";
 import { leafCount, rootFromPeaks, verifyConsistency } from "./mmr.js";
 
-const MAX_BYTES = 1 << 20;
+export const MAX_CHECKPOINT_BYTES = 1 << 20;
 const sha = (...parts: readonly Uint8Array[]): Uint8Array =>
   createHash("sha256").update(Buffer.concat(parts)).digest();
 const mmrHash = (...parts: readonly Uint8Array[]): Promise<Uint8Array> =>
@@ -72,7 +72,7 @@ export async function verifyWire02Checkpoint(
   producerKey: Uint8Array,
 ): Promise<Wire02Checkpoint> {
   if (producerKey.length !== 32) fail("producer key is not 32 bytes");
-  if (statement.length > MAX_BYTES) fail("is too large");
+  if (statement.length > MAX_CHECKPOINT_BYTES) fail("is too large");
   // Copies: the caller may reuse its buffers while this awaits.
   statement = new Uint8Array(statement);
   producerKey = new Uint8Array(producerKey);

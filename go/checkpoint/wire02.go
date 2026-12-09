@@ -66,6 +66,9 @@ func VerifyWire02(statement []byte, producer ed25519.PublicKey) (Wire02, error) 
 	if err := wire02Decoding.Unmarshal(statement[1:], &parts); err != nil {
 		return out, fmt.Errorf("decode checkpoint: %w", err)
 	}
+	if err := wire02Keys(parts); err != nil {
+		return out, err
+	}
 	if len(parts) != 4 {
 		return out, fmt.Errorf("checkpoint is not a COSE_Sign1")
 	}
@@ -125,7 +128,32 @@ func wire02Map(data []byte, name string) (map[any]any, error) {
 	if !ok {
 		return nil, fmt.Errorf("checkpoint %s is not a map", name)
 	}
-	return m, nil
+	return m, wire02Keys(m)
+}
+
+// wire02Keys refuses a map key that is not an integer or text, at any depth,
+// as the other libraries do.
+func wire02Keys(item any) error {
+	switch v := item.(type) {
+	case []any:
+		for _, child := range v {
+			if err := wire02Keys(child); err != nil {
+				return err
+			}
+		}
+	case map[any]any:
+		for key, child := range v {
+			switch key.(type) {
+			case uint64, int64, string:
+			default:
+				return fmt.Errorf("checkpoint map key is not an integer or text")
+			}
+			if err := wire02Keys(child); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func wire02Critical(headers map[any]any) error {

@@ -7,6 +7,7 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"fmt"
+	"math/bits"
 
 	"github.com/action-state-group/checkpointed-local-log/go/checkpoint"
 	"github.com/action-state-group/checkpointed-local-log/go/internal/ed25519strict"
@@ -140,8 +141,14 @@ func refusal(cp checkpoint.Wire02, receipt, entry []byte, key ed25519.PublicKey,
 	case uint64: // a CBOR unsigned integer, which may exceed int64
 		if now >= 0 && iat <= uint64(now) {
 			age = uint64(now) - iat
+		} else if now >= 0 {
+			ahead = iat - uint64(now)
 		} else {
-			ahead = iat - uint64(now) // modular, exact since iat > now
+			sum, carry := bits.Add64(iat, uint64(-now), 0)
+			if carry != 0 {
+				return "iat is in the future"
+			}
+			ahead = sum
 		}
 	case int64:
 		if iat <= now {

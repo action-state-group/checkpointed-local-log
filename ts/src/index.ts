@@ -6,5 +6,6 @@ export * from "./checkpoint.js";
 export * from "./witness.js";
 export * from "./receipt.js";
 export * from "./checkpoint-runner.js";
-export * from "./wire02.js";
+export { verifyWire02Checkpoint } from "./wire02.js";
+export type { Wire02Checkpoint } from "./wire02.js";
 export * from "./continuity.js";

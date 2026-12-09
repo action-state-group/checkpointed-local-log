@@ -219,6 +219,10 @@ func TestWire02Limits(t *testing.T) {
 		assert.NoError(t, err, name)
 	}
 	_, err := checkpoint.VerifyWire02(variant(t, v, func(c map[any]any) {
+		c["x"] = []any{map[any]any{false: 0}}
+	}), producer)
+	assert.ErrorContains(t, err, "map key")
+	_, err = checkpoint.VerifyWire02(variant(t, v, func(c map[any]any) {
 		c["log_size"], c["commitment"] = uint64(1<<50), make([]byte, 64)
 		delete(c, "leaf_count")
 	}), producer)
@@ -232,7 +236,16 @@ func TestCountReceiptsIatAboveInt64(t *testing.T) {
 	require.NoError(t, err)
 	entry := sha256.Sum256(statement)
 	root := sha256.Sum256(append([]byte{0}, entry[:]...))
-	for iat, counted := range map[uint64]bool{1 << 63: true, 1<<63 + 1: false} {
+	for _, c := range []struct {
+		now     int64
+		iat     uint64
+		counted bool
+	}{
+		{math.MaxInt64, 1 << 63, true},
+		{math.MaxInt64, 1<<63 + 1, false},
+		{-1, math.MaxUint64, false}, // the distance is 2^64
+	} {
+		iat := c.iat
 		protected := marshal(t, map[int64]any{
 			1: -8, 395: 1, 15: map[int64]any{6: iat}, witness.ContinuityLabel: []any{1, cp.Digest[:]},
 		})
@@ -240,8 +253,8 @@ func TestCountReceiptsIatAboveInt64(t *testing.T) {
 		receipt := sign1(t, serviceKey, protected, proofs, nil, root[:])
 		result, err := witness.CountReceipts(statement,
 			[]witness.ContinuityReceipt{{ServiceID: "ts-a", Receipt: receipt}}, services,
-			witness.ContinuityPolicy{Allowance: 1}, producer, math.MaxInt64)
+			witness.ContinuityPolicy{Allowance: 1}, producer, c.now)
 		require.NoError(t, err)
-		assert.Equal(t, counted, result.Counted["ts-a"], "%d: %v", iat, result.Refused)
+		assert.Equal(t, c.counted, result.Counted["ts-a"], "%d at %d: %v", iat, c.now, result.Refused)
 	}
 }

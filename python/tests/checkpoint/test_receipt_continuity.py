@@ -137,7 +137,9 @@ def test_wire02_ignores_an_unknown_float_claim():
 def test_wire02_does_not_read_true_as_a_label():
     alg = _variant(headers=lambda h: {(True if k == 1 else k): v for k, v in h.items()})
     iss = _variant(headers=lambda h: {**h, 15: {(True if k == 1 else k): v for k, v in h[15].items()}})
-    for statement in (alg, iss):
+    extra = _variant(headers=lambda h: {**h, False: 0})
+    nested = _variant(claims=lambda c: {**c, "x": [{1.5: 0}]})
+    for statement in (alg, iss, extra, nested):
         with pytest.raises(Wire02Error):
             verify_wire02_checkpoint(statement, PRODUCER)
 
