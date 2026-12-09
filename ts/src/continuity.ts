@@ -3,6 +3,7 @@
 import { createHash } from "node:crypto";
 import { CborMap } from "./cbor-strict.js";
 import { verifyReceiptInclusion } from "./receipt.js";
+import { keyAlgs, verifySignature } from "./signature.js";
 import { limits } from "./types.js";
 import {
   MAX_CHECKPOINT_BYTES,
@@ -26,7 +27,8 @@ export interface ContinuityPolicy {
 
 /**
  * A Transparency Service the verifier counts Receipts from, and the raw
- * 32-byte Ed25519 key it configured for it. Entries with one `serviceId` are
+ * public key it configured for it: Ed25519 (Receipts under COSE -8 or -19),
+ * ML-DSA-65 (-49) or ML-DSA-87 (-50), told apart by length. Entries with one `serviceId` are
  * one service. Configure only services known to apply a Consistency
  * Registration Policy.
  */
@@ -58,11 +60,11 @@ const seconds = (value: number, name: string): bigint => {
 
 /**
  * Count `receipts` for `checkpoint`, a signed statement in the current wire
- * form, as of `now` (integer seconds). `producerKey` is the Ed25519 key the
- * verifier trusts for the log. A checkpoint that fails the checkpoint checks
+ * form, as of `now` (integer seconds). `producerKey` is the raw Ed25519 or
+ * ML-DSA key the verifier trusts for the log. A checkpoint that fails the checkpoint checks
  * counts nothing. A service's log entry for a checkpoint is taken to be the
  * SHA-256 of its signed COSE_Sign1 bytes. Throws for a bad policy or a
- * service key that is not 32 bytes.
+ * service key of another length.
  */
 export async function countReceipts(
   checkpoint: Uint8Array,
@@ -82,8 +84,10 @@ export async function countReceipts(
     throw new TypeError("now must be an integer");
   const now = BigInt(options.now);
   for (const service of services)
-    if (service.publicKey.length !== 32)
-      throw new TypeError("service key must be a 32-byte Ed25519 public key");
+    if (keyAlgs(service.publicKey) === undefined)
+      throw new TypeError(
+        "service key must be an Ed25519 or ML-DSA public key",
+      );
 
   // A copy: the log entry hashed below must be the bytes verified. An
   // oversized input is refused by the verifier, so it is not copied.
@@ -119,7 +123,10 @@ export async function countReceipts(
     let headers: CborMap | undefined;
     try {
       if (receipt.length > 0 && receipt.length <= limits.receipt)
-        headers = verifyReceiptInclusion(key, entry, receipt)?.headers;
+        headers = verifyReceiptInclusion(key, entry, receipt, {
+          algs: keyAlgs(key)!,
+          verify: verifySignature,
+        })?.headers;
     } catch {
       headers = undefined;
     }

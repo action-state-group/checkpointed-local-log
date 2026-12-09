@@ -6,7 +6,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import coseVectors from "../../../checkpoint-conformance-vectors/cose-vectors.json" with { type: "json" };
 import checkpointVectors from "../../../checkpoint-conformance-vectors/vectors.json" with { type: "json" };
-import { checkpointMetadata, verifyCheckpoint } from "../../src/browser.js";
+import mldsa from "../testdata/mldsa_continuity.json" with { type: "json" };
+import {
+  checkpointMetadata,
+  verifyCheckpoint,
+  verifyWire02Checkpoint,
+} from "../../src/browser.js";
 import { verifyEd25519 } from "../../src/ed25519.js";
 import {
   ed25519Cases,
@@ -14,6 +19,7 @@ import {
   mutations,
   smallOrderKeyStatement,
 } from "../browser-checkpoint-cases.js";
+import { flip, mldsaDocument, unhex } from "../mldsa-cases.js";
 
 const vectors = expectedMetadata(coseVectors, checkpointVectors);
 const realSubtle = globalThis.crypto.subtle;
@@ -90,4 +96,19 @@ it("refuses a statement signed for a small-order key, which Chrome's WebCrypto E
   expect(
     await realSubtle.verify({ name: "Ed25519" }, key, items[3]!, message),
   ).toBe(true);
+});
+
+// The draft-form verifier in the browser entry, with ML-DSA producer keys.
+it("verifies ML-DSA checkpoints", async () => {
+  const doc = mldsaDocument(mldsa);
+  for (const [name, key] of Object.entries(doc.producers)) {
+    const cose = unhex(doc.checkpoints[name]!.cose_hex);
+    await expect(
+      verifyWire02Checkpoint(cose, unhex(key)),
+    ).resolves.toBeDefined();
+    await expect(
+      verifyWire02Checkpoint(flip(cose), unhex(key)),
+    ).rejects.toThrow(/signature/u);
+  }
+  expect(Object.keys(doc.producers)).toHaveLength(2);
 });

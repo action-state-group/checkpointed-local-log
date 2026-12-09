@@ -356,6 +356,18 @@ pub(crate) struct ReceiptParts {
 
 /// [`decode_receipt`], keeping the protected header and signature.
 pub(crate) fn decode_receipt_parts(raw: &[u8]) -> std::result::Result<ReceiptParts, String> {
+    // ES256 as well as EdDSA: SCRAPI -11's Receipt examples use ES256, and
+    // the host's verifier (agent-action-capsule `verify_scrapi_receipt`)
+    // accepts both. Go accepts EdDSA only (checkpointed-local-log#179).
+    decode_receipt_parts_alg(raw, |alg| matches!(alg, ALG_EDDSA | ALG_ES256))
+}
+
+/// [`decode_receipt_parts`] with the caller's rule for the protected `alg`:
+/// counting takes the algorithms its configured service key signs with.
+pub(crate) fn decode_receipt_parts_alg(
+    raw: &[u8],
+    accepts: impl Fn(i128) -> bool,
+) -> std::result::Result<ReceiptParts, String> {
     let item = strict_receipt_item(raw, true)
         .ok_or("receipt is not one CBOR item under the receipt encoding rule")?;
     let ReceiptItem::Tag(18, body) = item else {
@@ -391,14 +403,11 @@ pub(crate) fn decode_receipt_parts(raw: &[u8]) -> std::result::Result<ReceiptPar
     if protected.get(&ReceiptItem::Int(HEADER_VDS)) != Some(&ReceiptItem::Int(VDS_RFC9162)) {
         return Err("receipt protected header requires RFC9162 VDS".into());
     }
-    // ES256 as well as EdDSA: SCRAPI -11's Receipt examples use ES256, and
-    // the host's verifier (agent-action-capsule `verify_scrapi_receipt`)
-    // accepts both. Go accepts EdDSA only (checkpointed-local-log#179).
     if !matches!(
         protected.get(&ReceiptItem::Int(HEADER_ALG)),
-        Some(ReceiptItem::Int(ALG_EDDSA | ALG_ES256))
+        Some(ReceiptItem::Int(alg)) if accepts(*alg)
     ) {
-        return Err("receipt must use EdDSA or ES256".into());
+        return Err("receipt alg is not accepted".into());
     }
     check_critical(&protected)?;
     if !matches!(unprotected, ReceiptItem::Map(_)) {
@@ -557,6 +566,8 @@ struct ReceiptReader<'a> {
     offset: usize,
     top_tag: bool,
     floats: bool,
+    /// Array elements plus map entries still allowed, all levels together.
+    items: u64,
 }
 
 impl ReceiptReader<'_> {
@@ -601,6 +612,7 @@ impl ReceiptReader<'_> {
             2 => ReceiptItem::Bytes(self.take(arg)?.to_vec()),
             3 => ReceiptItem::Text(String::from_utf8(self.take(arg)?.to_vec()).ok()?),
             4 => {
+                self.items = self.items.checked_sub(arg)?;
                 let mut items = Vec::new();
                 for _ in 0..arg {
                     items.push(self.item(depth + 1)?);
@@ -608,6 +620,7 @@ impl ReceiptReader<'_> {
                 ReceiptItem::Array(items)
             }
             5 => {
+                self.items = self.items.checked_sub(arg)?;
                 let mut pairs = Vec::new();
                 // A set, not a scan of `pairs`, so a large map cannot make
                 // the repeated-key check quadratic.
@@ -648,21 +661,23 @@ impl ReceiptReader<'_> {
 /// levels. Map order is not checked, so a validly signed header whose keys
 /// are not in canonical order is accepted.
 fn strict_receipt_item(data: &[u8], top_tag: bool) -> Option<ReceiptItem> {
-    read_item(data, top_tag, false)
+    read_item(data, top_tag, false, u64::MAX)
 }
 
 /// [`strict_receipt_item`] for a checkpoint, which may carry claims a
-/// verifier must ignore, floats among them.
+/// verifier must ignore, floats among them, and holds at most 10,000 array
+/// elements and map entries in all, in every library.
 pub(crate) fn checkpoint_item(data: &[u8], top_tag: bool) -> Option<ReceiptItem> {
-    read_item(data, top_tag, true)
+    read_item(data, top_tag, true, 10_000)
 }
 
-fn read_item(data: &[u8], top_tag: bool, floats: bool) -> Option<ReceiptItem> {
+fn read_item(data: &[u8], top_tag: bool, floats: bool, items: u64) -> Option<ReceiptItem> {
     let mut reader = ReceiptReader {
         data,
         offset: 0,
         top_tag,
         floats,
+        items,
     };
     let item = reader.item(0)?;
     (reader.offset == data.len()).then_some(item)

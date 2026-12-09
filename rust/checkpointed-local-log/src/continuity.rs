@@ -5,16 +5,15 @@ use std::collections::BTreeSet;
 
 use sha2::{Digest, Sha256};
 
-use crate::checkpoint::verify_ed25519;
 use crate::log::MAX_WITNESS_RESPONSE_BYTES;
-use crate::scrapi::{decode_receipt_parts, InclusionProof, ReceiptItem as Item};
-use crate::wire02::{sig_structure, verify_wire02_checkpoint, Wire02Checkpoint};
+use crate::scrapi::{decode_receipt_parts_alg, InclusionProof, ReceiptItem as Item};
+use crate::wire02::{
+    key_algs, sig_structure, verify_signature, verify_wire02_checkpoint, Wire02Checkpoint,
+};
 
 /// The protected header label of `cll-continuity`: a private-use stand-in for
 /// the draft's `TBD1`, to be replaced when IANA assigns a label.
 pub const CLL_CONTINUITY_LABEL: i64 = -65538;
-
-const ALG_EDDSA: i128 = -8;
 
 /// The verifier's policy, in seconds. No value has a default.
 #[derive(Debug, Clone, Copy)]
@@ -26,13 +25,15 @@ pub struct ContinuityPolicy {
 }
 
 /// A Transparency Service the verifier counts Receipts from, and the raw
-/// Ed25519 key it configured for it. Entries with one `service_id` are one
+/// public key it configured for it: Ed25519 (Receipts under COSE -8 or -19),
+/// ML-DSA-65 (-49) or ML-DSA-87 (-50), told apart by length; a key of any
+/// other length makes [`count_receipts`] fail. Entries with one `service_id` are one
 /// service. Configure only services known to apply a Consistency Registration
 /// Policy.
 #[derive(Debug, Clone)]
 pub struct ContinuityService {
     pub service_id: String,
-    pub public_key: [u8; 32],
+    pub public_key: Vec<u8>,
 }
 
 /// A Receipt and the service that issued it.
@@ -50,18 +51,25 @@ pub struct ContinuityResult {
 }
 
 /// Count `receipts` for `checkpoint`, a signed statement in the current wire
-/// form, as of `now` (seconds). `producer_key` is the Ed25519 key the verifier
-/// trusts for the log. A checkpoint that fails the checkpoint checks counts
+/// form, as of `now` (seconds). `producer_key` is the raw Ed25519 or ML-DSA
+/// key the verifier trusts for the log. A checkpoint that fails the checkpoint checks counts
 /// nothing. A service's log entry for a checkpoint is taken to be the SHA-256
-/// of its signed COSE_Sign1 bytes.
+/// of its signed COSE_Sign1 bytes. A service key of another length is a
+/// configuration error.
 pub fn count_receipts(
     checkpoint: &[u8],
     receipts: &[ContinuityReceipt<'_>],
     services: &[ContinuityService],
     policy: &ContinuityPolicy,
-    producer_key: &[u8; 32],
+    producer_key: &[u8],
     now: i64,
-) -> ContinuityResult {
+) -> Result<ContinuityResult, String> {
+    if let Some(s) = services.iter().find(|s| key_algs(&s.public_key).is_none()) {
+        return Err(format!(
+            "service {} needs an Ed25519 or ML-DSA public key",
+            s.service_id
+        ));
+    }
     let mut result = ContinuityResult::default();
     let decoded = verify_wire02_checkpoint(checkpoint, producer_key)
         .map_err(|e| e.to_string())
@@ -73,7 +81,7 @@ pub fn count_receipts(
                 .iter()
                 .map(|r| (r.service_id.to_string(), format!("checkpoint: {reason}")))
                 .collect();
-            return result;
+            return Ok(result);
         }
     };
     let entry: [u8; 32] = Sha256::digest(checkpoint).into();
@@ -106,7 +114,7 @@ pub fn count_receipts(
                 .push((receipt.service_id.to_string(), reason)),
         }
     }
-    result
+    Ok(result)
 }
 
 fn cadence(cp: &Wire02Checkpoint, policy: &ContinuityPolicy) -> Result<u64, String> {
@@ -124,7 +132,7 @@ fn refusal(
     cp: &Wire02Checkpoint,
     receipt: &[u8],
     entry: &[u8; 32],
-    key: &[u8; 32],
+    key: &[u8],
     policy: &ContinuityPolicy,
     cadence: u64,
     now: i64,
@@ -167,24 +175,25 @@ fn refusal(
 
 /// The protected header of a Receipt that verifies, under `key`, as proof of
 /// inclusion of `entry`.
-fn verified_headers(receipt: &[u8], entry: &[u8; 32], key: &[u8; 32]) -> Option<Item> {
+fn verified_headers(receipt: &[u8], entry: &[u8; 32], key: &[u8]) -> Option<Item> {
     if receipt.is_empty() || receipt.len() > MAX_WITNESS_RESPONSE_BYTES {
         return None;
     }
-    let parts = decode_receipt_parts(receipt).ok()?;
-    if parts.protected.get(&Item::Int(1)) != Some(&Item::Int(ALG_EDDSA)) {
+    let algs = key_algs(key)?;
+    let parts = decode_receipt_parts_alg(receipt, |alg| algs.contains(&alg)).ok()?;
+    let Some(&Item::Int(alg)) = parts.protected.get(&Item::Int(1)) else {
         return None;
-    }
-    let signature = <[u8; 64]>::try_from(parts.signature.as_slice()).ok()?;
+    };
     parts
         .proofs
         .iter()
         .any(|proof| {
             inclusion_root(entry, proof).is_some_and(|root| {
-                verify_ed25519(
+                verify_signature(
                     key,
+                    alg,
                     &sig_structure(&parts.protected_bytes, &root),
-                    &signature,
+                    &parts.signature,
                 )
             })
         })

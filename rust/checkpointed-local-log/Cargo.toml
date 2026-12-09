@@ -24,6 +24,9 @@ path = "src/lib.rs"
 
 [dependencies]
 sha2 = "0.10"
+# ML-DSA-65 and ML-DSA-87 verification for the current checkpoint form and
+# counting; already in the graph through ureq's rustls provider.
+aws-lc-rs = "1.19"
 hex = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

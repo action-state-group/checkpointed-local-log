@@ -27,6 +27,21 @@ its own section.
 
 ### Added
 
+- The draft-form checkpoint verifier and Counting Receipts in Python, Rust, Go
+  and TypeScript take ML-DSA-65 and ML-DSA-87 keys as well as Ed25519, for the
+  log's producer and for Transparency Services, per draft -04 (in-tree, not yet
+  posted) (checkpointed-local-log#262). A key is its raw public key, told apart
+  by length, and an Ed25519 service's Receipts are counted under COSE `-8` or
+  `-19`. The witness clients' Receipt checks are unchanged.
+- TypeScript: `verifyWire02Checkpoint` is also in the browser entry, and
+  `@noble/post-quantum` 0.7.1 is a new dependency. Rust: `aws-lc-rs` is now a
+  direct dependency.
+- The draft-form checkpoint verifier accepts and refuses the same encodings and
+  sizes in all four libraries (checkpointed-local-log#267): in each separately
+  encoded CBOR object, integers, tags and lengths in their shortest form, no
+  simple value but false, true and null (floats are allowed), integers from
+  -2^63 to 2^64-1, at most 16 levels and at most 10,000 array elements and map
+  entries in all.
 - Counting continuity Receipts in Python, Rust, Go and TypeScript
   (checkpointed-local-log#257), per "Counting Receipts" of draft -04 (in-tree,
   not yet posted), with a verify-only path for the draft's current checkpoint

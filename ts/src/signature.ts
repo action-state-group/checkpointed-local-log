@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: Apache-2.0
+// The raw public keys the draft-form checkpoint verifier and Counting Receipts
+// take, their key identifiers and signatures. A key's length gives its
+// algorithm: 32 bytes Ed25519, 1952 ML-DSA-65, 2592 ML-DSA-87. Used by the
+// Node and browser entries, so it reaches no Node built-in.
+import { ml_dsa65, ml_dsa87 } from "@noble/post-quantum/ml-dsa.js";
+import { encode, rfc8949EncodeOptions } from "cborg";
+import { verifyEd25519 } from "./ed25519.js";
+import { sha256 } from "./sha256.js";
+
+/** The COSE algorithms `publicKey` signs with; `undefined` for any other length. */
+export function keyAlgs(publicKey: Uint8Array): readonly bigint[] | undefined {
+  switch (publicKey.length) {
+    case 32:
+      return [-19n, -8n];
+    case 1952:
+      return [-49n];
+    case 2592:
+      return [-50n];
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * The `kid` of `publicKey` signing under `alg`: the raw Ed25519 key, or the
+ * SHA-256 COSE Key Thumbprint (RFC 9679) of an ML-DSA key.
+ */
+export function keyId(publicKey: Uint8Array, alg: bigint): Uint8Array {
+  if (publicKey.length === 32) return publicKey;
+  return sha256(
+    encode(
+      new Map<number, number | bigint | Uint8Array>([
+        [1, 7],
+        [3, alg],
+        [-1, publicKey],
+      ]),
+      rfc8949EncodeOptions,
+    ),
+  );
+}
+
+/** Ed25519 strictly, ML-DSA with the empty context. */
+export function verifySignature(
+  publicKey: Uint8Array,
+  alg: bigint,
+  message: Uint8Array,
+  signature: Uint8Array,
+): boolean {
+  if (!keyAlgs(publicKey)?.includes(alg)) return false;
+  if (publicKey.length === 32)
+    return verifyEd25519(publicKey, message, signature);
+  const scheme = alg === -49n ? ml_dsa65 : ml_dsa87;
+  if (signature.length !== (alg === -49n ? 3309 : 4627)) return false;
+  try {
+    return scheme.verify(signature, message, publicKey);
+  } catch {
+    return false;
+  }
+}

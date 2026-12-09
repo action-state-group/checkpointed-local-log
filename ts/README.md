@@ -169,8 +169,8 @@ entries.
 
 ## Counting continuity Receipts
 
-`countReceipts`, with the checkpoint verifier `verifyWire02Checkpoint`
-(Node entry only).
+`countReceipts` (Node entry only) and the checkpoint verifier
+`verifyWire02Checkpoint` (Node and browser entries).
 
 This implements "Counting Receipts" of draft-mih-scitt-checkpointed-local-log-04
 (in-tree, not yet posted). You pass the checkpoint, the Receipts, the services
@@ -182,7 +182,16 @@ code applies that number.
 
 - The allowance, maximum cadence and default cadence (for a checkpoint with no
   `cadence` claim) are your policy; the library has no defaults.
-- Receipt keys and the producer's key are Ed25519 only.
+- The producer's key and each service's key are raw public keys: Ed25519
+  (32 bytes), ML-DSA-65 (1952) or ML-DSA-87 (2592), told apart by length. An
+  ML-DSA checkpoint's `kid` is the key's SHA-256 COSE Key Thumbprint
+  (RFC 9679). A service signs Receipts under COSE `-8` or `-19` (Ed25519),
+  `-49` or `-50`, matching its key. The posted draft (-03) does not
+  report this ML-DSA support; the -04 working copy does. The CNSA 2.0 profile, whose `kid` is a
+  SHA-384 thumbprint, is not supported here yet (checkpointed-local-log#221).
+- The checkpoint verifier takes at most 16 levels of CBOR nesting and 10,000
+  array elements and map entries in each separately encoded object. These are
+  this library's limits, not rules of the draft.
 - A service's log entry for a checkpoint is taken to be the SHA-256 of the
   signed COSE_Sign1 bytes (the draft leaves this to the service).
 - `cll-continuity` is read under label -65538, a private-use stand-in for the
@@ -225,7 +234,8 @@ the RFC 9162 checkpoint entry identity used by witness receipts.
 Under the `browser` export condition, which bundlers such as Vite, esbuild and
 webpack select, `@action-state-group/cll` resolves to an entry with no Node
 imports. It exports the MMR functions above and checkpoint verification:
-`verifyCheckpoint`, `checkpointMetadata` and `CHECKPOINT_CONTENT_TYPE`, with
+`verifyCheckpoint`, `checkpointMetadata`, `CHECKPOINT_CONTENT_TYPE` and the
+draft-form `verifyWire02Checkpoint`, with
 the Node entry's signatures and results. Signing, storage, witnesses and
 runners need Node.
 

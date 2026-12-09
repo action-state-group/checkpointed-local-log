@@ -69,6 +69,7 @@
   "dependencies": {
     "@noble/curves": "2.4.0",
     "@noble/hashes": "2.4.0",
+    "@noble/post-quantum": "0.7.1",
     "@types/pg": "8.23.1",
     "better-sqlite3": "13.0.3",
     "cborg": "6.1.2",

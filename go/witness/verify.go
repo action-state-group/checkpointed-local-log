@@ -146,6 +146,7 @@ type inclusionProof struct {
 }
 
 type decodedReceipt struct {
+	alg                  int64
 	protected, signature []byte
 	proofs               []inclusionProof
 }
@@ -158,6 +159,12 @@ type decodedReceipt struct {
 // protected vds 1 and alg EdDSA, crit naming only understood labels, and 1 to
 // maxInclusionProofs inclusion proofs that all decode.
 func decodeReceipt(raw []byte) (decodedReceipt, error) {
+	return decodeReceiptAlg(raw, func(alg int64) bool { return alg == int64(cose.AlgorithmEdDSA) })
+}
+
+// decodeReceiptAlg is decodeReceipt with the caller's rule for the protected
+// alg: counting takes the algorithms its configured service key signs with.
+func decodeReceiptAlg(raw []byte, accepts func(int64) bool) (decodedReceipt, error) {
 	value, err := strictReceiptItem(raw, true)
 	if err != nil {
 		return decodedReceipt{}, fmt.Errorf("decode COSE receipt: %w", err)
@@ -195,8 +202,8 @@ func decodeReceipt(raw []byte) (decodedReceipt, error) {
 	if vds, _ := protected[uint64(headerVDS)].(uint64); vds != vdsRFC9162 {
 		return decodedReceipt{}, fmt.Errorf("receipt protected header requires RFC9162 VDS")
 	}
-	if alg, _ := protected[uint64(headerAlg)].(int64); alg != int64(cose.AlgorithmEdDSA) {
-		return decodedReceipt{}, fmt.Errorf("receipt must use EdDSA")
+	if alg, ok := protected[uint64(headerAlg)].(int64); !ok || !accepts(alg) {
+		return decodedReceipt{}, fmt.Errorf("receipt alg is not accepted")
 	}
 	if err := checkCritical(protected); err != nil {
 		return decodedReceipt{}, err
@@ -230,7 +237,8 @@ func decodeReceipt(raw []byte) (decodedReceipt, error) {
 		}
 		proofs = append(proofs, proof)
 	}
-	return decodedReceipt{protected: protectedBytes, signature: signature, proofs: proofs}, nil
+	alg, _ := protected[uint64(headerAlg)].(int64)
+	return decodedReceipt{alg: alg, protected: protectedBytes, signature: signature, proofs: proofs}, nil
 }
 
 // decodeInclusionProof decodes CBOR [tree_size, leaf_index, [audit_path...]]

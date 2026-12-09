@@ -36,7 +36,7 @@ fn services(v: &Value) -> Vec<ContinuityService> {
         .filter(|(_, s)| s["configured"].as_bool().unwrap())
         .map(|(id, s)| ContinuityService {
             service_id: id.clone(),
-            public_key: key(&s["public_key"]),
+            public_key: unhex(&s["public_key"]),
         })
         .collect()
 }
@@ -72,7 +72,8 @@ fn counting_vectors() {
             &policy(&v, case),
             &producer,
             case["now"].as_i64().unwrap(),
-        );
+        )
+        .unwrap();
         let counted = case["counted"].as_bool().unwrap();
         assert_eq!(
             result.counted.contains(service),
@@ -112,7 +113,8 @@ fn counting_sets() {
             &policy(&v, case),
             &producer,
             case["now"].as_i64().unwrap(),
-        );
+        )
+        .unwrap();
         let mut want: Vec<&str> = case["counted_services"]
             .as_array()
             .unwrap()

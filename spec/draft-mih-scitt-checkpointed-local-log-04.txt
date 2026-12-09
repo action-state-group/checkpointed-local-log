@@ -1481,13 +1481,13 @@ Internet-Draft                     CLL                     December 2026
 
    Each of the four also verifies, on a verify-only path, a checkpoint
    in the form specified here, and applies Section 4.8 to Receipts, with
-   Ed25519 producer and Transparency Service keys only.  Until IANA
-   assigns TBD1, each reads cll-continuity under the private-use label
-   -65538, and each takes the service's log entry for a checkpoint to be
-   the SHA-256 of its signed COSE_Sign1 bytes, a convention of the
-   vectors that this document leaves to the service.  Receipts for the
-   checkpoints that the four emit, which are still in the -01 form, are
-   therefore never counted.
+   Ed25519, ML-DSA-65 and ML-DSA-87 producer and Transparency Service
+   keys.  Until IANA assigns TBD1, each reads cll-continuity under the
+   private-use label -65538, and each takes the service's log entry for
+   a checkpoint to be the SHA-256 of its signed COSE_Sign1 bytes, a
+   convention of the vectors that this document leaves to the service.
+   Receipts for the checkpoints that the four emit, which are still in
+   the -01 form, are therefore never counted.
 
    The test suite of each of the four runs all 42 counting cases and 3
    sets cases of the known-answer vectors for Section 4.7 and

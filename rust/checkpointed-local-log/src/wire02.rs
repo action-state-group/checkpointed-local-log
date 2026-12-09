@@ -3,9 +3,10 @@
 //! "Checking a Checkpoint". This crate still signs and reads the -01 form
 //! ([`crate::checkpoint`]).
 //!
-//! Only an Ed25519 producer key (COSE -19 or -8) is supported: an ML-DSA
-//! checkpoint is refused.
+//! The producer key is a raw public key: Ed25519 (COSE -19 or -8),
+//! ML-DSA-65 (-49) or ML-DSA-87 (-50), told apart by its length.
 
+use aws_lc_rs::signature::{UnparsedPublicKey, ML_DSA_65, ML_DSA_87};
 use sha2::{Digest, Sha256};
 
 use crate::checkpoint::verify_ed25519;
@@ -13,6 +14,62 @@ use crate::mmr::{leaf_count, root_from_peaks, verify_consistency, ConsistencyPro
 use crate::scrapi::{checkpoint_item, ReceiptItem as Item};
 
 const MAX_BYTES: usize = 1 << 20;
+
+/// The COSE algorithms a raw public key signs with, its length giving the key
+/// type; `None` for any other length.
+pub(crate) fn key_algs(public_key: &[u8]) -> Option<&'static [i128]> {
+    match public_key.len() {
+        32 => Some(&[-19, -8]),
+        1952 => Some(&[-49]),
+        2592 => Some(&[-50]),
+        _ => None,
+    }
+}
+
+/// The key's `kid`: the raw Ed25519 key, or the SHA-256 COSE Key Thumbprint
+/// (RFC 9679) of an ML-DSA key.
+fn key_id(public_key: &[u8], alg: i128) -> Vec<u8> {
+    if public_key.len() == 32 {
+        return public_key.to_vec();
+    }
+    // {1: 7, 3: alg, -1: pub} in deterministic CBOR (RFC 9964 Section 6).
+    let mut key = vec![0xa3, 0x01, 0x07, 0x03, 0x38];
+    key.push(u8::try_from(-1 - alg).expect("an ML-DSA alg"));
+    key.push(0x20);
+    head(&mut key, 2, public_key.len());
+    key.extend_from_slice(public_key);
+    Sha256::digest(&key).to_vec()
+}
+
+/// Verify `signature` over `message` under `alg`, one of [`key_algs`]:
+/// Ed25519 strictly, ML-DSA with the empty context.
+pub(crate) fn verify_signature(
+    public_key: &[u8],
+    alg: i128,
+    message: &[u8],
+    signature: &[u8],
+) -> bool {
+    if !key_algs(public_key).is_some_and(|algs| algs.contains(&alg)) {
+        return false;
+    }
+    let mldsa = match alg {
+        -49 if signature.len() == 3309 => &ML_DSA_65,
+        -50 if signature.len() == 4627 => &ML_DSA_87,
+        -19 | -8 => {
+            let (Ok(key), Ok(signature)) = (
+                <&[u8; 32]>::try_from(public_key),
+                <&[u8; 64]>::try_from(signature),
+            ) else {
+                return false;
+            };
+            return verify_ed25519(key, message, signature);
+        }
+        _ => return false,
+    };
+    UnparsedPublicKey::new(mldsa, public_key)
+        .verify(message, signature)
+        .is_ok()
+}
 
 /// The checkpoint fails the checkpoint checks.
 #[derive(Debug, thiserror::Error)]
@@ -120,15 +177,18 @@ fn nodes(value: &Item) -> Result<Vec<Hash>, Wire02Error> {
         .collect()
 }
 
-/// Check `statement` against `producer_key`, the raw Ed25519 key the caller
-/// already trusts for the log.
+/// Check `statement` against `producer_key`, the raw Ed25519, ML-DSA-65 or
+/// ML-DSA-87 public key the caller already trusts for the log.
 pub fn verify_wire02_checkpoint(
     statement: &[u8],
-    producer_key: &[u8; 32],
+    producer_key: &[u8],
 ) -> Result<Wire02Checkpoint, Wire02Error> {
     if statement.len() > MAX_BYTES {
         return fail("is too large");
     }
+    let Some(algs) = key_algs(producer_key) else {
+        return fail("producer key is not an Ed25519 or ML-DSA public key");
+    };
     let Some(Item::Tag(18, body)) = checkpoint_item(statement, true) else {
         return fail("is not a tagged COSE_Sign1");
     };
@@ -143,9 +203,10 @@ pub fn verify_wire02_checkpoint(
     let Some(headers @ Item::Map(_)) = checkpoint_item(protected, false) else {
         return fail("protected header is not a map");
     };
-    if !matches!(headers.get(&int(1)), Some(Item::Int(-19 | -8))) {
-        return fail("alg is not Ed25519");
-    }
+    let alg = match headers.get(&int(1)) {
+        Some(Item::Int(alg)) if algs.contains(alg) => *alg,
+        _ => return fail("alg does not fit the trusted producer key"),
+    };
     if let Some(crit) = headers.get(&int(2)) {
         // Looked up once: crit may repeat a label many times.
         let present: Vec<i128> = [1, 3, 4, 15]
@@ -162,14 +223,11 @@ pub fn verify_wire02_checkpoint(
             return fail("crit names a header this verifier does not understand");
         }
     }
-    if headers.get(&int(4)) != Some(&Item::Bytes(producer_key.to_vec())) {
+    if headers.get(&int(4)) != Some(&Item::Bytes(key_id(producer_key, alg))) {
         return fail("kid is not the trusted producer key");
     }
     let signed = sig_structure(protected, payload);
-    let Ok(signature) = <[u8; 64]>::try_from(signature.as_slice()) else {
-        return fail("signature does not verify");
-    };
-    if !verify_ed25519(producer_key, &signed, &signature) {
+    if !verify_signature(producer_key, alg, &signed, signature) {
         return fail("signature does not verify");
     }
     let Some(cwt) = headers.get(&int(15)) else {

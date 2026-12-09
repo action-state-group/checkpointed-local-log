@@ -112,6 +112,8 @@ export {
   type InclusionProofContent,
 } from "./profile01.js";
 export { CHECKPOINT_CONTENT_TYPE } from "./checkpoint-verify.js";
+export { verifyWire02Checkpoint } from "./wire02.js";
+export type { Wire02Checkpoint } from "./wire02.js";
 export type { CheckpointMetadata };
 const checkpointCrypto: CheckpointCrypto = {
   hash,
