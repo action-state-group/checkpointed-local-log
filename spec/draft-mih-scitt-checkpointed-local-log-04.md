@@ -62,7 +62,7 @@ informative:
     date: 2026-12
   CLL-CONTINUITY-VECTORS:
     title: "Receipt continuity vectors for the checkpointed local log"
-    target: https://github.com/action-state-group/checkpointed-local-log/tree/ed2161545c1a75c9016ade8db62a2414cd002810/receipt-continuity-vectors
+    target: https://github.com/action-state-group/checkpointed-local-log/tree/f038c61be08190d36ab46b870c0dd35b51501c97/receipt-continuity-vectors
     date: 2026-12
 
 --- abstract
@@ -974,13 +974,20 @@ leaf, so those vectors apply to this revision; their logs were built with
 the -02 leaf value, so their node values are not those of a log built as
 {{log-structure}} specifies.
 
-None of the four reads the `iat` or the `cll-continuity` of a Receipt, so
-none applies {{counting}}. Known-answer vectors for {{receipt-requirements}}
-and {{counting}} exist {{CLL-CONTINUITY-VECTORS}}, but none of the four
-implementations runs them. Their generator checks them against expectations written by
-hand, using its own reference Transparency Service and reference verifier,
-which are written from an earlier text of those two sections and use none
-of the four implementations.
+Each of the four also verifies, on a verify-only path, a checkpoint in the
+form specified here, and applies {{counting}} to Receipts, with Ed25519
+producer and Transparency Service keys only. Until IANA assigns TBD1, each
+reads `cll-continuity` under the private-use label -65538. Receipts for the
+checkpoints that the four emit, which are still in the -01 form, are therefore
+never counted.
+
+The test suite of each of the four runs all 42 `counting` cases and 3 `sets`
+cases of the known-answer vectors for {{receipt-requirements}} and
+{{counting}} {{CLL-CONTINUITY-VECTORS}}. None of the four issues a Receipt, so
+none runs the vectors' `service` cases. The vectors' generator checks every
+case against expectations written by hand, using its own reference
+Transparency Service and reference verifier, which are written from an earlier
+text of those two sections and use none of the four implementations.
 
 # Security Considerations {#security}
 

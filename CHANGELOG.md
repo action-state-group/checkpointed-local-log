@@ -37,9 +37,8 @@ its own section.
   ML-DSA-87 `key_id` that is the SHA-384 thumbprint when the envelope `kid` is
   the SHA-256 one, or the reverse, grades `invalid` (checkpointed-local-log#258).
 - The Implementation Status of the -04 draft names the Receipt continuity vectors
-  and says that their own reference service and verifier check them and that
-  none of the four implementations reads `iat` or `cll-continuity` yet
-  (checkpointed-local-log#253).
+  and reports that the Python, Rust, Go and TypeScript test suites run their 42
+  `counting` and 3 `sets` cases (checkpointed-local-log#253).
 - The Python checkpoint verifiers verify ML-DSA-65 (`-49`) and ML-DSA-87 (`-50`)
   checkpoints, and Ed25519 under `-8` or `-19`, under a caller-supplied
   `cll.checkpoint.TrustedKey` bound to the log: `trusted_keys=` on
