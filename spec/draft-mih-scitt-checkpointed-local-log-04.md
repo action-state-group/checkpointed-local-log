@@ -976,11 +976,11 @@ the -02 leaf value, so their node values are not those of a log built as
 
 None of the four reads the `iat` or the `cll-continuity` of a Receipt, so
 none applies {{counting}}. Known-answer vectors for {{receipt-requirements}}
-and {{counting}} exist {{CLL-CONTINUITY-VECTORS}}, but no implementation
-runs them. Their generator checks them against expectations written by
+and {{counting}} exist {{CLL-CONTINUITY-VECTORS}}, but none of the four
+implementations runs them. Their generator checks them against expectations written by
 hand, using its own reference Transparency Service and reference verifier,
-which are based on the proposal for those two sections and use none of the
-four implementations.
+which are written from an earlier text of those two sections and use none
+of the four implementations.
 
 # Security Considerations {#security}
 
