@@ -156,7 +156,9 @@ def verify_signature_profile(
     signature verifies. Returns ``(payload, None)``, or ``(None, code)`` with
     ``code`` one of ``cose-malformed``, ``alg-not-accepted``,
     ``alg-key-mismatch``, ``kid-mismatch``, ``signature-length``,
-    ``signature-invalid``. Never raises.
+    ``signature-invalid``, or ``backend-unavailable`` (this runtime's
+    cryptography cannot verify the algorithm: not a verdict on the signature).
+    Never raises.
 
     The caller still owns the checks that are not about the signature: the
     log identity, the content type and the claims.
@@ -169,6 +171,7 @@ def verify_signature_profile(
 
 def _verify(statement: bytes, key: TrustedKey, profile: str) -> tuple[bytes | None, str | None]:
     import cbor2
+    from cryptography.exceptions import UnsupportedAlgorithm
     from scitt_cose.cose_sign1 import CoseError, InvalidSignature, strict_decode, verify_sign1
 
     from ..cbor import check_structure
@@ -223,7 +226,10 @@ def _verify(statement: bytes, key: TrustedKey, profile: str) -> tuple[bytes | No
         cose_key = {1: 7, 3: alg, -1: bytes(key.public_key)}
     try:
         verify_sign1(statement, cose_key=cose_key, understood_labels=_UNDERSTOOD_LABELS)
-    except (InvalidSignature, CoseError):
+    except (InvalidSignature, CoseError) as exc:
+        # scitt-cose wraps a backend without the algorithm in the same error as a bad signature.
+        if isinstance(exc.__cause__, UnsupportedAlgorithm):
+            return None, "backend-unavailable"
         return None, "signature-invalid"
     return payload, None
 

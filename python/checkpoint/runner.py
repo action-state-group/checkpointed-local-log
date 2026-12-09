@@ -264,7 +264,13 @@ class CheckpointRunner:
         decoded = verified.decoded
         if not verified.ok or decoded is None:
             raise CorruptError("stored checkpoint signature mismatch")
-        if (
+        if not self._describes(decoded, checkpoint):
+            raise CorruptError("stored checkpoint metadata mismatch")
+
+    def _describes(self, decoded, checkpoint: CheckpointState) -> bool:
+        """Whether a verified statement is this log's checkpoint of ``checkpoint``'s
+        state, signed by a key the runner accepts."""
+        return not (
             decoded.log_id != self._log_id
             or (
                 decoded.key_id != self._signer.key_id
@@ -274,8 +280,7 @@ class CheckpointRunner:
             or decoded.mmr_size != checkpoint.size
             or list(decoded.new_peak_hashes) != list(checkpoint.peaks)
             or decoded.root != core.root_from_peaks(list(checkpoint.peaks)).hex()
-        ):
-            raise CorruptError("stored checkpoint metadata mismatch")
+        )
 
     def _advance(self, now: datetime, loaded: _Loaded) -> bool:
         state = loaded.state
@@ -323,13 +328,13 @@ class CheckpointRunner:
                 prev_peak_hashes=None if checkpoint is None else list(checkpoint.peaks),
                 consistency_proof=None if checkpoint is None else core.consistency_proof(nodes, checkpoint.size, size),
             )
-            if self._checkpoint_keys is not None:
-                # A signer that changed keys after construction must not leave a
-                # checkpoint the next reload refuses.
-                written = verify_checkpoint_cose_offline(statement, trusted_keys=self._checkpoint_keys)
-                if not written.ok or written.decoded.log_id != self._log_id:
-                    raise InvalidError("the signer's checkpoint does not verify under the trusted checkpoint keys")
             checkpoint = CheckpointState(statement, size, indexed, tuple(peaks))
+            if self._checkpoint_keys is not None:
+                # A signer that changed keys, or returned an earlier statement, must not
+                # leave a checkpoint the next reload refuses: write what reload accepts.
+                written = verify_checkpoint_cose_offline(statement, trusted_keys=self._checkpoint_keys)
+                if not written.ok or not self._describes(written.decoded, checkpoint):
+                    raise InvalidError("the signer's checkpoint does not verify under the trusted checkpoint keys")
             first_pending = None
             witnesses = witnesses + tuple(
                 WitnessState(witness_id, size, statement, 0, now) for witness_id in self._witness_ids

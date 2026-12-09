@@ -77,8 +77,9 @@ class Verifier(Protocol):
 
 
 class _UntrustedError(RejectedError):
-    """The statement may be sound but no configured key covers it: fixed by
-    configuration, so it is retried rather than made permanent."""
+    """The statement may be sound but could not be checked: no configured key
+    covers it, or the crypto backend lacks its algorithm. Configuration fixes
+    that, so delivery retries it rather than making it permanent."""
 
 
 def _verified_checkpoint(checkpoint: bytes, keys=None):
@@ -87,7 +88,7 @@ def _verified_checkpoint(checkpoint: bytes, keys=None):
     under its own Ed25519 ``kid``. Raises ``RejectedError`` if it does not."""
     verified = verify_checkpoint_cose_offline(checkpoint, trusted_keys=keys)
     if not verified.ok or verified.decoded is None:
-        error = _UntrustedError if verified.untrusted else RejectedError
+        error = _UntrustedError if verified.unverifiable else RejectedError
         raise error(f"signed checkpoint failed verification: {verified.errors}")
     return verified.decoded
 
@@ -424,7 +425,7 @@ class WitnessDeliveryRunner:
         except _UntrustedError:
             # No configured key covers it: correcting the keys and restarting delivers it.
             self._fail(now, item, False, "stored checkpoint is not covered by the configured checkpoint keys")
-            return False, False
+            return False, True
         except RejectedError:
             self._fail(now, item, True, "stored checkpoint failed verification")
             return False, False
@@ -435,14 +436,16 @@ class WitnessDeliveryRunner:
         try:
             receipt = client.submit(item.checkpoint)
         except Exception as exc:  # noqa: BLE001 -- every failure is recorded on the row
-            retryable = isinstance(exc, (ContentionError, OSError))
+            # A client without the keys for this checkpoint is configuration too.
+            retryable = isinstance(exc, (ContentionError, OSError, _UntrustedError))
             self._fail(now, item, not retryable, str(exc))
             return False, retryable
         try:
             verifier.verify(item.checkpoint, receipt)
         except Exception as exc:  # noqa: BLE001 -- a verifier failure is permanent
-            self._fail(now, item, True, str(exc))
-            return False, False
+            unconfigured = isinstance(exc, _UntrustedError)  # unless it lacks the keys
+            self._fail(now, item, not unconfigured, str(exc))
+            return False, unconfigured
         next_row = replace(
             item,
             attempts=item.attempts + 1,

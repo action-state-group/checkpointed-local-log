@@ -459,10 +459,11 @@ class CoseCheckpointVerification:
     ok: bool = False
     decoded: DecodedCheckpointCose | None = None
     errors: list = field(default_factory=list)
-    #: Only with ``trusted_keys``: no key the caller supplied covers this
-    #: statement (its ``kid`` or its log), so the failure is the caller's
-    #: configuration, not a bad signature.
-    untrusted: bool = False
+    #: The statement was not found bad, only unverifiable here: no key the
+    #: caller supplied covers it (its ``kid`` or its log), an ML-DSA statement
+    #: came with no ``trusted_keys``, or this runtime's cryptography cannot
+    #: verify its algorithm. A configuration failure, not a bad signature.
+    unverifiable: bool = False
 
 
 def _snapshot(data: object) -> bytes:
@@ -728,6 +729,13 @@ def verify_checkpoint_cose_offline(
         )
         return result
 
+    if _header_alg(cose_bytes) in (-49, -50):
+        # An ML-DSA statement names its key by thumbprint: the self-carried Ed25519 key it
+        # does not have is not why it fails, a missing trusted key is.
+        result.unverifiable = True
+        result.errors.append("an ML-DSA checkpoint statement needs trusted_keys to verify")
+        return result
+
     from ..ed25519 import acceptable_signature, cose_sign1_signature
 
     if not acceptable_signature(kid, cose_sign1_signature(cose_bytes)):
@@ -753,6 +761,14 @@ def verify_checkpoint_cose_offline(
     return _check_parsed(parsed, kid, result)
 
 
+def _header_alg(cose_bytes: bytes) -> object:
+    """The protected header's ``alg`` of a statement ``_extract_kid`` accepted."""
+    try:
+        return cbor_loads(cbor_loads(cose_bytes).value[0]).get(1)
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _verify_trusted(
     cose_bytes: bytes,
     kid: bytes | None,
@@ -771,26 +787,26 @@ def _verify_trusted(
         if isinstance(key, TrustedKey) and key.fits() and key.key_id() == kid
     ]
     if not candidates:
-        result.untrusted = True
+        result.unverifiable = True
         result.errors.append("no trusted key has the statement's kid")
         return result
     errors: list = []
-    untrusted = True
+    unverifiable = True
     for key in candidates:
         payload, code = verify_signature_profile(cose_bytes, key)
         if code is not None:
-            untrusted = False
+            unverifiable = unverifiable and code == "backend-unavailable"
             errors.append(f"COSE checkpoint signature profile: {code}")
             continue
         checked = _check_parsed(_verified_fields(cose_bytes, payload), kid, CoseCheckpointVerification())
         if checked.ok and checked.decoded.log_id != key.log_id:
             errors.append("the statement's log is not the log its trusted key is for")
             continue
-        untrusted = False
+        unverifiable = False
         if checked.ok:
             return checked
         errors.extend(checked.errors)
-    result.untrusted = untrusted
+    result.unverifiable = unverifiable
     result.errors.extend(errors)
     return result
 
@@ -803,11 +819,22 @@ def _verified_fields(cose_bytes: bytes, payload: bytes) -> dict:
     claims = protected.get(_HDR_CWT_CLAIMS)
     claims = claims if isinstance(claims, dict) else {}
     return {
-        "content_type": protected.get(3),
-        "issuer": claims.get(1),
-        "subject": claims.get(2),
+        "content_type": _text(protected.get(3)),
+        "issuer": _text(claims.get(1)),
+        "subject": _text(claims.get(2)),
         "payload": payload,
     }
+
+
+def _text(value: object) -> str | None:
+    """A header text value as scitt-cose's statement parser reads it: a text
+    string, or a byte string that is UTF-8."""
+    if isinstance(value, bytes):
+        try:
+            return value.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+    return value if isinstance(value, str) else None
 
 
 def _check_parsed(parsed: dict, kid: bytes, result: CoseCheckpointVerification) -> CoseCheckpointVerification:
