@@ -60,8 +60,9 @@ repository.
 
 Donate by design: the code and the test vectors in this repository are
 intended to move to a neutral foundation as the ecosystem matures. The hosted
-services, including the public witness, are not part of that transfer;
-Action State Group continues to operate them for now. As independent
+services, including the public witness, are one operator's instance, run
+by Action State Group. They are not part of that transfer, they come with no
+service-level agreement, and anyone may run their own. As independent
 maintainers join, decisions move to a multi-organization Technical Steering
 Committee, and the home will be chosen with the community, not announced
 unilaterally.
