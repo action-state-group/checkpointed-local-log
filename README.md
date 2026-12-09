@@ -1,4 +1,31 @@
-# Checkpointed Local Log (CLL)
+<p align="center">
+  <img src="docs/assets/aac-mark.svg" alt="Agent Action Capsule mark" width="120">
+</p>
+
+<h1 align="center">Checkpointed Local Log (CLL)</h1>
+
+<p align="center">An append-only local log with signed checkpoints that anyone can check offline.</p>
+
+<p align="center">
+  <a href="https://pypi.org/project/checkpointed-local-log/"><img alt="PyPI checkpointed-local-log" src="https://img.shields.io/pypi/v/checkpointed-local-log?label=PyPI&color=0B8F6C"></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/action-state-group/checkpointed-local-log"></a>
+  <a href="https://github.com/action-state-group/checkpointed-local-log/actions/workflows/python.yml"><img alt="Build" src="https://img.shields.io/github/actions/workflow/status/action-state-group/checkpointed-local-log/python.yml?branch=main&label=build"></a>
+</p>
+
+<p align="center">
+  <a href="https://agentactioncapsule.org">agentactioncapsule.org</a> ·
+  <a href="https://agentactioncapsule.org/docs/specifications.html">Read the drafts</a> ·
+  <a href="https://agentactioncapsule.org/docs/verify-a-capsule.html">Verify a capsule</a>
+</p>
+
+## Part of Agent Action Capsule
+
+Agent Action Capsule is [proposed to AAIF](https://github.com/aaif/project-proposals/issues/80)
+as one project with four verbs: **RECORD** what an agent did, **ASK** another party for exactly
+the records you need, **VERIFY** them offline without trusting the sender, and **SHOW** them to
+a person.
+
+This repository serves **VERIFY**: an append-only log whose signed checkpoints go to witnesses.
 
 Keep an append-only log on your own machine and publish only small signed
 checkpoints. Anyone holding a checkpoint can check that a record you show them
