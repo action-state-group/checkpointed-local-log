@@ -13,9 +13,8 @@
 # scitt-cose verifier exists yet) to check the witness-receipt boundary.
 #
 # The MySQL 8.4 and PostgreSQL 17 services back the `cll::log::mysql` and
-# `cll::log::postgres` tests: with `CI` set the MySQL tests fail rather than
-# skip when CLL_MYSQL_URL is missing; the PostgreSQL tests skip without
-# CLL_POSTGRES_URL, so keep it set.
+# `cll::log::postgres` tests: with `CI` set they fail rather than skip when
+# CLL_MYSQL_URL or CLL_POSTGRES_URL is missing.
 name: Rust CI
 
 on:

@@ -70,12 +70,12 @@ Prerequisites the commands above assume:
 - **Python:** the `mysql` extra installs the MySQL driver the tests import.
   The MySQL tests themselves run only when `CLL_MYSQL_URL` names a MySQL 8
   server (`mysql://user:password@host:port/database`); without it they are
-  skipped. Some Python and Rust MySQL tests create and drop their own
+  skipped (with `CI` set, they fail). Some Python and Rust MySQL tests create and drop their own
   databases, so the user needs those privileges.
 - **PostgreSQL:** the Python `postgres` extra installs its driver. The Python
   and Rust PostgreSQL tests run only when `CLL_POSTGRES_URL` names a server
   (`postgresql://user:password@host:port/database`, with a user that can create
-  databases) and are skipped without it. The Go and TypeScript ones start a
+  databases) and are skipped without it (with `CI` set, they fail). The Go and TypeScript ones start a
   PostgreSQL 17 container.
 - **Rust:** `--all-features` includes an interoperability test that runs
   `python3 checkpoint-conformance-vectors/reference_verifier.py`, so `python3`

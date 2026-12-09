@@ -914,16 +914,36 @@ mod tests {
     use std::cell::RefCell;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    /// The server these tests use; `None`, which skips them, when
-    /// `CLL_POSTGRES_URL` is unset.
+    /// `CLL_POSTGRES_URL`, or `None` to skip locally. In CI (`CI` set) a
+    /// missing URL fails.
     fn url() -> Option<String> {
-        let url = std::env::var("CLL_POSTGRES_URL")
-            .ok()
-            .filter(|u| !u.is_empty());
+        server(
+            std::env::var("CLL_POSTGRES_URL").ok(),
+            std::env::var_os("CI").is_some(),
+        )
+    }
+
+    /// `url` from the environment values, passed in so a test needs no
+    /// process-wide change to them.
+    fn server(url: Option<String>, ci: bool) -> Option<String> {
+        let url = url.filter(|u| !u.is_empty());
         if url.is_none() {
+            assert!(!ci, "CI requires CLL_POSTGRES_URL");
             eprintln!("skipping: CLL_POSTGRES_URL is unset");
         }
         url
+    }
+
+    #[test]
+    fn missing_server_skips_locally() {
+        assert_eq!(server(None, false), None);
+        assert_eq!(server(Some(String::new()), false), None);
+    }
+
+    #[test]
+    #[should_panic(expected = "CI requires CLL_POSTGRES_URL")]
+    fn missing_server_fails_in_ci() {
+        server(None, true);
     }
 
     /// A log ID no other test or run has used.

@@ -68,11 +68,12 @@ so they run from a checkout, not from the published package:
 
 ```
 cargo test
-CLL_MYSQL_URL=mysql://user:pass@127.0.0.1:3306/cll cargo test --all-features
+CLL_MYSQL_URL=mysql://user:pass@127.0.0.1:3306/cll \
+CLL_POSTGRES_URL=postgresql://user:pass@127.0.0.1:5432/cll cargo test --all-features
 ```
 
-The MySQL tests skip when `CLL_MYSQL_URL` is unset, and fail instead when `CI`
-is set. The PostgreSQL tests skip when `CLL_POSTGRES_URL` is unset. The
+The MySQL tests skip when `CLL_MYSQL_URL` is unset, and the PostgreSQL tests
+when `CLL_POSTGRES_URL` is unset; with `CI` set, both fail instead. The
 `postgres` feature connects without TLS.
 
 ## Changes

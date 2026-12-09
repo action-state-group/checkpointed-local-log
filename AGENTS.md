@@ -23,7 +23,7 @@ start `mysql:8.4` and `postgres:17` containers themselves through
 testcontainers, so they need a running Docker daemon (outside CI, Go skips
 those tests without one; TypeScript fails). Python and Rust read a server
 address from `CLL_MYSQL_URL` and `CLL_POSTGRES_URL` and skip those tests when
-it is unset.
+it is unset (with `CI` set, they fail).
 
 ## Build and test
 
