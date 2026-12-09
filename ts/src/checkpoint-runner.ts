@@ -5,6 +5,12 @@ import {
   type SignedCheckpoint,
 } from "./checkpoint.js";
 import { leafCount, MmrTree } from "./mmr-node.js";
+import {
+  DEFAULT_LEAF_FORMAT,
+  detectLeafFormat,
+  requireLeafFormat,
+  type LeafFormat,
+} from "./profile01.js";
 import { WakeSignal } from "./run-loop.js";
 import {
   CllError,
@@ -25,6 +31,13 @@ export interface CheckpointRunnerOptions {
   readonly pollIntervalMs?: number;
   readonly scanLimit?: number;
   readonly clock?: () => Date;
+  /**
+   * The leaf format of a log that has no indexed entry yet;
+   * `DEFAULT_LEAF_FORMAT` when absent. A log with an indexed entry always
+   * keeps the format of its first leaf, whatever this says: the runner reads
+   * it from stored node 0 and entry 1 and never rewrites a node.
+   */
+  readonly leafFormat?: LeafFormat;
 }
 export class CheckpointRunner {
   private readonly witnessIds: readonly string[];
@@ -33,6 +46,7 @@ export class CheckpointRunner {
   private readonly pollIntervalMs: number;
   private readonly scanLimit: number;
   private readonly clock: () => Date;
+  private readonly newLogLeafFormat: LeafFormat;
   private readonly wake = new WakeSignal();
   private running = false;
   public constructor(
@@ -63,6 +77,27 @@ export class CheckpointRunner {
         "runner cadence, poll interval, and scan limit are invalid",
       );
     this.clock = options.clock ?? (() => new Date());
+    this.newLogLeafFormat = requireLeafFormat(
+      options.leafFormat ?? DEFAULT_LEAF_FORMAT,
+    );
+  }
+
+  // The leaf format of the stored log: the format of its first leaf once an
+  // entry is indexed, otherwise the configured format for a new log.
+  private async storedLeafFormat(state: CllState): Promise<LeafFormat> {
+    if (state.indexedSeq === 0n) return this.newLogLeafFormat;
+    const [first] = await this.store.scanEntries(0n, 1);
+    if (first === undefined || first.seq !== 1n)
+      throw new CllError("corrupt", "CLL entry 1 is missing");
+    try {
+      return detectLeafFormat(state.nodes[0]!, first.value);
+    } catch (error) {
+      throw new CllError(
+        "corrupt",
+        "stored CLL node 0 is not the leaf of entry 1 in any leaf format",
+        { cause: error },
+      );
+    }
   }
 
   /** Wake a running checkpoint loop without blocking the caller. */
@@ -105,9 +140,10 @@ export class CheckpointRunner {
       leafCount(current.size) !== current.indexedSeq
     )
       throw new CllError("corrupt", "stored CLL size/index is inconsistent");
+    const leafFormat = await this.storedLeafFormat(current);
     let tree: MmrTree;
     try {
-      tree = new MmrTree(current.nodes);
+      tree = new MmrTree(current.nodes, { leafFormat });
     } catch (error) {
       throw new CllError("corrupt", "stored CLL nodes are invalid", {
         cause: error,

@@ -9,7 +9,7 @@
 //! Run: `cargo run --quiet --example trait_signed_checkpoint`.
 
 use cll::checkpoint::{checkpoint_to_cose, CheckpointRecord, CheckpointSigner};
-use cll::mmr::{add_leaf, leaf_hash, peaks, root_from_peaks, MemoryNodeStore, NodeReader};
+use cll::mmr::{add_leaf, peaks, root_from_peaks, LeafFormat, MemoryNodeStore, NodeReader};
 use ed25519_dalek::SigningKey;
 
 fn body_digest_for_seq(seq: u64) -> [u8; 32] {
@@ -24,7 +24,10 @@ fn main() {
 
     let mut store = MemoryNodeStore::new();
     for seq in 0..5u64 {
-        add_leaf(&mut store, leaf_hash(&body_digest_for_seq(seq))).unwrap();
+        let leaf = LeafFormat::default()
+            .leaf(store.size(), &body_digest_for_seq(seq))
+            .unwrap();
+        add_leaf(&mut store, leaf).unwrap();
     }
     let size = store.size();
     let peak_hashes: Vec<[u8; 32]> = peaks(size)

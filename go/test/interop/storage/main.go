@@ -24,6 +24,10 @@ import (
 
 const witnessID = "interop-witness"
 
+// leafFormat is the -02 leaf, SHA-256(0x00 || entry), which every language's
+// storage driver computes: this check compares backends, not leaf formats.
+const leafFormat = mmr.LeafFormatCLL02
+
 var baseTime = time.Date(2026, 9, 3, 12, 0, 0, 123_000_000, time.UTC)
 
 func main() {
@@ -143,7 +147,7 @@ func advance(ctx context.Context, store cll.Backend) error {
 	if err != nil {
 		return err
 	}
-	tree, err := mmr.New(state.Nodes)
+	tree, err := mmr.NewWithLeafFormat(state.Nodes, leafFormat)
 	if err != nil {
 		return err
 	}
@@ -215,7 +219,7 @@ func verify(ctx context.Context, store cll.Backend, expected int) error {
 	if len(entries) != expected {
 		return fmt.Errorf("got %d entries, want %d", len(entries), expected)
 	}
-	tree, err := mmr.New(nil)
+	tree, err := mmr.NewWithLeafFormat(nil, leafFormat)
 	if err != nil {
 		return err
 	}

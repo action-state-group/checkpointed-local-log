@@ -2,13 +2,17 @@
 //! `commitment-conformance-vectors/vectors.json` against this crate's MMR
 //! implementation -- the shared cross-language contract (Python, Go, TS,
 //! and now this crate all pass the same fixtures unchanged).
+//!
+//! The vectors' logs were built with the -02 leaf, sha256(0x00 || entry), so
+//! the proofs are verified under [`LeafFormat::Cll02`].
 
 use cll::mmr::{
     add_leaf, commitment_object, consistency_proof, decode_commitment_object, inclusion_proof,
-    leaf_hash, root_from_peaks, verify_commitment_object, verify_consistency, verify_inclusion,
-    ConsistencyProof, Hash, InclusionProof, MemoryNodeStore, NodeReader,
+    leaf_hash, root_from_peaks, verify_commitment_object, verify_consistency,
+    verify_inclusion_with_format, ConsistencyProof, Hash, InclusionProof, LeafFormat,
+    MemoryNodeStore, NodeReader,
 };
-use cll::range_proof::{range_proof, verify_range, RangeProof};
+use cll::range_proof::{range_proof, verify_range_with_format, RangeProof};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::path::Path;
@@ -121,7 +125,14 @@ fn mmr_conformance_vectors_pass() {
                 let body_digest = hex32(case["body_digest_hex"].as_str().unwrap());
                 let proof = inclusion_proof_from_json(&case["proof"]);
 
-                let ok = verify_inclusion(&root, size, leaf_index, &body_digest, &proof);
+                let ok = verify_inclusion_with_format(
+                    LeafFormat::Cll02,
+                    &root,
+                    size,
+                    leaf_index,
+                    &body_digest,
+                    &proof,
+                );
                 assert_eq!(ok, expect, "case {name}: verify_inclusion mismatch");
 
                 if expect {
@@ -168,7 +179,15 @@ fn mmr_conformance_vectors_pass() {
                     .collect();
                 let proof = range_proof_from_json(&case["proof"]);
 
-                let ok = verify_range(&root, size, from_index, to_index, &body_digests, &proof);
+                let ok = verify_range_with_format(
+                    LeafFormat::Cll02,
+                    &root,
+                    size,
+                    from_index,
+                    to_index,
+                    &body_digests,
+                    &proof,
+                );
                 assert_eq!(ok, expect, "case {name}: verify_range mismatch");
 
                 if expect {

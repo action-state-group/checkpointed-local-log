@@ -193,7 +193,8 @@ func TestCheckpointConformanceChainedCaseOverCLLGo(t *testing.T) {
 	require.NotNil(t, caseB, "checkpoint-chained-2-to-7-leaves case is required")
 	require.NotNil(t, caseB.ConsistencyProof)
 
-	tree, err := mmr.New(nil)
+	// The conformance vectors were built with the -02 leaf.
+	tree, err := mmr.NewWithLeafFormat(nil, mmr.LeafFormatCLL02)
 	require.NoError(t, err)
 	for sequence := 1; sequence <= 7; sequence++ {
 		body := sha256.Sum256([]byte(fmt.Sprintf("asg-ledger-mmr-vector-leaf-%d", sequence)))

@@ -34,8 +34,9 @@ func TestFileNodeStoreMatchesMemoryTree(t *testing.T) {
 		body := leafBody(sequence)
 		_, err := memory.Append(body)
 		require.NoError(t, err)
-		leaf := sha256.Sum256(append([]byte{0}, body...))
-		_, err = dtmmr.AddHashedLeaf(store, sha256.New(), leaf[:])
+		leaf, err := DefaultLeafFormat.Leaf(store.Size(), body)
+		require.NoError(t, err)
+		_, err = dtmmr.AddHashedLeaf(store, sha256.New(), leaf)
 		require.NoError(t, err)
 	}
 	require.Equal(t, memory.Size(), store.Size())

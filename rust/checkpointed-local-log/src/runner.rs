@@ -11,6 +11,13 @@
 //! [`WitnessState`] row per configured witness is queued for a
 //! [`DeliveryRunner`](crate::witness_delivery::DeliveryRunner).
 //!
+//! Leaves are appended in the log's own [`LeafFormat`]. A log with indexed
+//! entries shows its format in its node 0, which the runner reads on every
+//! load ([`mmr::detect_leaf_format`]) and keeps: a log written with the -02
+//! leaf before the MMR profile -01 leaf became the default keeps getting -02
+//! leaves, and no node is ever rewritten. Only a log with nothing indexed
+//! yet takes [`RunnerConfig::leaf_format`].
+//!
 //! A checkpoint is due when entries are uncheckpointed and either
 //! `cadence_entries` of them are, or the oldest has waited `cadence_age`.
 //! Checkpoint statements are byte-identical to Go's and TypeScript's for the
@@ -24,7 +31,7 @@ use crate::log::{
     validate_identifier, CheckpointState, CheckpointStore, Error, ErrorCode, Result, State,
     Timestamp, WitnessState, DEFAULT_SCAN_LIMIT, MAX_SCAN_LIMIT, MAX_WITNESSES,
 };
-use crate::mmr::{self, Hash, MemoryNodeStore, NodeAppender, NodeReader};
+use crate::mmr::{self, Hash, LeafFormat, MemoryNodeStore, NodeAppender, NodeReader};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -48,12 +55,16 @@ pub struct RunnerConfig {
     /// Witnesses that get one delivery row per checkpoint: at most
     /// [`MAX_WITNESSES`] distinct identifiers.
     pub witness_ids: Vec<String>,
+    /// The leaf format of a log with no indexed entry yet. A log that has
+    /// indexed entries keeps the format its node 0 shows, whatever this
+    /// says.
+    pub leaf_format: LeafFormat,
 }
 
 impl RunnerConfig {
     /// The interoperable defaults for `log_id`: 100 entries or 15 minutes,
-    /// [`DEFAULT_SCAN_LIMIT`] entries per pass, a one-minute poll and no
-    /// witnesses.
+    /// [`DEFAULT_SCAN_LIMIT`] entries per pass, a one-minute poll, no
+    /// witnesses, and the MMR profile -01 leaf for a new log.
     pub fn new(log_id: impl Into<String>) -> Self {
         Self {
             log_id: log_id.into(),
@@ -62,6 +73,7 @@ impl RunnerConfig {
             scan_limit: DEFAULT_SCAN_LIMIT,
             poll_interval: Duration::from_secs(60),
             witness_ids: Vec::new(),
+            leaf_format: LeafFormat::default(),
         }
     }
 
@@ -156,10 +168,12 @@ impl Wake {
     }
 }
 
-/// The state a pass works from: the stored state and its MMR.
+/// The state a pass works from: the stored state, its MMR, and the leaf
+/// format its leaves are appended in.
 struct Loaded {
     state: State,
     nodes: MemoryNodeStore,
+    leaf_format: LeafFormat,
 }
 
 /// Advances durable CLL state when its host runs it (Go `checkpoint.Runner`).
@@ -285,7 +299,29 @@ where
             .collect::<Result<Vec<_>>>()?;
         nodes.append_nodes(&hashes);
         self.verify_checkpoint(&state, &nodes)?;
-        Ok(Loaded { state, nodes })
+        let leaf_format = self.leaf_format(&hashes)?;
+        Ok(Loaded {
+            state,
+            nodes,
+            leaf_format,
+        })
+    }
+
+    /// The format of the leaves `nodes` holds: what node 0 shows for the first
+    /// entry, or the configured format when nothing is indexed yet.
+    fn leaf_format(&self, nodes: &[Hash]) -> Result<LeafFormat> {
+        let Some(node0) = nodes.first() else {
+            return Ok(self.config.leaf_format);
+        };
+        let first = self.store.scan_entries(0, 1)?;
+        let entry = match first.first() {
+            Some(entry) if entry.seq == 1 => entry,
+            _ => return Err(Error::corrupt("indexed CLL entry 1 is missing")),
+        };
+        let value = to_hash(&entry.value)
+            .ok_or_else(|| Error::corrupt("CLL entry value is not 32 bytes"))?;
+        mmr::detect_leaf_format(node0, &value)
+            .map_err(|e| Error::with_source(ErrorCode::Corrupt, "MMR leaf format", e))
     }
 
     fn verify_checkpoint(&self, state: &State, nodes: &MemoryNodeStore) -> Result<()> {
@@ -335,6 +371,7 @@ where
     fn advance(&self, now: Timestamp, loaded: &mut Loaded) -> Result<bool> {
         let state = &loaded.state;
         let nodes = &mut loaded.nodes;
+        let leaf_format = loaded.leaf_format;
         let entries = self
             .store
             .scan_entries(state.indexed_seq, self.config.scan_limit)?;
@@ -347,7 +384,10 @@ where
             }
             let value = to_hash(&entry.value)
                 .ok_or_else(|| Error::corrupt("CLL entry value is not 32 bytes"))?;
-            let (_, appended) = mmr::add_leaf(nodes, mmr::leaf_hash(&value))
+            let leaf = leaf_format
+                .leaf(nodes.size(), &value)
+                .map_err(|e| Error::with_source(ErrorCode::Corrupt, "append MMR entry", e))?;
+            let (_, appended) = mmr::add_leaf(nodes, leaf)
                 .map_err(|e| Error::with_source(ErrorCode::Corrupt, "append MMR entry", e))?;
             new_nodes.extend(appended.iter().map(|node| node.to_vec()));
             indexed = entry.seq;
@@ -972,5 +1012,112 @@ mod tests {
             runner.notify();
             handle.join().unwrap().unwrap();
         });
+    }
+
+    /// Entry digest and leaf value of MMR profile -01 Appendix A at index 0.
+    const KAT_ENTRY: &str = "1ef0ae7bbe4ce6c99ab744fe8c27582178d69c660538ef6a4b201cf5a944e17a";
+    const KAT_LEAF: &str = "60221d6ea9c3744053e7d4d82925dfef8c95e2dc23b89a19000b83a020a34823";
+
+    #[test]
+    fn default_append_writes_the_mmr01_leaf() {
+        let store = Arc::new(MemoryStore::new());
+        store
+            .append(&AppendInput {
+                value: hex::decode(KAT_ENTRY).unwrap(),
+                appended_at: at("2026-10-01T12:00:00.000Z"),
+            })
+            .unwrap();
+        let runner = CheckpointRunner::new(config(), store.clone(), key()).unwrap();
+        assert!(runner.run_once(at("2026-10-01T12:00:01.000Z")).unwrap());
+        let state = store.load_cll().unwrap();
+        assert_eq!(hex::encode(&state.nodes[0]), KAT_LEAF);
+    }
+
+    /// The node values of a log of `entries` whose leaves are all the -02
+    /// leaf, computed without the runner.
+    fn cll02_nodes(entries: &[u8]) -> Vec<Vec<u8>> {
+        let mut nodes = MemoryNodeStore::new();
+        for &byte in entries {
+            mmr::add_leaf(&mut nodes, mmr::leaf_hash(&[byte; 32])).unwrap();
+        }
+        (0..nodes.size()).map(|p| nodes.node(p).to_vec()).collect()
+    }
+
+    #[test]
+    fn a_pre_01_log_keeps_its_leaf_format() {
+        // A log as the runner wrote it before the -01 leaf was the default:
+        // every leaf sha256(0x00 || entry), checkpointed.
+        let store = Arc::new(MemoryStore::new());
+        let old = RunnerConfig {
+            leaf_format: LeafFormat::Cll02,
+            ..config()
+        };
+        let runner = CheckpointRunner::new(old, store.clone(), key()).unwrap();
+        append(&store, 1, "2026-10-01T12:00:00.000Z");
+        append(&store, 2, "2026-10-01T12:00:01.000Z");
+        assert!(runner.run_once(at("2026-10-01T12:00:02.000Z")).unwrap());
+        let before = store.load_cll().unwrap();
+        assert_eq!(before.nodes, cll02_nodes(&[1, 2]));
+        let checkpoint = before.checkpoint.clone().unwrap();
+
+        // The default runner opens it, verifies its checkpoint, and keeps
+        // appending -02 leaves after the stored nodes, which it leaves as
+        // they were.
+        let runner = CheckpointRunner::new(config(), store.clone(), key()).unwrap();
+        append(&store, 3, "2026-10-01T12:00:03.000Z");
+        append(&store, 4, "2026-10-01T12:00:04.000Z");
+        assert!(runner.run_once(at("2026-10-01T12:00:05.000Z")).unwrap());
+        let after = store.load_cll().unwrap();
+        assert_eq!(after.nodes, cll02_nodes(&[1, 2, 3, 4]));
+        assert_eq!(after.nodes[..before.nodes.len()], before.nodes[..]);
+        let next = after.checkpoint.unwrap();
+        assert_eq!(next.indexed_seq, 4);
+        assert_ne!(next.bytes, checkpoint.bytes);
+        // The next pass loads and verifies the new checkpoint.
+        assert!(!runner.run_once(at("2026-10-01T12:00:06.000Z")).unwrap());
+    }
+
+    #[test]
+    fn a_node_0_in_no_leaf_format_is_corrupt() {
+        let entries = MemoryStore::new();
+        entries
+            .append(&AppendInput {
+                value: vec![1; 32],
+                appended_at: at("2026-10-01T12:00:00.000Z"),
+            })
+            .unwrap();
+        let state = State {
+            size: 1,
+            nodes: vec![vec![0xee; 32]],
+            indexed_seq: 1,
+            first_pending_at: None,
+            checkpoint: None,
+            witnesses: Vec::new(),
+        };
+        let store = Arc::new(Tampered { entries, state });
+        let runner = CheckpointRunner::new(config(), store, key()).unwrap();
+        let error = runner.run_once(at("2026-10-01T12:01:00.000Z")).unwrap_err();
+        assert_eq!(error.code(), ErrorCode::Corrupt, "{error}");
+        assert!(error.to_string().contains("leaf format"), "{error}");
+    }
+
+    #[test]
+    fn an_indexed_log_without_entry_1_is_corrupt() {
+        let state = State {
+            size: 1,
+            nodes: cll02_nodes(&[1]),
+            indexed_seq: 1,
+            first_pending_at: None,
+            checkpoint: None,
+            witnesses: Vec::new(),
+        };
+        let store = Arc::new(Tampered {
+            entries: MemoryStore::new(),
+            state,
+        });
+        let runner = CheckpointRunner::new(config(), store, key()).unwrap();
+        let error = runner.run_once(at("2026-10-01T12:01:00.000Z")).unwrap_err();
+        assert_eq!(error.code(), ErrorCode::Corrupt, "{error}");
+        assert!(error.to_string().contains("entry 1 is missing"), "{error}");
     }
 }

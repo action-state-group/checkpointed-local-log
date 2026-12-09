@@ -17,7 +17,9 @@ import {
   type MmrInclusionProof,
   type MmrRangeProof,
   type MmrStructuredConsistencyProof,
+  type MmrTreeOptions,
 } from "./mmr.js";
+import type { LeafFormat } from "./profile01.js";
 import {
   checkpointMetadataWith,
   checkpointRejectionFieldWith,
@@ -67,10 +69,14 @@ export type {
   MmrInclusionProof,
   MmrRangeProof,
   MmrStructuredConsistencyProof,
+  MmrTreeOptions,
 };
 export class MmrTree extends CoreMmrTree {
-  public constructor(nodes: readonly Uint8Array[] = []) {
-    super(hash, nodes);
+  public constructor(
+    nodes: readonly Uint8Array[] = [],
+    options: MmrTreeOptions = {},
+  ) {
+    super(hash, nodes, options);
   }
 }
 export const rootFromPeaks = (peaks: readonly Uint8Array[]) =>
@@ -81,14 +87,34 @@ export const verifyInclusionValue = (
   leafIndex: bigint,
   value: Uint8Array,
   proof: readonly Uint8Array[],
-) => coreVerifyInclusionValue(hash, root, size, leafIndex, value, proof);
+  leafFormat?: LeafFormat,
+) =>
+  coreVerifyInclusionValue(
+    hash,
+    root,
+    size,
+    leafIndex,
+    value,
+    proof,
+    leafFormat,
+  );
 export const verifyHexInclusion = (
   root: Uint8Array,
   size: bigint,
   leafIndex: bigint,
   identity: string,
   proof: readonly Uint8Array[],
-) => coreVerifyHexInclusion(hash, root, size, leafIndex, identity, proof);
+  leafFormat?: LeafFormat,
+) =>
+  coreVerifyHexInclusion(
+    hash,
+    root,
+    size,
+    leafIndex,
+    identity,
+    proof,
+    leafFormat,
+  );
 export const verifyConsistency = (
   oldRoot: Uint8Array,
   newRoot: Uint8Array,
@@ -101,15 +127,31 @@ export const verifyRange = (
   toIndex: bigint,
   bodyDigests: readonly Uint8Array[],
   proof: MmrRangeProof,
-) => coreVerifyRange(hash, root, size, fromIndex, toIndex, bodyDigests, proof);
+  leafFormat?: LeafFormat,
+) =>
+  coreVerifyRange(
+    hash,
+    root,
+    size,
+    fromIndex,
+    toIndex,
+    bodyDigests,
+    proof,
+    leafFormat,
+  );
 
 export {
+  DEFAULT_LEAF_FORMAT,
   MAX_PEAK_HEIGHT,
+  cllLeaf,
   decodeInclusionProof,
+  detectLeafFormat,
   encodeInclusionProof,
   includedPeak,
   leafValue,
+  requireLeafFormat,
   type InclusionProofContent,
+  type LeafFormat,
 } from "./profile01.js";
 export { CHECKPOINT_CONTENT_TYPE } from "./checkpoint-verify.js";
 export type { CheckpointMetadata };

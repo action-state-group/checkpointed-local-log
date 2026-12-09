@@ -199,7 +199,8 @@ describe("CLL MMR", () => {
     value: Uint8Array,
     siblings: Uint8Array[],
   ) => {
-    let v = sha(Uint8Array.of(0), value);
+    // The default (MMR profile -01) leaf at node index 0, empty ts-leaf-data.
+    let v = sha(Uint8Array.of(0), be64(1n), sha(), value);
     for (let k = 1; k <= height; k += 1)
       v = sha(be64(2n ** BigInt(k + 1) - 1n), v, siblings[k - 1]!);
     return v;

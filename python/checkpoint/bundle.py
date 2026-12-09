@@ -87,6 +87,12 @@ class Bundle:
     signature and CWT identity offline from this field alone, with no
     cll-specific code at all (see ``checkpoint.cose_wire
     .verify_checkpoint_cose_offline``)."""
+    leaf_format: str = "cll-02"
+    """The leaf format of the log (``cll.checkpoint.core.LEAF_FORMAT_*``):
+    what a verifier hashes ``capsule_id`` into before checking the inclusion
+    proof. :func:`bundle` always sets it. A serialized bundle without the
+    field predates it, and every log then used ``"cll-02"``, so that is what
+    an absent field means."""
 
     def to_dict(self) -> dict:
         return {
@@ -103,6 +109,7 @@ class Bundle:
                 else None
             ),
             "checkpoint_cose": self.checkpoint_cose.hex() if self.checkpoint_cose is not None else None,
+            "leaf_format": self.leaf_format,
         }
 
     @classmethod
@@ -122,6 +129,7 @@ class Bundle:
             prior_checkpoint=CheckpointRecord.from_dict(prior) if prior else None,
             consistency_proof=_consistency_proof_from_dict(cproof) if cproof is not None else None,
             checkpoint_cose=bytes.fromhex(cose_hex) if cose_hex else None,
+            leaf_format=d.get("leaf_format", "cll-02"),
         )
 
 
@@ -214,6 +222,7 @@ def bundle(
     kind_field: str = "kind",
     non_leaf_kinds: frozenset = frozenset(),
     stamp_kind: str = "checkpoint_stamp",
+    leaf_format: str | None = None,
 ) -> Bundle:
     """Build a standalone-verifiable :class:`Bundle` for one record already
     present in ``entries`` — the caller's own raw, in-append-order log
@@ -228,6 +237,10 @@ def bundle(
     one record, or if that record is not yet covered by any checkpoint (a
     record only becomes bundle-able once a checkpoint's ``mmr_size`` reaches
     it).
+
+    ``leaf_format`` is the leaf format the log was written in. ``None`` (the
+    default) finds it: the format under which the rebuilt MMR has the
+    covering checkpoint's root, and a :class:`BundleError` when neither does.
     """
     from . import core as mmr_core
     from .emit import CheckpointRecord
@@ -268,10 +281,30 @@ def bundle(
             )
 
     covered_leaves = mmr_core.leaf_count(covering.mmr_size)
-    store = MemoryNodeStore()
-    for entry in entries[:covered_leaves]:
-        body_digest = bytes.fromhex(entry[id_field])
-        mmr_core.add_leaf(store, mmr_core.leaf_hash(body_digest))
+    body_digests = [bytes.fromhex(entry[id_field]) for entry in entries[:covered_leaves]]
+
+    def rebuild(fmt: str) -> MemoryNodeStore:
+        built = MemoryNodeStore()
+        for body_digest in body_digests:
+            mmr_core.add_leaf(built, mmr_core.leaf_for(fmt, built.size(), body_digest))
+        return built
+
+    if leaf_format is None:
+        for fmt in mmr_core.LEAF_FORMATS:
+            store = rebuild(fmt)
+            if store.size() != covering.mmr_size:
+                break  # the size check below reports it; no format changes the size
+            peaks = [store.node(p) for p in mmr_core.peaks(covering.mmr_size)]
+            if mmr_core.root_from_peaks(peaks).hex() == covering.root:
+                leaf_format = fmt
+                break
+        else:
+            raise BundleError(
+                f"no leaf format rebuilds the root of the checkpoint at mmr_size={covering.mmr_size} "
+                "-- log may be corrupt, or the checkpoint is of another log"
+            )
+    else:
+        store = rebuild(leaf_format)
     if store.size() != covering.mmr_size:
         raise BundleError(
             f"reconstructed MMR size {store.size()} does not match checkpoint "
@@ -294,6 +327,7 @@ def bundle(
         prior_checkpoint=prior,
         consistency_proof=consistency,
         checkpoint_cose=bytes.fromhex(cose_hex) if cose_hex else None,
+        leaf_format=leaf_format,
     )
 
 
@@ -385,8 +419,10 @@ def verify_bundle_log_integrity(
     try:
         body_digest = bytes.fromhex(b.capsule_id)
         root = bytes.fromhex(b.checkpoint.root)
-        if not mmr_core.verify_inclusion(
-            root, b.checkpoint.mmr_size, b.seq - 1, body_digest, b.inclusion_proof
+        if b.leaf_format not in mmr_core.LEAF_FORMATS:
+            errors.append(f"unknown leaf_format {b.leaf_format!r}")
+        elif not mmr_core.verify_inclusion(
+            root, b.checkpoint.mmr_size, b.seq - 1, body_digest, b.inclusion_proof, leaf_format=b.leaf_format
         ):
             errors.append("inclusion proof does not verify against the covering checkpoint's root")
 

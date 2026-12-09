@@ -7,7 +7,11 @@
 //! right, interior nodes appear immediately after both of their children.
 //!
 //! Hashing scheme (MMRIVER-draft-compatible, position-committed):
-//!   leaf_hash     = sha256(0x00 || body_digest)
+//!   leaf value    = [`LeafFormat::leaf`]: by default the MMR profile -01
+//!                   leaf, sha256(0x00 || be64(pos + 1) || sha256("") ||
+//!                   body_digest) with `pos` the leaf's node index; a log
+//!                   written before that default keeps the -02 leaf,
+//!                   `leaf_hash` = sha256(0x00 || body_digest)
 //!   interior_hash = sha256(be64(position + 1) || left || right)
 //!   root          = bagged peaks, right-to-left, no domain-separator byte:
 //!                   pop the two rightmost peak hashes, combine as
@@ -41,11 +45,69 @@ pub(crate) fn integrity(msg: impl Into<String>) -> MmrError {
 
 // -- hashing ------------------------------------------------------------
 
+/// The -02 leaf value, sha256(0x00 || body_digest): [`LeafFormat::Cll02`].
 pub fn leaf_hash(body_digest: &Hash) -> Hash {
     let mut hasher = Sha256::new();
     hasher.update([0x00u8]);
     hasher.update(body_digest);
     hasher.finalize().into()
+}
+
+/// How a log forms its leaf values from its entries.
+///
+/// A log keeps one format for its whole life: its leaf 0 shows which, and
+/// [`detect_leaf_format`] reads it. New logs use the default,
+/// [`LeafFormat::Mmr01`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum LeafFormat {
+    /// The leaf value of draft-ietf-scitt-receipts-mmr-profile-01 with empty
+    /// ts-leaf-data, as CLL -03 specifies:
+    /// [`leaf_value(pos, &[], entry)`](crate::profile01::leaf_value).
+    #[default]
+    Mmr01,
+    /// The leaf value of CLL -02, sha256(0x00 || entry) ([`leaf_hash`]),
+    /// which logs written before the -01 leaf became the default carry.
+    Cll02,
+}
+
+impl LeafFormat {
+    /// The format's identifier: `"mmr-profile-01"` or `"cll-02"`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LeafFormat::Mmr01 => "mmr-profile-01",
+            LeafFormat::Cll02 => "cll-02",
+        }
+    }
+
+    /// The leaf value of `entry` appended at node index `pos` (the MMR size
+    /// before the append). `pos` is ignored by [`LeafFormat::Cll02`]; it is
+    /// an error for [`LeafFormat::Mmr01`] only when it is `u64::MAX`.
+    pub fn leaf(self, pos: u64, entry: &Hash) -> Result<Hash, MmrError> {
+        match self {
+            LeafFormat::Mmr01 => crate::profile01::leaf_value(pos, &[], entry),
+            LeafFormat::Cll02 => Ok(leaf_hash(entry)),
+        }
+    }
+}
+
+impl fmt::Display for LeafFormat {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// The format of a log whose node 0 is `node0` and whose first entry is
+/// `entry1`. A node 0 that is neither format's leaf of `entry1` is an
+/// integrity error: the log is not one this crate wrote.
+pub fn detect_leaf_format(node0: &Hash, entry1: &Hash) -> Result<LeafFormat, MmrError> {
+    for format in [LeafFormat::Mmr01, LeafFormat::Cll02] {
+        if &format.leaf(0, entry1)? == node0 {
+            return Ok(format);
+        }
+    }
+    Err(integrity(
+        "MMR node 0 is not the leaf of the first entry in any leaf format",
+    ))
 }
 
 /// `position` is the 0-based array index the new interior node occupies.
@@ -523,8 +585,28 @@ pub fn inclusion_proof(
     })
 }
 
-/// Pure, total inclusion verification. Never panics on malformed proof data.
+/// Pure, total inclusion verification of a leaf in the default
+/// [`LeafFormat::Mmr01`]. Never panics on malformed proof data.
 pub fn verify_inclusion(
+    root: &Hash,
+    size: u64,
+    leaf_index: u64,
+    body_digest: &Hash,
+    proof: &InclusionProof,
+) -> bool {
+    verify_inclusion_with_format(
+        LeafFormat::default(),
+        root,
+        size,
+        leaf_index,
+        body_digest,
+        proof,
+    )
+}
+
+/// [`verify_inclusion`] for a log whose leaves are in `format`.
+pub fn verify_inclusion_with_format(
+    format: LeafFormat,
     root: &Hash,
     size: u64,
     leaf_index: u64,
@@ -583,7 +665,7 @@ pub fn verify_inclusion(
             .map(|w| parse_digest_hex(w))
             .collect::<Result<_, _>>()?;
 
-        let mut acc = leaf_hash(body_digest);
+        let mut acc = format.leaf(leaf_pos, body_digest).map_err(|_| ())?;
         for (step, sib) in path.iter().zip(witness_bytes.iter()) {
             acc = if step.target_is_right {
                 interior_hash(sib, &acc, step.parent_pos)
