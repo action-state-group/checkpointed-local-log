@@ -1,5 +1,7 @@
 <p align="center">
   <img src="docs/assets/aac-mark.svg" alt="Agent Action Capsule mark" width="120">
+  &nbsp;&nbsp;&nbsp;
+  <img src="docs/assets/aac-secretary-bird.svg" alt="secretary bird" title="secretary bird" width="132">
 </p>
 
 <h1 align="center">Checkpointed Local Log (CLL)</h1>
