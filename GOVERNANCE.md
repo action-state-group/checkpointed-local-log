@@ -40,8 +40,8 @@ request.
 
 - A maintainer merges a pull request once its required CI checks pass and
   every review and approval it needs is complete, including the reviews
-  below. A release branch also runs the nightly workflows listed in
-  RELEASING.md.
+  below. Before a release pull request merges, the extra workflows listed in
+  RELEASING.md are run on its branch.
 - A change to `spec/` or to any `*-vectors/` directory needs at least one
   review before it merges. A vector change needs every implementation to
   agree, and lands with each of them passing it.
