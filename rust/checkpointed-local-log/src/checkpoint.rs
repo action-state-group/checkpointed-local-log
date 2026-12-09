@@ -41,7 +41,7 @@ fn canonical_point(encoded: &[u8; 32]) -> bool {
 /// without a private key, so this uses `verify_strict`, which refuses
 /// small-order A and R, S >= L, and checks the cofactorless equation. It also
 /// refuses non-canonical A and R (y >= p), which dalek decodes.
-fn verify_ed25519(public_key: &[u8; 32], message: &[u8], signature: &[u8; 64]) -> bool {
+pub(crate) fn verify_ed25519(public_key: &[u8; 32], message: &[u8], signature: &[u8; 64]) -> bool {
     let r: &[u8; 32] = signature[..32].try_into().unwrap();
     if !canonical_point(public_key) || !canonical_point(r) {
         return false;

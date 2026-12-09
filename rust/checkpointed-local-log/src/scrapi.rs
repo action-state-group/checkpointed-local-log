@@ -342,6 +342,20 @@ pub(crate) struct InclusionProof {
 /// fitting its tree, all decoded before any is used. It returns the proofs;
 /// the signature is not checked.
 pub(crate) fn decode_receipt(raw: &[u8]) -> std::result::Result<Vec<InclusionProof>, String> {
+    decode_receipt_parts(raw).map(|parts| parts.proofs)
+}
+
+/// A decoded Receipt: what [`decode_receipt`] checks, with the octets the
+/// signature covers.
+pub(crate) struct ReceiptParts {
+    pub(crate) protected_bytes: Vec<u8>,
+    pub(crate) protected: ReceiptItem,
+    pub(crate) signature: Vec<u8>,
+    pub(crate) proofs: Vec<InclusionProof>,
+}
+
+/// [`decode_receipt`], keeping the protected header and signature.
+pub(crate) fn decode_receipt_parts(raw: &[u8]) -> std::result::Result<ReceiptParts, String> {
     let item = strict_receipt_item(raw, true)
         .ok_or("receipt is not one CBOR item under the receipt encoding rule")?;
     let ReceiptItem::Tag(18, body) = item else {
@@ -353,7 +367,7 @@ pub(crate) fn decode_receipt(raw: &[u8]) -> std::result::Result<Vec<InclusionPro
     let [protected, unprotected, payload, signature] = parts.as_slice() else {
         return Err("receipt is not a COSE_Sign1 message".into());
     };
-    let ReceiptItem::Bytes(protected) = protected else {
+    let ReceiptItem::Bytes(protected_bytes) = protected else {
         return Err("receipt is not a COSE_Sign1 message".into());
     };
     // An attached payload binds nothing: the signature must cover the root
@@ -361,13 +375,13 @@ pub(crate) fn decode_receipt(raw: &[u8]) -> std::result::Result<Vec<InclusionPro
     if *payload != ReceiptItem::Null {
         return Err("receipt payload is attached; a receipt's payload must be detached".into());
     }
-    if !matches!(signature, ReceiptItem::Bytes(_)) {
+    let ReceiptItem::Bytes(signature) = signature else {
         return Err("receipt signature is not a byte string".into());
-    }
-    let protected = if protected.is_empty() {
+    };
+    let protected = if protected_bytes.is_empty() {
         ReceiptItem::Map(Vec::new())
     } else {
-        let header = strict_receipt_item(protected, false)
+        let header = strict_receipt_item(protected_bytes, false)
             .ok_or("receipt protected header is not under the receipt encoding rule")?;
         if !matches!(header, ReceiptItem::Map(_)) {
             return Err("receipt protected header is not a map".into());
@@ -405,13 +419,19 @@ pub(crate) fn decode_receipt(raw: &[u8]) -> std::result::Result<Vec<InclusionPro
     }
     // Decode every proof before using any: a valid proof must not hide a
     // malformed later entry in this unauthenticated array.
-    blobs
+    let proofs = blobs
         .iter()
         .map(|blob| match blob {
             ReceiptItem::Bytes(blob) => decode_inclusion_proof(blob),
             _ => Err("receipt proof is not bytes".into()),
         })
-        .collect()
+        .collect::<std::result::Result<Vec<_>, String>>()?;
+    Ok(ReceiptParts {
+        protected_bytes: protected_bytes.clone(),
+        signature: signature.clone(),
+        proofs,
+        protected,
+    })
 }
 
 /// RFC 9052 section 3.1: `crit` is a non-empty array of labels that are
@@ -508,8 +528,8 @@ fn expected_path_length(mut size: u64, mut index: u64) -> usize {
 /// agent-action-capsule's `rust/agent-action-capsule/src/witness.rs`
 /// (`ReceiptItem`, `ReceiptReader`, `strict_receipt_item`), which this crate
 /// cannot depend on: that crate depends on this one.
-#[derive(Debug, PartialEq)]
-enum ReceiptItem {
+#[derive(Debug, PartialEq, Clone)]
+pub(crate) enum ReceiptItem {
     Int(i128),
     Bytes(Vec<u8>),
     Text(String),
@@ -518,11 +538,13 @@ enum ReceiptItem {
     Tag(u64, Box<ReceiptItem>),
     Bool(bool),
     Null,
+    /// A float, read only where [`checkpoint_item`] allows one; never used.
+    Float,
 }
 
 impl ReceiptItem {
     /// The value under `key` when this is a map.
-    fn get(&self, key: &ReceiptItem) -> Option<&ReceiptItem> {
+    pub(crate) fn get(&self, key: &ReceiptItem) -> Option<&ReceiptItem> {
         match self {
             ReceiptItem::Map(pairs) => pairs.iter().find(|(k, _)| k == key).map(|(_, v)| v),
             _ => None,
@@ -534,6 +556,7 @@ struct ReceiptReader<'a> {
     data: &'a [u8],
     offset: usize,
     top_tag: bool,
+    floats: bool,
 }
 
 impl ReceiptReader<'_> {
@@ -564,6 +587,11 @@ impl ReceiptReader<'_> {
     fn item(&mut self, depth: usize) -> Option<ReceiptItem> {
         if depth > MAX_RECEIPT_DEPTH {
             return None;
+        }
+        if self.floats && matches!(self.data.get(self.offset), Some(0xf9..=0xfb)) {
+            let width = 1u64 << (self.take(1)?[0] - 0xf8);
+            self.take(width)?;
+            return Some(ReceiptItem::Float);
         }
         let (major, arg) = self.head()?;
         Some(match major {
@@ -620,10 +648,21 @@ impl ReceiptReader<'_> {
 /// levels. Map order is not checked, so a validly signed header whose keys
 /// are not in canonical order is accepted.
 fn strict_receipt_item(data: &[u8], top_tag: bool) -> Option<ReceiptItem> {
+    read_item(data, top_tag, false)
+}
+
+/// [`strict_receipt_item`] for a checkpoint, which may carry claims a
+/// verifier must ignore, floats among them.
+pub(crate) fn checkpoint_item(data: &[u8], top_tag: bool) -> Option<ReceiptItem> {
+    read_item(data, top_tag, true)
+}
+
+fn read_item(data: &[u8], top_tag: bool, floats: bool) -> Option<ReceiptItem> {
     let mut reader = ReceiptReader {
         data,
         offset: 0,
         top_tag,
+        floats,
     };
     let item = reader.item(0)?;
     (reader.offset == data.len()).then_some(item)

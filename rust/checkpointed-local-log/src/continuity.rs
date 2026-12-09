@@ -1,0 +1,231 @@
+//! "Counting Receipts" of draft-mih-scitt-checkpointed-local-log-04 (in-tree,
+//! not yet posted).
+
+use std::collections::BTreeSet;
+
+use sha2::{Digest, Sha256};
+
+use crate::checkpoint::verify_ed25519;
+use crate::log::MAX_WITNESS_RESPONSE_BYTES;
+use crate::scrapi::{decode_receipt_parts, InclusionProof, ReceiptItem as Item};
+use crate::wire02::{sig_structure, verify_wire02_checkpoint, Wire02Checkpoint};
+
+/// The protected header label of `cll-continuity`: a private-use stand-in for
+/// the draft's `TBD1`, to be replaced when IANA assigns a label.
+pub const CLL_CONTINUITY_LABEL: i64 = -65538;
+
+const ALG_EDDSA: i128 = -8;
+
+/// The verifier's policy, in seconds. No value has a default.
+#[derive(Debug, Clone, Copy)]
+pub struct ContinuityPolicy {
+    pub allowance: u64,
+    pub max_cadence: u64,
+    /// The cadence of a checkpoint with no `cadence` claim.
+    pub default_cadence: u64,
+}
+
+/// A Transparency Service the verifier counts Receipts from, and the raw
+/// Ed25519 key it configured for it. Entries with one `service_id` are one
+/// service. Configure only services known to apply a Consistency Registration
+/// Policy.
+#[derive(Debug, Clone)]
+pub struct ContinuityService {
+    pub service_id: String,
+    pub public_key: [u8; 32],
+}
+
+/// A Receipt and the service that issued it.
+#[derive(Debug, Clone, Copy)]
+pub struct ContinuityReceipt<'a> {
+    pub service_id: &'a str,
+    pub receipt: &'a [u8],
+}
+
+/// The services counted, each once, and the Receipts not counted with why.
+#[derive(Debug, Default)]
+pub struct ContinuityResult {
+    pub counted: BTreeSet<String>,
+    pub refused: Vec<(String, String)>,
+}
+
+/// Count `receipts` for `checkpoint`, a signed statement in the current wire
+/// form, as of `now` (seconds). `producer_key` is the Ed25519 key the verifier
+/// trusts for the log. A checkpoint that fails the checkpoint checks counts
+/// nothing. A service's log entry for a checkpoint is taken to be the SHA-256
+/// of its signed COSE_Sign1 bytes.
+pub fn count_receipts(
+    checkpoint: &[u8],
+    receipts: &[ContinuityReceipt<'_>],
+    services: &[ContinuityService],
+    policy: &ContinuityPolicy,
+    producer_key: &[u8; 32],
+    now: i64,
+) -> ContinuityResult {
+    let mut result = ContinuityResult::default();
+    let decoded = verify_wire02_checkpoint(checkpoint, producer_key)
+        .map_err(|e| e.to_string())
+        .and_then(|cp| cadence(&cp, policy).map(|cadence| (cp, cadence)));
+    let (decoded, cadence) = match decoded {
+        Ok(ok) => ok,
+        Err(reason) => {
+            result.refused = receipts
+                .iter()
+                .map(|r| (r.service_id.to_string(), format!("checkpoint: {reason}")))
+                .collect();
+            return result;
+        }
+    };
+    let entry: [u8; 32] = Sha256::digest(checkpoint).into();
+    for receipt in receipts {
+        let mut reason = Some("service not configured".to_string());
+        for service in services
+            .iter()
+            .filter(|s| s.service_id == receipt.service_id)
+        {
+            reason = refusal(
+                &decoded,
+                receipt.receipt,
+                &entry,
+                &service.public_key,
+                policy,
+                cadence,
+                now,
+            )
+            .map(str::to_string);
+            if reason.is_none() {
+                break;
+            }
+        }
+        match reason {
+            None => {
+                result.counted.insert(receipt.service_id.to_string());
+            }
+            Some(reason) => result
+                .refused
+                .push((receipt.service_id.to_string(), reason)),
+        }
+    }
+    result
+}
+
+fn cadence(cp: &Wire02Checkpoint, policy: &ContinuityPolicy) -> Result<u64, String> {
+    let cadence = match &cp.cadence {
+        None => policy.default_cadence,
+        Some(Item::Int(value)) => u64::try_from(*value)
+            .map_err(|_| "cadence claim is not an unsigned integer".to_string())?,
+        Some(_) => return Err("cadence claim is not an unsigned integer".into()),
+    };
+    Ok(cadence.min(policy.max_cadence))
+}
+
+/// Why this Receipt is not counted, or `None`.
+fn refusal(
+    cp: &Wire02Checkpoint,
+    receipt: &[u8],
+    entry: &[u8; 32],
+    key: &[u8; 32],
+    policy: &ContinuityPolicy,
+    cadence: u64,
+    now: i64,
+) -> Option<&'static str> {
+    let Some(headers) = verified_headers(receipt, entry, key) else {
+        return Some("receipt does not verify");
+    };
+    let value = headers.get(&Item::Int(CLL_CONTINUITY_LABEL.into()));
+    let Some(Item::Array(value)) = value else {
+        return Some("cll-continuity is absent or malformed");
+    };
+    let [Item::Int(status), Item::Bytes(named)] = value.as_slice() else {
+        return Some("cll-continuity is absent or malformed");
+    };
+    if named.len() != 32 {
+        return Some("cll-continuity is absent or malformed");
+    }
+    if !matches!(status, 0 | 1) || (*status == 0 && cp.prev_size != 0) {
+        return Some("cll-continuity status does not apply");
+    }
+    if named.as_slice() != cp.digest.as_slice() {
+        return Some("cll-continuity names another checkpoint");
+    }
+    let iat = headers
+        .get(&Item::Int(15))
+        .and_then(|cwt| cwt.get(&Item::Int(6)));
+    let Some(Item::Int(iat)) = iat else {
+        return Some("iat is absent or not an integer");
+    };
+    // i128 holds every value here, so none of these overflows.
+    let (now, allowance) = (i128::from(now), i128::from(policy.allowance));
+    if *iat < now - i128::from(cadence) - allowance {
+        return Some("iat is stale");
+    }
+    if *iat > now + allowance {
+        return Some("iat is in the future");
+    }
+    None
+}
+
+/// The protected header of a Receipt that verifies, under `key`, as proof of
+/// inclusion of `entry`.
+fn verified_headers(receipt: &[u8], entry: &[u8; 32], key: &[u8; 32]) -> Option<Item> {
+    if receipt.is_empty() || receipt.len() > MAX_WITNESS_RESPONSE_BYTES {
+        return None;
+    }
+    let parts = decode_receipt_parts(receipt).ok()?;
+    if parts.protected.get(&Item::Int(1)) != Some(&Item::Int(ALG_EDDSA)) {
+        return None;
+    }
+    let signature = <[u8; 64]>::try_from(parts.signature.as_slice()).ok()?;
+    parts
+        .proofs
+        .iter()
+        .any(|proof| {
+            inclusion_root(entry, proof).is_some_and(|root| {
+                verify_ed25519(
+                    key,
+                    &sig_structure(&parts.protected_bytes, &root),
+                    &signature,
+                )
+            })
+        })
+        .then_some(parts.protected)
+}
+
+fn node(left: &[u8; 32], right: &[u8; 32]) -> [u8; 32] {
+    Sha256::new()
+        .chain_update([1])
+        .chain_update(left)
+        .chain_update(right)
+        .finalize()
+        .into()
+}
+
+/// RFC 9162 section 2.1.3.2.
+fn inclusion_root(entry: &[u8; 32], proof: &InclusionProof) -> Option<[u8; 32]> {
+    if proof.index >= proof.size {
+        return None;
+    }
+    let (mut f, mut s) = (proof.index, proof.size - 1);
+    let mut root: [u8; 32] = Sha256::new()
+        .chain_update([0])
+        .chain_update(entry)
+        .finalize()
+        .into();
+    for sibling in &proof.path {
+        if s == 0 {
+            return None;
+        }
+        if f & 1 == 1 || f == s {
+            root = node(sibling, &root);
+            while f & 1 == 0 && f != 0 {
+                f >>= 1;
+                s >>= 1;
+            }
+        } else {
+            root = node(&root, sibling);
+        }
+        f >>= 1;
+        s >>= 1;
+    }
+    (s == 0).then_some(root)
+}
