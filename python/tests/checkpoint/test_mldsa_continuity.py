@@ -89,7 +89,7 @@ def test_a_backend_without_mldsa_fails_only_the_mldsa_key(monkeypatch):
 
 
 def test_the_encoding_samples_are_all_there():
-    assert len(DOC["encodings"]) == 14
+    assert len(DOC["encodings"]) == 15
 
 
 @pytest.mark.parametrize("case", DOC["encodings"], ids=lambda c: c["why"])

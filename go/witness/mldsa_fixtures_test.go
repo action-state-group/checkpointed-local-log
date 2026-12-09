@@ -141,6 +141,15 @@ func mldsaEncodings(t *testing.T, payload []byte) (string, []mldsaEncoding) {
 	add("a non-shortest integer in the payload", false, protected, claim([]byte{0x18, 0x01}), nil)
 	add("a non-shortest string length", false, protected, claim([]byte{0x78, 0x01, 'a'}), nil)
 	add("a non-shortest integer in the protected header", false, append([]byte{protected[0], 0x18, 0x01}, protected[2:]...), payload, nil)
+	// The consistency proof is a CBOR object of its own.
+	var claims map[string]any
+	require.NoError(t, cbor.Unmarshal(payload, &claims))
+	require.Equal(t, payload, canonical(t, claims))
+	proof := claims["consistency_proof"].([]byte)
+	require.Equal(t, byte(0x84), proof[0])
+	require.Less(t, int(proof[1]), 24, "tree-size-1 is a one-byte integer")
+	claims["consistency_proof"] = append([]byte{0x84, 0x18}, proof[1:]...)
+	add("a non-shortest integer in the consistency proof", false, protected, canonical(t, claims), nil)
 	add("the undefined simple value", false, protected, claim([]byte{0xf7}), nil)
 	add("an integer below -2^63", false, protected, claim([]byte{0x3b, 0x80, 0, 0, 0, 0, 0, 0, 0}), nil)
 	add("a non-shortest outer tag", false, protected, payload, func(cose []byte) []byte {

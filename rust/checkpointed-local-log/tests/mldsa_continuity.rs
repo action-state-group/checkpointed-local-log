@@ -149,7 +149,7 @@ fn wire02_encodings() {
     let doc = doc();
     let key = unhex(&doc["encoding_producer"]);
     let cases = doc["encodings"].as_array().unwrap();
-    assert_eq!(cases.len(), 14);
+    assert_eq!(cases.len(), 15);
     for case in cases {
         let got = verify_wire02_checkpoint(&unhex(&case["cose_hex"]), &key);
         assert_eq!(
