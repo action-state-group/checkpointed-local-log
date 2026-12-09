@@ -1481,9 +1481,10 @@ Internet-Draft                     CLL                     December 2026
    None of the four reads the iat or the cll-continuity of a Receipt, so
    none applies Section 4.8.  Known-answer vectors for Section 4.7 and
    Section 4.8 exist [CLL-CONTINUITY-VECTORS], but no implementation
-   runs them.  They are checked only by their own generator, which
-   contains a reference Transparency Service and a reference verifier
-   written from this text and uses none of the four implementations.
+   runs them.  Their generator checks them against expectations written
+   by hand, using its own reference Transparency Service and reference
+   verifier, which are based on the proposal for those two sections and
+   use none of the four implementations.
 
 9.  Security Considerations
 
@@ -1505,7 +1506,6 @@ Internet-Draft                     CLL                     December 2026
    verifier relies on.  The cheapness of checking a checkpoint (a
    logarithmic proof from the previous commitment, holding no entry
    data) is what makes registration with a meaningful number of
-   independent Transparency Services economically plausible.  Verifiers
 
 
 
@@ -1514,6 +1514,7 @@ Mih                       Expires 10 June 2027                 [Page 27]
 Internet-Draft                     CLL                     December 2026
 
 
+   independent Transparency Services economically plausible.  Verifiers
    SHOULD require Receipts from more than one Transparency Service where
    the threat model includes collusion between the producer and a
    service operator.
@@ -1561,7 +1562,6 @@ Internet-Draft                     CLL                     December 2026
    the first registered checkpoint covering it.  The backdating window
    is therefore the declared cadence plus registration latency.
    Producers wanting a smaller window declare a shorter cadence.
-
 
 
 

@@ -25,7 +25,7 @@ its own section.
 
 - The Implementation Status of the -04 draft names the Receipt continuity vectors
   and says that their own reference service and verifier check them and that
-  no implementation reads `iat` or `cll-continuity` yet
+  none of the four implementations reads `iat` or `cll-continuity` yet
   (checkpointed-local-log#253).
 - Conformance vectors for Receipt continuity assertions
   (`receipt-continuity-vectors/`): what a Transparency Service applying a
