@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **`cll::continuity::count_receipts` and `cll::wire02::verify_wire02_checkpoint`** (checkpointed-local-log#257, #260): count continuity Receipts per draft -04 (in-tree, not yet posted), over a verify-only path for the draft's current checkpoint wire form. The `cll-continuity` label is the private-use stand-in -65538.
 - **The witness, anchor and SCRAPI clients decode a response labeled `Content-Encoding: x-gzip` as `gzip`** (RFC 9110 section 8.4.1.3), which 0.6.3 did not (checkpointed-local-log#227). The response caps count the decoded bytes.
 
 ## 0.6.3 — 2026-12-08

@@ -60,6 +60,28 @@ let result = log
 assert_eq!(result.entry.seq, 1);
 ```
 
+## Counting continuity Receipts
+
+`cll::continuity::count_receipts`, with the checkpoint verifier
+`cll::wire02::verify_wire02_checkpoint`.
+
+This implements "Counting Receipts" of draft-mih-scitt-checkpointed-local-log-04
+(in-tree, not yet posted). You pass the checkpoint, the Receipts, the services
+you configured, your policy, the producer's key and the time, and get back the
+services counted. Configure only services you know apply a Consistency
+Registration Policy.
+
+- The allowance, maximum cadence and default cadence (for a checkpoint with no
+  `cadence` claim) are your policy; the library has no defaults.
+- Receipt keys and the producer's key are Ed25519 only.
+- A service's log entry for a checkpoint is taken to be the SHA-256 of the
+  signed COSE_Sign1 bytes (the draft leaves this to the service).
+- `cll-continuity` is read under label -65538, a private-use stand-in for the
+  draft's `TBD1`, to be replaced once IANA assigns a label. Do not pin it.
+- The checkpoint must be in the draft's current wire form, which this library
+  verifies but does not yet emit (checkpointed-local-log#261). Checkpoints in
+  the -01 form this library emits count nothing.
+
 ## Tests
 
 The tests read the conformance vectors at the root of the

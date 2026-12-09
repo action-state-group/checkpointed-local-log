@@ -27,6 +27,15 @@ its own section.
 
 ### Added
 
+- Counting continuity Receipts in Python, Rust, Go and TypeScript
+  (checkpointed-local-log#257), per "Counting Receipts" of draft -04 (in-tree,
+  not yet posted), with a verify-only path for the draft's current checkpoint
+  wire form (checkpointed-local-log#260). The `cll-continuity` label is the
+  private-use stand-in -65538. Emitting and reading -01 checkpoints is
+  unchanged.
+- Python documents that a Producer Envelope `key_id` is exactly its `kid`: an
+  ML-DSA-87 `key_id` under the other hash grades `invalid`
+  (checkpointed-local-log#258).
 - The Implementation Status of the -04 draft names the Receipt continuity vectors
   and says that their own reference service and verifier check them and that
   none of the four implementations reads `iat` or `cll-continuity` yet
