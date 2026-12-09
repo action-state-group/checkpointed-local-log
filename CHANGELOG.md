@@ -149,15 +149,16 @@ its own section.
 - CLL -03 adopts the -01 leaf value. The default append path still writes
   the -02 leaf value (`SHA-256(0x00 || entry)`) in every implementation
   (checkpointed-local-log#184).
-- **`mmr-sha384-vectors/`**: MMR_SHA384, the log hash of the CLL -03 CNSA 2.0
+- **`mmr-sha384-vectors/`**: MMR_SHA384, the log hash of the CLL -04 CNSA 2.0
   profile (the MMR of draft-ietf-scitt-receipts-mmr-profile-01 with H =
-  SHA-384 and 48-byte node values, defined in text with no registry value),
-  for a 21-leaf log, with inclusion and consistency proofs and negatives that
+  SHA-384 and 48-byte node values, registered by CLL -04, value TBD2 until
+  IANA assigns one), for a 21-leaf log, with its commitment's payload-binding
+  digest, inclusion and consistency proofs, and negatives that
   mix SHA-256 material into a SHA-384 check. No implementation builds an
   MMR_SHA384 log yet.
 - `cll-03-signature-vectors/`: the CNSA 2.0 checkpoints are now over the
   MMR_SHA384 log, with negatives for checkpoints that mix the two hashes, and
-  Go `checkpoint.CheckCommitmentLengths` applies CLL -03 check 4 with each
+  Go `checkpoint.CheckCommitmentLengths` applies CLL -04 check 4 with each
   profile's node value size.
 
 ### Changed
@@ -171,7 +172,7 @@ its own section.
 - **Go `MLDSASigner` under `checkpoint.ProfileCNSA2` no longer signs this
   module's MMR_SHA256 trees**, and `Record.VerifySignatureWith` and
   `MLDSASigner.VerifyCheckpoint` refuse a CNSA 2.0 checkpoint whose peaks are
-  not 48 bytes (`commitment-length`, `checkpoint.CheckNodeValues`). CLL -03
+  not 48 bytes (`commitment-length`, `checkpoint.CheckNodeValues`). CLL -04
   makes a CNSA 2.0 log MMR_SHA384, which Go does not build yet. Default-profile
   ML-DSA and Ed25519 signing are unchanged.
 - **SQLite backends** in every language set `synchronous=FULL`

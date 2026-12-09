@@ -241,7 +241,7 @@ func NodeSize(profile SignatureProfile) int {
 }
 
 // CheckNodeValues requires every peak of each accumulator to be
-// NodeSize(profile) bytes: the per-node form of check 4 of -03, for the
+// NodeSize(profile) bytes: the per-node form of check 4 of -04, for the
 // record form that carries peaks as a list. A peak of the other log hash
 // fails it with commitment-length.
 func CheckNodeValues(profile SignatureProfile, accumulators ...[][]byte) error {
@@ -255,7 +255,7 @@ func CheckNodeValues(profile SignatureProfile, accumulators ...[][]byte) error {
 	return nil
 }
 
-// CheckCommitmentLengths is check 4 of -03 "Checking a Checkpoint" on a
+// CheckCommitmentLengths is check 4 of -04 "Checking a Checkpoint" on a
 // checkpoint payload: log_size and prev_size are complete MMR sizes, and
 // commitment and prev_commitment are NodeSize(profile) bytes per peak of
 // their size. A checkpoint that mixes the two log hashes fails it with

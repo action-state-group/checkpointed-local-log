@@ -399,7 +399,7 @@ func TestParseRecordRefusesTheLegacySubjectForMLDSA(t *testing.T) {
 }
 
 // Under the CNSA 2.0 profile the log is MMR_SHA384 (48-byte node values,
-// -03 "The Log Structure"). This package builds MMR_SHA256 trees only, so the
+// -04 "The Log Structure"). This package builds MMR_SHA256 trees only, so the
 // CNSA 2.0 signer refuses to sign one, and the read paths refuse a CNSA 2.0
 // checkpoint over 32-byte peaks even when its signature and kid are right.
 func TestCNSA2RefusesAnMMRSHA256Tree(t *testing.T) {

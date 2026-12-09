@@ -66,7 +66,7 @@ func (t TrustedSigner) KeyID() (string, error) {
 // Like Ed25519Signer it is a reference Signer (runner.go); under
 // ProfileDefault the log identity, MMR_SHA256 and the claims are the same, so
 // a key or algorithm change continues the log. Under ProfileCNSA2 the log is
-// MMR_SHA384 (-03 "The Log Structure"), which this package does not build, so
+// MMR_SHA384 (-04 "The Log Structure"), which this package does not build, so
 // the check of every newly signed checkpoint (VerifyCheckpoint) refuses every
 // tree it is given (commitment-length).
 var _ Signer = (*MLDSASigner)(nil)

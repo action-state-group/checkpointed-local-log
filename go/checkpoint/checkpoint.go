@@ -359,7 +359,7 @@ func (r Record) VerifySignatureWith(signer TrustedSigner) error {
 		return err
 	}
 	// The profile fixes the log hash: a CNSA 2.0 checkpoint is over an
-	// MMR_SHA384 log, so its peaks are 48 bytes (-03 check 4).
+	// MMR_SHA384 log, so its peaks are 48 bytes (-04 check 4).
 	return CheckNodeValues(signer.profile, r.NewPeaks, r.PrevPeaks)
 }
 
