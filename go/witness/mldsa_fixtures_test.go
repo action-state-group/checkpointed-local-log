@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+
 package witness_test
 
 // testdata/mldsa_continuity.json holds ML-DSA checkpoints and Receipts that
@@ -20,6 +22,23 @@ import (
 )
 
 const mldsaFixtures = "testdata/mldsa_continuity.json"
+
+// mldsaCopies are the files the other libraries' tests read.
+var mldsaCopies = []string{
+	"../../python/tests/checkpoint/data/mldsa_continuity.json",
+	"../../rust/checkpointed-local-log/tests/data/mldsa_continuity.json",
+	"../../ts/test/testdata/mldsa_continuity.json",
+}
+
+func TestMLDSAFixtureCopiesAreCurrent(t *testing.T) {
+	want, err := os.ReadFile(mldsaFixtures)
+	require.NoError(t, err)
+	for _, path := range mldsaCopies {
+		got, err := os.ReadFile(path)
+		require.NoError(t, err)
+		require.Equal(t, string(want), string(got), path)
+	}
+}
 
 type mldsaCheckpoint struct {
 	Why      string `json:"why"`
@@ -102,6 +121,8 @@ func TestGenerateMLDSAFixtures(t *testing.T) {
 	sign87, pub87 := mldsaKey(t, mldsa.MLDSA87(), 0x42)
 	ts65, tsPub65 := mldsaKey(t, mldsa.MLDSA65(), 0x51)
 	ts87, tsPub87 := mldsaKey(t, mldsa.MLDSA87(), 0x52)
+	other65, _ := mldsaKey(t, mldsa.MLDSA65(), 0x61)
+	other87, _ := mldsaKey(t, mldsa.MLDSA87(), 0x62)
 	edKey := ed25519.NewKeyFromSeed(append(make([]byte, 31), 0x53))
 	tsEd := func(_ *testing.T, message []byte, _ string) []byte { return ed25519.Sign(edKey, message) }
 
@@ -169,8 +190,12 @@ func TestGenerateMLDSAFixtures(t *testing.T) {
 		receipt("alg is ML-DSA for an Ed25519 key", "ts-ed", -49, tsEd, "", digest, false)
 		receipt("signature has a non-empty context", "ts-87", -50, ts87, "cll", digest, false)
 		receipt("signed by another service's key", "ts-87", -49, ts65, "", digest, false)
+		receipt("signed by another ML-DSA-65 key", "ts-65", -49, other65, "", digest, false)
+		receipt("signed by another ML-DSA-87 key", "ts-87", -50, other87, "", digest, false)
 	}
 	out, err := json.MarshalIndent(doc, "", " ")
 	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(mldsaFixtures, append(out, '\n'), 0o644))
+	for _, path := range append([]string{mldsaFixtures}, mldsaCopies...) {
+		require.NoError(t, os.WriteFile(path, append(out, '\n'), 0o644))
+	}
 }

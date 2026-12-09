@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import coseVectors from "../../../checkpoint-conformance-vectors/cose-vectors.json" with { type: "json" };
 import checkpointVectors from "../../../checkpoint-conformance-vectors/vectors.json" with { type: "json" };
-import mldsa from "../../../go/witness/testdata/mldsa_continuity.json" with { type: "json" };
+import mldsa from "../testdata/mldsa_continuity.json" with { type: "json" };
 import {
   checkpointMetadata,
   verifyCheckpoint,

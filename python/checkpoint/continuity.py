@@ -171,6 +171,7 @@ def _public_key(key: TrustedKey):
 def _verified_headers(receipt: bytes, entry: str, key: bytes) -> Mapping | None:
     """The protected header of a Receipt that verifies, under ``key``, as
     proof of inclusion of ``entry``; ``None`` for any other."""
+    from cryptography.exceptions import UnsupportedAlgorithm
     from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
     from ..ed25519 import verify_receipt
@@ -186,7 +187,11 @@ def _verified_headers(receipt: bytes, entry: str, key: bytes) -> Mapping | None:
             return None
         protected = receipt_item(receipt, top_tag=True).value[0]
         headers = receipt_item(protected)
-    except (RejectedError, ValueError, TypeError, AttributeError, IndexError, KeyError):
+    except (
+        # A backend without ML-DSA cannot load the key: not counted under it.
+        UnsupportedAlgorithm, ImportError,
+        RejectedError, ValueError, TypeError, AttributeError, IndexError, KeyError,
+    ):
         return None
     if (
         not isinstance(headers, Mapping)

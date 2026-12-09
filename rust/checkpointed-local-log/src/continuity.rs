@@ -26,8 +26,8 @@ pub struct ContinuityPolicy {
 
 /// A Transparency Service the verifier counts Receipts from, and the raw
 /// public key it configured for it: Ed25519 (Receipts under COSE -8 or -19),
-/// ML-DSA-65 (-49) or ML-DSA-87 (-50), told apart by length; a key of any
-/// other length counts nothing. Entries with one `service_id` are one
+/// ML-DSA-65 (-49) or ML-DSA-87 (-50), told apart by length; with a key of
+/// any other length configured, [`count_receipts`] counts nothing. Entries with one `service_id` are one
 /// service. Configure only services known to apply a Consistency Registration
 /// Policy.
 #[derive(Debug, Clone)]
@@ -64,15 +64,30 @@ pub fn count_receipts(
     now: i64,
 ) -> ContinuityResult {
     let mut result = ContinuityResult::default();
-    let decoded = verify_wire02_checkpoint(checkpoint, producer_key)
-        .map_err(|e| e.to_string())
-        .and_then(|cp| cadence(&cp, policy).map(|cadence| (cp, cadence)));
+    let decoded = services
+        .iter()
+        .find(|s| key_algs(&s.public_key).is_none())
+        .map_or(Ok(()), |s| {
+            Err(format!(
+                "service {} needs an Ed25519 or ML-DSA public key",
+                s.service_id
+            ))
+        })
+        .and_then(|()| {
+            verify_wire02_checkpoint(checkpoint, producer_key)
+                .map_err(|e| format!("checkpoint: {e}"))
+        })
+        .and_then(|cp| {
+            cadence(&cp, policy)
+                .map(|cadence| (cp, cadence))
+                .map_err(|e| format!("checkpoint: {e}"))
+        });
     let (decoded, cadence) = match decoded {
         Ok(ok) => ok,
         Err(reason) => {
             result.refused = receipts
                 .iter()
-                .map(|r| (r.service_id.to_string(), format!("checkpoint: {reason}")))
+                .map(|r| (r.service_id.to_string(), reason.clone()))
                 .collect();
             return result;
         }

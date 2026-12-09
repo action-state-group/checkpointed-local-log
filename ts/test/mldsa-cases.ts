@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // The shape of go/witness/testdata/mldsa_continuity.json, shared by the Node
 // and headless-browser tests.
 export type MldsaDocument = {

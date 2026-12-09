@@ -1,6 +1,8 @@
+// SPDX-License-Identifier: Apache-2.0
 // ML-DSA producer and Transparency Service keys in the draft-form checkpoint
 // verifier and Counting Receipts, over the checkpoints and Receipts the Go
-// library signed (go/witness/testdata/mldsa_continuity.json).
+// library signed: testdata/mldsa_continuity.json, a copy of
+// go/witness/testdata/mldsa_continuity.json that a Go test keeps current.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -13,10 +15,7 @@ import { mldsaDocument, unhex, flip } from "./mldsa-cases.js";
 
 const doc = mldsaDocument(
   JSON.parse(
-    readFileSync(
-      resolve("../go/witness/testdata/mldsa_continuity.json"),
-      "utf8",
-    ),
+    readFileSync(resolve("test/testdata/mldsa_continuity.json"), "utf8"),
   ),
 );
 const services = Object.entries(doc.services).map(([serviceId, key]) => ({
@@ -62,7 +61,7 @@ describe.each([
 });
 
 it("counts Receipts under ML-DSA and Ed25519 service keys", async () => {
-  expect(doc.receipts).toHaveLength(20);
+  expect(doc.receipts).toHaveLength(24);
   for (const c of doc.receipts) {
     const count = async (receipt: Uint8Array) =>
       (

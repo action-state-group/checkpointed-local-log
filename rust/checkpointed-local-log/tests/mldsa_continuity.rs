@@ -1,6 +1,8 @@
+// SPDX-License-Identifier: Apache-2.0
 //! ML-DSA producer and Transparency Service keys in the draft-form checkpoint
 //! verifier and Counting Receipts, over the checkpoints and Receipts the Go
-//! library signed (go/witness/testdata/mldsa_continuity.json).
+//! library signed: data/mldsa_continuity.json, a copy of
+//! go/witness/testdata/mldsa_continuity.json that a Go test keeps current.
 
 use cll::continuity::{count_receipts, ContinuityPolicy, ContinuityReceipt, ContinuityService};
 use cll::wire02::verify_wire02_checkpoint;
@@ -8,7 +10,7 @@ use serde_json::Value;
 
 fn doc() -> Value {
     let path = format!(
-        "{}/../../go/witness/testdata/mldsa_continuity.json",
+        "{}/tests/data/mldsa_continuity.json",
         env!("CARGO_MANIFEST_DIR")
     );
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
@@ -84,7 +86,27 @@ fn counting() {
         default_cadence: doc["policy"]["default_cadence"].as_u64().unwrap(),
     };
     let receipts = doc["receipts"].as_array().unwrap();
-    assert_eq!(receipts.len(), 20);
+    assert_eq!(receipts.len(), 24);
+    // A bad key for a service no Receipt names still counts nothing.
+    let first = &receipts[0];
+    let mut misconfigured = services.clone();
+    misconfigured.push(ContinuityService {
+        service_id: "unrelated".into(),
+        public_key: vec![0; 31],
+    });
+    let result = count_receipts(
+        &unhex(&doc["checkpoints"][text(&first["producer"])]["cose_hex"]),
+        &[ContinuityReceipt {
+            service_id: text(&first["service"]),
+            receipt: &unhex(&first["receipt_hex"]),
+        }],
+        &misconfigured,
+        &policy,
+        &unhex(&doc["producers"][text(&first["producer"])]),
+        doc["now"].as_i64().unwrap(),
+    );
+    assert!(result.counted.is_empty());
+    assert!(result.refused[0].1.contains("unrelated"));
     for case in receipts {
         let producer = text(&case["producer"]);
         let service = text(&case["service"]);

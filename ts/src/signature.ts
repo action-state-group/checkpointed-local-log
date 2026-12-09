@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // The raw public keys the draft-form checkpoint verifier and Counting Receipts
 // take, their key identifiers and signatures. A key's length gives its
 // algorithm: 32 bytes Ed25519, 1952 ML-DSA-65, 2592 ML-DSA-87. Used by the

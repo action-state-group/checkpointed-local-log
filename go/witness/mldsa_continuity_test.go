@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+
 package witness_test
 
 import (
@@ -20,7 +22,7 @@ func mldsaDoc(t *testing.T) mldsaDocument {
 	require.NoError(t, json.Unmarshal(raw, &doc))
 	require.Len(t, doc.Checkpoints, 2)
 	require.Len(t, doc.Refused, 12)
-	require.Len(t, doc.Receipts, 20)
+	require.Len(t, doc.Receipts, 24)
 	return doc
 }
 

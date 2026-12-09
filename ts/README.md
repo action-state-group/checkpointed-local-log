@@ -170,8 +170,8 @@ entries.
 ## Counting continuity Receipts
 
 `countReceipts`, with the checkpoint verifier `verifyWire02Checkpoint`
-(the checkpoint verifier is also in
-the browser entry).
+(`countReceipts` is in the
+Node entry only; the checkpoint verifier is also in the browser entry).
 
 This implements "Counting Receipts" of draft-mih-scitt-checkpointed-local-log-04
 (in-tree, not yet posted). You pass the checkpoint, the Receipts, the services

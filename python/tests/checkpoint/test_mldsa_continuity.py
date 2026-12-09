@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """ML-DSA producer and Transparency Service keys in the draft-form checkpoint
 verifier and Counting Receipts, over the checkpoints and Receipts the Go
-library signed (go/witness/testdata/mldsa_continuity.json)."""
+library signed: data/mldsa_continuity.json, a copy of
+go/witness/testdata/mldsa_continuity.json that a Go test keeps current."""
 from __future__ import annotations
 
 import json
@@ -13,7 +14,7 @@ from cll.checkpoint.continuity import ContinuityPolicy, ContinuityService, count
 from cll.checkpoint.wire02 import Wire02Error, verify_wire02_checkpoint
 
 DOC = json.loads(
-    (Path(__file__).parents[3] / "go" / "witness" / "testdata" / "mldsa_continuity.json").read_text()
+    (Path(__file__).parent / "data" / "mldsa_continuity.json").read_text()
 )
 PRODUCERS = {name: bytes.fromhex(key) for name, key in DOC["producers"].items()}
 SERVICES = [ContinuityService(sid, bytes.fromhex(key)) for sid, key in DOC["services"].items()]
@@ -28,7 +29,7 @@ def _flip(data: bytes) -> bytes:
 
 
 def test_the_fixtures_are_all_there():
-    assert (len(PRODUCERS), len(DOC["refused_checkpoints"]), len(DOC["receipts"])) == (2, 12, 20)
+    assert (len(PRODUCERS), len(DOC["refused_checkpoints"]), len(DOC["receipts"])) == (2, 12, 24)
 
 
 @pytest.mark.parametrize("name", sorted(PRODUCERS))
@@ -63,3 +64,25 @@ def test_counting(case):
     assert (case["service"] in _count(case, receipt).counted) is case["counted"]
     if case["counted"]:
         assert case["service"] not in _count(case, _flip(receipt)).counted
+
+
+def test_a_backend_without_mldsa_fails_only_the_mldsa_key(monkeypatch):
+    from cryptography.exceptions import UnsupportedAlgorithm
+    from cryptography.hazmat.primitives.asymmetric import mldsa
+
+    def unsupported(*_):
+        raise UnsupportedAlgorithm("no ML-DSA")
+
+    case = next(c for c in DOC["receipts"] if c["why"] == "Ed25519 service under -8")
+    keys = {sid: bytes.fromhex(key) for sid, key in DOC["services"].items()}
+    # One service with an ML-DSA key listed before its Ed25519 key.
+    services = [ContinuityService("ts-ed", keys["ts-65"]), ContinuityService("ts-ed", keys["ts-ed"])]
+    producer = PRODUCERS[case["producer"]]
+    verified = verify_wire02_checkpoint(_cose(case["producer"]), producer)
+    monkeypatch.setattr(mldsa.MLDSA65PublicKey, "from_public_bytes", unsupported)
+    monkeypatch.setattr("cll.checkpoint.continuity.verify_wire02_checkpoint", lambda *_: verified)
+    result = count_receipts(
+        _cose(case["producer"]), [("ts-ed", bytes.fromhex(case["receipt_hex"]))], services=services,
+        policy=ContinuityPolicy(**DOC["policy"]), producer_key=producer, now=DOC["now"],
+    )
+    assert result.counted == {"ts-ed"}
