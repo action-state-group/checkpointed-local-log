@@ -106,7 +106,8 @@ key, which the `pub` length alone would also refuse.
 | implementation | verifier | test |
 |---|---|---|
 | Go | `checkpoint.VerifySignatureProfile`, `checkpoint.KeyID` | `go/checkpoint/sigprofile_vectors_test.go` |
+| Python | `cll.checkpoint.sigprofile.verify_signature_profile`, `key_id` (default profile only; the `cnsa2` cases run through the same functions but the checkpoint verifiers do not take that profile) | `python/tests/checkpoint/test_sigprofile.py` |
 
-The Python, Rust and TypeScript implementations do not yet verify ML-DSA
-checkpoints, and every implementation's checkpoint writer still signs with
-Ed25519 under -8.
+The Rust and TypeScript implementations do not yet verify ML-DSA
+checkpoints. Go's checkpoint writer can sign with ML-DSA (`MLDSASigner`); the
+Python, Rust and TypeScript writers still sign with Ed25519 under -8.

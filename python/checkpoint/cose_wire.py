@@ -127,6 +127,7 @@ signature and, if present, the consistency proof.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Sequence
 
 import cbor2
 
@@ -135,6 +136,7 @@ from ..cbor import check_structure
 from .core import MAX_MMR_SIZE, ConsistencyProof, commitment_object, root_from_peaks, verify_consistency
 from .core import peaks as mmr_peaks
 from .emit import CheckpointRecord
+from .sigprofile import TrustedKey, signature_length, verify_signature_profile
 
 __all__ = [
     "CLL_CHECKPOINT_CONTENT_TYPE",
@@ -457,6 +459,11 @@ class CoseCheckpointVerification:
     ok: bool = False
     decoded: DecodedCheckpointCose | None = None
     errors: list = field(default_factory=list)
+    #: The statement was not found bad, only unverifiable here: no key the
+    #: caller supplied covers it (its ``kid`` or its log), an ML-DSA statement
+    #: came with no ``trusted_keys``, or this runtime's cryptography cannot
+    #: verify its algorithm. A configuration failure, not a bad signature.
+    unverifiable: bool = False
 
 
 def _snapshot(data: object) -> bytes:
@@ -649,7 +656,9 @@ def _decode_claims(claims, *, issuer: str | None, subject: str | None, key_id: s
     )
 
 
-def verify_checkpoint_cose_offline(cose_bytes: bytes) -> CoseCheckpointVerification:
+def verify_checkpoint_cose_offline(
+    cose_bytes: bytes, *, trusted_keys: Sequence[TrustedKey] | None = None
+) -> CoseCheckpointVerification:
     """Verify a COSE-wire checkpoint statement using ONLY the bytes
     themselves -- no registry, no network, no live MMR reader. Never raises.
 
@@ -685,6 +694,16 @@ def verify_checkpoint_cose_offline(cose_bytes: bytes) -> CoseCheckpointVerificat
     online witness that remembers per-log state across checkpoints
     (a checkpoint-aware witness, deferred stage 2) --
     out of scope for a single, self-contained COSE statement.
+
+    **``trusted_keys``** (default ``None``: the paragraph above, Ed25519 under
+    the statement's own ``kid``) makes the statement verify under keys the
+    caller already trusts, Ed25519 (-8, -19) or ML-DSA-65/-87 (-49, -50): the
+    key is the one whose :class:`~cll.checkpoint.sigprofile.TrustedKey`
+    identifier is the statement's ``kid``, the algorithm, key fit, ``kid``,
+    signature length and canonical protected header follow
+    :func:`~cll.checkpoint.sigprofile.verify_signature_profile`, and the
+    claims' log must be the log that key is trusted for. An empty sequence
+    trusts nothing. Every other check below is the same.
     """
     from scitt_cose.cose_sign1 import CoseError
     from scitt_cose.statement import parse_signed_statement
@@ -701,10 +720,23 @@ def verify_checkpoint_cose_offline(cose_bytes: bytes) -> CoseCheckpointVerificat
         result.errors.append(f"could not read kid from COSE checkpoint statement: {exc}")
         return result
 
+    if trusted_keys is not None:
+        return _verify_trusted(cose_bytes, kid, trusted_keys, result)
+
     if kid is None or len(kid) != 32:
         result.errors.append(
             "COSE checkpoint statement carries no 32-byte kid (label 4) -- cannot self-verify offline"
         )
+        return result
+
+    if _header_alg(cose_bytes) in (-49, -50):
+        # An ML-DSA statement names its key by thumbprint: the self-carried Ed25519 key it
+        # does not have is not why it fails, a missing trusted key is.
+        if _wrong_signature_shape(cose_bytes):
+            result.errors.append("COSE checkpoint statement has a wrong signature length")
+            return result
+        result.unverifiable = True
+        result.errors.append("an ML-DSA checkpoint statement needs trusted_keys to verify")
         return result
 
     from ..ed25519 import acceptable_signature, cose_sign1_signature
@@ -729,6 +761,103 @@ def verify_checkpoint_cose_offline(cose_bytes: bytes) -> CoseCheckpointVerificat
         result.errors.append("COSE checkpoint signature does not verify under its own kid")
         return result
 
+    return _check_parsed(parsed, kid, result)
+
+
+def _header_alg(cose_bytes: bytes) -> object:
+    """The protected header's ``alg`` of a statement ``_extract_kid`` accepted."""
+    try:
+        return cbor_loads(cbor_loads(cose_bytes).value[0]).get(1)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _wrong_signature_shape(cose_bytes: bytes) -> bool:
+    """Whether the statement's algorithm is not accepted or its signature has
+    the wrong length for it: both are known without any key, so such a
+    statement is bad, not merely unverifiable here."""
+    from ..ed25519 import cose_sign1_signature
+
+    signature = cose_sign1_signature(cose_bytes)
+    alg = _header_alg(cose_bytes)
+    expected = signature_length(alg) if isinstance(alg, int) and not isinstance(alg, bool) else 0
+    return signature is None or expected == 0 or len(signature) != expected
+
+
+def _verify_trusted(
+    cose_bytes: bytes,
+    kid: bytes | None,
+    trusted_keys: Sequence[TrustedKey],
+    result: CoseCheckpointVerification,
+) -> CoseCheckpointVerification:
+    """The ``trusted_keys`` branch of :func:`verify_checkpoint_cose_offline`.
+    ``cose_bytes`` is the snapshot whose structure and labels ``_extract_kid``
+    already checked."""
+    if kid is None:
+        result.errors.append("COSE checkpoint statement carries no kid (label 4)")
+        return result
+    candidates = [
+        key
+        for key in trusted_keys
+        if isinstance(key, TrustedKey) and key.fits() and key.key_id() == kid
+    ]
+    if not candidates:
+        if _wrong_signature_shape(cose_bytes):
+            result.errors.append("COSE checkpoint statement has an unaccepted algorithm or a wrong signature length")
+            return result
+        result.unverifiable = True
+        result.errors.append("no trusted key has the statement's kid")
+        return result
+    errors: list = []
+    unverifiable = True
+    for key in candidates:
+        payload, code = verify_signature_profile(cose_bytes, key)
+        if code is not None:
+            unverifiable = unverifiable and code == "backend-unavailable"
+            errors.append(f"COSE checkpoint signature profile: {code}")
+            continue
+        checked = _check_parsed(_verified_fields(cose_bytes, payload), kid, CoseCheckpointVerification())
+        if checked.ok and checked.decoded.log_id != key.log_id:
+            errors.append("the statement's log is not the log its trusted key is for")
+            continue
+        unverifiable = False
+        if checked.ok:
+            return checked
+        errors.extend(checked.errors)
+    result.unverifiable = unverifiable
+    result.errors.extend(errors)
+    return result
+
+
+def _verified_fields(cose_bytes: bytes, payload: bytes) -> dict:
+    """The ``parse_signed_statement`` fields of a statement whose signature
+    ``verify_signature_profile`` verified: content type and CWT identity come
+    from its protected header."""
+    protected = cbor2.loads(cbor2.loads(cose_bytes).value[0])
+    claims = protected.get(_HDR_CWT_CLAIMS)
+    claims = claims if isinstance(claims, dict) else {}
+    return {
+        "content_type": _text(protected.get(3)),
+        "issuer": _text(claims.get(1)),
+        "subject": _text(claims.get(2)),
+        "payload": payload,
+    }
+
+
+def _text(value: object) -> str | None:
+    """A header text value as scitt-cose's statement parser reads it: a text
+    string, or a byte string that is UTF-8."""
+    if isinstance(value, bytes):
+        try:
+            return value.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+    return value if isinstance(value, str) else None
+
+
+def _check_parsed(parsed: dict, kid: bytes, result: CoseCheckpointVerification) -> CoseCheckpointVerification:
+    """The checks after a verified signature: content type, claims, and the
+    consistency proof the claims carry."""
     if parsed["content_type"] != CLL_CHECKPOINT_CONTENT_TYPE:
         result.errors.append("unexpected content_type")
         return result

@@ -571,7 +571,7 @@ def verify_checkpoint_signature(cp: CheckpointRecord, signer: Signer) -> bool:
         return False
 
 
-def verify_checkpoint_signature_offline(cp: CheckpointRecord) -> bool:
+def verify_checkpoint_signature_offline(cp: CheckpointRecord, *, trusted_keys=None) -> bool:
     """Verify ``cp.signature`` using ONLY ``cp`` itself -- no ``Signer``
     object, no private key, no network.
 
@@ -593,7 +593,23 @@ def verify_checkpoint_signature_offline(cp: CheckpointRecord) -> bool:
     in-process HMAC ``witness._AutoSigner``, whose ``key_id`` is an arbitrary
     label, not a public key) correctly fails here rather than false-passing.
     Never raises -- any malformed input is a verification failure.
+
+    **``trusted_keys``** (default ``None``: everything above) are
+    :class:`~cll.checkpoint.sigprofile.TrustedKey` values the caller trusts,
+    Ed25519 or ML-DSA-65/-87. The record verifies when one of them, trusted for
+    ``cp.log_id``, has ``cp.key_id`` as its identifier (the raw key for
+    Ed25519, the COSE Key Thumbprint for ML-DSA) and its algorithm's signature
+    over ``cp.digest()`` is ``cp.signature``. An empty sequence trusts nothing.
     """
+    if trusted_keys is not None:
+        from .sigprofile import select_key, verify_record_signature
+
+        try:
+            key = select_key(trusted_keys, cp.log_id, cp.key_id)
+            return key is not None and verify_record_signature(cp, key)
+        except Exception:
+            return False
+
     from ..ed25519 import verify
 
     try:
