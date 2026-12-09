@@ -1,15 +1,11 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Receipt continuity vectors
 
-Known-answer vectors for two sections proposed for the CLL draft in pull
-request #194 (issue #142): **Receipt Requirements**, what a Transparency
-Service applying a Consistency Registration Policy puts in a Receipt for a
-checkpoint, and **Counting Receipts**, which Receipts a verifier relying on
-continuity counts.
-
-No posted revision of the draft carries this text yet. These vectors follow
-pull request #194 at `ca8bfab62bb64e403af291b42cfc1c390f62d578`; they will
-name the draft revision and its sections once one does.
+Known-answer vectors for two sections of the CLL draft,
+`draft-mih-scitt-checkpointed-local-log-04` (`../spec/`): **Receipt
+Requirements**, what a Transparency Service applying a Consistency
+Registration Policy puts in a Receipt for a checkpoint, and **Counting
+Receipts**, which Receipts a verifier relying on continuity counts.
 
 They are generated from that text, **without importing any of this
 repository's implementations**. The `counting` and `sets` cases are also run
