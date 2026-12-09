@@ -28,10 +28,10 @@ def _capsule(n: int = 0) -> dict:
     return {**body, "capsule_id": compute_capsule_id(body)}
 
 
-def _sign(capsule: dict, alg: int = -49, seed: int = 1) -> tuple[ProducerEnvelope, cosekey.Key]:
+def _sign(capsule: dict, alg: int = -49, seed: int = 1, kid_hash: str = "sha256") -> tuple[ProducerEnvelope, cosekey.Key]:
     private = _PRIVATE[alg].from_seed_bytes(bytes([seed]) * 32)
     key = cosekey.Key(cosekey.KTY_AKP, alg, 0, private.public_key().public_bytes_raw())
-    kid = cosekey.thumbprint(key, "sha256")
+    kid = cosekey.thumbprint(key, kid_hash)
     payload = bytes.fromhex(capsule["capsule_id"])
     protected = cbor2.dumps({1: alg, 3: CAPSULE_ID_MEDIA_TYPE, 4: kid}, canonical=True)
     signature = private.sign(cbor2.dumps(["Signature1", protected, b"", payload]))
@@ -184,4 +184,23 @@ def test_recover_grades_the_unindexed_tail(tmp_path, with_key):
     store.recover()
     expected = AUTHENTICITY_SIGNED if with_key else AUTHENTICITY_UNCHECKED
     assert store.fetch(capsule["capsule_id"]).authenticity == expected
+    store.close()
+
+
+@pytest.mark.parametrize("kid_hash,other_hash", [("sha256", "sha384"), ("sha384", "sha256")])
+def test_ml_dsa_87_key_id_under_the_other_hash_is_invalid(tmp_path, kid_hash, other_hash):
+    capsule = _capsule()
+    env, key = _sign(capsule, alg=-50, kid_hash=kid_hash)
+    other = cosekey.thumbprint(key, other_hash).hex()
+    assert other != env.key_id
+    swapped = ProducerEnvelope(envelope=env.envelope, key_id=other)
+    store = LedgerStore(tmp_path, candidate_keys=[key])
+    with pytest.raises(AdmissionRejected):
+        store.append(capsule, admission=_signed(swapped))
+    assert list(store.scan()) == []
+
+    store.append({**capsule, "signature": swapped.envelope, "key_id": swapped.key_id})
+    store.reindex()
+    assert store.fetch(capsule["capsule_id"]).authenticity == AUTHENTICITY_INVALID
+    assert store.by_digest(capsule["capsule_id"]).authenticity == AUTHENTICITY_INVALID
     store.close()
