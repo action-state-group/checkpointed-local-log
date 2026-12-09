@@ -60,6 +60,10 @@ informative:
     title: "draft-mih-scitt-checkpointed-local-log-03 checkpoint signature vectors"
     target: https://github.com/action-state-group/checkpointed-local-log/tree/main/cll-03-signature-vectors
     date: 2026-12
+  CLL-CONTINUITY-VECTORS:
+    title: "Receipt continuity vectors for the checkpointed local log"
+    target: https://github.com/action-state-group/checkpointed-local-log/tree/ed2161545c1a75c9016ade8db62a2414cd002810/receipt-continuity-vectors
+    date: 2026-12
 
 --- abstract
 
@@ -971,8 +975,12 @@ the -02 leaf value, so their node values are not those of a log built as
 {{log-structure}} specifies.
 
 None of the four reads the `iat` or the `cll-continuity` of a Receipt, so
-none applies {{counting}}, and no vectors for {{receipt-requirements}} and
-{{counting}} are published with this revision.
+none applies {{counting}}. Known-answer vectors for {{receipt-requirements}}
+and {{counting}} exist {{CLL-CONTINUITY-VECTORS}}, but none of the four
+implementations runs them. Their generator checks them against expectations written by
+hand, using its own reference Transparency Service and reference verifier,
+which are written from an earlier text of those two sections and use none
+of the four implementations.
 
 # Security Considerations {#security}
 
