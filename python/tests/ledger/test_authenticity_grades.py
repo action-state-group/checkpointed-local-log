@@ -98,6 +98,10 @@ CASES = {
     "key-id-missing": (lambda line: {k: v for k, v in line.items() if k != "key_id"}, True, AUTHENTICITY_INVALID),
     "key-id-other": (lambda line: {**line, "key_id": "00" * 32}, False, AUTHENTICITY_INVALID),
     "not-an-envelope": (lambda line: {**line, "signature": "d28440"}, False, AUTHENTICITY_INVALID),
+    "empty-signature": (_reshaped(3, lambda _: b""), False, AUTHENTICITY_INVALID),
+    "null-unprotected": (_reshaped(1, lambda _: None), False, AUTHENTICITY_INVALID),
+    "float-alg": (_reshaped(0, _float_alg), False, AUTHENTICITY_INVALID),
+    "trailing-byte": (lambda line: {**line, "signature": line["signature"] + "00"}, False, AUTHENTICITY_INVALID),
     "stripped": (_stripped, True, AUTHENTICITY_UNSIGNED),
     "stripped-content-changed": (lambda line: _changed(_stripped(line)), True, AUTHENTICITY_UNSIGNED),
 }
@@ -152,32 +156,3 @@ def test_lookup_after_a_keyless_rebuild(tmp_path):
     store._lookup = None  # as after a missing or corrupt lookup index
     assert store.by_digest(capsule_id).authenticity == AUTHENTICITY_UNCHECKED  # scan: recorded
     store.close()
-
-
-@pytest.mark.parametrize(
-    "change,expected",
-    [
-        (lambda line: line, AUTHENTICITY_UNCHECKED),
-        (lambda line: {**line, "key_id": "00" * 32}, AUTHENTICITY_INVALID),
-        (lambda line: {**line, "signature": "d28440"}, AUTHENTICITY_INVALID),
-        (_reshaped(3, lambda _: b""), AUTHENTICITY_INVALID),
-        (_reshaped(1, lambda _: None), AUTHENTICITY_INVALID),
-        (_reshaped(0, _float_alg), AUTHENTICITY_INVALID),
-        (lambda line: {**line, "signature": line["signature"] + "00"}, AUTHENTICITY_INVALID),
-    ],
-)
-@pytest.mark.parametrize("alg", [-49, -50])
-def test_aac_release_without_mldsa(tmp_path, monkeypatch, alg, change, expected):
-    """agent-action-capsule 0.19.0 and earlier refuse every non-EdDSA envelope
-    before reading it, and their results have no ``signature_checked``."""
-    from types import SimpleNamespace
-
-    from agent_action_capsule import producer_envelope
-
-    capsule = _capsule()
-    env, _ = _sign(capsule, alg=alg)
-    line = {**capsule, "signature": env.envelope, "key_id": env.key_id}
-    old = SimpleNamespace(ok=False, kid=None, findings=[])
-    monkeypatch.setattr(producer_envelope, "verify_producer_envelope", lambda *a: old)
-    with pytest.MonkeyPatch.context() as other:
-        assert _rebuilt(tmp_path, change(line), [], "reindex", other) == expected

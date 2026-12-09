@@ -47,16 +47,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
-import cbor2
 from agent_action_capsule import compute_capsule_id
 
 if TYPE_CHECKING:
     from agent_action_capsule import cosekey
 
 _COSE_EDDSA = -8
-#: COSE ML-DSA algorithm -> (signature size, allowed kid sizes), as aac's
-#: producer-envelope profile fixes them.
-_COSE_MLDSA = {-49: (3309, (32,)), -50: (4627, (32, 48))}
 
 __all__ = [
     "UNSIGNED",
@@ -198,8 +194,7 @@ def _grade(capsule_id: str, env: ProducerEnvelope, keys: Sequence[cosekey.Key]) 
     none. ``unchecked`` is a well-formed envelope bound to ``capsule_id`` and
     ``key_id`` that this reader cannot check: no key for its ``kid``, or no
     ML-DSA backend. The verifier itself never raises on bad input, so anything
-    it raises (such as a release without ``keys`` when keys were given)
-    propagates rather than grading records.
+    it raises propagates rather than grading records.
     """
     from agent_action_capsule.producer_envelope import verify_producer_envelope
 
@@ -208,51 +203,16 @@ def _grade(capsule_id: str, env: ProducerEnvelope, keys: Sequence[cosekey.Key]) 
         key_id = bytes.fromhex(env.key_id)
     except (ValueError, TypeError):
         return AUTHENTICITY_INVALID
-    # keys is passed only when there are some, so Ed25519 keeps working on a
-    # release that has no such argument (and no result.alg).
-    result = verify_producer_envelope(capsule_id, envelope, **({"keys": keys} if keys else {}))
+    result = verify_producer_envelope(capsule_id, envelope, keys=keys or None)
     # ok first: the verifier fills kid in before it checks the signature.
     if result.ok:
         # -8 is the only algorithm whose kid is the raw public key.
-        signer = result.public_key if getattr(result, "alg", _COSE_EDDSA) == _COSE_EDDSA else result.kid
+        signer = result.public_key if result.alg == _COSE_EDDSA else result.kid
         return AUTHENTICITY_SIGNED if key_id == signer else AUTHENTICITY_INVALID
-    if not hasattr(result, "signature_checked"):
-        # A release that verifies only EdDSA has no ML-DSA backend at all.
-        unchecked = _is_mldsa_envelope(envelope, capsule_id, key_id)
-    else:
-        unchecked = result.kid == key_id and (
-            not result.signature_checked or any(f.code == "envelope_key_unresolved" for f in result.findings)
-        )
+    unchecked = result.kid == key_id and (
+        not result.signature_checked or any(f.code == "envelope_key_unresolved" for f in result.findings)
+    )
     return AUTHENTICITY_UNCHECKED if unchecked else AUTHENTICITY_INVALID
-
-
-def _is_mldsa_envelope(envelope: bytes, capsule_id: str, key_id: bytes) -> bool:
-    """True iff ``envelope`` is shaped as an ML-DSA Producer Envelope whose
-    ``kid`` is ``key_id`` and whose payload is ``capsule_id``. Used only with an
-    aac release that cannot read ML-DSA envelopes; it verifies nothing. Decodes
-    with the strict decoder that release uses."""
-    from agent_action_capsule.media_types import CAPSULE_ID_MEDIA_TYPE
-    from scitt_cose.cose_sign1 import strict_decode
-
-    try:
-        outer = strict_decode(envelope)
-        protected_bytes, unprotected, payload, signature = outer.value
-        protected = cbor2.loads(protected_bytes)
-        if outer.tag != 18 or dict(unprotected.items()) or any(type(label) is not int for label in protected):
-            return False
-        if set(protected) != {1, 3, 4} or type(protected[1]) is not int:
-            return False
-        signature_size, kid_sizes = _COSE_MLDSA[protected[1]]
-        return (
-            protected[3] == CAPSULE_ID_MEDIA_TYPE
-            and protected[4] == key_id
-            and len(key_id) in kid_sizes
-            and payload == bytes.fromhex(capsule_id)
-            and isinstance(signature, bytes)
-            and len(signature) == signature_size
-        )
-    except Exception:  # parser boundary: stored bytes are untrusted
-        return False
 
 
 def resolve_admission(

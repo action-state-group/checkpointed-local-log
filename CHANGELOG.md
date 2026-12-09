@@ -14,6 +14,10 @@ its own section.
 
 ### Fixed
 
+- The Python package requires `agent-action-capsule>=0.20.0`, up from 0.16.0:
+  0.20.0 is the first release whose `verify_producer_envelope` takes `keys=`,
+  so an older one made a ledger opened with `candidate_keys` raise `TypeError`.
+  The fallbacks for older releases are removed (checkpointed-local-log#221).
 - The Python README says a `by_*` lookup also falls back to a scan when a hit in
   the lookup index does not lead to the record it names, not only when the index
   is missing or corrupt (checkpointed-local-log#230).
