@@ -5,8 +5,11 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
+import cbor2
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from cll.checkpoint.continuity import (
     CLL_CONTINUITY_LABEL,
@@ -112,3 +115,57 @@ def test_policy_and_service_keys_are_checked():
         ContinuityPolicy(allowance=1, max_cadence=1)  # type: ignore[call-arg]
     with pytest.raises(ValueError):
         ContinuityService("ts-a", bytes(31))
+
+
+# The producer key of the vectors, a public fixture of their generator.
+PRODUCER_KEY = Ed25519PrivateKey.from_private_bytes(b"\x07" * 32)
+
+
+def _variant(headers=lambda h: h, claims=lambda c: c) -> bytes:
+    """cp1 with its protected header or claims changed, signed again."""
+    protected, unprotected, payload, _ = cbor2.loads(_cose("cp1")).value
+    protected = cbor2.dumps(headers(cbor2.loads(protected)))
+    payload = cbor2.dumps(claims(cbor2.loads(payload)))
+    signature = PRODUCER_KEY.sign(cbor2.dumps(["Signature1", protected, b"", payload]))
+    return cbor2.dumps(cbor2.CBORTag(18, [protected, {}, payload, signature]))
+
+
+def test_wire02_ignores_an_unknown_float_claim():
+    verify_wire02_checkpoint(_variant(claims=lambda c: {**c, "x": 1.5}), PRODUCER)
+
+
+def test_wire02_does_not_read_true_as_a_label():
+    alg = _variant(headers=lambda h: {(True if k == 1 else k): v for k, v in h.items()})
+    iss = _variant(headers=lambda h: {**h, 15: {(True if k == 1 else k): v for k, v in h[15].items()}})
+    for statement in (alg, iss):
+        with pytest.raises(Wire02Error):
+            verify_wire02_checkpoint(statement, PRODUCER)
+
+
+def _positive() -> dict:
+    return next(c for c in VECTORS["counting"] if c["id"] == "pos-continuity-checked")
+
+
+@pytest.mark.parametrize("now", [float("nan"), 1.5, True, None])
+def test_now_must_be_an_integer(now):
+    case = _positive()
+    with pytest.raises(ValueError):
+        count_receipts(
+            _cose(case["checkpoint"]), [], services=SERVICES, policy=_policy(case),
+            producer_key=PRODUCER, now=now,
+        )
+
+
+@pytest.mark.parametrize("vds,counted", [(1, True), (2, False)])
+def test_only_vds_1_counts(monkeypatch, vds, counted):
+    # The shared verifier also takes CCF proofs, so stand in for it.
+    monkeypatch.setattr("cll.ed25519.verify_receipt", lambda *a, **k: SimpleNamespace(ok=True))
+    case = _positive()
+    protected, unprotected, payload, signature = cbor2.loads(bytes.fromhex(case["receipt_hex"])).value
+    protected = cbor2.dumps({**cbor2.loads(protected), 395: vds}, canonical=True)
+    receipt = cbor2.dumps(cbor2.CBORTag(18, [protected, unprotected, payload, signature]), canonical=True)
+    result = count_receipts(
+        _cose(case["checkpoint"]), [(case["service"], receipt)], services=SERVICES,
+        policy=_policy(case), producer_key=PRODUCER, now=case["now"],
+    )
+    assert (case["service"] in result.counted) is counted, result.refused

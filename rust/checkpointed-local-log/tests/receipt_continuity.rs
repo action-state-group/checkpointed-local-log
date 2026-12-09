@@ -189,3 +189,43 @@ fn wire02_cll02_vectors() {
         );
     }
 }
+
+#[test]
+fn wire02_ignores_an_unknown_float_claim() {
+    // cp1 with one more claim, signed again with the vectors' producer key, a
+    // public fixture of their generator.
+    use coset::cbor::value::Value as Cbor;
+    use ed25519_dalek::{Signer, SigningKey};
+
+    let v = vectors();
+    let statement = cose(&v, &"cp1".into());
+    let Cbor::Tag(18, body) = coset::cbor::de::from_reader(statement.as_slice()).unwrap() else {
+        panic!("not a COSE_Sign1")
+    };
+    let mut parts = body.into_array().unwrap();
+    let protected = parts[0].as_bytes().unwrap().clone();
+    let claims: Cbor =
+        coset::cbor::de::from_reader(parts[2].as_bytes().unwrap().as_slice()).unwrap();
+    let mut claims = claims.into_map().unwrap();
+    claims.push((Cbor::Text("x".into()), Cbor::Float(1.5)));
+    let mut payload = Vec::new();
+    coset::cbor::ser::into_writer(&Cbor::Map(claims), &mut payload).unwrap();
+    let mut signed = Vec::new();
+    coset::cbor::ser::into_writer(
+        &Cbor::Array(vec![
+            Cbor::Text("Signature1".into()),
+            Cbor::Bytes(protected),
+            Cbor::Bytes(Vec::new()),
+            Cbor::Bytes(payload.clone()),
+        ]),
+        &mut signed,
+    )
+    .unwrap();
+    let signature = SigningKey::from_bytes(&[7; 32]).sign(&signed);
+    parts[2] = Cbor::Bytes(payload);
+    parts[3] = Cbor::Bytes(signature.to_bytes().to_vec());
+    let mut changed = Vec::new();
+    coset::cbor::ser::into_writer(&Cbor::Tag(18, Box::new(Cbor::Array(parts))), &mut changed)
+        .unwrap();
+    verify_wire02_checkpoint(&changed, &key(&v["conventions"]["producer_key"])).unwrap();
+}

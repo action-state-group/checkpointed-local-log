@@ -87,6 +87,8 @@ def count_receipts(
     a signed statement in the current wire form, as of ``now`` (integer
     seconds). ``producer_key`` is the Ed25519 key the verifier trusts for the
     log. A checkpoint that fails the checkpoint checks counts nothing."""
+    if type(now) is not int:
+        raise ValueError("now must be an integer")
     receipts = list(receipts)
     checkpoint = bytes(checkpoint)
     try:
@@ -176,6 +178,11 @@ def _verified_headers(receipt: bytes, entry: str, key: bytes) -> Mapping | None:
         headers = receipt_item(protected)
     except (RejectedError, ValueError, TypeError, AttributeError, IndexError, KeyError):
         return None
-    if not isinstance(headers, Mapping) or headers.get(_ALG) != _EDDSA:
+    if (
+        not isinstance(headers, Mapping)
+        or headers.get(_ALG) != _EDDSA
+        # vds 1 (RFC9162_SHA256): the verifier above also takes CCF proofs.
+        or headers.get(395) != 1
+    ):
         return None
     return headers

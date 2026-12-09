@@ -1,15 +1,19 @@
 package witness_test
 
 import (
+	"bytes"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"math"
 	"os"
 	"slices"
 	"testing"
 
 	"github.com/action-state-group/checkpointed-local-log/go/checkpoint"
 	"github.com/action-state-group/checkpointed-local-log/go/witness"
+	"github.com/fxamacker/cbor/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -166,4 +170,78 @@ func TestWire02CLL02Vectors(t *testing.T) {
 		refused++
 	}
 	assert.Equal(t, 13, refused)
+}
+
+// The vectors' producer and ts-a keys, public fixtures of their generator.
+var (
+	producerKey = ed25519.NewKeyFromSeed(bytes.Repeat([]byte{0x07}, 32))
+	serviceKey  = ed25519.NewKeyFromSeed(bytes.Repeat([]byte{0x11}, 32))
+)
+
+func marshal(t *testing.T, value any) []byte {
+	t.Helper()
+	out, err := cbor.Marshal(value)
+	require.NoError(t, err)
+	return out
+}
+
+func sign1(t *testing.T, key ed25519.PrivateKey, protected []byte, unprotected any, payload, signed []byte) []byte {
+	t.Helper()
+	signature := ed25519.Sign(key, marshal(t, []any{"Signature1", protected, []byte{}, signed}))
+	var attached any
+	if payload != nil {
+		attached = payload
+	}
+	return marshal(t, cbor.Tag{Number: 18, Content: []any{protected, unprotected, attached, signature}})
+}
+
+// variant is cp1 with its claims changed, signed again.
+func variant(t *testing.T, v continuityVectors, change func(map[any]any)) []byte {
+	t.Helper()
+	var tag cbor.Tag
+	require.NoError(t, cbor.Unmarshal(unhex(t, v.Checkpoints["cp1"].COSE), &tag))
+	parts := tag.Content.([]any)
+	protected := parts[0].([]byte)
+	var claims map[any]any
+	require.NoError(t, cbor.Unmarshal(parts[2].([]byte), &claims))
+	change(claims)
+	payload := marshal(t, claims)
+	return sign1(t, producerKey, protected, map[any]any{}, payload, payload)
+}
+
+func TestWire02Limits(t *testing.T) {
+	v, producer, _ := continuityFixture(t)
+	for name, change := range map[string]func(map[any]any){
+		"unknown float claim":  func(c map[any]any) { c["x"] = 1.5 },
+		"unknown 70 KiB claim": func(c map[any]any) { c["x"] = make([]byte, 70<<10) },
+	} {
+		_, err := checkpoint.VerifyWire02(variant(t, v, change), producer)
+		assert.NoError(t, err, name)
+	}
+	_, err := checkpoint.VerifyWire02(variant(t, v, func(c map[any]any) {
+		c["log_size"], c["commitment"] = uint64(1<<50), make([]byte, 64)
+		delete(c, "leaf_count")
+	}), producer)
+	assert.ErrorContains(t, err, "too large")
+}
+
+func TestCountReceiptsIatAboveInt64(t *testing.T) {
+	v, producer, services := continuityFixture(t)
+	statement := variant(t, v, func(map[any]any) {})
+	cp, err := checkpoint.VerifyWire02(statement, producer)
+	require.NoError(t, err)
+	entry := sha256.Sum256(statement)
+	root := sha256.Sum256(append([]byte{0}, entry[:]...))
+	for iat, counted := range map[uint64]bool{1 << 63: true, 1<<63 + 1: false} {
+		protected := marshal(t, map[int64]any{
+			1: -8, 395: 1, 15: map[int64]any{6: iat}, witness.ContinuityLabel: []any{1, cp.Digest[:]},
+		})
+		proofs := map[int64]any{396: map[int64]any{-1: []any{marshal(t, []any{1, 0, []any{}})}}}
+		receipt := sign1(t, serviceKey, protected, proofs, nil, root[:])
+		result, err := witness.CountReceipts(statement,
+			[]witness.ContinuityReceipt{{ServiceID: "ts-a", Receipt: receipt}}, services,
+			witness.ContinuityPolicy{Allowance: 1}, producer, math.MaxInt64)
+		require.NoError(t, err)
+		assert.Equal(t, counted, result.Counted["ts-a"], "%d: %v", iat, result.Refused)
+	}
 }

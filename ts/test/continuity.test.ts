@@ -1,3 +1,5 @@
+import { decode, encode, rfc8949EncodeOptions } from "cborg";
+import { createPrivateKey, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -100,7 +102,73 @@ describe("counting Receipts", () => {
   });
 });
 
+// The vectors' producer key, a public fixture of their generator.
+const producerPrivate = createPrivateKey({
+  key: Buffer.concat([
+    hex("302e020100300506032b657004220420"),
+    new Uint8Array(32).fill(7),
+  ]),
+  format: "der",
+  type: "pkcs8",
+});
+
+/** cp1 with its claims changed, signed again. */
+const variant = (change: (claims: Map<string, unknown>) => void) => {
+  const tag = decode(cose("cp1"), {
+    useMaps: true,
+    tags: { 18: (value: () => unknown) => ({ value: value() }) },
+  }) as { value: [Uint8Array, unknown, Uint8Array, Uint8Array] };
+  const [protectedBytes, , payload] = tag.value;
+  const claims = decode(payload, { useMaps: true }) as Map<string, unknown>;
+  change(claims);
+  const changed = encode(claims, rfc8949EncodeOptions);
+  const signature = sign(
+    null,
+    encode(
+      ["Signature1", protectedBytes, new Uint8Array(), changed],
+      rfc8949EncodeOptions,
+    ),
+    producerPrivate,
+  );
+  return Uint8Array.from([
+    0xd2,
+    ...encode(
+      [protectedBytes, new Map(), changed, new Uint8Array(signature)],
+      rfc8949EncodeOptions,
+    ),
+  ]);
+};
+
 describe("the current checkpoint wire form", () => {
+  it("ignores an unknown float claim", async () => {
+    await verifyWire02Checkpoint(
+      variant((claims) => claims.set("x", 1.5)),
+      producerKey,
+    );
+  });
+  it("refuses a log size of 2^50", async () => {
+    await expect(
+      verifyWire02Checkpoint(
+        variant((claims) => {
+          claims.set("log_size", 1n << 50n);
+          claims.set("commitment", new Uint8Array(64));
+          claims.delete("leaf_count");
+        }),
+        producerKey,
+      ),
+    ).rejects.toThrow("too large");
+  });
+  it("hashes the bytes it verified, not a reused buffer", async () => {
+    const c = v.counting.find((x) => x.id === "pos-continuity-checked")!;
+    const buffer = cose(c.checkpoint);
+    const pending = countReceipts(
+      buffer,
+      [{ serviceId: c.service, receipt: hex(c.receipt_hex) }],
+      { services, policy: policy(c.policy), producerKey, now: c.now },
+    );
+    buffer.fill(0);
+    expect((await pending).counted.has(c.service)).toBe(true);
+  });
   it.each(["cp1", "cp2", "cp4"])("accepts vector %s", async (name) => {
     const decoded = await verifyWire02Checkpoint(cose(name), producerKey);
     expect(Buffer.from(decoded.digest).toString("hex")).toBe(

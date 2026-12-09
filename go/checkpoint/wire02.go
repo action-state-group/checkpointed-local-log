@@ -46,7 +46,11 @@ var wire02Decoding = func() cbor.DecMode {
 	return mode
 }()
 
-const wire02TagSign1 = 0xd2
+const (
+	wire02TagSign1  = 0xd2
+	wire02MaxBytes  = 1 << 20
+	wire02SizeBound = 1 << 50 // MMR sizes are below this in every library
+)
 
 // VerifyWire02 checks statement against producer, the Ed25519 key the caller
 // already trusts for the log. An ML-DSA checkpoint is refused.
@@ -55,7 +59,7 @@ func VerifyWire02(statement []byte, producer ed25519.PublicKey) (Wire02, error) 
 	if len(producer) != ed25519.PublicKeySize {
 		return out, fmt.Errorf("producer key must be an Ed25519 public key")
 	}
-	if len(statement) == 0 || len(statement) > MaxEncodedBytes || statement[0] != wire02TagSign1 {
+	if len(statement) == 0 || len(statement) > wire02MaxBytes || statement[0] != wire02TagSign1 {
 		return out, fmt.Errorf("checkpoint is not a tagged COSE_Sign1 within the size limit")
 	}
 	var parts []any
@@ -165,6 +169,9 @@ func checkWire02Claims(cp *Wire02) error {
 	}
 	if _, ok := claims["issued_at"].(string); !ok {
 		return fmt.Errorf("checkpoint issued_at is not text")
+	}
+	if cp.LogSize >= wire02SizeBound || cp.PrevSize >= wire02SizeBound {
+		return fmt.Errorf("checkpoint size is too large")
 	}
 	newPeaks, err := splitPeaks(cp.Commitment)
 	if err != nil {

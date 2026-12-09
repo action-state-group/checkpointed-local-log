@@ -81,12 +81,14 @@ export async function countReceipts(
     if (service.publicKey.length !== 32)
       throw new TypeError("service key must be a 32-byte Ed25519 public key");
 
+  // A copy: the log entry hashed below must be the bytes verified.
+  const statement = new Uint8Array(checkpoint);
   const counted = new Set<string>();
   const refused: { serviceId: string; reason: string }[] = [];
   let decoded: Wire02Checkpoint;
   let cadence: bigint;
   try {
-    decoded = await verifyWire02Checkpoint(checkpoint, producerKey);
+    decoded = await verifyWire02Checkpoint(statement, producerKey);
     const claim = decoded.claims.has("cadence")
       ? decoded.claims.get("cadence")
       : defaultCadence;
@@ -100,7 +102,7 @@ export async function countReceipts(
       refused: receipts.map(({ serviceId }) => ({ serviceId, reason })),
     };
   }
-  const entry = createHash("sha256").update(checkpoint).digest();
+  const entry = createHash("sha256").update(statement).digest();
 
   const refusal = (
     receipt: Uint8Array,

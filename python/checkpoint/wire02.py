@@ -68,6 +68,7 @@ def verify_wire02_checkpoint(statement: bytes, producer_key: bytes) -> Wire02Che
     headers = _decode(protected)
     if not isinstance(headers, Mapping):
         raise Wire02Error("protected header is not a map")
+    headers = _exact_keys(headers)
     alg = headers.get(_ALG)
     if type(alg) is not int or alg not in _ED25519_ALGS:
         raise Wire02Error("alg is not Ed25519")
@@ -80,6 +81,7 @@ def verify_wire02_checkpoint(statement: bytes, producer_key: bytes) -> Wire02Che
     cwt = headers.get(_CWT)
     if not isinstance(cwt, Mapping):
         raise Wire02Error("CWT_Claims is missing")
+    cwt = _exact_keys(cwt)
     iss, sub = cwt.get(_CWT_ISS), cwt.get(_CWT_SUB)
     if not isinstance(iss, str) or not isinstance(sub, str):
         raise Wire02Error("CWT_Claims lacks a text iss and sub")
@@ -88,6 +90,12 @@ def verify_wire02_checkpoint(statement: bytes, producer_key: bytes) -> Wire02Che
     if not isinstance(claims, Mapping):
         raise Wire02Error("payload is not a map")
     return _check_claims(claims, iss, sub, hashlib.sha256(sig_structure).digest())
+
+
+def _exact_keys(items: Mapping) -> dict:
+    """The entries with an integer or text key: ``true`` and ``1.0`` equal 1
+    in Python and must not stand for it as a label."""
+    return {key: value for key, value in items.items() if type(key) in (int, str)}
 
 
 def _check_claims(claims: Mapping, iss: str, sub: str, digest: bytes) -> Wire02Checkpoint:

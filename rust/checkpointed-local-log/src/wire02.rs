@@ -147,10 +147,15 @@ pub fn verify_wire02_checkpoint(
         return fail("alg is not Ed25519");
     }
     if let Some(crit) = headers.get(&int(2)) {
+        // Looked up once: crit may repeat a label many times.
+        let present: Vec<i128> = [1, 3, 4, 15]
+            .into_iter()
+            .filter(|label| headers.get(&int(*label)).is_some())
+            .collect();
         let understood = match crit {
-            Item::Array(labels) if !labels.is_empty() => labels.iter().all(|label| {
-                matches!(label, Item::Int(1 | 3 | 4 | 15)) && headers.get(label).is_some()
-            }),
+            Item::Array(labels) if !labels.is_empty() => labels
+                .iter()
+                .all(|label| matches!(label, Item::Int(label) if present.contains(label))),
             _ => false,
         };
         if !understood {

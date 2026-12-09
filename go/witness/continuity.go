@@ -7,7 +7,6 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"fmt"
-	"math"
 
 	"github.com/action-state-group/checkpointed-local-log/go/checkpoint"
 	"github.com/action-state-group/checkpointed-local-log/go/internal/ed25519strict"
@@ -135,25 +134,28 @@ func refusal(cp checkpoint.Wire02, receipt, entry []byte, key ed25519.PublicKey,
 	if !ok {
 		return "iat is absent or not an integer"
 	}
-	var iat int64
-	switch v := cwt[uint64(6)].(type) {
-	case uint64:
-		if v > math.MaxInt64 {
-			return "iat is in the future"
+	// now - iat and iat - now as unsigned distances, which cannot overflow.
+	var age, ahead uint64
+	switch iat := cwt[uint64(6)].(type) {
+	case uint64: // a CBOR unsigned integer, which may exceed int64
+		if now >= 0 && iat <= uint64(now) {
+			age = uint64(now) - iat
+		} else {
+			ahead = iat - uint64(now) // modular, exact since iat > now
 		}
-		iat = int64(v)
 	case int64:
-		iat = v
+		if iat <= now {
+			age = uint64(now) - uint64(iat)
+		} else {
+			ahead = uint64(iat) - uint64(now)
+		}
 	default:
 		return "iat is absent or not an integer"
 	}
-	// now - iat and iat - now as unsigned distances, which cannot overflow.
-	if iat <= now {
-		age := uint64(now) - uint64(iat)
-		if age > cadence && age-cadence > policy.Allowance {
-			return "iat is stale"
-		}
-	} else if uint64(iat)-uint64(now) > policy.Allowance {
+	if age > cadence && age-cadence > policy.Allowance {
+		return "iat is stale"
+	}
+	if ahead > policy.Allowance {
 		return "iat is in the future"
 	}
 	return ""

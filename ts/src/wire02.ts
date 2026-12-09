@@ -73,6 +73,9 @@ export async function verifyWire02Checkpoint(
 ): Promise<Wire02Checkpoint> {
   if (producerKey.length !== 32) fail("producer key is not 32 bytes");
   if (statement.length > MAX_BYTES) fail("is too large");
+  // Copies: the caller may reuse its buffers while this awaits.
+  statement = new Uint8Array(statement);
+  producerKey = new Uint8Array(producerKey);
   const message = decodeReceiptItem(statement, true, true);
   if (!(message instanceof CborTag) || message.tag !== 18n)
     fail("is not a tagged COSE_Sign1");
@@ -92,14 +95,15 @@ export async function verifyWire02Checkpoint(
   if (alg !== -19n && alg !== -8n) fail("alg is not Ed25519");
   if (headers.has(2n)) {
     const crit = headers.get(2n);
+    // Looked up once: crit may repeat a label many times.
+    const present = new Set(
+      [1n, 3n, 4n, 15n].filter((label) => headers.has(label)),
+    );
     if (
       !Array.isArray(crit) ||
       crit.length === 0 ||
       !(crit as readonly CborValue[]).every(
-        (label) =>
-          typeof label === "bigint" &&
-          [1n, 3n, 4n, 15n].includes(label) &&
-          headers.has(label),
+        (label) => typeof label === "bigint" && present.has(label),
       )
     )
       fail("crit names a header this verifier does not understand");
@@ -128,6 +132,9 @@ export async function verifyWire02Checkpoint(
     "prev_commitment",
   );
   if (typeof claims.get("issued_at") !== "string") fail("issued_at");
+  // MMR sizes are below 2^50 in every library.
+  if (logSize >= 1n << 50n || previousSize >= 1n << 50n)
+    fail("size is too large");
   const leaves = leafCount(logSize);
   const previousLeaves = leafCount(previousSize);
   if (leaves === undefined || previousLeaves === undefined)
