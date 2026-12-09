@@ -960,14 +960,14 @@ The Go implementation also verifies checkpoint signatures under
 library's ML-DSA without using the implementation, reproduce the key
 identifiers of {{RFC9964}} Appendix A, and cover ML-DSA-65 and ML-DSA-87,
 Ed25519 under -19 and -8, the CNSA 2.0 profile, and a negative case for each
-rejection rule. The four implementations still sign checkpoints with Ed25519
-under -8 only.
+rejection rule. The Go implementation can also sign checkpoints with ML-DSA-65
+and ML-DSA-87; the other three still sign checkpoints with Ed25519 under -8
+only.
 
 As of this revision, all four still append with the leaf value of -02
 (`SHA-256(0x00 || entry)`) by default, and still emit the checkpoint wire
-form of -01: the commitment as a CBOR array of node values, a consistency
-proof in an implementation-specific form, and a `sub` that varies per
-checkpoint. The checkpoint vectors {{CLL-VECTORS}} include tests that detect
+form of -01: the commitment as a CBOR array of node values and a consistency
+proof in an implementation-specific form. The checkpoint vectors {{CLL-VECTORS}} include tests that detect
 when each implementation adopts the checkpoint form specified here. Every
 check of {{checkpoint-checks}} reads only accumulators and proofs, never a
 leaf, so those vectors apply to this revision; their logs were built with
@@ -977,7 +977,9 @@ the -02 leaf value, so their node values are not those of a log built as
 Each of the four also verifies, on a verify-only path, a checkpoint in the
 form specified here, and applies {{counting}} to Receipts, with Ed25519
 producer and Transparency Service keys only. Until IANA assigns TBD1, each
-reads `cll-continuity` under the private-use label -65538. Receipts for the
+reads `cll-continuity` under the private-use label -65538, and each takes the service's log entry for a checkpoint to be the
+SHA-256 of its signed COSE_Sign1 bytes, a convention of the vectors that this
+document leaves to the service. Receipts for the
 checkpoints that the four emit, which are still in the -01 form, are therefore
 never counted.
 

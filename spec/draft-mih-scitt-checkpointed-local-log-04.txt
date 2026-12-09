@@ -1464,26 +1464,30 @@ Internet-Draft                     CLL                     December 2026
    standard library's ML-DSA without using the implementation, reproduce
    the key identifiers of [RFC9964] Appendix A, and cover ML-DSA-65 and
    ML-DSA-87, Ed25519 under -19 and -8, the CNSA 2.0 profile, and a
-   negative case for each rejection rule.  The four implementations
+   negative case for each rejection rule.  The Go implementation can
+   also sign checkpoints with ML-DSA-65 and ML-DSA-87; the other three
    still sign checkpoints with Ed25519 under -8 only.
 
    As of this revision, all four still append with the leaf value of -02
    (SHA-256(0x00 || entry)) by default, and still emit the checkpoint
-   wire form of -01: the commitment as a CBOR array of node values, a
-   consistency proof in an implementation-specific form, and a sub that
-   varies per checkpoint.  The checkpoint vectors [CLL-VECTORS] include
-   tests that detect when each implementation adopts the checkpoint form
-   specified here.  Every check of Section 4.4 reads only accumulators
-   and proofs, never a leaf, so those vectors apply to this revision;
-   their logs were built with the -02 leaf value, so their node values
-   are not those of a log built as Section 3 specifies.
+   wire form of -01: the commitment as a CBOR array of node values and a
+   consistency proof in an implementation-specific form.  The checkpoint
+   vectors [CLL-VECTORS] include tests that detect when each
+   implementation adopts the checkpoint form specified here.  Every
+   check of Section 4.4 reads only accumulators and proofs, never a
+   leaf, so those vectors apply to this revision; their logs were built
+   with the -02 leaf value, so their node values are not those of a log
+   built as Section 3 specifies.
 
    Each of the four also verifies, on a verify-only path, a checkpoint
    in the form specified here, and applies Section 4.8 to Receipts, with
    Ed25519 producer and Transparency Service keys only.  Until IANA
    assigns TBD1, each reads cll-continuity under the private-use label
-   -65538.  Receipts for the checkpoints that the four emit, which are
-   still in the -01 form, are therefore never counted.
+   -65538, and each takes the service's log entry for a checkpoint to be
+   the SHA-256 of its signed COSE_Sign1 bytes, a convention of the
+   vectors that this document leaves to the service.  Receipts for the
+   checkpoints that the four emit, which are still in the -01 form, are
+   therefore never counted.
 
    The test suite of each of the four runs all 42 counting cases and 3
    sets cases of the known-answer vectors for Section 4.7 and
@@ -1502,10 +1506,6 @@ Internet-Draft                     CLL                     December 2026
    *Leaf and interior values.* A CLL leaf pre-image is 73 bytes and an
    interior pre-image 72 bytes, so a leaf value equal to an interior
    node value is a SHA-256 collision, and every node value commits its
-   position (Section 12.1 of [I-D.ietf-scitt-receipts-mmr-profile]).  An
-   inclusion proof for an entry therefore cannot be replayed at another
-   position.
-
 
 
 
@@ -1513,6 +1513,10 @@ Mih                       Expires 10 June 2027                 [Page 27]
 
 Internet-Draft                     CLL                     December 2026
 
+
+   position (Section 12.1 of [I-D.ietf-scitt-receipts-mmr-profile]).  An
+   inclusion proof for an entry therefore cannot be replayed at another
+   position.
 
    *Equivocation.* A producer maintaining two divergent logs under one
    log identity must present each Transparency Service a consistent
@@ -1553,12 +1557,8 @@ Internet-Draft                     CLL                     December 2026
    shown a fork, unless verifiers compare the (log_size, commitment)
    pairs they accepted; this document does not specify that exchange.
 
-   *Log identity.* Continuity is enforced per (iss, sub).  A producer
-   that changes sub between checkpoints, or registers a checkpoint under
-   a new log identity, starts a new history at every Transparency
-   Service.  A verifier SHOULD treat a log identity that first appears
-   at a service with prev_size greater than 0 as a log whose earlier
-   history that service did not check.
+
+
 
 
 
@@ -1569,6 +1569,13 @@ Mih                       Expires 10 June 2027                 [Page 28]
 
 Internet-Draft                     CLL                     December 2026
 
+
+   *Log identity.* Continuity is enforced per (iss, sub).  A producer
+   that changes sub between checkpoints, or registers a checkpoint under
+   a new log identity, starts a new history at every Transparency
+   Service.  A verifier SHOULD treat a log identity that first appears
+   at a service with prev_size greater than 0 as a log whose earlier
+   history that service did not check.
 
    *Declared sizes.* The MMR profile notes that a consistency proof does
    not by itself fix tree-size-2.  A checkpoint signs log_size in its
@@ -1610,13 +1617,6 @@ Internet-Draft                     CLL                     December 2026
    verifiable data structure algorithm registered for the MMR profile in
    the future would need a claim naming it; this document does not
    define one.
-
-
-
-
-
-
-
 
 
 
