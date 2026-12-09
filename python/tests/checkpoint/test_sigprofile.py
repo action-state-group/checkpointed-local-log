@@ -113,5 +113,6 @@ def test_missing_mldsa_backend_fails_closed(monkeypatch):
     monkeypatch.setattr(mldsa.MLDSA65PublicKey, "from_public_bytes", staticmethod(unsupported))
     c = _valid(-49)
     payload, code = verify_signature_profile(bytes.fromhex(c["cose_hex"]), _key(c["key"]))
-    assert payload is None and code == "signature-invalid"
+    # Not a verdict on the signature: the runtime cannot check it.
+    assert payload is None and code == "backend-unavailable"
     assert sigprofile._mldsa_verify(-49, b"\0" * 1952, b"m", b"\0" * 3309) is False
