@@ -167,6 +167,32 @@ queries without rebuilding the log. `loadCll()` and `commitCll()` read metadata,
 MMR nodes, and witnesses as one consistent CLL snapshot, but do not read record
 entries.
 
+## Counting continuity Receipts
+
+`countReceipts`, with the checkpoint verifier `verifyWire02Checkpoint`
+(Node entry only).
+
+This implements "Counting Receipts" of draft-mih-scitt-checkpointed-local-log-04
+(in-tree, not yet posted). You pass the checkpoint, the Receipts, the services
+you configured, your policy, the producer's key and the time, and get back the
+services counted. Configure only services you know apply a Consistency
+Registration Policy. The result is not a pass or fail: relying on continuity
+takes counted Receipts from as many distinct services as you require, and your
+code applies that number.
+
+- The allowance, maximum cadence and default cadence (for a checkpoint with no
+  `cadence` claim) are your policy; the library has no defaults.
+- Receipt keys and the producer's key are Ed25519 only.
+- A service's log entry for a checkpoint is taken to be the SHA-256 of the
+  signed COSE_Sign1 bytes (the draft leaves this to the service).
+- `cll-continuity` is read under label -65538, a private-use stand-in for the
+  draft's `TBD1`, to be replaced once IANA assigns a label. Do not pin it.
+- The checkpoint must be in the form introduced in draft -02 and still current
+  in -04 (the one `cll-02-vectors/` tests; "Wire02" in the names refers to it).
+  This library verifies that form but does not yet emit it
+  (checkpointed-local-log#261). Checkpoints in the -01 form this library emits
+  count nothing.
+
 ## MMR and checkpoint inspection
 
 Go and TypeScript expose the same core MMR and checkpoint capabilities using

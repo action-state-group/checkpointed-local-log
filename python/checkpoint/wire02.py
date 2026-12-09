@@ -1,0 +1,221 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Verify a checkpoint in the draft's current wire form, as of draft -04
+(in-tree, not yet posted): "Checking a Checkpoint". Verify only. This package
+still emits and stores the -01 form (:mod:`cll.checkpoint.cose_wire`).
+
+Only an Ed25519 producer key (COSE -19 or -8) is supported: an ML-DSA
+checkpoint is refused.
+"""
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+from .. import cbor as cll_cbor
+from .. import ed25519
+from . import core
+
+__all__ = ["Wire02Checkpoint", "Wire02Error", "verify_wire02_checkpoint"]
+
+_ALG, _CRIT, _KID, _CWT = 1, 2, 4, 15
+_CWT_ISS, _CWT_SUB = 1, 2
+_ED25519_ALGS = (-19, -8)
+_UNDERSTOOD_LABELS = (1, 3, 4, 15)
+_MAX_CHECKPOINT_BYTES = 1 << 20
+_MAX_UINT = (1 << 64) - 1
+
+
+class Wire02Error(ValueError):
+    """The checkpoint fails the checkpoint checks."""
+
+
+@dataclass(frozen=True)
+class Wire02Checkpoint:
+    """A checkpoint that passed the checks. ``claims`` is the signed payload
+    map, so a claim keeps its CBOR type (``cadence`` in particular).
+    ``digest`` is SHA-256 of the Sig_structure."""
+
+    iss: str
+    sub: str
+    log_size: int
+    prev_size: int
+    commitment: bytes
+    prev_commitment: bytes
+    claims: Mapping
+    digest: bytes
+
+
+def verify_wire02_checkpoint(statement: bytes, producer_key: bytes) -> Wire02Checkpoint:
+    """Check ``statement`` against ``producer_key``, the raw 32-byte Ed25519
+    key the caller already trusts for the log. Raises :class:`Wire02Error`."""
+    if not isinstance(producer_key, (bytes, bytearray)) or len(producer_key) != 32:
+        raise Wire02Error("producer key must be a raw 32-byte Ed25519 public key")
+    producer_key = bytes(producer_key)
+    statement = bytes(statement)
+    if len(statement) > _MAX_CHECKPOINT_BYTES:
+        raise Wire02Error("checkpoint is too large")
+    parts = _decode(statement, top_tag=18)
+    if getattr(parts, "tag", None) != 18:
+        raise Wire02Error("not a tagged COSE_Sign1")
+    parts = parts.value
+    if not isinstance(parts, (list, tuple)) or len(parts) != 4:
+        raise Wire02Error("not a COSE_Sign1")
+    protected, unprotected, payload, signature = parts
+    if not (isinstance(protected, bytes) and isinstance(unprotected, Mapping)
+            and isinstance(payload, bytes) and isinstance(signature, bytes)):
+        raise Wire02Error("not a COSE_Sign1 with an attached payload")
+    headers = _decode(protected)
+    if not isinstance(headers, Mapping):
+        raise Wire02Error("protected header is not a map")
+    alg = headers.get(_ALG)
+    if type(alg) is not int or alg not in _ED25519_ALGS:
+        raise Wire02Error("alg is not Ed25519")
+    _check_crit(headers)
+    if headers.get(_KID) != producer_key:
+        raise Wire02Error("kid is not the trusted producer key")
+    sig_structure = _sig_structure(protected, payload)
+    if len(signature) != 64 or not ed25519.verify(producer_key, sig_structure, signature):
+        raise Wire02Error("signature does not verify")
+    cwt = headers.get(_CWT)
+    if not isinstance(cwt, Mapping):
+        raise Wire02Error("CWT_Claims is missing")
+    iss, sub = cwt.get(_CWT_ISS), cwt.get(_CWT_SUB)
+    if not isinstance(iss, str) or not isinstance(sub, str):
+        raise Wire02Error("CWT_Claims lacks a text iss and sub")
+
+    claims = _decode(payload)
+    if not isinstance(claims, Mapping):
+        raise Wire02Error("payload is not a map")
+    return _check_claims(claims, iss, sub, hashlib.sha256(sig_structure).digest())
+
+
+def _check_claims(claims: Mapping, iss: str, sub: str, digest: bytes) -> Wire02Checkpoint:
+    if claims.get("kind") != "cll-checkpoint":
+        raise Wire02Error("kind")
+    log_size, prev_size = _uint(claims, "log_size"), _uint(claims, "prev_size")
+    commitment, prev_commitment = _bstr(claims, "commitment"), _bstr(claims, "prev_commitment")
+    if not isinstance(claims.get("issued_at"), str):
+        raise Wire02Error("issued_at")
+    peaks, prev_peaks = _peaks(log_size, "log_size"), _peaks(prev_size, "prev_size")
+    if prev_size > log_size:
+        raise Wire02Error("prev_size is greater than log_size")
+    if len(commitment) != 32 * len(peaks):
+        raise Wire02Error("commitment length")
+    if len(prev_commitment) != 32 * len(prev_peaks):
+        raise Wire02Error("prev_commitment length")
+    if "leaf_count" in claims:
+        entries = core.leaf_count(log_size) if log_size else 0
+        if _uint(claims, "leaf_count") != entries:
+            raise Wire02Error("leaf_count")
+    has_proof = "consistency_proof" in claims
+    if prev_size == 0 or prev_size == log_size:
+        if has_proof:
+            raise Wire02Error("consistency_proof must be absent")
+        if prev_size == log_size and commitment != prev_commitment:
+            raise Wire02Error("commitment changed without growth")
+    else:
+        if not has_proof:
+            raise Wire02Error("consistency_proof is missing")
+        _check_consistency(claims["consistency_proof"], prev_size, log_size, prev_commitment, commitment)
+    return Wire02Checkpoint(iss, sub, log_size, prev_size, commitment, prev_commitment, claims, digest)
+
+
+def _check_consistency(raw: object, prev_size: int, log_size: int, prev_commitment: bytes, commitment: bytes) -> None:
+    """The MMR profile's consistency proof: [tree-size-1, tree-size-2,
+    consistency-paths, right-peaks]."""
+    if not isinstance(raw, bytes):
+        raise Wire02Error("consistency_proof is not a byte string")
+    content = _decode(raw)
+    if not isinstance(content, (list, tuple)) or len(content) != 4:
+        raise Wire02Error("consistency_proof shape")
+    size_1, size_2, paths, right = content
+    if type(size_1) is not int or type(size_2) is not int or (size_1, size_2) != (prev_size, log_size):
+        raise Wire02Error("consistency_proof sizes")
+    if not isinstance(paths, (list, tuple)) or not isinstance(right, (list, tuple)):
+        raise Wire02Error("consistency_proof shape")
+    if not all(isinstance(path, (list, tuple)) for path in paths):
+        raise Wire02Error("consistency_proof path is not an array")
+    if not all(isinstance(node, bytes) and len(node) == 32 for path in [*paths, right] for node in path):
+        raise Wire02Error("consistency_proof node is not 32 bytes")
+    old = [prev_commitment[i:i + 32] for i in range(0, len(prev_commitment), 32)]
+    new = [commitment[i:i + 32] for i in range(0, len(commitment), 32)]
+    # The right peaks are the new peaks no path reaches. The paths cover a
+    # prefix of the new accumulator, so they are its tail.
+    right_nodes = list(right)
+    if len(right_nodes) > len(new) or new[len(new) - len(right_nodes):] != right_nodes:
+        raise Wire02Error("consistency_proof right-peaks")
+    new_positions = core.peaks(log_size)
+    covered = {core._find_containing_peak(p, new_positions) for p in core.peaks(prev_size)}
+    if len(new) - len(covered) != len(right_nodes):
+        raise Wire02Error("consistency_proof right-peaks count")
+    proof = core.ConsistencyProof(
+        1, "consistency", prev_size, log_size,
+        tuple(node.hex() for node in old),
+        tuple(tuple(node.hex() for node in path) for path in paths),
+        tuple(node.hex() for node in new),
+    )
+    if not core.verify_consistency(core.root_from_peaks(old), prev_size, core.root_from_peaks(new), log_size, proof):
+        raise Wire02Error("consistency_proof does not verify")
+
+
+def _peaks(size: int, name: str) -> list:
+    try:
+        return core.peaks(size) if size else []
+    except (ValueError, RuntimeError) as exc:
+        raise Wire02Error(f"{name} is not a complete MMR size") from exc
+
+
+def _uint(claims: Mapping, name: str) -> int:
+    value = claims.get(name)
+    if type(value) is not int or not 0 <= value <= _MAX_UINT:
+        raise Wire02Error(name)
+    return value
+
+
+def _bstr(claims: Mapping, name: str) -> bytes:
+    value = claims.get(name)
+    if not isinstance(value, bytes):
+        raise Wire02Error(name)
+    return value
+
+
+def _check_crit(headers: Mapping) -> None:
+    if _CRIT not in headers:
+        return
+    labels = headers[_CRIT]
+    if not isinstance(labels, (list, tuple)) or not labels:
+        raise Wire02Error("crit must be a non-empty array")
+    for label in labels:
+        if type(label) is not int or label not in _UNDERSTOOD_LABELS or label not in headers:
+            raise Wire02Error("crit names a header this verifier does not understand")
+
+
+def _decode(data: bytes, top_tag: int | None = None):
+    try:
+        cll_cbor.check_structure(data, top_tag)
+        item = cll_cbor.loads(data)
+    except Exception as exc:  # noqa: BLE001 -- any decode failure is a refusal
+        raise Wire02Error(f"not valid CBOR: {exc}") from exc
+    _check_keys(item)
+    return item
+
+
+def _check_keys(item: object) -> None:
+    """Refuse a map key that is not an integer or text, at any depth: ``true``
+    and ``1.0`` equal 1 in Python and must not stand for it as a label."""
+    if isinstance(item, Mapping):
+        if not all(type(key) in (int, str) for key in item):
+            raise Wire02Error("map key is not an integer or text")
+        item = list(item.values())
+    elif getattr(item, "tag", None) is not None:
+        item = [item.value]
+    if isinstance(item, (list, tuple)):
+        for child in item:
+            _check_keys(child)
+
+
+def _sig_structure(protected: bytes, payload: bytes) -> bytes:
+    import cbor2
+
+    return cbor2.dumps(["Signature1", protected, b"", payload])

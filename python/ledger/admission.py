@@ -118,7 +118,9 @@ class ProducerEnvelope:
     32-byte ``capsule_id`` digest (the frozen AAC producer-envelope profile);
     ``key_id`` names the signing key, hex-encoded: the raw public key for Ed25519
     (COSE -8), the envelope's ``kid`` (a COSE Key Thumbprint) for ML-DSA-65 (-49)
-    and ML-DSA-87 (-50). For Ed25519 this is exactly the ``(signature, key_id)``
+    and ML-DSA-87 (-50). It is exactly that ``kid``: the thumbprint of the same key
+    under another hash (SHA-384 where the ``kid`` is SHA-256, or the reverse) names
+    no envelope and grades ``invalid``. For Ed25519 this is exactly the ``(signature, key_id)``
     pair ``capsule_emit.signing.sign_producer_envelope`` returns. It is kept as a separate object from the capsule because a Capsule ID is
     signer-independent — the capsule does not need to know who will sign it.
     """

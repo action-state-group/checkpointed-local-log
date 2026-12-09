@@ -12,9 +12,9 @@ pull request #194 at `ca8bfab62bb64e403af291b42cfc1c390f62d578`; they will
 name the draft revision and its sections once one does.
 
 They are generated from that text, **without importing any of this
-repository's implementations**. No implementation reads `iat` or
-`cll-continuity` from a Receipt yet, so nothing in `python/`, `go/`, `ts/` or
-`rust/` runs these vectors; `generate.py` evaluates every case with its own
+repository's implementations**. The `counting` and `sets` cases are also run
+by the Python, Go, TypeScript and Rust test suites against each library's
+counting API. `generate.py` evaluates every case with its own
 reference service and verifier on each run, against expectations written by
 hand in the generator, and fails on a mismatch:
 

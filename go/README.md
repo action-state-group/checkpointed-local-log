@@ -375,6 +375,32 @@ The host provisions checkpoint keys, witness endpoints, and pinned authority
 keys. Receipt verification proves registration and inclusion of the submitted
 checkpoint. It does not independently prove application-record semantics.
 
+## Counting continuity Receipts
+
+`witness.CountReceipts`, with the checkpoint verifier
+`checkpoint.VerifyWire02`.
+
+This implements "Counting Receipts" of draft-mih-scitt-checkpointed-local-log-04
+(in-tree, not yet posted). You pass the checkpoint, the Receipts, the services
+you configured, your policy, the producer's key and the time, and get back the
+services counted. Configure only services you know apply a Consistency
+Registration Policy. The result is not a pass or fail: relying on continuity
+takes counted Receipts from as many distinct services as you require, and your
+code applies that number.
+
+- The allowance, maximum cadence and default cadence (for a checkpoint with no
+  `cadence` claim) are your policy; the library has no defaults.
+- Receipt keys and the producer's key are Ed25519 only.
+- A service's log entry for a checkpoint is taken to be the SHA-256 of the
+  signed COSE_Sign1 bytes (the draft leaves this to the service).
+- `cll-continuity` is read under label -65538, a private-use stand-in for the
+  draft's `TBD1`, to be replaced once IANA assigns a label. Do not pin it.
+- The checkpoint must be in the form introduced in draft -02 and still current
+  in -04 (the one `cll-02-vectors/` tests; "Wire02" in the names refers to it).
+  This library verifies that form but does not yet emit it
+  (checkpointed-local-log#261). Checkpoints in the -01 form this library emits
+  count nothing.
+
 ## Add a backend
 
 TypeScript-style structural interfaces are expressed as Go interfaces in

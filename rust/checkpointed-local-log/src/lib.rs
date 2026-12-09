@@ -34,6 +34,7 @@
 //! `runner-conformance-vectors/` pin their behavior.
 
 pub mod checkpoint;
+pub mod continuity;
 pub mod log;
 pub mod mmr;
 pub mod node_store;
@@ -42,5 +43,6 @@ pub mod range_proof;
 pub mod runner;
 pub mod scrapi;
 pub mod store;
+pub mod wire02;
 pub mod witness;
 pub mod witness_delivery;

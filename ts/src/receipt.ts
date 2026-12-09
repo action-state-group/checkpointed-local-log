@@ -112,6 +112,79 @@ function criticalUnderstood(headers: CborMap): boolean {
   );
 }
 
+/**
+ * The protected header and verified proof of a receipt that proves, under
+ * `publicKey`, the inclusion of `entry`; `undefined` otherwise. Throws on a
+ * receipt that breaks the encoding rule.
+ */
+export function verifyReceiptInclusion(
+  publicKey: Uint8Array,
+  entry: Uint8Array,
+  receiptBytes: Uint8Array,
+): { headers: CborMap; proof: InclusionProof } | undefined {
+  // agent-action-capsule's VerifyCOSEReceipt profile, so both accept the
+  // same receipts (checkpoint-conformance-vectors/receipt-vectors.json).
+  const message = decodeReceiptItem(receiptBytes, true);
+  if (!(message instanceof CborTag) || message.tag !== 18n) return undefined;
+  const items = message.value;
+  if (
+    !Array.isArray(items) ||
+    items.length !== 4 ||
+    !(items[0] instanceof Uint8Array) ||
+    !(items[1] instanceof CborMap) ||
+    // An attached payload binds nothing: the signature must cover the
+    // root rebuilt from the proof.
+    items[2] !== null ||
+    !(items[3] instanceof Uint8Array)
+  )
+    return undefined;
+  const [protectedBytes, unprotected, , signature] = items as [
+    Uint8Array,
+    CborMap,
+    null,
+    Uint8Array,
+  ];
+  const protectedHeaders =
+    protectedBytes.length === 0
+      ? new CborMap([])
+      : decodeReceiptItem(protectedBytes, false);
+  if (
+    !(protectedHeaders instanceof CborMap) ||
+    protectedHeaders.get(ALG) !== -8n ||
+    protectedHeaders.get(VDS) !== 1n ||
+    !criticalUnderstood(protectedHeaders)
+  )
+    return undefined;
+  const vdp = unprotected.get(VDP);
+  if (!(vdp instanceof CborMap)) return undefined;
+  const blobs = vdp.get(-1n);
+  if (
+    !Array.isArray(blobs) ||
+    blobs.length === 0 ||
+    blobs.length > MAX_INCLUSION_PROOFS ||
+    !(blobs as readonly CborValue[]).every((blob) => blob instanceof Uint8Array)
+  )
+    return undefined;
+  // Decode every proof before verifying any: a valid proof must not hide
+  // a malformed later entry in this unauthenticated array.
+  const proofs = (blobs as readonly Uint8Array[]).map(inclusionProof);
+  for (const proof of proofs) {
+    const root = proofRoot(entry, proof);
+    // The strict verifier, not Node's OpenSSL, which on some builds
+    // accepts a signature by a small-order key that needs no private key.
+    if (
+      !verifyEd25519(
+        publicKey,
+        encodeCanonical(["Signature1", protectedBytes, new Uint8Array(), root]),
+        signature,
+      )
+    )
+      continue;
+    return { headers: protectedHeaders, proof };
+  }
+  return undefined;
+}
+
 /** Offline RFC 9162 receipt verifier under a pinned Ed25519 authority key. */
 export class ReceiptVerifier {
   private readonly publicKey: Uint8Array;
@@ -142,79 +215,18 @@ export class ReceiptVerifier {
         Buffer.from(entry).toString("hex") !== receipt.entryHash
       )
         return false;
-      // agent-action-capsule's VerifyCOSEReceipt profile, so both accept the
-      // same receipts (checkpoint-conformance-vectors/receipt-vectors.json).
-      const message = decodeReceiptItem(receipt.bytes, true);
-      if (!(message instanceof CborTag) || message.tag !== 18n) return false;
-      const items = message.value;
-      if (
-        !Array.isArray(items) ||
-        items.length !== 4 ||
-        !(items[0] instanceof Uint8Array) ||
-        !(items[1] instanceof CborMap) ||
-        // An attached payload binds nothing: the signature must cover the
-        // root rebuilt from the proof.
-        items[2] !== null ||
-        !(items[3] instanceof Uint8Array)
-      )
-        return false;
-      const [protectedBytes, unprotected, , signature] = items as [
-        Uint8Array,
-        CborMap,
-        null,
-        Uint8Array,
-      ];
-      const protectedHeaders =
-        protectedBytes.length === 0
-          ? new CborMap([])
-          : decodeReceiptItem(protectedBytes, false);
-      if (
-        !(protectedHeaders instanceof CborMap) ||
-        protectedHeaders.get(ALG) !== -8n ||
-        protectedHeaders.get(VDS) !== 1n ||
-        !criticalUnderstood(protectedHeaders)
-      )
-        return false;
-      const vdp = unprotected.get(VDP);
-      if (!(vdp instanceof CborMap)) return false;
-      const blobs = vdp.get(-1n);
-      if (
-        !Array.isArray(blobs) ||
-        blobs.length === 0 ||
-        blobs.length > MAX_INCLUSION_PROOFS ||
-        !(blobs as readonly CborValue[]).every(
-          (blob) => blob instanceof Uint8Array,
-        )
-      )
-        return false;
-      // Decode every proof before verifying any: a valid proof must not hide
-      // a malformed later entry in this unauthenticated array.
-      const proofs = (blobs as readonly Uint8Array[]).map(inclusionProof);
-      for (const proof of proofs) {
-        const root = proofRoot(entry, proof);
-        // The strict verifier, not Node's OpenSSL, which on some builds
-        // accepts a signature by a small-order key that needs no private key.
-        if (
-          !verifyEd25519(
-            this.publicKey,
-            encodeCanonical([
-              "Signature1",
-              protectedBytes,
-              new Uint8Array(),
-              root,
-            ]),
-            signature,
-          )
-        )
-          continue;
-        // The runner stores the response's position, so it must be the one
-        // the verified proof carries.
-        return (
-          proof.size === BigInt(receipt.treeSize!) &&
-          proof.index === BigInt(receipt.leafIndex!)
-        );
-      }
-      return false;
+      const verified = verifyReceiptInclusion(
+        this.publicKey,
+        entry,
+        receipt.bytes,
+      );
+      // The runner stores the response's position, so it must be the one the
+      // verified proof carries.
+      return (
+        verified !== undefined &&
+        verified.proof.size === BigInt(receipt.treeSize!) &&
+        verified.proof.index === BigInt(receipt.leafIndex!)
+      );
     } catch {
       return false;
     }
