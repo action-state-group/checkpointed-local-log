@@ -95,7 +95,10 @@ ok, errors = verify_bundle_log_integrity(bundle, checkpoint_keys=[key])
 
 `checkpoint_keys` verifies the covering and the previous checkpoint's JSON
 signatures and the attached COSE statement, each under a key trusted for that
-log; a key trusted for another log, or an empty list, verifies nothing. The same
+log; a key trusted for another log, or an empty list, verifies nothing. A statement no supplied key covers, or an ML-DSA
+statement with no keys, is `unverifiable` rather than invalid in
+`verify_checkpoint_cose_offline`'s result (a configuration gap, not a bad
+signature). The same
 `trusted_keys=` is on `verify_checkpoint_signature_offline` and
 `verify_checkpoint_cose_offline`, `checkpoint_keys=` on `CheckpointRunner` (a
 restart then reloads a checkpoint signed by any trusted key, including one from

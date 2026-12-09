@@ -12,12 +12,6 @@ The Python parts of the entries below, except the database identity one
 (checkpointed-local-log#221), are released in Python package 0.10.0, listed in
 its own section.
 
-### Changed
-
-- The Python package requires `scitt-cose>=0.6.0` and `cryptography>=48`, which
-  verify ML-DSA, and so excludes Python 3.9.0 and 3.9.1, which `cryptography` 48
-  does not support (checkpointed-local-log#221).
-
 ### Fixed
 
 - The Python README says a `by_*` lookup also falls back to a scan when a hit in
@@ -44,8 +38,8 @@ its own section.
   `checkpoint_keys=` on `verify_bundle_log_integrity` (covering and previous
   checkpoint and the attached COSE statement), `CheckpointRunner`,
   `HttpWitnessClient`, `ReceiptVerifier` and `WitnessDeliveryRunner`. Behavior
-  without keys is unchanged. The CNSA 2.0 profile is not covered
-  (checkpointed-local-log#221).
+  without keys is unchanged. The CNSA 2.0 profile is not covered yet:
+  checkpointed-local-log#221 stays open for it.
 - Conformance vectors for Receipt continuity assertions
   (`receipt-continuity-vectors/`): what a Transparency Service applying a
   Consistency Registration Policy puts in a Receipt and which Receipts a
@@ -150,6 +144,9 @@ its own section.
 
 ### Changed
 
+- The Python package requires `scitt-cose>=0.6.0` and `cryptography>=48`, which
+  verify ML-DSA, and so excludes Python 3.9.0 and 3.9.1, which `cryptography` 48
+  does not support (checkpointed-local-log#221).
 - **MySQL backends** in every language refuse, as `corrupt`, a log in which
   one of the four CLL tables is not on InnoDB (a view included), when the log is
   opened or initialized (checkpointed-local-log#212).
