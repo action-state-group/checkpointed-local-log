@@ -26,8 +26,8 @@ pub struct ContinuityPolicy {
 
 /// A Transparency Service the verifier counts Receipts from, and the raw
 /// public key it configured for it: Ed25519 (Receipts under COSE -8 or -19),
-/// ML-DSA-65 (-49) or ML-DSA-87 (-50), told apart by length; with a key of
-/// any other length configured, [`count_receipts`] counts nothing. Entries with one `service_id` are one
+/// ML-DSA-65 (-49) or ML-DSA-87 (-50), told apart by length; a key of any
+/// other length makes [`count_receipts`] fail. Entries with one `service_id` are one
 /// service. Configure only services known to apply a Consistency Registration
 /// Policy.
 #[derive(Debug, Clone)]
@@ -54,7 +54,8 @@ pub struct ContinuityResult {
 /// form, as of `now` (seconds). `producer_key` is the raw Ed25519 or ML-DSA
 /// key the verifier trusts for the log. A checkpoint that fails the checkpoint checks counts
 /// nothing. A service's log entry for a checkpoint is taken to be the SHA-256
-/// of its signed COSE_Sign1 bytes.
+/// of its signed COSE_Sign1 bytes. A service key of another length is a
+/// configuration error.
 pub fn count_receipts(
     checkpoint: &[u8],
     receipts: &[ContinuityReceipt<'_>],
@@ -62,34 +63,25 @@ pub fn count_receipts(
     policy: &ContinuityPolicy,
     producer_key: &[u8],
     now: i64,
-) -> ContinuityResult {
+) -> Result<ContinuityResult, String> {
+    if let Some(s) = services.iter().find(|s| key_algs(&s.public_key).is_none()) {
+        return Err(format!(
+            "service {} needs an Ed25519 or ML-DSA public key",
+            s.service_id
+        ));
+    }
     let mut result = ContinuityResult::default();
-    let decoded = services
-        .iter()
-        .find(|s| key_algs(&s.public_key).is_none())
-        .map_or(Ok(()), |s| {
-            Err(format!(
-                "service {} needs an Ed25519 or ML-DSA public key",
-                s.service_id
-            ))
-        })
-        .and_then(|()| {
-            verify_wire02_checkpoint(checkpoint, producer_key)
-                .map_err(|e| format!("checkpoint: {e}"))
-        })
-        .and_then(|cp| {
-            cadence(&cp, policy)
-                .map(|cadence| (cp, cadence))
-                .map_err(|e| format!("checkpoint: {e}"))
-        });
+    let decoded = verify_wire02_checkpoint(checkpoint, producer_key)
+        .map_err(|e| e.to_string())
+        .and_then(|cp| cadence(&cp, policy).map(|cadence| (cp, cadence)));
     let (decoded, cadence) = match decoded {
         Ok(ok) => ok,
         Err(reason) => {
             result.refused = receipts
                 .iter()
-                .map(|r| (r.service_id.to_string(), reason.clone()))
+                .map(|r| (r.service_id.to_string(), format!("checkpoint: {reason}")))
                 .collect();
-            return result;
+            return Ok(result);
         }
     };
     let entry: [u8; 32] = Sha256::digest(checkpoint).into();
@@ -122,7 +114,7 @@ pub fn count_receipts(
                 .push((receipt.service_id.to_string(), reason)),
         }
     }
-    result
+    Ok(result)
 }
 
 fn cadence(cp: &Wire02Checkpoint, policy: &ContinuityPolicy) -> Result<u64, String> {

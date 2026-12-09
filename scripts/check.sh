@@ -552,6 +552,9 @@ select_changed() {
     case $path in
       go/*) sel_go=true ;;
       ts/test/testdata/runner-vectors.json) sel_go=true sel_ts=true ;;
+      python/tests/checkpoint/data/mldsa_continuity.json) sel_go=true sel_python=true ;;
+      rust/checkpointed-local-log/tests/data/mldsa_continuity.json) sel_go=true sel_rust=true ;;
+      ts/test/testdata/mldsa_continuity.json) sel_go=true sel_ts=true ;;
       ts/*) sel_ts=true ;;
       # The Rust cross-language tests import the Python reference.
       python/*) sel_python=true sel_rust=true ;;

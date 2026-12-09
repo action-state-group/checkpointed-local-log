@@ -94,19 +94,24 @@ fn counting() {
         service_id: "unrelated".into(),
         public_key: vec![0; 31],
     });
-    let result = count_receipts(
-        &unhex(&doc["checkpoints"][text(&first["producer"])]["cose_hex"]),
-        &[ContinuityReceipt {
-            service_id: text(&first["service"]),
-            receipt: &unhex(&first["receipt_hex"]),
-        }],
-        &misconfigured,
-        &policy,
-        &unhex(&doc["producers"][text(&first["producer"])]),
-        doc["now"].as_i64().unwrap(),
-    );
-    assert!(result.counted.is_empty());
-    assert!(result.refused[0].1.contains("unrelated"));
+    let receipt = unhex(&first["receipt_hex"]);
+    let one = [ContinuityReceipt {
+        service_id: text(&first["service"]),
+        receipt: &receipt,
+    }];
+    // The empty batch fails too.
+    for batch in [&one[..], &[]] {
+        let error = count_receipts(
+            &unhex(&doc["checkpoints"][text(&first["producer"])]["cose_hex"]),
+            batch,
+            &misconfigured,
+            &policy,
+            &unhex(&doc["producers"][text(&first["producer"])]),
+            doc["now"].as_i64().unwrap(),
+        )
+        .unwrap_err();
+        assert!(error.contains("unrelated"), "{error}");
+    }
     for case in receipts {
         let producer = text(&case["producer"]);
         let service = text(&case["service"]);
@@ -122,6 +127,7 @@ fn counting() {
                 &unhex(&doc["producers"][producer]),
                 doc["now"].as_i64().unwrap(),
             )
+            .unwrap()
             .counted
             .contains(service)
         };

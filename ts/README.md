@@ -230,7 +230,8 @@ the RFC 9162 checkpoint entry identity used by witness receipts.
 Under the `browser` export condition, which bundlers such as Vite, esbuild and
 webpack select, `@action-state-group/cll` resolves to an entry with no Node
 imports. It exports the MMR functions above and checkpoint verification:
-`verifyCheckpoint`, `checkpointMetadata` and `CHECKPOINT_CONTENT_TYPE`, with
+`verifyCheckpoint`, `checkpointMetadata`, `CHECKPOINT_CONTENT_TYPE` and the
+draft-form `verifyWire02Checkpoint`, with
 the Node entry's signatures and results. Signing, storage, witnesses and
 runners need Node.
 
