@@ -51,14 +51,17 @@ const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
  * float, no simple value but false, true and null, no tag but an outer 18
  * when `topTag`, and at most 16 levels. Map order is not checked. Throws
  * otherwise. `floats` accepts floats, as {@link CborFloat}: a checkpoint may
- * carry claims a verifier must ignore.
+ * carry claims a verifier must ignore. `maxItems` bounds the array elements
+ * and map entries, all levels together.
  */
 export function decodeReceiptItem(
   data: Uint8Array,
   topTag: boolean,
   floats = false,
+  maxItems = Number.POSITIVE_INFINITY,
 ): CborValue {
   let offset = 0;
+  let items = 0;
   const byte = (): number => {
     const value = data[offset++];
     if (value === undefined) throw new SyntaxError("truncated CBOR");
@@ -115,6 +118,9 @@ export function decodeReceiptItem(
     // input cannot hold before looping over it.
     if (length > BigInt(data.length - offset))
       throw new SyntaxError("truncated CBOR");
+    // Array elements plus map entries, all levels together.
+    items += Number(length);
+    if (items > maxItems) throw new SyntaxError("too many CBOR elements");
     if (major === 4) {
       const out: CborValue[] = [];
       for (let i = 0n; i < length; i += 1n) out.push(item(depth + 1));

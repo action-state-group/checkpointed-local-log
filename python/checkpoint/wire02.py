@@ -191,9 +191,33 @@ def _check_crit(headers: Mapping) -> None:
             raise Wire02Error("crit names a header this verifier does not understand")
 
 
+def _check_encoding(data: bytes) -> None:
+    """Refuse an integer, tag or length not in its shortest form, an integer
+    below -2^63 and a simple value other than false, true and null (floats are
+    allowed). ``check_structure`` has already passed ``data``: definite
+    lengths, depth and element limits."""
+    i = 0
+    while i < len(data):
+        major, info = data[i] >> 5, data[i] & 31
+        width = 1 << (info - 24) if 24 <= info <= 27 else 0
+        arg = int.from_bytes(data[i + 1 : i + 1 + width], "big") if width else info
+        i += 1 + width
+        if major == 7:
+            if info not in (20, 21, 22, 25, 26, 27):
+                raise ValueError("a CBOR simple value is not allowed")
+            continue
+        if width and arg < (24, 1 << 8, 1 << 16, 1 << 32)[info - 24]:
+            raise ValueError("a CBOR argument is not in its shortest form")
+        if major == 1 and arg >= 1 << 63:
+            raise ValueError("a CBOR integer is below -2^63")
+        if major in (2, 3):
+            i += arg
+
+
 def _decode(data: bytes, top_tag: int | None = None):
     try:
         cll_cbor.check_structure(data, top_tag)
+        _check_encoding(data)
         item = cll_cbor.loads(data)
     except Exception as exc:  # noqa: BLE001 -- any decode failure is a refusal
         raise Wire02Error(f"not valid CBOR: {exc}") from exc

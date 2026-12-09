@@ -8,6 +8,8 @@ export type MldsaDocument = {
   services: Record<string, string>;
   checkpoints: Record<string, { cose_hex: string; digest: string }>;
   refused_checkpoints: { why: string; producer: string; cose_hex: string }[];
+  encoding_producer: string;
+  encodings: { why: string; cose_hex: string; accepted: boolean }[];
   receipts: {
     why: string;
     producer: string;

@@ -60,6 +60,18 @@ describe.each([
   });
 });
 
+it("accepts and refuses the shared encodings", async () => {
+  expect(doc.encodings).toHaveLength(14);
+  for (const c of doc.encodings) {
+    const verified = verifyWire02Checkpoint(
+      unhex(c.cose_hex),
+      unhex(doc.encoding_producer),
+    );
+    if (c.accepted) await expect(verified, c.why).resolves.toBeDefined();
+    else await expect(verified, c.why).rejects.toThrow();
+  }
+});
+
 it("counts Receipts under ML-DSA and Ed25519 service keys", async () => {
   expect(doc.receipts).toHaveLength(24);
   for (const c of doc.receipts) {

@@ -86,3 +86,17 @@ def test_a_backend_without_mldsa_fails_only_the_mldsa_key(monkeypatch):
         policy=ContinuityPolicy(**DOC["policy"]), producer_key=producer, now=DOC["now"],
     )
     assert result.counted == {"ts-ed"}
+
+
+def test_the_encoding_samples_are_all_there():
+    assert len(DOC["encodings"]) == 14
+
+
+@pytest.mark.parametrize("case", DOC["encodings"], ids=lambda c: c["why"])
+def test_wire02_encodings(case):
+    cose, key = bytes.fromhex(case["cose_hex"]), bytes.fromhex(DOC["encoding_producer"])
+    if case["accepted"]:
+        verify_wire02_checkpoint(cose, key)
+    else:
+        with pytest.raises(Wire02Error):
+            verify_wire02_checkpoint(cose, key)

@@ -64,6 +64,92 @@ type mldsaDocument struct {
 	Checkpoints map[string]mldsaCheckpoint `json:"checkpoints"`
 	Refused     []mldsaCheckpoint          `json:"refused_checkpoints"`
 	Receipts    []mldsaReceipt             `json:"receipts"`
+	// Encodings are validly signed by EncodingProducer; only the encoding or
+	// size differs.
+	EncodingProducer string          `json:"encoding_producer"`
+	Encodings        []mldsaEncoding `json:"encodings"`
+}
+
+type mldsaEncoding struct {
+	Why      string `json:"why"`
+	COSE     string `json:"cose_hex"`
+	Accepted bool   `json:"accepted"`
+}
+
+// mldsaEncodings builds checkpoints that differ only in encoding or size.
+func mldsaEncodings(t *testing.T, payload []byte) (string, []mldsaEncoding) {
+	t.Helper()
+	key := ed25519.NewKeyFromSeed(append(make([]byte, 31), 0x54))
+	public := []byte(key.Public().(ed25519.PublicKey))
+	header := map[int]any{1: -19, 4: public, 15: map[int]any{1: "https://producer.example", 2: "https://producer.example/logs/1"}}
+	var out []mldsaEncoding
+	// add signs protected and body, then rewrite changes the outer bytes,
+	// which the signature does not cover.
+	add := func(why string, accepted bool, protected, body []byte, rewrite func([]byte) []byte) {
+		message := canonical(t, []any{"Signature1", protected, []byte{}, body})
+		cose := canonical(t, cbor.Tag{Number: 18, Content: []any{protected, map[int]any{}, body, ed25519.Sign(key, message)}})
+		if rewrite != nil {
+			cose = rewrite(cose)
+		}
+		out = append(out, mldsaEncoding{Why: why, COSE: hex.EncodeToString(cose), Accepted: accepted})
+	}
+	protected := canonical(t, header)
+	require.Less(t, int(payload[0]&31), 23, "the payload map has a short head")
+	require.Equal(t, byte(5), payload[0]>>5)
+	// claim is the payload with one more claim, "x", encoded as value.
+	claim := func(value []byte) []byte {
+		body := append([]byte{payload[0] + 1}, payload[1:]...)
+		return append(append(body, 0x61, 'x'), value...)
+	}
+	// array is a claim holding n zeros.
+	array := func(n int) []byte { return canonical(t, make([]int, n)) }
+	// items counts the payload's array elements and map entries.
+	var decoded any
+	require.NoError(t, cbor.Unmarshal(payload, &decoded))
+	var items func(any) int
+	items = func(v any) int {
+		n := 0
+		switch v := v.(type) {
+		case []any:
+			for _, child := range v {
+				n += 1 + items(child)
+			}
+		case map[any]any:
+			for _, child := range v {
+				n += 1 + items(child)
+			}
+		}
+		return n
+	}
+	room := 10000 - items(decoded) - 1 // the "x" entry itself
+	// nest is a claim of n arrays, the innermost holding a zero.
+	nest := func(n int) []byte {
+		value := []byte{0}
+		for range n {
+			value = append([]byte{0x81}, value...)
+		}
+		return value
+	}
+
+	add("unchanged", true, protected, payload, nil)
+	add("an unknown float claim", true, protected, claim([]byte{0xfb, 0x3f, 0xf8, 0, 0, 0, 0, 0, 0}), nil)
+	add("the element limit", true, protected, claim(array(room)), nil)
+	add("over the element limit", false, protected, claim(array(room+1)), nil)
+	add("over the element limit across two arrays", false, protected, claim(append(append([]byte{0x82}, array(6000)...), array(6000)...)), nil)
+	add("the depth limit", true, protected, claim(nest(15)), nil)
+	add("over the depth limit", false, protected, claim(nest(16)), nil)
+	add("a non-shortest integer in the payload", false, protected, claim([]byte{0x18, 0x01}), nil)
+	add("a non-shortest string length", false, protected, claim([]byte{0x78, 0x01, 'a'}), nil)
+	add("a non-shortest integer in the protected header", false, append([]byte{protected[0], 0x18, 0x01}, protected[2:]...), payload, nil)
+	add("the undefined simple value", false, protected, claim([]byte{0xf7}), nil)
+	add("an integer below -2^63", false, protected, claim([]byte{0x3b, 0x80, 0, 0, 0, 0, 0, 0, 0}), nil)
+	add("a non-shortest outer tag", false, protected, payload, func(cose []byte) []byte {
+		return append([]byte{0xd8, 0x12}, cose[1:]...)
+	})
+	add("a non-shortest outer array", false, protected, payload, func(cose []byte) []byte {
+		return append([]byte{cose[0], 0x98, 0x04}, cose[2:]...)
+	})
+	return hex.EncodeToString(public), out
 }
 
 type signer func(t *testing.T, message []byte, context string) []byte
@@ -193,6 +279,7 @@ func TestGenerateMLDSAFixtures(t *testing.T) {
 		receipt("signed by another ML-DSA-65 key", "ts-65", -49, other65, "", digest, false)
 		receipt("signed by another ML-DSA-87 key", "ts-87", -50, other87, "", digest, false)
 	}
+	doc.EncodingProducer, doc.Encodings = mldsaEncodings(t, payload)
 	out, err := json.MarshalIndent(doc, "", " ")
 	require.NoError(t, err)
 	for _, path := range append([]string{mldsaFixtures}, mldsaCopies...) {

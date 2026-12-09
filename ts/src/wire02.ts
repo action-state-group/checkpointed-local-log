@@ -41,6 +41,10 @@ export interface Wire02Checkpoint {
   readonly digest: Uint8Array;
 }
 
+/** One separately encoded CBOR object of a checkpoint, under every library's limits. */
+const decode = (data: Uint8Array, topTag = false): CborValue =>
+  decodeReceiptItem(data, topTag, true, 10_000);
+
 const fail = (reason: string): never => {
   throw new SyntaxError(`checkpoint ${reason}`);
 };
@@ -84,7 +88,7 @@ export async function verifyWire02Checkpoint(
   // Copies: the caller may reuse its buffers while this awaits.
   statement = new Uint8Array(statement);
   producerKey = new Uint8Array(producerKey);
-  const message = decodeReceiptItem(statement, true, true);
+  const message = decode(statement, true);
   if (!(message instanceof CborTag) || message.tag !== 18n)
     fail("is not a tagged COSE_Sign1");
   const items = (message as CborTag).value;
@@ -95,10 +99,7 @@ export async function verifyWire02Checkpoint(
   const payload = bytes(payloadRaw, "payload");
   const signature = bytes(signatureRaw, "signature");
   asMap(unprotected!, "unprotected header");
-  const headers = asMap(
-    decodeReceiptItem(protectedBytes, false, true),
-    "protected header",
-  );
+  const headers = asMap(decode(protectedBytes), "protected header");
   const alg = headers.get(1n);
   if (typeof alg !== "bigint" || !algs!.includes(alg))
     fail("alg does not fit the trusted producer key");
@@ -136,7 +137,7 @@ export async function verifyWire02Checkpoint(
   if (typeof iss !== "string" || typeof sub !== "string")
     fail("CWT claims lack a text iss and sub");
 
-  const claims = asMap(decodeReceiptItem(payload, false, true), "payload");
+  const claims = asMap(decode(payload), "payload");
   if (claims.get("kind") !== "cll-checkpoint") fail("kind");
   const logSize = uint(claims.get("log_size"), "log_size");
   const previousSize = uint(claims.get("prev_size"), "prev_size");
@@ -169,9 +170,8 @@ export async function verifyWire02Checkpoint(
     if (previousSize === logSize && !bytesEqual(commitment, previousCommitment))
       fail("commitment changed without growth");
   } else {
-    const content = decodeReceiptItem(
+    const content = decode(
       bytes(claims.get("consistency_proof"), "consistency_proof"),
-      false,
     );
     if (!Array.isArray(content) || content.length !== 4)
       fail("consistency_proof shape");

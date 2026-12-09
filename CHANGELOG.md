@@ -35,6 +35,11 @@ its own section.
   `-19`. The witness clients' Receipt checks are unchanged. In TypeScript,
   `verifyWire02Checkpoint` is also in the browser entry; the new dependency is
   `@noble/post-quantum`, and Rust now depends on `aws-lc-rs` directly.
+- The draft-form checkpoint verifier accepts and refuses the same encodings and
+  sizes in all four libraries (checkpointed-local-log#267): in each separately
+  encoded CBOR object, integers, tags and lengths in their shortest form, no
+  simple value but false, true and null, integers from -2^63, at most 16 levels
+  and at most 10,000 array elements and map entries in all.
 - Counting continuity Receipts in Python, Rust, Go and TypeScript
   (checkpointed-local-log#257), per "Counting Receipts" of draft -04 (in-tree,
   not yet posted), with a verify-only path for the draft's current checkpoint

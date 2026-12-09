@@ -30,13 +30,14 @@ type Wire02 struct {
 // length, no tag, bounded nesting and size.
 var wire02Decoding = func() cbor.DecMode {
 	mode, err := cbor.DecOptions{
-		DupMapKey:        cbor.DupMapKeyEnforcedAPF,
-		IndefLength:      cbor.IndefLengthForbidden,
-		TagsMd:           cbor.TagsForbidden,
-		BignumTag:        cbor.BignumTagForbidden,
-		MaxNestedLevels:  16,
-		MaxArrayElements: 10000,
-		MaxMapPairs:      10000,
+		DupMapKey:   cbor.DupMapKeyEnforcedAPF,
+		IndefLength: cbor.IndefLengthForbidden,
+		TagsMd:      cbor.TagsForbidden,
+		BignumTag:   cbor.BignumTagForbidden,
+		// wire02Check applies the limits; these only have to be no stricter.
+		MaxNestedLevels:  32,
+		MaxArrayElements: wire02MaxItems,
+		MaxMapPairs:      wire02MaxItems,
 	}.DecMode()
 	if err != nil {
 		panic(err)
@@ -61,6 +62,9 @@ func VerifyWire02(statement, producer []byte) (Wire02, error) {
 	}
 	if len(statement) == 0 || len(statement) > wire02MaxBytes || statement[0] != wire02TagSign1 {
 		return out, fmt.Errorf("checkpoint is not a tagged COSE_Sign1 within the size limit")
+	}
+	if err := wire02Check(statement, true); err != nil {
+		return out, fmt.Errorf("decode checkpoint: %w", err)
 	}
 	var parts []any
 	if err := wire02Decoding.Unmarshal(statement[1:], &parts); err != nil {
@@ -125,6 +129,9 @@ func VerifyWire02(statement, producer []byte) (Wire02, error) {
 }
 
 func wire02Map(data []byte, name string) (map[any]any, error) {
+	if err := wire02Check(data, false); err != nil {
+		return nil, fmt.Errorf("decode checkpoint %s: %w", name, err)
+	}
 	var value any
 	if err := wire02Decoding.Unmarshal(data, &value); err != nil {
 		return nil, fmt.Errorf("decode checkpoint %s: %w", name, err)
@@ -259,6 +266,9 @@ func checkWire02Consistency(raw any, prevSize, logSize uint64, prevPeaks, newPea
 		return fmt.Errorf("checkpoint consistency_proof is not a byte string")
 	}
 	var content []any
+	if err := wire02Check(data, false); err != nil {
+		return fmt.Errorf("decode consistency proof: %w", err)
+	}
 	if err := wire02Decoding.Unmarshal(data, &content); err != nil || len(content) != 4 {
 		return fmt.Errorf("checkpoint consistency_proof shape is invalid")
 	}
