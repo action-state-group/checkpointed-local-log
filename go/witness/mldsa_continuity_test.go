@@ -55,7 +55,7 @@ func TestVerifyWire02MLDSA(t *testing.T) {
 
 func TestVerifyWire02Encodings(t *testing.T) {
 	doc := mldsaDoc(t)
-	require.Len(t, doc.Encodings, 15)
+	require.Len(t, doc.Encodings, 19)
 	for _, c := range doc.Encodings {
 		_, err := checkpoint.VerifyWire02(unhex(t, c.COSE), unhex(t, doc.EncodingProducer))
 		if c.Accepted {

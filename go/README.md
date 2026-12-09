@@ -394,7 +394,11 @@ code applies that number.
   (32 bytes), ML-DSA-65 (1952) or ML-DSA-87 (2592), told apart by length. An
   ML-DSA checkpoint's `kid` is the key's SHA-256 COSE Key Thumbprint
   (RFC 9679). A service signs Receipts under COSE `-8` or `-19` (Ed25519),
-  `-49` or `-50`, matching its key.
+  `-49` or `-50`, matching its key. The CNSA 2.0 profile, whose `kid` is a
+  SHA-384 thumbprint, is not supported here yet (checkpointed-local-log#221).
+- The checkpoint verifier takes at most 16 levels of CBOR nesting and 10,000
+  array elements and map entries in each separately encoded object. These are
+  this library's limits, not rules of the draft.
 - A service's log entry for a checkpoint is taken to be the SHA-256 of the
   signed COSE_Sign1 bytes (the draft leaves this to the service).
 - `cll-continuity` is read under label -65538, a private-use stand-in for the

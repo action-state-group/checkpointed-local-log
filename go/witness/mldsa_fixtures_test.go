@@ -152,6 +152,10 @@ func mldsaEncodings(t *testing.T, payload []byte) (string, []mldsaEncoding) {
 	add("a non-shortest integer in the consistency proof", false, protected, canonical(t, claims), nil)
 	add("the undefined simple value", false, protected, claim([]byte{0xf7}), nil)
 	add("an integer below -2^63", false, protected, claim([]byte{0x3b, 0x80, 0, 0, 0, 0, 0, 0, 0}), nil)
+	add("an indefinite-length array", false, protected, claim([]byte{0x9f, 0xff}), nil)
+	add("a tag inside the payload", false, protected, claim([]byte{0xc1, 0x01}), nil)
+	add("a one-byte simple value", false, protected, claim([]byte{0xf8, 0x20}), nil)
+	add("the integer -2^63", true, protected, claim([]byte{0x3b, 0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}), nil)
 	add("a non-shortest outer tag", false, protected, payload, func(cose []byte) []byte {
 		return append([]byte{0xd8, 0x12}, cose[1:]...)
 	})
