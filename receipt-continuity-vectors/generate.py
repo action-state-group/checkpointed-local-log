@@ -9,7 +9,8 @@ draft-mih-scitt-checkpointed-local-log-04: what a Transparency Service
 applying a Consistency Registration Policy puts in a Receipt for a
 checkpoint, and which Receipts a verifier relying on continuity counts.
 
-Written from that text. The checkpoints and the CBOR and COSE code come from
+These vectors follow those two sections. The checkpoints and the CBOR and
+COSE code come from
 ``../cll-02-vectors`` (``cll02``, itself written from the draft); no
 checkpointed-local-log implementation code is imported. Keys are fixed seeds
 and Ed25519 is deterministic (RFC 8032), so every byte reproduces.
