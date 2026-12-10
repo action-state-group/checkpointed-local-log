@@ -784,7 +784,7 @@ def checkpoint_key_header(statement: bytes, trusted_keys: Sequence[TrustedKey] |
         kid = _extract_kid(cose)
         protected = cbor_loads(cbor_loads(cose).value[0])
         alg = protected.get(1)
-        log_id = protected.get(_HDR_CWT_CLAIMS).get(1)
+        log_id = _text(protected.get(_HDR_CWT_CLAIMS).get(1))
     except Exception:  # noqa: BLE001 -- an unreadable statement has no key to name
         return {}
     if alg not in (ALG_ML_DSA_65, ALG_ML_DSA_87):

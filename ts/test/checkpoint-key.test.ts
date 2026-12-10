@@ -3,7 +3,12 @@
 // the optional Checkpoint-Key header, over the first and grown statements the
 // Go library signed: testdata/checkpoint_key.json, a copy of
 // go/witness/testdata/checkpoint_key.json that a Go test keeps current.
-import { createPrivateKey, createPublicKey, sign } from "node:crypto";
+import {
+  createHash,
+  createPrivateKey,
+  createPublicKey,
+  sign,
+} from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { type AddressInfo } from "node:net";
@@ -15,6 +20,7 @@ import * as browser from "../src/browser.js";
 import {
   checkpointEntryHash,
   HttpWitnessClient,
+  ReceiptVerifier,
   verifyCheckpoint,
   WitnessDeliveryRunner,
   type TrustedKey,
@@ -42,6 +48,56 @@ const key = (log: Log, logId = log.log_id): TrustedKey => ({
 });
 const statements = (log: Log): Uint8Array[] => log.statements_hex.map(unhex);
 
+/** A throwaway Ed25519 key from a one-byte seed. */
+function ed25519(seed: number) {
+  const secret = createPrivateKey({
+    key: Buffer.concat([
+      Buffer.from("302e020100300506032b657004220420", "hex"),
+      Buffer.alloc(32, seed),
+    ]),
+    format: "der",
+    type: "pkcs8",
+  });
+  const publicKey = Uint8Array.from(
+    createPublicKey(secret)
+      .export({ format: "der", type: "spki" })
+      .subarray(-32),
+  );
+  return { secret, publicKey };
+}
+const authority = ed25519(7);
+
+/** The receipt of a one-leaf log whose leaf is `entry`, under `authority`. */
+function receiptFor(entry: Uint8Array): Uint8Array {
+  const header = encode(
+    new Map<number, number>([
+      [1, -8],
+      [395, 1],
+    ]),
+    rfc8949EncodeOptions,
+  );
+  const root = Uint8Array.from(
+    createHash("sha256")
+      .update(Uint8Array.from([0]))
+      .update(entry)
+      .digest(),
+  );
+  const toSign = encode(
+    ["Signature1", header, new Uint8Array(), root],
+    rfc8949EncodeOptions,
+  );
+  const body = encode(
+    [
+      header,
+      new Map([[396, new Map([[-1, [encode([1, 0, []])]]])]]),
+      null,
+      Uint8Array.from(sign(null, toSign, authority.secret)),
+    ],
+    rfc8949EncodeOptions,
+  );
+  return Uint8Array.from([0xd2, ...body]);
+}
+
 const servers: Server[] = [];
 afterEach(() => {
   for (const server of servers.splice(0)) server.close();
@@ -65,7 +121,7 @@ async function witness(keys: readonly TrustedKey[]): Promise<{
       const hash = await checkpointEntryHash(cose, keys);
       response.end(
         JSON.stringify({
-          receipt_b64: Buffer.from("receipt").toString("base64"),
+          receipt_b64: Buffer.from(receiptFor(hash!)).toString("base64"),
           entry_hash: Buffer.from(hash!).toString("hex"),
           entry_hash_scheme: "legacy",
           leaf_index: 0,
@@ -112,7 +168,9 @@ const run = (
   trustedKeys?: readonly TrustedKey[],
 ): Promise<number> =>
   new WitnessDeliveryRunner(store, new Map([["w-a", client]]), {
-    verifiers: new Map([["w-a", { verify: () => true }]]),
+    verifiers: new Map([
+      ["w-a", new ReceiptVerifier(authority.publicKey, trustedKeys)],
+    ]),
     now: () => new Date(1),
     ...(trustedKeys === undefined ? {} : { trustedKeys }),
   }).runOnce();
@@ -139,19 +197,7 @@ describe("trusted checkpoint keys", () => {
 
   it("refuse a validly signed header that is reordered or has crit", async () => {
     const log = logs.find((each) => each.alg === -8)!;
-    const signer = createPrivateKey({
-      key: Buffer.concat([
-        Buffer.from("302e020100300506032b657004220420", "hex"),
-        Buffer.alloc(32, 9),
-      ]),
-      format: "der",
-      type: "pkcs8",
-    });
-    const publicKey = Uint8Array.from(
-      createPublicKey(signer)
-        .export({ format: "der", type: "spki" })
-        .subarray(-32),
-    );
+    const { secret: signer, publicKey } = ed25519(9);
     const trusted = [{ logId: log.log_id, publicKey }];
     const original = statements(log)[0]!;
     // The payload of the fixture statement, under a header of this test's own.
@@ -272,6 +318,32 @@ describe("witness delivery with trusted keys", () => {
       ).toBe(0);
       expect(bad.rows[0]).toMatchObject({ permanent: true });
     }
+  });
+
+  it("refuses a truncated ML-DSA signature for good", async () => {
+    const log = mldsa[0]!;
+    const original = statements(log)[0]!;
+    const parts = decode(original.subarray(1), {
+      useMaps: true,
+    }) as Uint8Array[];
+    const short = Uint8Array.from([
+      0xd2,
+      ...encode(
+        [
+          parts[0],
+          new Map(),
+          parts[2],
+          parts[3]!.subarray(0, parts[3]!.length - 1),
+        ],
+        rfc8949EncodeOptions,
+      ),
+    ]);
+    expect(coveringKey(short, [key(log, "another-log")])).toBeUndefined();
+    const state = rows([short]);
+    const { url } = await witness([key(log)]);
+    const client = new HttpWitnessClient("w-a", url);
+    expect(await run(state.store, client)).toBe(0);
+    expect(state.rows[0]).toMatchObject({ permanent: true });
   });
 
   it("names the covering key without checking a signature", () => {

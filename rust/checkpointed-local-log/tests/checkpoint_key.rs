@@ -395,3 +395,64 @@ fn a_missing_key_is_retryable_and_sends_nothing_and_a_bad_signature_is_permanent
         assert!(store.0.lock().unwrap()[0].permanent);
     }
 }
+
+/// A verifier that has not been given the checkpoint's key.
+struct NoKey;
+
+impl Verifier for NoKey {
+    fn verify(&self, _: &[u8], _: &Receipt) -> std::result::Result<(), VerifyError> {
+        Err(Box::new(SubmitError::Untrusted("no key".into())))
+    }
+}
+
+#[test]
+fn a_verifier_without_the_key_leaves_the_row_retryable() {
+    let log = logs().into_iter().find(|log| log.alg == -49).unwrap();
+    let keys = vec![key(&log, &log.log_id)];
+    let (url, _) = witness(vec![entry_hash(&log.statements[0], &keys)]);
+    let client = HttpWitnessClient::new(&url)
+        .unwrap()
+        .with_trusted_keys(keys.clone());
+    let store = rows(&log, &keys);
+    let runner = DeliveryRunner::new(
+        DeliveryConfig::default(),
+        store.clone(),
+        HashMap::from([("w-a".to_string(), Box::new(client) as Box<dyn Submitter>)]),
+        HashMap::from([("w-a".to_string(), Box::new(NoKey) as Box<dyn Verifier>)]),
+    )
+    .unwrap()
+    .with_trusted_keys(keys);
+    assert_eq!(
+        runner.run_once(Timestamp::from_unix_millis(1), 8).unwrap(),
+        0
+    );
+    let row = store.0.lock().unwrap()[0].clone();
+    assert!(!row.permanent && row.attempts == 1, "{row:?}");
+}
+
+#[test]
+fn a_truncated_ml_dsa_signature_is_refused_for_good_with_or_without_keys() {
+    for log in logs().into_iter().filter(|log| log.alg != -8) {
+        let Cbor::Tag(18, body) =
+            coset::cbor::de::from_reader(log.statements[0].as_slice()).unwrap()
+        else {
+            panic!("not a COSE_Sign1");
+        };
+        let mut parts = body.into_array().unwrap();
+        let Cbor::Bytes(signature) = &mut parts[3] else {
+            panic!("no signature");
+        };
+        signature.pop();
+        let short = cbor(&Cbor::Tag(18, Box::new(Cbor::Array(parts))));
+        let url = witness(vec![]).0;
+        for trusted in [None, Some(vec![key(&log, "another-log")])] {
+            let client = HttpWitnessClient::new(&url).unwrap();
+            let client = match trusted {
+                Some(keys) => client.with_trusted_keys(keys),
+                None => client,
+            };
+            let error = client.submit(&short).unwrap_err();
+            assert!(matches!(error, SubmitError::Rejected(_)), "{error}");
+        }
+    }
+}

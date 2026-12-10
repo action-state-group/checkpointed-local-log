@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"sync"
 	"testing"
 
 	"github.com/action-state-group/checkpointed-local-log/go/checkpoint"
@@ -31,9 +32,24 @@ func TestClientSendsCheckpointKeyForMLDSAOnly(t *testing.T) {
 	require.NoError(t, json.Unmarshal(raw, &document))
 	require.Len(t, document.Logs, 3)
 
-	var sent [][]string
+	var (
+		mu   sync.Mutex
+		sent [][]string
+	)
+	reset := func() {
+		mu.Lock()
+		defer mu.Unlock()
+		sent = nil
+	}
+	seen := func() [][]string {
+		mu.Lock()
+		defer mu.Unlock()
+		return sent
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
 		sent = append(sent, r.Header.Values(KeyHeader))
+		mu.Unlock()
 		w.WriteHeader(http.StatusTeapot)
 	}))
 	defer server.Close()
@@ -55,7 +71,7 @@ func TestClientSendsCheckpointKeyForMLDSAOnly(t *testing.T) {
 			statement, err := hex.DecodeString(encoded)
 			require.NoError(t, err)
 
-			sent = nil
+			reset()
 			_, err = plain.WithTrustedSigners(other, signer).Submit(t.Context(), statement)
 			var refused *HTTPError
 			require.ErrorAs(t, err, &refused)
@@ -63,19 +79,19 @@ func TestClientSendsCheckpointKeyForMLDSAOnly(t *testing.T) {
 			if log.Alg != checkpoint.AlgEdDSA {
 				want = []string{base64.RawURLEncoding.EncodeToString(public)}
 			}
-			require.Equal(t, [][]string{want}, sent, log.LogID)
+			require.Equal(t, [][]string{want}, seen(), log.LogID)
 
 			// A key trusted only for another log is refused before any request.
-			sent = nil
+			reset()
 			_, err = plain.WithTrustedSigners(other).Submit(t.Context(), statement)
 			require.ErrorIs(t, err, ErrSignerNotTrusted)
-			require.Empty(t, sent)
+			require.Empty(t, seen())
 
 			if log.Alg == checkpoint.AlgEdDSA {
-				sent = nil
+				reset()
 				_, err = plain.Submit(t.Context(), statement)
 				require.ErrorAs(t, err, &refused)
-				require.Equal(t, [][]string{nil}, sent)
+				require.Equal(t, [][]string{nil}, seen())
 			}
 		}
 		returned := signer.PublicKey()

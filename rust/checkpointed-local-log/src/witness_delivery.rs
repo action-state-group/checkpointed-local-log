@@ -110,7 +110,9 @@ pub trait Submitter: Send + Sync {
 pub type VerifyError = Box<dyn std::error::Error + Send + Sync>;
 
 /// Checks a receipt for `checkpoint` without trusting the witness that
-/// returned it. Every failure is permanent.
+/// returned it. Every failure is permanent, except
+/// [`SubmitError::Untrusted`] returned as the error: a verifier that holds no
+/// key for the checkpoint says so with it, and the row is retried.
 pub trait Verifier: Send + Sync {
     fn verify(&self, checkpoint: &[u8], receipt: &Receipt) -> std::result::Result<(), VerifyError>;
 }
@@ -344,8 +346,12 @@ impl<B: WitnessStateStore + Send + Sync + ?Sized> DeliveryRunner<B> {
             }
         };
         if let Err(error) = verifier.verify(&item.checkpoint, &receipt) {
-            self.fail(now, item, true, &error.to_string())?;
-            return Ok((false, false));
+            let retryable = matches!(
+                error.downcast_ref::<SubmitError>(),
+                Some(SubmitError::Untrusted(_))
+            );
+            self.fail(now, item, !retryable, &error.to_string())?;
+            return Ok((false, retryable));
         }
         let expected = item.attempts;
         let next = WitnessState {

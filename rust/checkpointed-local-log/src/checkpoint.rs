@@ -858,6 +858,17 @@ fn ordered_map(item: &Item) -> bool {
     ranks.iter().all(Option::is_some) && ranks.windows(2).all(|pair| pair[0] < pair[1])
 }
 
+/// The signature length of an accepted COSE algorithm. Another length, or
+/// algorithm, makes a statement bad whatever keys the caller holds.
+fn signature_len(alg: i128) -> Option<usize> {
+    match alg {
+        -8 | -19 => Some(64),
+        -49 => Some(3309),
+        -50 => Some(4627),
+        _ => None,
+    }
+}
+
 /// The signature step under trusted keys: the ML-DSA public key the statement
 /// verified under (`None` for Ed25519), or why it did not.
 fn verify_trusted_signature(
@@ -879,9 +890,14 @@ fn verify_trusted_signature(
         return Err(MALFORMED);
     }
     if let Some(crit) = headers.get(&int(2)) {
+        // Looked up once: crit may repeat a label many times.
+        let present: Vec<i128> = [1, 2, 3, 4, 15]
+            .into_iter()
+            .filter(|label| headers.get(&int(*label)).is_some())
+            .collect();
         let understood = matches!(crit, Item::Array(labels) if !labels.is_empty()
             && labels.iter().all(|label| matches!(label, Item::Int(label)
-                if [1, 2, 3, 4, 15].contains(label) && headers.get(&int(*label)).is_some())));
+                if present.contains(label))));
         if !understood {
             return Err("crit names a header this verifier does not understand");
         }
@@ -891,6 +907,9 @@ fn verify_trusted_signature(
     else {
         return Err("statement carries no alg or CWT issuer");
     };
+    if signature_len(*alg) != Some(sign1.signature.len()) {
+        return Err("statement has an unaccepted algorithm or a wrong signature length");
+    }
     let kid = &sign1.protected.header.key_id;
     let key = keys.iter().find(|key| {
         key.log_id == *issuer
@@ -939,12 +958,22 @@ fn verify_claims(
             }
         }
     } else {
-        if matches!(
-            sign1.protected.header.alg,
-            Some(coset::RegisteredLabelWithPrivate::Assigned(
-                iana::Algorithm::ML_DSA_65 | iana::Algorithm::ML_DSA_87
-            ))
-        ) {
+        let ml_dsa = match sign1.protected.header.alg {
+            Some(coset::RegisteredLabelWithPrivate::Assigned(iana::Algorithm::ML_DSA_65)) => {
+                Some(-49)
+            }
+            Some(coset::RegisteredLabelWithPrivate::Assigned(iana::Algorithm::ML_DSA_87)) => {
+                Some(-50)
+            }
+            _ => None,
+        };
+        if let Some(alg) = ml_dsa {
+            if signature_len(alg) != Some(sign1.signature.len()) {
+                result
+                    .errors
+                    .push("statement has a wrong signature length".to_string());
+                return result;
+            }
             // An ML-DSA kid is a thumbprint: only a trusted key can check it.
             *uncovered = true;
             result

@@ -183,6 +183,8 @@ function decodeCheckpointStatement(
     headers.size !== 4 ||
     !(trusted ? [-8, -19, -49, -50] : [-8]).includes(alg as number) ||
     (trusted && !bytesEqual(encodeCanonical(headers), items[0])) ||
+    // A wrong length is bad whatever keys the caller holds.
+    (trusted && items[3].length !== signatureLength(alg as number)) ||
     headers.get(3) !== CHECKPOINT_CONTENT_TYPE ||
     !(kid instanceof Uint8Array) ||
     kid.length !== 32 ||
@@ -234,6 +236,9 @@ function decodeCheckpointStatement(
     alg: alg as number,
   };
 }
+
+const signatureLength = (alg: number): number =>
+  alg === -49 ? 3309 : alg === -50 ? 4627 : 64;
 
 /**
  * The key in `trustedKeys` that covers the statement: trusted for its log,

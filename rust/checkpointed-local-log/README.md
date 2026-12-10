@@ -51,9 +51,13 @@ use cll::mmr::{add_leaf, MemoryNodeStore};
 An ML-DSA-65 (COSE `-49`) or ML-DSA-87 (`-50`) checkpoint names its key by
 thumbprint, so delivering one needs the public key. Give a
 `checkpoint::TrustedKey { log_id, public_key }` list to both
-`HttpWitnessClient::with_trusted_keys` and `DeliveryRunner::with_trusted_keys`,
-and check receipts in your `Verifier` with
-`checkpoint::verify_checkpoint_cose_with_keys`. With keys, a checkpoint
+`HttpWitnessClient::with_trusted_keys` and `DeliveryRunner::with_trusted_keys`.
+Your `Verifier` still has to check the receipt itself: its signature under the
+witness's pinned key, and that its inclusion proof binds this checkpoint's
+entry hash at the returned position. To read an ML-DSA checkpoint there, use
+`checkpoint::verify_checkpoint_cose_with_keys`, which checks only the
+checkpoint, never the receipt. A `Verifier` that holds no key for a checkpoint
+returns `SubmitError::Untrusted` so the row is retried. With keys, a checkpoint
 verifies only under a key trusted for its log, Ed25519 checkpoints included,
 and an empty list trusts nothing. A checkpoint no key covers is not sent and
 its row is retried. The checkpoint runner in this crate does not sign ML-DSA

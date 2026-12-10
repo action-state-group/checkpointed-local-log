@@ -10,6 +10,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import cbor2
 import pytest
 
 from cll.checkpoint.cose_wire import checkpoint_key_header
@@ -144,3 +145,17 @@ def test_the_go_signed_first_and_grown_statements_are_sent_with_the_same_header(
         register_checkpoint(bytes.fromhex(statement), httpd.url, checkpoint_keys=keys)
         HttpWitnessClient(httpd.url, checkpoint_keys=keys).submit(bytes.fromhex(statement))
     assert [headers.get_all("Checkpoint-Key") for headers in httpd.seen] == [expected] * 4
+
+
+def test_a_byte_string_issuer_selects_the_key_as_the_trusted_verifier_reads_it():
+    log = next(log for log in FIXTURES if log["alg"] == -49)
+    outer = cbor2.loads(bytes.fromhex(log["statements_hex"][0]))
+    parts = list(outer.value)
+    header = dict(cbor2.loads(parts[0]))
+    claims = dict(header[15])
+    claims[1] = log["log_id"].encode()
+    header[15] = claims
+    parts[0] = cbor2.dumps(header, canonical=True)
+    statement = cbor2.dumps(cbor2.CBORTag(18, parts))
+    keys = [TrustedKey(log["log_id"], log["alg"], bytes.fromhex(log["public_key_hex"]))]
+    assert "Checkpoint-Key" in checkpoint_key_header(statement, keys)

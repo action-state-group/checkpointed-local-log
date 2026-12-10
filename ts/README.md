@@ -143,8 +143,8 @@ With keys, a checkpoint verifies only under a key trusted for its log, Ed25519
 checkpoints included, and an empty list trusts nothing. A checkpoint no key
 covers is not sent and its row is retried, including an ML-DSA checkpoint when
 no keys are given. `verifyCheckpoint`, `checkpointMetadata` and
-`checkpointEntryHash` take the same list. This library does not sign ML-DSA
-checkpoints.
+`checkpointEntryHash` take the same list; the browser entry takes no trusted
+keys. This library does not sign ML-DSA checkpoints.
 
 For an ML-DSA checkpoint the client also sends the public key, in unpadded
 base64url, in an optional `Checkpoint-Key` request header, which a witness
