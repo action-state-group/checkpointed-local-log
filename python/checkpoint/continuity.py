@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Which Transparency Service Receipts a verifier relying on continuity
-counts: "Counting Receipts" of draft-mih-scitt-checkpointed-local-log-04
-(in-tree, not yet posted).
+counts: "Counting Receipts" of draft-mih-scitt-checkpointed-local-log-04.
 
 Configure only services known to apply a Consistency Registration Policy;
 ``cll-continuity`` from any other service means nothing. Receipt keys are raw

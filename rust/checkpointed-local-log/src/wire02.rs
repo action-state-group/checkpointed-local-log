@@ -1,6 +1,5 @@
 //! Verify-only support for the checkpoint wire form of
-//! draft-mih-scitt-checkpointed-local-log-04 (in-tree, not yet posted),
-//! "Checking a Checkpoint". This crate still signs and reads the -01 form
+//! draft-mih-scitt-checkpointed-local-log-04, "Checking a Checkpoint". This crate still signs and reads the -01 form
 //! ([`crate::checkpoint`]).
 //!
 //! The producer key is a raw public key: Ed25519 (COSE -19 or -8),

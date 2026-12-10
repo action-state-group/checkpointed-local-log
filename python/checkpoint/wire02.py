@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Verify a checkpoint in the draft's current wire form, as of draft -04
-(in-tree, not yet posted): "Checking a Checkpoint". Verify only. This package
-still emits and stores the -01 form (:mod:`cll.checkpoint.cose_wire`).
+"""Verify a checkpoint in the draft's current wire form, as of draft -04:
+"Checking a Checkpoint". Verify only. This package still emits and stores the
+-01 form (:mod:`cll.checkpoint.cose_wire`).
 
 The producer key is a raw public key: Ed25519 (COSE -19 or -8), ML-DSA-65
 (-49) or ML-DSA-87 (-50), told apart by its length.
