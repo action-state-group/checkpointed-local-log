@@ -34,6 +34,7 @@ type Step = {
   appendedAt?: string;
   now?: string;
   limit?: number;
+  witnessIds?: string[];
   submit?: Record<string, Outcome[]>;
   verify?: Record<string, boolean[]>;
   expect?: { result: unknown };
@@ -63,9 +64,9 @@ const vectors = JSON.parse(
 
 // The TypeScript checkpoint runner catches up on the whole backlog in one
 // pass, and its delivery runner keeps delivering a witness's later rows after
-// a retryable failure, and it does not apply the chain-order rule, so it lacks
-// these three capabilities.
-const capabilities = new Set<string>();
+// a retryable failure (chain order still holds a failed row's successors), so
+// it lacks those two capabilities.
+const capabilities = new Set<string>(["chain-order"]);
 
 const normalize = (state: CllState): unknown => {
   const wire = cllToWire(state);
@@ -85,17 +86,19 @@ async function replay(item: Case): Promise<void> {
   const store = new MemoryStore();
   let now = new Date(0);
   const witnessIds = item.config.witnessIds ?? [];
-  const runner = new CheckpointRunner(store, {
-    logId: vectors.logId,
-    identity: createCheckpointIdentity(
-      Buffer.from(vectors.signingKeySeed, "hex"),
-    ),
-    witnessIds,
-    entryCadence: item.config.cadenceEntries,
-    ageCadenceMs: item.config.cadenceAgeMs,
-    scanLimit: item.config.scanLimit,
-    clock: () => now,
-  });
+  // A step may name its own witnesses (one added after an earlier checkpoint).
+  const runnerFor = (ids: string[]): CheckpointRunner =>
+    new CheckpointRunner(store, {
+      logId: vectors.logId,
+      identity: createCheckpointIdentity(
+        Buffer.from(vectors.signingKeySeed, "hex"),
+      ),
+      witnessIds: ids,
+      entryCadence: item.config.cadenceEntries,
+      ageCadenceMs: item.config.cadenceAgeMs,
+      scanLimit: item.config.scanLimit,
+      clock: () => now,
+    });
   let submit = new Map<string, Outcome[]>();
   let verify = new Map<string, boolean[]>();
   const clients = new Map<string, WitnessClient>(
@@ -147,7 +150,7 @@ async function replay(item: Case): Promise<void> {
         break;
       case "runCheckpoint":
         now = new Date(step.now!);
-        await runner.runOnce();
+        await runnerFor(step.witnessIds ?? witnessIds).runOnce();
         break;
       case "deliverWitnesses": {
         now = new Date(step.now!);
@@ -201,16 +204,10 @@ describe("runner conformance vectors", () => {
   it("skips exactly the cases that need a missing capability", () => {
     expect(
       vectors.cases
-        .filter((item) => (item.requires ?? []).length > 0)
+        .filter((item) =>
+          (item.requires ?? []).some((c) => !capabilities.has(c)),
+        )
         .map((item) => item.name),
-    ).toEqual([
-      "checkpoint/bounded-batches",
-      "witness/stop-after-retryable",
-      "witness/chain-order-held",
-      "witness/chain-order-permanent",
-      "witness/chain-order-no-predecessor-row",
-      "witness/chain-order-no-predecessor-row-refused",
-      "witness/chain-order-limit-per-witness",
-    ]);
+    ).toEqual(["checkpoint/bounded-batches", "witness/stop-after-retryable"]);
   });
 });

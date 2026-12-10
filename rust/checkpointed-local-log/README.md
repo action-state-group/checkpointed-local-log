@@ -46,6 +46,29 @@ use cll::mmr::{add_leaf, MemoryNodeStore};
   commits its own rows in the same database together with the log, and
   `open_unvalidated`, which skips the full validation.
 
+### Delivering ML-DSA checkpoints
+
+An ML-DSA-65 (COSE `-49`) or ML-DSA-87 (`-50`) checkpoint names its key by
+thumbprint, so delivering one needs the public key. Give a
+`checkpoint::TrustedKey { log_id, public_key }` list to both
+`HttpWitnessClient::with_trusted_keys` and `DeliveryRunner::with_trusted_keys`.
+Your `Verifier` still has to check the receipt itself: its signature under the
+witness's pinned key, and that its inclusion proof binds this checkpoint's
+entry hash at the returned position. To read an ML-DSA checkpoint there, use
+`checkpoint::verify_checkpoint_cose_with_keys`, which checks only the
+checkpoint, never the receipt. A `Verifier` that holds no key for a checkpoint
+returns `SubmitError::Untrusted` so the row is retried. With keys, a checkpoint
+verifies only under a key trusted for its log, Ed25519 checkpoints included,
+and an empty list trusts nothing. A checkpoint no key covers is not sent and
+its row is retried. The checkpoint runner in this crate does not sign ML-DSA
+checkpoints, and `ScrapiClient` takes no trusted keys.
+
+For an ML-DSA checkpoint the client also sends the public key, in unpadded
+base64url, in an optional `Checkpoint-Key` request header, which a witness
+holding no key for the log needs. Any witness may read it. It is a convention of
+these libraries, not part of the CLL draft, and says nothing about whether the
+key should be trusted: that is the witness's decision.
+
 ```toml
 checkpointed-local-log = { version = "0.6", features = ["sqlite"] }
 ```

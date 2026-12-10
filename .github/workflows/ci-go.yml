@@ -7,7 +7,7 @@ on:
     branches: [main]
   # Pull requests run this workflow only when they touch its inputs.
   pull_request:
-    paths: ["go/**", "*-vectors/**", "ts/test/testdata/runner-vectors.json", "python/tests/checkpoint/data/mldsa_continuity.json", "rust/checkpointed-local-log/tests/data/mldsa_continuity.json", "ts/test/testdata/mldsa_continuity.json", ".github/workflows/ci-go.yml", ".asg-local-check"]
+    paths: ["go/**", "*-vectors/**", "ts/test/testdata/runner-vectors.json", "python/tests/checkpoint/data/mldsa_continuity.json", "rust/checkpointed-local-log/tests/data/mldsa_continuity.json", "ts/test/testdata/mldsa_continuity.json", "python/tests/checkpoint/data/checkpoint_key.json", "rust/checkpointed-local-log/tests/data/checkpoint_key.json", "ts/test/testdata/checkpoint_key.json", ".github/workflows/ci-go.yml", ".asg-local-check"]
 
 permissions:
   contents: read

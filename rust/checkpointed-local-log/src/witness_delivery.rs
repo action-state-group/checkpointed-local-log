@@ -18,14 +18,14 @@
 //! [`Verifier`] that checks each receipt under the witness's pinned
 //! authority key.
 
-use crate::checkpoint::{verify_checkpoint_cose_offline, CLL_CHECKPOINT_CONTENT_TYPE};
+use crate::checkpoint::{verify_cose, TrustedKey, CLL_CHECKPOINT_CONTENT_TYPE};
 use crate::log::{
     validate_identifier, Error, ErrorCode, Result, Timestamp, WitnessReceiptState, WitnessState,
     WitnessStateStore, MAX_PORTABLE_INTEGER, MAX_REASON_BYTES, MAX_WITNESSES,
     MAX_WITNESS_RESPONSE_BYTES,
 };
 use crate::runner::Wake;
-use base64::engine::general_purpose::STANDARD;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine as _;
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
@@ -41,6 +41,12 @@ pub const ENTRY_HASH_SCHEME_CHECKPOINT_DIGEST: &str = "legacy";
 /// How long one [`HttpWitnessClient`] request may take by default, so one
 /// unavailable witness cannot hang its runner.
 pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// An optional witness request header: the ML-DSA public key of the
+/// checkpoint being submitted, in unpadded base64url. An ML-DSA `kid` is a
+/// thumbprint, so a witness holding no key for the log needs it to check the
+/// statement. Any witness may read it; it is not part of the CLL draft.
+pub const CHECKPOINT_KEY_HEADER: &str = "Checkpoint-Key";
 
 /// A witness receipt: the bounded response needed to verify the
 /// registration offline.
@@ -75,6 +81,11 @@ pub enum SubmitError {
     /// within the client's poll budget (Go `ErrSCRAPIPending`). Retryable.
     #[error("SCRAPI registration did not complete: {0}")]
     Pending(String),
+    /// No trusted key covers the checkpoint's signature (an ML-DSA statement
+    /// without one, or a key not listed for its log). Retryable:
+    /// configuration fixes it.
+    #[error("{0}")]
+    Untrusted(String),
 }
 
 impl SubmitError {
@@ -83,7 +94,7 @@ impl SubmitError {
     pub fn is_retryable(&self) -> bool {
         match self {
             Self::Http { status, .. } => *status == 408 || *status == 429 || *status >= 500,
-            Self::Transport(_) | Self::Pending(_) => true,
+            Self::Transport(_) | Self::Pending(_) | Self::Untrusted(_) => true,
             Self::Rejected(_) => false,
         }
     }
@@ -99,7 +110,9 @@ pub trait Submitter: Send + Sync {
 pub type VerifyError = Box<dyn std::error::Error + Send + Sync>;
 
 /// Checks a receipt for `checkpoint` without trusting the witness that
-/// returned it. Every failure is permanent.
+/// returned it. Every failure is permanent, except
+/// [`SubmitError::Untrusted`] returned as the error: a verifier that holds no
+/// key for the checkpoint says so with it, and the row is retried.
 pub trait Verifier: Send + Sync {
     fn verify(&self, checkpoint: &[u8], receipt: &Receipt) -> std::result::Result<(), VerifyError>;
 }
@@ -141,6 +154,7 @@ pub struct DeliveryRunner<B: ?Sized> {
     store: Arc<B>,
     clients: HashMap<String, Box<dyn Submitter>>,
     verifiers: HashMap<String, Box<dyn Verifier>>,
+    trusted: Option<Vec<TrustedKey>>,
     lock: Mutex<()>,
     wake: Wake,
 }
@@ -178,9 +192,20 @@ impl<B: WitnessStateStore + Send + Sync + ?Sized> DeliveryRunner<B> {
             store,
             clients,
             verifiers,
+            trusted: None,
             lock: Mutex::new(()),
             wake: Wake::default(),
         })
+    }
+
+    /// Verifies each stored checkpoint under these keys, as
+    /// [`verify_checkpoint_cose_with_keys`](crate::checkpoint::verify_checkpoint_cose_with_keys)
+    /// does, so an ML-DSA checkpoint can be delivered. Give the same keys to
+    /// the client and the verifier. Without this call only an Ed25519
+    /// checkpoint verifies, under the key its `kid` carries.
+    pub fn with_trusted_keys(mut self, keys: Vec<TrustedKey>) -> Self {
+        self.trusted = Some(keys);
+        self
     }
 
     /// The configuration.
@@ -285,10 +310,20 @@ impl<B: WitnessStateStore + Send + Sync + ?Sized> DeliveryRunner<B> {
                 item.witness_id
             )));
         };
-        let decoded = Some(verify_checkpoint_cose_offline(&item.checkpoint))
+        let outcome = verify_cose(&item.checkpoint, self.trusted.as_deref());
+        let decoded = Some(outcome.result)
             .filter(|v| v.ok)
             .and_then(|v| v.decoded);
         let Some(decoded) = decoded else {
+            if outcome.uncovered {
+                self.fail(
+                    now,
+                    item,
+                    false,
+                    "no trusted key covers the stored checkpoint",
+                )?;
+                return Ok((false, true));
+            }
             self.fail(now, item, true, "stored checkpoint failed verification")?;
             return Ok((false, false));
         };
@@ -311,8 +346,12 @@ impl<B: WitnessStateStore + Send + Sync + ?Sized> DeliveryRunner<B> {
             }
         };
         if let Err(error) = verifier.verify(&item.checkpoint, &receipt) {
-            self.fail(now, item, true, &error.to_string())?;
-            return Ok((false, false));
+            let retryable = matches!(
+                error.downcast_ref::<SubmitError>(),
+                Some(SubmitError::Untrusted(_))
+            );
+            self.fail(now, item, !retryable, &error.to_string())?;
+            return Ok((false, retryable));
         }
         let expected = item.attempts;
         let next = WitnessState {
@@ -519,6 +558,7 @@ pub struct HttpWitnessClient {
     endpoint: String,
     agent: ureq::Agent,
     max_response_bytes: usize,
+    trusted: Option<Vec<TrustedKey>>,
 }
 
 impl std::fmt::Debug for HttpWitnessClient {
@@ -556,7 +596,16 @@ impl HttpWitnessClient {
                 .ok_or_else(|| Error::invalid("base URL must be an HTTP(S) origin or path"))?,
             agent: no_redirect_agent(timeout),
             max_response_bytes,
+            trusted: None,
         })
+    }
+
+    /// Verifies each checkpoint under these keys before sending it, so an
+    /// ML-DSA checkpoint can be sent; its public key then goes in the optional
+    /// [`CHECKPOINT_KEY_HEADER`].
+    pub fn with_trusted_keys(mut self, keys: Vec<TrustedKey>) -> Self {
+        self.trusted = Some(keys);
+        self
     }
 
     /// The URL statements are posted to.
@@ -567,18 +616,27 @@ impl HttpWitnessClient {
 
 impl Submitter for HttpWitnessClient {
     fn submit(&self, checkpoint: &[u8]) -> std::result::Result<Receipt, SubmitError> {
-        let verified = verify_checkpoint_cose_offline(checkpoint);
-        if !verified.ok {
-            return Err(SubmitError::Rejected(format!(
+        let outcome = verify_cose(checkpoint, self.trusted.as_deref());
+        if !outcome.result.ok {
+            let message = format!(
                 "signed checkpoint failed verification: {}",
-                verified.errors.join("; ")
-            )));
+                outcome.result.errors.join("; ")
+            );
+            return Err(if outcome.uncovered {
+                SubmitError::Untrusted(message)
+            } else {
+                SubmitError::Rejected(message)
+            });
         }
-        let response = self
+        let mut request = self
             .agent
             .post(&self.endpoint)
             .header("Content-Type", CLL_CHECKPOINT_CONTENT_TYPE)
-            .header("Accept", "application/json")
+            .header("Accept", "application/json");
+        if let Some(key) = outcome.ml_dsa_key {
+            request = request.header(CHECKPOINT_KEY_HEADER, URL_SAFE_NO_PAD.encode(key));
+        }
+        let response = request
             .send(checkpoint)
             .map_err(|error| SubmitError::Transport(error.to_string()))?;
         let status = response.status().as_u16();

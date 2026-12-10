@@ -73,7 +73,11 @@ Every ID in `CheckpointRunner.witnessIds` needs both a `WitnessClient` and a
 `ReceiptVerification` entry under the same ID. Missing local configuration is
 retryable and fails closed; receipt bytes are persisted as success only after
 the configured verifier accepts them. A rejected or corrupt receipt is marked
-permanent so polling does not repeatedly submit the same checkpoint.
+permanent so polling does not repeatedly submit the same checkpoint. A
+checkpoint is sent to a witness only once that witness's row for the previous
+checkpoint has a receipt, or when it has no such row, so a row that is retrying
+or permanent holds the ones after it
+([Held and permanent witness rows](../docs/backend-contract.md#held-and-permanent-witness-rows)).
 
 ```ts
 import {
@@ -108,6 +112,49 @@ and integer `leaf_index` and `tree_size`. `ReceiptVerifier` validates that RFC
 9162-style receipt against a pinned Ed25519 authority key. Other witness
 protocols implement `WitnessClient` and `ReceiptVerification`; their receipt may
 contain only opaque `bytes`.
+
+### ML-DSA checkpoints
+
+An ML-DSA-65 (COSE `-49`) or ML-DSA-87 (`-50`) checkpoint names its key by
+thumbprint, so delivering one needs the public key. Give the same `TrustedKey`
+list to the client, the receipt verifier and the runner:
+
+```ts
+const trustedKeys = [{ logId: "my-log", publicKey: mlDsaPublicKey }];
+const witness = new HttpWitnessClient(
+  "public-witness",
+  new URL("https://witness.example"),
+  30_000,
+  undefined,
+  trustedKeys,
+);
+const delivery = new WitnessDeliveryRunner(
+  backend,
+  new Map([[witness.id, witness]]),
+  {
+    trustedKeys,
+    verifiers: new Map([
+      [
+        witness.id,
+        new ReceiptVerifier(pinnedWitnessEd25519PublicKey, trustedKeys),
+      ],
+    ]),
+  },
+);
+```
+
+With keys, a checkpoint verifies only under a key trusted for its log, Ed25519
+checkpoints included, and an empty list trusts nothing. A checkpoint no key
+covers is not sent and its row is retried, including an ML-DSA checkpoint when
+no keys are given. `verifyCheckpoint`, `checkpointMetadata` and
+`checkpointEntryHash` take the same list; the browser entry takes no trusted
+keys. This library does not sign ML-DSA checkpoints.
+
+For an ML-DSA checkpoint the client also sends the public key, in unpadded
+base64url, in an optional `Checkpoint-Key` request header, which a witness
+holding no key for the log needs. Any witness may read it. It is a convention of
+these libraries, not part of the CLL draft, and says nothing about whether the
+key should be trusted: that is the witness's decision.
 
 After correcting an external condition that caused a permanent failure, an
 operator may load the row with `getWitness` and reset it with `commitWitness`

@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: Apache-2.0
+// The trusted-key configuration the witness client, runner and receipt
+// verifier share.
+import { coveringKey, isMlDsaStatement } from "./checkpoint-verify.js";
+import type { TrustedKey } from "./signature.js";
+import { CllError } from "./types.js";
+
+/**
+ * No trusted key covers a checkpoint's signature: an ML-DSA statement without
+ * one, or a key not listed for its log. Configuration fixes that, so a witness
+ * row that fails this way stays retryable.
+ */
+export class UntrustedCheckpointError extends CllError {
+  public constructor() {
+    super("invalid", "no trusted key covers the checkpoint's signature");
+    this.name = "UntrustedCheckpointError";
+  }
+}
+
+/** One copy of the keys, so a caller cannot change what is trusted. */
+export const copyTrustedKeys = (
+  keys: readonly TrustedKey[] | undefined,
+): readonly TrustedKey[] | undefined =>
+  keys?.map(({ logId, publicKey }) => ({
+    logId,
+    publicKey: Uint8Array.from(publicKey),
+  }));
+
+/**
+ * Throw when the statement reads as a checkpoint but no key covers it. A
+ * statement that does not read is left to verification to refuse.
+ */
+export function requireCoveringKey(
+  checkpoint: Uint8Array,
+  trustedKeys: readonly TrustedKey[] | undefined,
+): void {
+  const uncovered =
+    trustedKeys === undefined
+      ? isMlDsaStatement(checkpoint)
+      : coveringKey(checkpoint, trustedKeys) === null;
+  if (uncovered) throw new UntrustedCheckpointError();
+}

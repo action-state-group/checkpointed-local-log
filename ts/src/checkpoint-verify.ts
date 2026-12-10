@@ -9,6 +9,12 @@ import {
   verifyConsistency,
   type MmrHash,
 } from "./mmr.js";
+import {
+  keyAlgs,
+  keyId,
+  verifySignature,
+  type TrustedKey,
+} from "./signature.js";
 import { CllError, limits, validateIdentifier } from "./types.js";
 
 export const CHECKPOINT_CONTENT_TYPE = "application/cll-checkpoint+cbor";
@@ -128,13 +134,17 @@ const isRfc3339 = (value: string): boolean => {
  * here, so the second can name a field only for a statement the first would
  * have carried that far. Throws on malformed CBOR or identifiers.
  */
-function decodeCheckpointStatement(cose: Uint8Array):
+function decodeCheckpointStatement(
+  cose: Uint8Array,
+  trusted = false,
+):
   | {
       items: [Uint8Array, Map<unknown, unknown>, Uint8Array, Uint8Array];
       kid: Uint8Array;
       logId: string;
       subject: string;
       claims: Map<unknown, unknown>;
+      alg: number;
     }
   | undefined {
   if (
@@ -165,9 +175,16 @@ function decodeCheckpointStatement(cose: Uint8Array):
   if (!(headers instanceof Map)) return undefined;
   const kid = headers.get(4);
   const cwt = headers.get(15);
+  const alg = headers.get(1) as unknown;
+  // Only a caller with trusted keys reads the other algorithms, and for it the
+  // protected header must be deterministically encoded, as in the other
+  // libraries.
   if (
     headers.size !== 4 ||
-    headers.get(1) !== -8 ||
+    !(trusted ? [-8, -19, -49, -50] : [-8]).includes(alg as number) ||
+    (trusted && !bytesEqual(encodeCanonical(headers), items[0])) ||
+    // A wrong length is bad whatever keys the caller holds.
+    (trusted && items[3].length !== signatureLength(alg as number)) ||
     headers.get(3) !== CHECKPOINT_CONTENT_TYPE ||
     !(kid instanceof Uint8Array) ||
     kid.length !== 32 ||
@@ -216,7 +233,56 @@ function decodeCheckpointStatement(cose: Uint8Array):
     logId,
     subject,
     claims,
+    alg: alg as number,
   };
+}
+
+const signatureLength = (alg: number): number =>
+  alg === -49 ? 3309 : alg === -50 ? 4627 : 64;
+
+/**
+ * The key in `trustedKeys` that covers the statement: trusted for its log,
+ * for its algorithm, with its `kid` as identifier. `null` when the statement
+ * reads as a checkpoint but no key covers it, `undefined` when it does not.
+ * It checks no signature.
+ */
+export function coveringKey(
+  cose: Uint8Array,
+  trustedKeys: readonly TrustedKey[],
+): TrustedKey | null | undefined {
+  try {
+    const statement = decodeCheckpointStatement(cose, true);
+    if (statement === undefined) return undefined;
+    return selectKey(statement, trustedKeys) ?? null;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Whether the checkpoint decoder reads the statement as an ML-DSA checkpoint,
+ * which only a trusted key can verify. It checks no signature.
+ */
+export function isMlDsaStatement(cose: Uint8Array): boolean {
+  try {
+    const alg = decodeCheckpointStatement(cose, true)?.alg;
+    return alg === -49 || alg === -50;
+  } catch {
+    return false;
+  }
+}
+
+function selectKey(
+  statement: { kid: Uint8Array; logId: string; alg: number },
+  trustedKeys: readonly TrustedKey[],
+): TrustedKey | undefined {
+  const alg = BigInt(statement.alg);
+  return trustedKeys.find(
+    ({ logId, publicKey }) =>
+      logId === statement.logId &&
+      keyAlgs(publicKey)?.includes(alg) === true &&
+      bytesEqual(keyId(publicKey, alg), statement.kid),
+  );
 }
 
 /** The COSE Sig_structure the checkpoint's Ed25519 signature covers. */
@@ -258,12 +324,21 @@ export async function checkpointRejectionFieldWith(
   }
 }
 
+/**
+ * Without `trustedKeys`, an Ed25519 statement verifies under the key its
+ * `kid` carries. With them it verifies only under a key trusted for its log,
+ * Ed25519 or ML-DSA-65/-87, and an empty list trusts nothing.
+ */
 export async function verifyCheckpointWith(
   crypto: CheckpointCrypto,
   cose: Uint8Array,
+  trustedKeys?: readonly TrustedKey[],
 ): Promise<boolean> {
   try {
-    const statement = decodeCheckpointStatement(cose);
+    const statement = decodeCheckpointStatement(
+      Uint8Array.from(cose),
+      trustedKeys !== undefined,
+    );
     if (statement === undefined) return false;
     const { items, kid, logId, subject, claims } = statement;
     const logSize = claims.get("log_size");
@@ -374,9 +449,20 @@ export async function verifyCheckpointWith(
     }
     // Only an exact `true` passes, so a primitive that returns anything else
     // cannot make a statement verify.
+    if (trustedKeys === undefined)
+      return (
+        (await crypto.verifyEd25519(kid, signatureMessage(items), items[3])) ===
+        true
+      );
+    const key = selectKey(statement, trustedKeys);
     return (
-      (await crypto.verifyEd25519(kid, signatureMessage(items), items[3])) ===
-      true
+      key !== undefined &&
+      verifySignature(
+        key.publicKey,
+        BigInt(statement.alg),
+        signatureMessage(items),
+        items[3],
+      )
     );
   } catch {
     return false;
@@ -386,9 +472,13 @@ export async function verifyCheckpointWith(
 /** Return linkage metadata only after the complete checkpoint validates. */
 export async function checkpointMetadataWith(
   crypto: CheckpointCrypto,
-  cose: Uint8Array,
+  statement: Uint8Array,
+  trustedKeys?: readonly TrustedKey[],
 ): Promise<CheckpointMetadata | undefined> {
-  if (!(await verifyCheckpointWith(crypto, cose))) return undefined;
+  // One copy, so a caller changing its buffer during the await changes nothing.
+  const cose = Uint8Array.from(statement);
+  if (!(await verifyCheckpointWith(crypto, cose, trustedKeys)))
+    return undefined;
   const items = decode(cose.subarray(1), {
     allowIndefinite: false,
     coerceUndefinedToNull: false,

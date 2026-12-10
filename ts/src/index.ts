@@ -4,6 +4,8 @@ export * from "./mmr-node.js";
 export * from "./profile01.js";
 export * from "./checkpoint.js";
 export * from "./witness.js";
+export type { TrustedKey } from "./signature.js";
+export { UntrustedCheckpointError } from "./trusted.js";
 export * from "./receipt.js";
 export * from "./checkpoint-runner.js";
 export { verifyWire02Checkpoint } from "./wire02.js";

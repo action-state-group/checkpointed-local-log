@@ -76,10 +76,11 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Protocol, Sequence
 
 if TYPE_CHECKING:
     from .index import MmrLedger
+    from .sigprofile import TrustedKey
 
 __all__ = [
     "CheckpointConfig",
@@ -687,6 +688,7 @@ def register_checkpoint(
     ts_url: str,
     *,
     timeout: float = 30.0,
+    checkpoint_keys: Sequence[TrustedKey] | None = None,
 ) -> WitnessRecord:
     """POST a COSE-wire checkpoint statement to ``ts_url/checkpoints`` and
     return a WitnessRecord.
@@ -710,8 +712,16 @@ def register_checkpoint(
     ``ts_url`` is the witness the caller chose: the request goes to exactly
     that URL (never rewritten), and it is recorded on the returned
     ``WitnessRecord``. There is no default.
+
+    ``checkpoint_keys`` are public keys that sign this log's checkpoints. For
+    an ML-DSA statement, the one matching its log, algorithm and ``kid`` is
+    sent in the optional ``Checkpoint-Key`` request header
+    (:func:`~cll.checkpoint.cose_wire.checkpoint_key_header`), which a witness
+    holding no key for the log needs; the header is not forwarded across a
+    redirect. An Ed25519 statement, or no matching key, sends no header. The
+    statement itself is not verified here.
     """
-    from .cose_wire import CLL_CHECKPOINT_CONTENT_TYPE
+    from .cose_wire import CLL_CHECKPOINT_CONTENT_TYPE, checkpoint_key_header
 
     url = ts_url.rstrip("/") + _CHECKPOINT_ROUTE
     req = urllib.request.Request(
@@ -720,6 +730,9 @@ def register_checkpoint(
         method="POST",
         headers={"Content-Type": CLL_CHECKPOINT_CONTENT_TYPE, "Accept": "application/json"},
     )
+    keys = None if checkpoint_keys is None else tuple(checkpoint_keys)
+    for name, value in checkpoint_key_header(checkpoint_cose, keys).items():
+        req.add_unredirected_header(name, value)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             body = json.loads(resp.read())

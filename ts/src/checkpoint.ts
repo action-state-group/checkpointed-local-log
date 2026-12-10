@@ -15,6 +15,7 @@ import {
   type CheckpointCrypto,
   type CheckpointMetadata,
 } from "./checkpoint-verify.js";
+import type { TrustedKey } from "./signature.js";
 import { verifyEd25519 } from "./ed25519.js";
 import { commitmentObject, rootFromPeaks } from "./mmr-node.js";
 import {
@@ -267,20 +268,24 @@ export const checkpointRejectionField = (
   cose: Uint8Array,
 ): Promise<"issued_at" | undefined> =>
   checkpointRejectionFieldWith(nodeCrypto, cose);
-export const verifyCheckpoint = (cose: Uint8Array): Promise<boolean> =>
-  verifyCheckpointWith(nodeCrypto, cose);
+export const verifyCheckpoint = (
+  cose: Uint8Array,
+  trustedKeys?: readonly TrustedKey[],
+): Promise<boolean> => verifyCheckpointWith(nodeCrypto, cose, trustedKeys);
 
 /** Return linkage metadata only after the complete checkpoint validates. */
 export const checkpointMetadata = (
   cose: Uint8Array,
+  trustedKeys?: readonly TrustedKey[],
 ): Promise<CheckpointMetadata | undefined> =>
-  checkpointMetadataWith(nodeCrypto, cose);
+  checkpointMetadataWith(nodeCrypto, cose, trustedKeys);
 
 /** Return the RFC 9162 checkpoint entry hash after full checkpoint validation. */
 export async function checkpointEntryHash(
   cose: Uint8Array,
+  trustedKeys?: readonly TrustedKey[],
 ): Promise<Uint8Array | undefined> {
-  const metadata = await checkpointMetadata(cose);
+  const metadata = await checkpointMetadata(cose, trustedKeys);
   if (metadata === undefined) return undefined;
   const projection = await checkpointProjection({
     logId: metadata.logId,

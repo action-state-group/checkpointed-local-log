@@ -116,6 +116,17 @@ Python has no ML-DSA checkpoint producer: a record's JSON signature is checked
 as the bare signature over the ASCII checkpoint digest, the bytes capsule-emit's
 signer signs.
 
+### The `Checkpoint-Key` request header
+
+A witness holding no key for a log cannot check that log's ML-DSA checkpoint
+from its thumbprint `kid`. `HttpWitnessClient` (from its `checkpoint_keys`) and
+`register_checkpoint(..., checkpoint_keys=[...])` therefore send the matching
+public key, in unpadded base64url, in an optional `Checkpoint-Key` request
+header on `POST /checkpoints`. Any witness may read it. It is a convention of
+these libraries, not part of the CLL draft, and says nothing about whether the
+key should be trusted: that is the witness's decision. An Ed25519 statement
+sends no header.
+
 ## Counting continuity Receipts
 
 `cll.checkpoint.continuity.count_receipts`, with the checkpoint verifier
