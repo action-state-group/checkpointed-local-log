@@ -123,7 +123,6 @@ For the other languages, see the [Go](go/README.md),
 
 - **Storage backends** (`cll.log`): the storage contract shared with Go and
   TypeScript and Rust, with memory, JSONL, SQLite, MySQL and PostgreSQL backends
-  (PostgreSQL is not in PyPI 0.9.0; it ships in the next release)
   ([`docs/backend-contract.md`](docs/backend-contract.md)).
 - **Merkle Mountain Range** (`cll.checkpoint.core`): position math,
   domain-separated hashing, and inclusion, consistency and range proofs.

@@ -7,11 +7,14 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
-The Python parts of the entries below, except the database identity one
-(checkpointed-local-log#235), the checkpoint key ones
+## Python 0.11.0, TypeScript 0.5.0, Rust crate 0.7.0 and Go module 0.5.0 — 2026-12-10
+
+Tags `python/v0.11.0`, `ts/v0.5.0`, `crates/checkpointed-local-log-v0.7.0` and
+`go/v0.5.0`. The Python parts of the entries below, except the database
+identity one (checkpointed-local-log#235), the checkpoint key ones
 (checkpointed-local-log#221) and the `Checkpoint-Key` header
-(checkpointed-local-log#275), are released in Python package 0.10.0, listed in
-its own section.
+(checkpointed-local-log#275), were already released in Python package 0.10.0,
+listed in its own section.
 
 ### Added
 
