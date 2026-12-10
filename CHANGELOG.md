@@ -8,13 +8,15 @@ TypeScript) and its drafts are documented here. The format follows
 ## Unreleased
 
 The Python parts of the entries below, except the database identity one
-(checkpointed-local-log#235) and the checkpoint key ones
-(checkpointed-local-log#221), are released in Python package 0.10.0, listed in
+(checkpointed-local-log#235), the checkpoint key ones
+(checkpointed-local-log#221) and the `Checkpoint-Key` header
+(checkpointed-local-log#275), are released in Python package 0.10.0, listed in
 its own section.
 
 ### Added
 
-- **ML-DSA logs can be witnessed from their first checkpoint** (checkpointed-local-log#275, #277).
+- **A witness that reads the new `Checkpoint-Key` header can check an ML-DSA
+  log's first checkpoint** (checkpointed-local-log#275, #277).
   For an ML-DSA statement the Python `HttpWitnessClient` and `register_checkpoint`
   (new `checkpoint_keys` argument), the Go `witness.Client`, the TypeScript
   `HttpWitnessClient` and the Rust `HttpWitnessClient` send its public key in an
@@ -30,45 +32,6 @@ its own section.
   `ReceiptVerifier` and `WitnessDeliveryRunner`, `CHECKPOINT_KEY_HEADER` and
   `UntrustedCheckpointError`. Go adds `witness.KeyHeader` and
   `TrustedSigner.PublicKey`.
-
-### Fixed
-
-- The TypeScript witness delivery runner holds a checkpoint while the same
-  witness's row for its previous checkpoint has no receipt, as the Go, Rust and
-  Python runners do, and reads due rows per witness, so held rows do not use up
-  another witness's page (checkpointed-local-log#278). It used to send the later
-  checkpoint anyway, which could leave a row permanent after a temporary failure.
-
-### Changed
-
-- In Rust and TypeScript witness delivery, an ML-DSA checkpoint with no trusted
-  key was marked permanent; it is now retried, as in Python and Go
-  (checkpointed-local-log#277). A row already marked permanent stays so until
-  reset.
-- With no trusted keys, the TypeScript `HttpWitnessClient` now refuses an ML-DSA
-  checkpoint before sending it, as the other libraries do (it posted it before),
-  and `ReceiptVerifier.verify` throws `UntrustedCheckpointError` for one (it
-  returned `false`) (checkpointed-local-log#277).
-
-### Fixed
-
-- The Python package requires `agent-action-capsule>=0.20.0`, up from 0.16.0:
-  0.20.0 is the first release whose `verify_producer_envelope` takes `keys=`,
-  so with an older release, opening a ledger with `candidate_keys` raised
-  `TypeError`. The fallbacks for older releases are removed (checkpointed-local-log#221).
-- The Python README says a `by_*` lookup also falls back to a scan when a hit in
-  the lookup index does not lead to the record it names, not only when the index
-  is missing or corrupt (checkpointed-local-log#230).
-- The -02 reference verifier (`cll-02-vectors/cll02.py`) refuses a consistency
-  path that is not an array, and a proof node that is not a byte string, with
-  `CheckpointError` `proof-not-profile-encoding`; some of these raised
-  `TypeError` before (checkpointed-local-log#239). No published package or vector changes.
-- The Rust witness, anchor and SCRAPI clients decode a response labeled
-  `Content-Encoding: x-gzip` as `gzip` (RFC 9110 section 8.4.1.3), which
-  crate 0.6.3 did not (checkpointed-local-log#227).
-
-### Added
-
 - The draft-form checkpoint verifier and Counting Receipts in Python, Rust, Go
   and TypeScript take ML-DSA-65 and ML-DSA-87 keys as well as Ed25519, for the
   log's producer and for Transparency Services, per draft -04 (in-tree, not yet
@@ -207,8 +170,38 @@ its own section.
   the -02 leaf value (`SHA-256(0x00 || entry)`) in every implementation
   (checkpointed-local-log#184).
 
+### Fixed
+
+- The TypeScript witness delivery runner holds a checkpoint while the same
+  witness's row for its previous checkpoint has no receipt, as the Go, Rust and
+  Python runners do, and reads due rows per witness, so held rows do not use up
+  another witness's page (checkpointed-local-log#278). It used to send the later
+  checkpoint anyway, which could leave a row permanent after a temporary failure.
+- The Python package requires `agent-action-capsule>=0.20.0`, up from 0.16.0:
+  0.20.0 is the first release whose `verify_producer_envelope` takes `keys=`,
+  so with an older release, opening a ledger with `candidate_keys` raised
+  `TypeError`. The fallbacks for older releases are removed (checkpointed-local-log#221).
+- The Python README says a `by_*` lookup also falls back to a scan when a hit in
+  the lookup index does not lead to the record it names, not only when the index
+  is missing or corrupt (checkpointed-local-log#230).
+- The -02 reference verifier (`cll-02-vectors/cll02.py`) refuses a consistency
+  path that is not an array, and a proof node that is not a byte string, with
+  `CheckpointError` `proof-not-profile-encoding`; some of these raised
+  `TypeError` before (checkpointed-local-log#239). No published package or vector changes.
+- The Rust witness, anchor and SCRAPI clients decode a response labeled
+  `Content-Encoding: x-gzip` as `gzip` (RFC 9110 section 8.4.1.3), which
+  crate 0.6.3 did not (checkpointed-local-log#227).
+
 ### Changed
 
+- In Rust and TypeScript witness delivery, an ML-DSA checkpoint with no trusted
+  key was marked permanent; it is now retried, as in Python and Go
+  (checkpointed-local-log#277). A row already marked permanent stays so until
+  reset.
+- With no trusted keys, the TypeScript `HttpWitnessClient` now refuses an ML-DSA
+  checkpoint before sending it, as the other libraries do (it posted it before),
+  and `ReceiptVerifier.verify` throws `UntrustedCheckpointError` for one (it
+  returned `false`) (checkpointed-local-log#277).
 - The Python package requires `scitt-cose>=0.6.0` and `cryptography>=48`, which
   verify ML-DSA, and so excludes Python 3.9.0 and 3.9.1, which `cryptography` 48
   does not support (checkpointed-local-log#221).
