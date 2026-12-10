@@ -53,8 +53,8 @@ below, and crates 0.6.1 to 0.6.3 released some of the Rust changes (see
   (checkpointed-local-log#257), per "Counting Receipts" of draft -04 (in-tree,
   not yet posted), with a verify-only path for the draft's current checkpoint
   wire form (checkpointed-local-log#260). The `cll-continuity` label is the
-  private-use stand-in -65538. Emitting and reading -01 checkpoints is
-  unchanged.
+  private-use stand-in -65538. That path only verifies; the writers still emit
+  -01 checkpoints.
 - Python documents that a Producer Envelope `key_id` is exactly its `kid`: an
   ML-DSA-87 `key_id` that is the SHA-384 thumbprint when the envelope `kid` is
   the SHA-256 one, or the reverse, grades `invalid` (checkpointed-local-log#258).
@@ -87,8 +87,8 @@ below, and crates 0.6.1 to 0.6.3 released some of the Rust changes (see
   state for the log, or when the service holds none and `prev_size` is 0. A
   checkpoint signed again, with the same protected header and payload as one
   already registered, gets no assertion. A verifier relying on continuity
-  counts at most one matching, fresh Receipt per service. Spec text only: no
-  implementation here reads either yet. Text by Yash Saini, GitHub
+  counts at most one matching, fresh Receipt per service. The receipt counting
+  above reads both. Text by Yash Saini, GitHub
   yashksaini-coder (checkpointed-local-log#194, #211).
 - **ML-DSA checkpoint signing** in Go (COSE `-49` ML-DSA-65 and `-50`
   ML-DSA-87): `checkpoint.NewMLDSASigner` writes them,
@@ -109,8 +109,8 @@ below, and crates 0.6.1 to 0.6.3 released some of the Rust changes (see
     its receipt form. Once any signer is configured, a checkpoint whose key is
     not listed for its log is rejected, even an Ed25519 checkpoint that carries
     its own key.
-  - capsule-anchor does not accept ML-DSA checkpoints yet: move a log you
-    witness to ML-DSA only if its witness accepts them.
+  - Move a log you witness to ML-DSA only if its witness accepts ML-DSA
+    checkpoints.
 - **CLL -03 draft: SCRAPI registration.** `POST /entries` of
   draft-ietf-scitt-scrapi is named as the interoperable transport for
   registering a checkpoint: a producer SHOULD support it and MAY support
