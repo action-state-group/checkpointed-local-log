@@ -76,7 +76,8 @@ skip the job; agents run it as the comment in `.asg-local-check` says.
 The conformance vector directories (`backend-conformance-vectors/`,
 `checkpoint-conformance-vectors/`, `commitment-conformance-vectors/`,
 `mmr-conformance-vectors/`, `runner-conformance-vectors/`, `cll-02-vectors/`,
-`mmr-profile-vectors/`) are the contract every implementation tests against.
+`mmr-profile-vectors/`, `cll-03-signature-vectors/`, `mmr-profile-01-vectors/`,
+`receipt-continuity-vectors/`) are the contract every implementation tests against.
 Change one only with every implementation agreeing, and regenerate and
 verify it in every language in the same change. Each directory's README says
 how it is made; the generated ones are checked, from the repository root
@@ -88,11 +89,15 @@ python cll-02-vectors/generate.py --check
 python backend-conformance-vectors/generate.py --check
 python checkpoint-conformance-vectors/generate_ed25519.py --check
 python checkpoint-conformance-vectors/generate_receipts.py --check
+python mmr-profile-01-vectors/generate.py --check
+python receipt-continuity-vectors/generate.py --check
+go run cll-03-signature-vectors/generate.go -check
 ```
 
 `spec/` holds each draft revision as kramdown-rfc source (`.md`) with the
 `.xml` and `.txt` built from it; commit all three together. The `spec`
-workflow rebuilds them and fails when the committed files differ.
+workflow rebuilds the gating draft (`DRAFT` in `spec/Makefile`) and fails when
+the committed files differ.
 
 ## Checks that run only in CI
 
