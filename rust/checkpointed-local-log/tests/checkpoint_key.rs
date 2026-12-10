@@ -431,28 +431,51 @@ fn a_verifier_without_the_key_leaves_the_row_retryable() {
 }
 
 #[test]
-fn a_truncated_ml_dsa_signature_is_refused_for_good_with_or_without_keys() {
+fn an_ml_dsa_statement_no_key_could_cover_is_refused_for_good() {
     for log in logs().into_iter().filter(|log| log.alg != -8) {
         let Cbor::Tag(18, body) =
             coset::cbor::de::from_reader(log.statements[0].as_slice()).unwrap()
         else {
             panic!("not a COSE_Sign1");
         };
-        let mut parts = body.into_array().unwrap();
-        let Cbor::Bytes(signature) = &mut parts[3] else {
+        let parts = body.into_array().unwrap();
+        let tagged = |parts: Vec<Cbor>| cbor(&Cbor::Tag(18, Box::new(Cbor::Array(parts))));
+
+        let mut short = parts.clone();
+        let Cbor::Bytes(signature) = &mut short[3] else {
             panic!("no signature");
         };
         signature.pop();
-        let short = cbor(&Cbor::Tag(18, Box::new(Cbor::Array(parts))));
+        let mut statements = vec![tagged(short)];
+        // No kid, and the 48-byte kid of a profile no trusted key here covers.
+        let Cbor::Map(header) =
+            coset::cbor::de::from_reader(parts[0].as_bytes().unwrap().as_slice()).unwrap()
+        else {
+            panic!("no protected header");
+        };
+        for length in [0, 48] {
+            let mut header = header.clone();
+            for (label, value) in &mut header {
+                if *label == int(4) {
+                    *value = Cbor::Bytes(vec![0; length]);
+                }
+            }
+            let mut changed = parts.clone();
+            changed[0] = Cbor::Bytes(cbor(&Cbor::Map(header)));
+            statements.push(tagged(changed));
+        }
+
         let url = witness(vec![]).0;
-        for trusted in [None, Some(vec![key(&log, "another-log")])] {
-            let client = HttpWitnessClient::new(&url).unwrap();
-            let client = match trusted {
-                Some(keys) => client.with_trusted_keys(keys),
-                None => client,
-            };
-            let error = client.submit(&short).unwrap_err();
-            assert!(matches!(error, SubmitError::Rejected(_)), "{error}");
+        for statement in statements {
+            for trusted in [None, Some(vec![key(&log, "another-log")])] {
+                let client = HttpWitnessClient::new(&url).unwrap();
+                let client = match trusted {
+                    Some(keys) => client.with_trusted_keys(keys),
+                    None => client,
+                };
+                let error = client.submit(&statement).unwrap_err();
+                assert!(matches!(error, SubmitError::Rejected(_)), "{error}");
+            }
         }
     }
 }

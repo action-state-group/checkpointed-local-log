@@ -4,7 +4,7 @@ import {
   type WitnessStateStore,
   type WitnessState,
 } from "./types.js";
-import { verifyCheckpoint } from "./checkpoint.js";
+import { checkpointMetadata, verifyCheckpoint } from "./checkpoint.js";
 import { coveringKey } from "./checkpoint-verify.js";
 import type { TrustedKey } from "./signature.js";
 import {
@@ -269,9 +269,16 @@ export class WitnessDeliveryRunner {
     limit = limits.witnesses,
     signal?: AbortSignal,
   ): Promise<number> {
-    const pending = await this.store.pendingWitnesses(this.now(), limit);
+    const now = this.now();
     const groups = new Map<string, WitnessState[]>();
-    for (const item of pending) {
+    // One page per witness, so rows held for one cannot fill another's.
+    for (const witnessId of this.clients.keys()) {
+      const items = await this.store.pendingWitnessesFor(witnessId, now, limit);
+      if (items.length > 0) groups.set(witnessId, [...items]);
+    }
+    // A row for a witness with no client is read too, to record the failure.
+    for (const item of await this.store.pendingWitnesses(now, limit)) {
+      if (this.clients.has(item.witnessId)) continue;
       const group = groups.get(item.witnessId);
       if (group === undefined) groups.set(item.witnessId, [item]);
       else group.push(item);
@@ -303,11 +310,28 @@ export class WitnessDeliveryRunner {
     let completed = 0;
     try {
       requireCoveringKey(item.checkpoint, this.trustedKeys);
-      if (!(await verifyCheckpoint(item.checkpoint, this.trustedKeys)))
+      const metadata = await checkpointMetadata(
+        item.checkpoint,
+        this.trustedKeys,
+      );
+      if (metadata === undefined)
         throw new CllError(
           "corrupt",
           "stored checkpoint failed offline verification",
         );
+      // Chain order: held, unchanged, while this witness's row for the
+      // predecessor has no receipt. With no such row the witness decides.
+      if (
+        metadata.previousSize > 0n &&
+        metadata.previousSize < item.checkpointSize
+      ) {
+        const predecessor = await this.store.getWitness(
+          item.witnessId,
+          metadata.previousSize,
+        );
+        if (predecessor !== undefined && predecessor.receipt === undefined)
+          return 0;
+      }
       if (client === undefined)
         throw new CllError("invalid", "witness client is not configured");
       const verifier = this.verifiers.get(item.witnessId);

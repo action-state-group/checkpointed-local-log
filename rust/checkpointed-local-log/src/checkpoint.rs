@@ -911,6 +911,9 @@ fn verify_trusted_signature(
         return Err("statement has an unaccepted algorithm or a wrong signature length");
     }
     let kid = &sign1.protected.header.key_id;
+    if kid.len() != DIGEST_LEN {
+        return Err("statement carries no 32-byte kid");
+    }
     let key = keys.iter().find(|key| {
         key.log_id == *issuer
             && key_algs(&key.public_key).is_some_and(|algs| algs.contains(alg))
@@ -968,10 +971,10 @@ fn verify_claims(
             _ => None,
         };
         if let Some(alg) = ml_dsa {
-            if signature_len(alg) != Some(sign1.signature.len()) {
+            if signature_len(alg) != Some(sign1.signature.len()) || kid.len() != DIGEST_LEN {
                 result
                     .errors
-                    .push("statement has a wrong signature length".to_string());
+                    .push("statement has a wrong kid or signature length".to_string());
                 return result;
             }
             // An ML-DSA kid is a thumbprint: only a trusted key can check it.

@@ -233,15 +233,14 @@ representable.
 
 #### Held and permanent witness rows
 
-The Go, Rust and Python delivery runners release a checkpoint to a witness only
-once that witness's row for the checkpoint's `prev_size` has a receipt, or when
-the witness has no row for it (the witness's own answer then decides). A row
-without a receipt therefore holds the checkpoints that follow it on that
-witness, each through its `prev_size` row. A permanent row is never returned by
+The Go, Rust, Python and TypeScript delivery runners release a checkpoint to a
+witness only once that witness's row for the checkpoint's `prev_size` has a
+receipt, or when the witness has no row for it (the witness's own answer then
+decides). A row without a receipt therefore holds the checkpoints that follow it
+on that witness, each through its `prev_size` row. A permanent row is never returned by
 `pendingWitnesses` or `pendingWitnessesFor`, so it holds that witness until the
 row changes; the runners never change it, and `RunOnce` reports nothing for a
-held witness. The TypeScript runner does not hold: it still sends a witness's
-later rows after a permanent one.
+held witness.
 
 There is no automatic recovery. To find a held witness, read the state with
 `loadCll` and look for that witness's rows with `permanent` true and no receipt;

@@ -143,7 +143,8 @@ function rows(statementsOf: Uint8Array[]): {
 } {
   const held: WitnessState[] = statementsOf.map((checkpoint, index) => ({
     witnessId: "w-a",
-    checkpointSize: BigInt(index + 1),
+    // The MMR sizes after one and two entries.
+    checkpointSize: BigInt(2 * index + 1),
     checkpoint,
     attempts: 0,
     nextAttemptAt: new Date(0),
@@ -154,6 +155,10 @@ function rows(statementsOf: Uint8Array[]): {
     store: {
       pendingWitnesses: async () =>
         held.filter((row) => row.receipt === undefined && !row.permanent),
+      pendingWitnessesFor: async () =>
+        held.filter((row) => row.receipt === undefined && !row.permanent),
+      getWitness: async (_witness: string, size: bigint) =>
+        held.find((row) => row.checkpointSize === size),
       commitWitness: async (_expected: number, next: WitnessState) => {
         held[held.findIndex((r) => r.checkpointSize === next.checkpointSize)] =
           next;
@@ -320,30 +325,54 @@ describe("witness delivery with trusted keys", () => {
     }
   });
 
-  it("refuses a truncated ML-DSA signature for good", async () => {
+  it("never sends an ML-DSA statement no key could cover", async () => {
     const log = mldsa[0]!;
-    const original = statements(log)[0]!;
-    const parts = decode(original.subarray(1), {
+    const parts = decode(statements(log)[0]!.subarray(1), {
       useMaps: true,
     }) as Uint8Array[];
-    const short = Uint8Array.from([
-      0xd2,
-      ...encode(
-        [
-          parts[0],
-          new Map(),
-          parts[2],
-          parts[3]!.subarray(0, parts[3]!.length - 1),
-        ],
+    const statement = (header: Uint8Array, signature: Uint8Array) =>
+      Uint8Array.from([
+        0xd2,
+        ...encode(
+          [header, new Map(), parts[2], signature],
+          rfc8949EncodeOptions,
+        ),
+      ]);
+    const headers = decode(parts[0]!, { useMaps: true }) as Map<
+      number,
+      unknown
+    >;
+    const withKid = (length: number) =>
+      encode(
+        new Map(headers).set(4, new Uint8Array(length)),
         rfc8949EncodeOptions,
-      ),
-    ]);
-    expect(coveringKey(short, [key(log, "another-log")])).toBeUndefined();
-    const state = rows([short]);
-    const { url } = await witness([key(log)]);
-    const client = new HttpWitnessClient("w-a", url);
-    expect(await run(state.store, client)).toBe(0);
-    expect(state.rows[0]).toMatchObject({ permanent: true });
+      );
+    const bad = [
+      statement(parts[0]!, parts[3]!.subarray(1)),
+      statement(withKid(0), parts[3]!),
+      // A CNSA 2.0 kid, which no trusted key here covers.
+      statement(withKid(48), parts[3]!),
+    ];
+    const { url, seen } = await witness([key(log)]);
+    for (const cose of bad) {
+      expect(coveringKey(cose, [key(log, "another-log")])).toBeUndefined();
+      for (const keys of [undefined, [key(log)]]) {
+        const client = new HttpWitnessClient(
+          "w-a",
+          url,
+          30_000,
+          undefined,
+          keys,
+        );
+        await expect(client.submit(cose)).rejects.toMatchObject({
+          code: "rejected",
+        });
+      }
+      const state = rows([cose]);
+      expect(await run(state.store, new HttpWitnessClient("w-a", url))).toBe(0);
+      expect(state.rows[0]).toMatchObject({ permanent: true });
+    }
+    expect(seen).toEqual([]);
   });
 
   it("names the covering key without checking a signature", () => {

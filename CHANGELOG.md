@@ -31,6 +31,14 @@ its own section.
   `UntrustedCheckpointError`. Go adds `witness.KeyHeader` and
   `TrustedSigner.PublicKey`.
 
+### Fixed
+
+- The TypeScript witness delivery runner holds a checkpoint while the same
+  witness's row for its previous checkpoint has no receipt, as the Go, Rust and
+  Python runners do, and reads due rows per witness, so held rows do not use up
+  another witness's page (checkpointed-local-log#278). It used to send the later
+  checkpoint anyway, which could leave a row permanent after a temporary failure.
+
 ### Changed
 
 - In Rust and TypeScript witness delivery, an ML-DSA checkpoint with no trusted

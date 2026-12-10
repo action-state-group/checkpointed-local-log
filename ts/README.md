@@ -73,7 +73,11 @@ Every ID in `CheckpointRunner.witnessIds` needs both a `WitnessClient` and a
 `ReceiptVerification` entry under the same ID. Missing local configuration is
 retryable and fails closed; receipt bytes are persisted as success only after
 the configured verifier accepts them. A rejected or corrupt receipt is marked
-permanent so polling does not repeatedly submit the same checkpoint.
+permanent so polling does not repeatedly submit the same checkpoint. A
+checkpoint is sent to a witness only once that witness's row for the previous
+checkpoint has a receipt, or when it has no such row, so a row that is retrying
+or permanent holds the ones after it
+([Held and permanent witness rows](../docs/backend-contract.md#held-and-permanent-witness-rows)).
 
 ```ts
 import {
