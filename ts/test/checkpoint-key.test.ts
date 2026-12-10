@@ -377,21 +377,20 @@ describe("witness delivery with trusted keys", () => {
     expect(seen).toEqual([]);
   });
 
-  it("holds by the signed sizes, not the row's key", async () => {
+  it("marks a row stored under another size permanent and sends nothing", async () => {
     const log = mldsa[0]!;
     const keys = [key(log)];
     const { url, seen } = await witness(keys);
-    const state = rows(statements(log));
-    // The predecessor is backing off; the grown row is stored under a size
-    // below its predecessor's.
-    state.rows[0] = { ...state.rows[0]!, nextAttemptAt: new Date(10) };
-    state.rows[1] = { ...state.rows[1]!, checkpointSize: 0n };
-    state.store.pendingWitnessesFor = async () => [state.rows[1]!];
-    state.store.pendingWitnesses = async () => [state.rows[1]!];
-    const client = new HttpWitnessClient("w-a", url, 30_000, undefined, keys);
-    expect(await run(state.store, client, keys)).toBe(0);
+    // The grown checkpoint (size 3, previous size 1) stored as size 1 or 2,
+    // either of which the backends accept.
+    for (const size of [1n, 2n]) {
+      const state = rows([statements(log)[1]!]);
+      state.rows[0] = { ...state.rows[0]!, checkpointSize: size };
+      const client = new HttpWitnessClient("w-a", url, 30_000, undefined, keys);
+      expect(await run(state.store, client, keys)).toBe(0);
+      expect(state.rows[0]).toMatchObject({ permanent: true });
+    }
     expect(seen).toEqual([]);
-    expect(state.rows[1]).toMatchObject({ attempts: 0 });
   });
 
   it("names the covering key without checking a signature", () => {

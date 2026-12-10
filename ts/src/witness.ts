@@ -319,6 +319,12 @@ export class WitnessDeliveryRunner {
           "corrupt",
           "stored checkpoint failed offline verification",
         );
+      // A row under another size could name itself as its predecessor.
+      if (metadata.size !== item.checkpointSize)
+        throw new CllError(
+          "corrupt",
+          "stored checkpoint is not the size its row names",
+        );
       // Chain order: held, unchanged, while this witness's row for the
       // predecessor has no receipt. With no such row the witness decides.
       if (metadata.previousSize > 0n && metadata.previousSize < metadata.size) {
