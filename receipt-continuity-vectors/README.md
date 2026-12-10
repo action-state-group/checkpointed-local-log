@@ -7,8 +7,8 @@ Requirements**, what a Transparency Service applying a Consistency
 Registration Policy puts in a Receipt for a checkpoint, and **Counting
 Receipts**, which Receipts a verifier relying on continuity counts.
 
-They are generated from that text, **without importing any of this
-repository's implementations**. The `counting` and `sets` cases are also run
+They are generated **without importing any of this repository's
+implementations**. The `counting` and `sets` cases are also run
 by the Python, Go, TypeScript and Rust test suites against each library's
 counting API. `generate.py` evaluates every case with its own
 reference service and verifier on each run, against expectations written by
