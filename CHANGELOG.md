@@ -7,18 +7,23 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
-The Python parts of the entries below, except the database identity one
-(checkpointed-local-log#235), the checkpoint key ones
-(checkpointed-local-log#221) and the `Checkpoint-Key` header
-(checkpointed-local-log#275), are released in Python package 0.10.0, listed in
-its own section.
-
-### Added
+### Changed
 
 - The Receipt continuity vectors (`receipt-continuity-vectors/`) name draft
   -04 and its Receipt Requirements and Counting Receipts sections as the text
   they follow, in place of the pull request that proposed it. No case changes
   (checkpointed-local-log#253).
+
+## Python 0.11.0, TypeScript 0.5.0, Rust crate 0.7.0 and Go module 0.5.0 — 2026-12-10
+
+Tags `python/v0.11.0`, `ts/v0.5.0`, `crates/checkpointed-local-log-v0.7.0` and
+`go/v0.5.0`. For TypeScript and Go, everything in this section is new since 0.4.0. Python
+package 0.10.0 already released the Python changes listed in its own section
+below, and crates 0.6.1 to 0.6.3 released some of the Rust changes (see
+`rust/checkpointed-local-log/CHANGELOG.md`).
+
+### Added
+
 - **A witness that reads the new `Checkpoint-Key` header can check an ML-DSA
   log's first checkpoint** (checkpointed-local-log#275, #277).
   For an ML-DSA statement the Python `HttpWitnessClient` and `register_checkpoint`
@@ -31,7 +36,7 @@ its own section.
   `checkpoint::TrustedKey`, `verify_checkpoint_cose_with_keys`,
   `with_trusted_keys` on `HttpWitnessClient` and `DeliveryRunner`,
   `witness_delivery::CHECKPOINT_KEY_HEADER` and `SubmitError::Untrusted`;
-  TypeScript `TrustedKey`, an optional key list on `verifyCheckpoint`,
+  TypeScript `TrustedKey`, an optional key list on the Node entry's `verifyCheckpoint`,
   `checkpointMetadata`, `checkpointEntryHash`, `HttpWitnessClient`,
   `ReceiptVerifier` and `WitnessDeliveryRunner`, `CHECKPOINT_KEY_HEADER` and
   `UntrustedCheckpointError`. Go adds `witness.KeyHeader` and
@@ -55,8 +60,8 @@ its own section.
   (checkpointed-local-log#257), per "Counting Receipts" of draft -04 (in-tree,
   not yet posted), with a verify-only path for the draft's current checkpoint
   wire form (checkpointed-local-log#260). The `cll-continuity` label is the
-  private-use stand-in -65538. Emitting and reading -01 checkpoints is
-  unchanged.
+  private-use stand-in -65538. That path only verifies; the writers still emit
+  -01 checkpoints.
 - Python documents that a Producer Envelope `key_id` is exactly its `kid`: an
   ML-DSA-87 `key_id` that is the SHA-384 thumbprint when the envelope `kid` is
   the SHA-256 one, or the reverse, grades `invalid` (checkpointed-local-log#258).
@@ -75,8 +80,8 @@ its own section.
 - Conformance vectors for Receipt continuity assertions
   (`receipt-continuity-vectors/`): what a Transparency Service applying a
   Consistency Registration Policy puts in a Receipt and which Receipts a
-  verifier counts, as proposed for draft -04. No published package reads these
-  fields yet (checkpointed-local-log#142). Contributed by @yashksaini-coder
+  verifier counts, as proposed for draft -04 (checkpointed-local-log#142). The
+  receipt counting above reads these fields. Contributed by @yashksaini-coder
   in checkpointed-local-log#236.
 - The Python SQLite, MySQL and PostgreSQL log stores have `log_id` and
   `database_identity()`, and each module has `database_identity(connection)`,
@@ -89,8 +94,8 @@ its own section.
   state for the log, or when the service holds none and `prev_size` is 0. A
   checkpoint signed again, with the same protected header and payload as one
   already registered, gets no assertion. A verifier relying on continuity
-  counts at most one matching, fresh Receipt per service. Spec text only: no
-  implementation here reads either yet. Text by Yash Saini, GitHub
+  counts at most one matching, fresh Receipt per service. The receipt counting
+  above reads both. Text by Yash Saini, GitHub
   yashksaini-coder (checkpointed-local-log#194, #211).
 - **ML-DSA checkpoint signing** in Go (COSE `-49` ML-DSA-65 and `-50`
   ML-DSA-87): `checkpoint.NewMLDSASigner` writes them,
@@ -111,8 +116,8 @@ its own section.
     its receipt form. Once any signer is configured, a checkpoint whose key is
     not listed for its log is rejected, even an Ed25519 checkpoint that carries
     its own key.
-  - capsule-anchor does not accept ML-DSA checkpoints yet: move a log you
-    witness to ML-DSA only if its witness accepts them.
+  - Move a log you witness to ML-DSA only if its witness accepts ML-DSA
+    checkpoints.
 - **CLL -03 draft: SCRAPI registration.** `POST /entries` of
   draft-ietf-scitt-scrapi is named as the interoperable transport for
   registering a checkpoint: a producer SHOULD support it and MAY support
@@ -123,7 +128,7 @@ its own section.
   2.0 profile uses ML-DSA-87 with a SHA-384 key thumbprint. A signer that
   uses Ed25519 SHOULD use -19; a verifier still accepts -8
   (checkpointed-local-log#189). The implementations here do not all do this
-  yet: only Go signs or verifies ML-DSA, and every default writer signs with
+  yet: only Go signs ML-DSA checkpoints, and every default writer signs with
   Ed25519 under -8.
 - **Transaction capability** in the backend contract, with `transaction/*`
   conformance cases: one database transaction that holds the log's write lock,
@@ -176,6 +181,9 @@ its own section.
 
 ### Fixed
 
+- TypeScript and Go make and verify equal-size checkpoints (`log_size` equal to
+  `prev_size`), as CLL -02 allows. `ts/v0.4.0` and `go/v0.4.0` refuse them
+  (checkpointed-local-log#174).
 - The TypeScript witness delivery runner holds a checkpoint while the same
   witness's row for its previous checkpoint has no receipt, as the Go, Rust and
   Python runners do, and reads due rows per witness, so held rows do not use up

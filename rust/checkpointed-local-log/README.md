@@ -11,7 +11,7 @@ The crate is published as `checkpointed-local-log`; the library is named
 
 ```toml
 [dependencies]
-checkpointed-local-log = "0.6"
+checkpointed-local-log = "0.7"
 ```
 
 ```rust
@@ -70,7 +70,7 @@ these libraries, not part of the CLL draft, and says nothing about whether the
 key should be trusted: that is the witness's decision.
 
 ```toml
-checkpointed-local-log = { version = "0.6", features = ["sqlite"] }
+checkpointed-local-log = { version = "0.7", features = ["sqlite"] }
 ```
 
 ```rust
