@@ -10,7 +10,7 @@ TypeScript) and its drafts are documented here. The format follows
 ## Python 0.11.0, TypeScript 0.5.0, Rust crate 0.7.0 and Go module 0.5.0 — 2026-12-10
 
 Tags `python/v0.11.0`, `ts/v0.5.0`, `crates/checkpointed-local-log-v0.7.0` and
-`go/v0.5.0`. For TypeScript and Go, everything below is new since 0.4.0. Python
+`go/v0.5.0`. For TypeScript and Go, everything in this section is new since 0.4.0. Python
 package 0.10.0 already released the Python changes listed in its own section
 below, and crates 0.6.1 to 0.6.3 released some of the Rust changes (see
 `rust/checkpointed-local-log/CHANGELOG.md`).
