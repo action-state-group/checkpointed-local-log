@@ -42,6 +42,27 @@ func verifyCheckpointSignature(record checkpoint.Record, trusted []checkpoint.Tr
 	return fmt.Errorf("%w: algorithm %d key %s", ErrSignerNotTrusted, record.Alg, record.KeyID)
 }
 
+// KeyHeader is an optional witness request header: the ML-DSA public key of
+// the checkpoint being submitted, in unpadded base64url. An ML-DSA kid is a
+// thumbprint, so a witness holding no key for the log needs it to check the
+// statement. Any witness may read it; it is not part of the CLL draft.
+const KeyHeader = "Checkpoint-Key"
+
+// checkpointKey is the KeyHeader value for record, a checkpoint
+// verifyCheckpointSignature accepted under trusted: the matching signer's key
+// for an ML-DSA statement, else "".
+func checkpointKey(record checkpoint.Record, trusted []checkpoint.TrustedSigner) string {
+	if record.Alg != checkpoint.AlgMLDSA65 && record.Alg != checkpoint.AlgMLDSA87 {
+		return ""
+	}
+	for _, signer := range trusted {
+		if id, err := signer.KeyID(); err == nil && id == record.KeyID && signer.LogID() == record.LogID {
+			return base64.RawURLEncoding.EncodeToString(signer.PublicKey())
+		}
+	}
+	return ""
+}
+
 // DefaultMaxResponseBytes is the shared portable witness-response limit.
 const DefaultMaxResponseBytes = cll.MaxWitnessResponseBytes
 
@@ -140,6 +161,9 @@ func (c *Client) Submit(ctx context.Context, signedCheckpoint []byte) (Receipt, 
 	}
 	request.Header.Set("Content-Type", checkpoint.ContentType)
 	request.Header.Set("Accept", "application/json")
+	if key := checkpointKey(record, c.trusted); key != "" {
+		request.Header.Set(KeyHeader, key)
+	}
 	response, err := c.http.Do(request)
 	if err != nil {
 		return Receipt{}, &transportError{cause: err}

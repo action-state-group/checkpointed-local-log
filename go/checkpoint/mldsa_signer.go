@@ -49,6 +49,10 @@ func NewTrustedSigner(logID string, key TrustedKey, profile SignatureProfile) (T
 // LogID is the log the signer is trusted for.
 func (t TrustedSigner) LogID() string { return t.logID }
 
+// PublicKey returns a copy of the signer's public key bytes: the raw FIPS 204
+// key for ML-DSA, the raw 32 bytes for Ed25519.
+func (t TrustedSigner) PublicKey() []byte { return append([]byte(nil), t.key.Pub...) }
+
 // KeyID is the lowercase hex of the key's -03 key identifier, the value a
 // Record's KeyID carries.
 func (t TrustedSigner) KeyID() (string, error) {

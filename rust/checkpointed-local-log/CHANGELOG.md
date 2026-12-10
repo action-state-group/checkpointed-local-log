@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Witness delivery of ML-DSA checkpoints** (checkpointed-local-log#277, #275): `checkpoint::TrustedKey`, `checkpoint::verify_checkpoint_cose_with_keys`, and `with_trusted_keys` on `witness_delivery::HttpWitnessClient` and `DeliveryRunner`. For an ML-DSA statement the client sends its public key in the optional `Checkpoint-Key` header. `SubmitError` has a new retryable variant, `Untrusted`: an ML-DSA checkpoint with no covering key is now retried instead of marked permanent.
 - **ML-DSA keys** (checkpointed-local-log#262): `verify_wire02_checkpoint` and `count_receipts` take ML-DSA-65 and ML-DSA-87 producer and Transparency Service keys as well as Ed25519, told apart by length, and count Ed25519 Receipts under COSE `-8` or `-19`. `producer_key` is now `&[u8]` and `ContinuityService::public_key` a `Vec<u8>` (neither API is released yet). `aws-lc-rs` is now a direct dependency.
 - **`verify_wire02_checkpoint` refuses a checkpoint with more than 10,000 array elements and map entries in one CBOR object** (checkpointed-local-log#267), as the Python, Go and TypeScript libraries now do.
 - **`cll::continuity::count_receipts` and `cll::wire02::verify_wire02_checkpoint`** (checkpointed-local-log#257, #260): count continuity Receipts per draft -04 (in-tree, not yet posted), over a verify-only path for the draft's current checkpoint wire form. The `cll-continuity` label is the private-use stand-in -65538.

@@ -5,6 +5,13 @@ import {
   type WitnessState,
 } from "./types.js";
 import { verifyCheckpoint } from "./checkpoint.js";
+import { coveringKey } from "./checkpoint-verify.js";
+import type { TrustedKey } from "./signature.js";
+import {
+  copyTrustedKeys,
+  requireCoveringKey,
+  UntrustedCheckpointError,
+} from "./trusted.js";
 import { WakeSignal } from "./run-loop.js";
 
 export interface WitnessClient {
@@ -32,14 +39,33 @@ export interface WitnessDeliveryRunnerOptions {
   readonly baseBackoffMs?: number;
   readonly maxBackoffMs?: number;
   readonly jitter?: boolean;
+  /**
+   * Verify each stored checkpoint under these keys, so an ML-DSA checkpoint
+   * can be delivered. Give the client and the receipt verifier the same keys.
+   */
+  readonly trustedKeys?: readonly TrustedKey[];
 }
+/**
+ * An optional witness request header: the ML-DSA public key of the checkpoint
+ * being submitted, in unpadded base64url. An ML-DSA `kid` is a thumbprint, so
+ * a witness holding no key for the log needs it to check the statement. Any
+ * witness may read it; it is not part of the CLL draft.
+ */
+export const CHECKPOINT_KEY_HEADER = "Checkpoint-Key";
+
 export class HttpWitnessClient implements WitnessClient {
   private readonly baseUrl: URL;
+  private readonly trustedKeys: readonly TrustedKey[] | undefined;
   public constructor(
     public readonly id: string,
     baseUrl: URL,
     private readonly timeoutMs = 30_000,
     private readonly maxResponseBytes = limits.receipt,
+    /**
+     * Verify each checkpoint under these keys before sending it, so an ML-DSA
+     * checkpoint can be sent; its key then goes in `Checkpoint-Key`.
+     */
+    trustedKeys?: readonly TrustedKey[],
   ) {
     if (
       (baseUrl.protocol !== "http:" && baseUrl.protocol !== "https:") ||
@@ -62,20 +88,36 @@ export class HttpWitnessClient implements WitnessClient {
         "witness timeout and response limit must be positive",
       );
     this.baseUrl = new URL(baseUrl);
+    this.trustedKeys = copyTrustedKeys(trustedKeys);
   }
   public async submit(
-    checkpoint: Uint8Array,
+    statement: Uint8Array,
     signal?: AbortSignal,
   ): Promise<WitnessReceipt> {
+    // The bytes checked are the bytes sent.
+    const checkpoint = Uint8Array.from(statement);
+    const headers: Record<string, string> = {
+      accept: "application/json",
+      "content-type": "application/cll-checkpoint+cbor",
+    };
+    // Without keys an Ed25519 statement is sent as it is; an ML-DSA one needs
+    // its key, for the header the witness checks it with.
+    requireCoveringKey(checkpoint, this.trustedKeys);
+    if (this.trustedKeys !== undefined) {
+      if (!(await verifyCheckpoint(checkpoint, this.trustedKeys)))
+        throw new CllError("rejected", "checkpoint failed verification");
+      const key = coveringKey(checkpoint, this.trustedKeys);
+      if (key && key.publicKey.length !== 32)
+        headers[CHECKPOINT_KEY_HEADER] = Buffer.from(key.publicKey).toString(
+          "base64url",
+        );
+    }
     const timeout = AbortSignal.timeout(this.timeoutMs);
     const combined =
       signal === undefined ? timeout : AbortSignal.any([signal, timeout]);
     const response = await fetch(new URL("/checkpoints", this.baseUrl), {
       method: "POST",
-      headers: {
-        accept: "application/json",
-        "content-type": "application/cll-checkpoint+cbor",
-      },
+      headers,
       body: checkpoint,
       signal: combined,
       redirect: "manual",
@@ -163,6 +205,7 @@ const truncate = (value: string): string => {
 };
 export class WitnessDeliveryRunner {
   private readonly verifiers: ReadonlyMap<string, ReceiptVerification>;
+  private readonly trustedKeys: readonly TrustedKey[] | undefined;
   private readonly now: () => Date;
   private readonly pollIntervalMs: number;
   private readonly baseBackoffMs: number;
@@ -177,6 +220,7 @@ export class WitnessDeliveryRunner {
     options: WitnessDeliveryRunnerOptions,
   ) {
     this.verifiers = options.verifiers;
+    this.trustedKeys = copyTrustedKeys(options.trustedKeys);
     this.now = options.now ?? (() => new Date());
     this.pollIntervalMs = options.pollIntervalMs ?? 60_000;
     this.baseBackoffMs = options.baseBackoffMs ?? 1_000;
@@ -258,7 +302,8 @@ export class WitnessDeliveryRunner {
     let next: WitnessState;
     let completed = 0;
     try {
-      if (!(await verifyCheckpoint(item.checkpoint)))
+      requireCoveringKey(item.checkpoint, this.trustedKeys);
+      if (!(await verifyCheckpoint(item.checkpoint, this.trustedKeys)))
         throw new CllError(
           "corrupt",
           "stored checkpoint failed offline verification",
@@ -273,6 +318,8 @@ export class WitnessDeliveryRunner {
       try {
         verified = await verifier.verify(item.checkpoint, receipt);
       } catch (error) {
+        // A verifier missing the checkpoint's key says so: retry the row.
+        if (error instanceof UntrustedCheckpointError) throw error;
         throw new CllError("rejected", "witness receipt verifier failed", {
           cause: error,
         });

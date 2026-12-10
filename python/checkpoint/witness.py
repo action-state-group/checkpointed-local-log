@@ -45,7 +45,7 @@ from ..log import (
     validate_identifier,
 )
 from ..log.wire import normalize_time
-from .cose_wire import CLL_CHECKPOINT_CONTENT_TYPE, verify_checkpoint_cose_offline
+from .cose_wire import CLL_CHECKPOINT_CONTENT_TYPE, checkpoint_key_header, verify_checkpoint_cose_offline
 
 __all__ = [
     "ENTRY_HASH_SCHEME_CHECKPOINT_DIGEST",
@@ -112,7 +112,9 @@ class HttpWitnessClient:
     receipt field the runner stores is validated. ``checkpoint_keys`` (default
     ``None``: the checkpoint's own Ed25519 ``kid``) are the
     :class:`~cll.checkpoint.sigprofile.TrustedKey` values it is submitted under,
-    so an ML-DSA checkpoint can be sent."""
+    so an ML-DSA checkpoint can be sent. For one, the matching public key also
+    goes in the optional ``Checkpoint-Key`` request header, which a witness
+    holding no key for the log needs to check the statement."""
 
     def __init__(
         self,
@@ -146,7 +148,11 @@ class HttpWitnessClient:
             self._endpoint,
             data=checkpoint,
             method="POST",
-            headers={"Content-Type": CLL_CHECKPOINT_CONTENT_TYPE, "Accept": "application/json"},
+            headers={
+                "Content-Type": CLL_CHECKPOINT_CONTENT_TYPE,
+                "Accept": "application/json",
+                **checkpoint_key_header(checkpoint, self._checkpoint_keys),
+            },
         )
         try:
             try:

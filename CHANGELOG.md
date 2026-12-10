@@ -12,6 +12,36 @@ The Python parts of the entries below, except the database identity one
 (checkpointed-local-log#221), are released in Python package 0.10.0, listed in
 its own section.
 
+### Added
+
+- **ML-DSA logs can be witnessed from their first checkpoint** (checkpointed-local-log#275, #277).
+  For an ML-DSA statement the Python `HttpWitnessClient` and `register_checkpoint`
+  (new `checkpoint_keys` argument), the Go `witness.Client`, the TypeScript
+  `HttpWitnessClient` and the Rust `HttpWitnessClient` send its public key in an
+  optional `Checkpoint-Key` request header, which any witness may read. Ed25519
+  requests are unchanged.
+- Rust and TypeScript verify and deliver ML-DSA-65 and ML-DSA-87 checkpoints
+  under caller-supplied trusted keys (checkpointed-local-log#277): Rust
+  `checkpoint::TrustedKey`, `verify_checkpoint_cose_with_keys`,
+  `with_trusted_keys` on `HttpWitnessClient` and `DeliveryRunner`,
+  `witness_delivery::CHECKPOINT_KEY_HEADER` and `SubmitError::Untrusted`;
+  TypeScript `TrustedKey`, an optional key list on `verifyCheckpoint`,
+  `checkpointMetadata`, `checkpointEntryHash`, `HttpWitnessClient`,
+  `ReceiptVerifier` and `WitnessDeliveryRunner`, `CHECKPOINT_KEY_HEADER` and
+  `UntrustedCheckpointError`. Go adds `witness.KeyHeader` and
+  `TrustedSigner.PublicKey`.
+
+### Changed
+
+- In Rust and TypeScript witness delivery, an ML-DSA checkpoint with no trusted
+  key was marked permanent; it is now retried, as in Python and Go
+  (checkpointed-local-log#277). A row already marked permanent stays so until
+  reset.
+- With no trusted keys, the TypeScript `HttpWitnessClient` now refuses an ML-DSA
+  statement before sending it, as the other libraries do (it posted it before),
+  and `ReceiptVerifier.verify` throws `UntrustedCheckpointError` for one (it
+  returned `false`) (checkpointed-local-log#277).
+
 ### Fixed
 
 - The Python package requires `agent-action-capsule>=0.20.0`, up from 0.16.0:

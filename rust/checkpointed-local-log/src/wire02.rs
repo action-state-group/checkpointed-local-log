@@ -28,7 +28,7 @@ pub(crate) fn key_algs(public_key: &[u8]) -> Option<&'static [i128]> {
 
 /// The key's `kid`: the raw Ed25519 key, or the SHA-256 COSE Key Thumbprint
 /// (RFC 9679) of an ML-DSA key.
-fn key_id(public_key: &[u8], alg: i128) -> Vec<u8> {
+pub(crate) fn key_id(public_key: &[u8], alg: i128) -> Vec<u8> {
     if public_key.len() == 32 {
         return public_key.to_vec();
     }

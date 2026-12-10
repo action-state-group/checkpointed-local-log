@@ -251,8 +251,8 @@ a trusted signer bound to the log ID. Continuing the Ed25519 log above under an
 ML-DSA key keeps its log ID and MMR, and the runner needs the old public key in
 `PriorSigners` to read the checkpoint already stored.
 
-capsule-anchor does not accept ML-DSA checkpoints yet. Move a log you witness
-to ML-DSA only if its witness accepts them.
+Move a log you witness to ML-DSA only if its witness accepts ML-DSA
+checkpoints.
 
 This example delivers the Ed25519 checkpoints first, with the first example
 under [External witnesses](#external-witnesses). Then append enough new
@@ -343,6 +343,14 @@ if err != nil {
 }
 _, err = delivery.RunOnce(ctx, time.Now().UTC(), cll.MaxWitnesses)
 ```
+
+A witness holding no key for a log cannot check that log's ML-DSA checkpoint
+from its thumbprint `kid`, so for one `witness.Client` also sends the matching
+trusted signer's public key, in unpadded base64url, in an optional
+`Checkpoint-Key` request header (`witness.KeyHeader`). Any witness may read it.
+It is a convention of these libraries, not part of the CLL draft, and says
+nothing about whether the key should be trusted: that is the witness's
+decision. An Ed25519 checkpoint sends no header.
 
 Once any signer is configured, a checkpoint whose key is not listed for its log
 is rejected, even an Ed25519 checkpoint that carries its own key, so keep each

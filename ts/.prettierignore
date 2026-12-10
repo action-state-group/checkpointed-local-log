@@ -10,3 +10,5 @@ test/testdata/runner-vectors.json
 test/testdata/mmr-profile-01-vectors.json
 # A copy of go/witness/testdata/mldsa_continuity.json, which a Go test checks byte for byte.
 test/testdata/mldsa_continuity.json
+# A copy of go/witness/testdata/checkpoint_key.json, which a Go test checks byte for byte.
+test/testdata/checkpoint_key.json

@@ -109,6 +109,49 @@ and integer `leaf_index` and `tree_size`. `ReceiptVerifier` validates that RFC
 protocols implement `WitnessClient` and `ReceiptVerification`; their receipt may
 contain only opaque `bytes`.
 
+### ML-DSA checkpoints
+
+An ML-DSA-65 (COSE `-49`) or ML-DSA-87 (`-50`) checkpoint names its key by
+thumbprint, so delivering one needs the public key. Give the same `TrustedKey`
+list to the client, the receipt verifier and the runner:
+
+```ts
+const trustedKeys = [{ logId: "my-log", publicKey: mlDsaPublicKey }];
+const witness = new HttpWitnessClient(
+  "public-witness",
+  new URL("https://witness.example"),
+  30_000,
+  undefined,
+  trustedKeys,
+);
+const delivery = new WitnessDeliveryRunner(
+  backend,
+  new Map([[witness.id, witness]]),
+  {
+    trustedKeys,
+    verifiers: new Map([
+      [
+        witness.id,
+        new ReceiptVerifier(pinnedWitnessEd25519PublicKey, trustedKeys),
+      ],
+    ]),
+  },
+);
+```
+
+With keys, a checkpoint verifies only under a key trusted for its log, Ed25519
+checkpoints included, and an empty list trusts nothing. A checkpoint no key
+covers is not sent and its row is retried, including an ML-DSA checkpoint when
+no keys are given. `verifyCheckpoint`, `checkpointMetadata` and
+`checkpointEntryHash` take the same list. This library does not sign ML-DSA
+checkpoints.
+
+For an ML-DSA checkpoint the client also sends the public key, in unpadded
+base64url, in an optional `Checkpoint-Key` request header, which a witness
+holding no key for the log needs. Any witness may read it. It is a convention of
+these libraries, not part of the CLL draft, and says nothing about whether the
+key should be trusted: that is the witness's decision.
+
 After correcting an external condition that caused a permanent failure, an
 operator may load the row with `getWitness` and reset it with `commitWitness`
 using its current `attempts` value as the compare-and-swap token.

@@ -21,6 +21,8 @@
 //!   checkable, not merely asserted by field equality.
 
 use crate::mmr::{commitment_object, root_from_peaks, ConsistencyProof, Hash, DIGEST_LEN};
+use crate::scrapi::{checkpoint_item, ReceiptItem as Item};
+use crate::wire02::{key_algs, key_id, verify_signature};
 use coset::cbor::value::Value as CborValue;
 use coset::{
     iana, CoseSign1, CoseSign1Builder, HeaderBuilder, Label, RegisteredLabel,
@@ -794,6 +796,127 @@ fn decode_commitment(raw: &[u8], what: &str) -> Result<Vec<Hash>, CheckpointErro
 /// checkpoint that did not grow (`prev_size == log_size`) must carry no
 /// proof and commit to the same peaks as `prev_commitment`.
 pub fn verify_checkpoint_cose_offline(cose_bytes: &[u8]) -> CoseCheckpointVerification {
+    verify_cose(cose_bytes, None).result
+}
+
+/// [`verify_checkpoint_cose_offline`] under public keys the caller already
+/// trusts, Ed25519 (-8, -19) or ML-DSA-65/-87 (-49, -50). The statement
+/// verifies only under a key trusted for its own log (the CWT `iss`) whose
+/// identifier its `kid` is: there is no fallback to the `kid` itself, for
+/// Ed25519 either, and an empty slice trusts nothing. The protected header
+/// must be in deterministic map order, as the other libraries require under
+/// trusted keys.
+pub fn verify_checkpoint_cose_with_keys(
+    cose_bytes: &[u8],
+    keys: &[TrustedKey],
+) -> CoseCheckpointVerification {
+    verify_cose(cose_bytes, Some(keys)).result
+}
+
+/// A public key trusted to sign the checkpoints of one log. Its length gives
+/// its algorithm: 32 bytes Ed25519, 1952 ML-DSA-65, 2592 ML-DSA-87; a key of
+/// any other length matches no statement.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrustedKey {
+    pub log_id: String,
+    pub public_key: Vec<u8>,
+}
+
+/// What [`verify_cose`] found: the verification, whether it failed only for
+/// want of a key that covers the statement (configuration fixes that, so
+/// delivery retries it), and the ML-DSA public key it verified under.
+pub(crate) struct CoseOutcome {
+    pub(crate) result: CoseCheckpointVerification,
+    pub(crate) uncovered: bool,
+    pub(crate) ml_dsa_key: Option<Vec<u8>>,
+}
+
+pub(crate) fn verify_cose(cose_bytes: &[u8], keys: Option<&[TrustedKey]>) -> CoseOutcome {
+    let mut uncovered = false;
+    let mut ml_dsa_key = None;
+    let result = verify_claims(cose_bytes, keys, &mut uncovered, &mut ml_dsa_key);
+    CoseOutcome {
+        result,
+        uncovered,
+        ml_dsa_key,
+    }
+}
+
+/// Whether the map's keys are in RFC 8949 Section 4.2.1 order: unsigned
+/// integers, then negative ones, then text by length and bytes.
+fn ordered_map(item: &Item) -> bool {
+    let Item::Map(pairs) = item else {
+        return false;
+    };
+    let rank = |key: &Item| match key {
+        Item::Int(i) if *i >= 0 => Some((0, *i, Vec::new())),
+        Item::Int(i) => Some((1, -1 - *i, Vec::new())),
+        Item::Text(t) => Some((2, t.len() as i128, t.clone().into_bytes())),
+        _ => None,
+    };
+    let ranks: Vec<_> = pairs.iter().map(|(key, _)| rank(key)).collect();
+    ranks.iter().all(Option::is_some) && ranks.windows(2).all(|pair| pair[0] < pair[1])
+}
+
+/// The signature step under trusted keys: the ML-DSA public key the statement
+/// verified under (`None` for Ed25519), or why it did not.
+fn verify_trusted_signature(
+    sign1: &CoseSign1,
+    keys: &[TrustedKey],
+    uncovered: &mut bool,
+) -> Result<Option<Vec<u8>>, &'static str> {
+    const MALFORMED: &str = "COSE protected header is not deterministically encoded";
+    let protected = sign1.protected.original_data.as_deref().ok_or(MALFORMED)?;
+    let headers = checkpoint_item(protected, false).ok_or(MALFORMED)?;
+    if !ordered_map(&headers) {
+        return Err(MALFORMED);
+    }
+    let int = |i: i128| Item::Int(i);
+    let cwt = headers
+        .get(&int(HDR_CWT_CLAIMS.into()))
+        .ok_or("statement carries no CWT claims")?;
+    if !ordered_map(cwt) {
+        return Err(MALFORMED);
+    }
+    if let Some(crit) = headers.get(&int(2)) {
+        let understood = matches!(crit, Item::Array(labels) if !labels.is_empty()
+            && labels.iter().all(|label| matches!(label, Item::Int(label)
+                if [1, 2, 3, 4, 15].contains(label) && headers.get(&int(*label)).is_some())));
+        if !understood {
+            return Err("crit names a header this verifier does not understand");
+        }
+    }
+    let (Some(Item::Int(alg)), Some(Item::Text(issuer))) =
+        (headers.get(&int(1)), cwt.get(&int(CWT_ISS.into())))
+    else {
+        return Err("statement carries no alg or CWT issuer");
+    };
+    let kid = &sign1.protected.header.key_id;
+    let key = keys.iter().find(|key| {
+        key.log_id == *issuer
+            && key_algs(&key.public_key).is_some_and(|algs| algs.contains(alg))
+            && key_id(&key.public_key, *alg) == *kid
+    });
+    let Some(key) = key else {
+        *uncovered = true;
+        return Err("no trusted key for the statement's log has its kid");
+    };
+    sign1
+        .verify_signature(b"", |signature, tbs| {
+            verify_signature(&key.public_key, *alg, tbs, signature)
+                .then_some(())
+                .ok_or(())
+        })
+        .map_err(|()| "COSE checkpoint signature does not verify under the trusted key")?;
+    Ok((key.public_key.len() != 32).then(|| key.public_key.clone()))
+}
+
+fn verify_claims(
+    cose_bytes: &[u8],
+    keys: Option<&[TrustedKey]>,
+    uncovered: &mut bool,
+    ml_dsa_key: &mut Option<Vec<u8>>,
+) -> CoseCheckpointVerification {
     let mut result = CoseCheckpointVerification::default();
 
     let sign1 = match CoseSign1::from_tagged_slice(cose_bytes) {
@@ -807,29 +930,52 @@ pub fn verify_checkpoint_cose_offline(cose_bytes: &[u8]) -> CoseCheckpointVerifi
     };
 
     let kid = sign1.protected.header.key_id.clone();
-    if kid.len() != DIGEST_LEN {
-        result.errors.push("COSE checkpoint statement carries no 32-byte kid (label 4) -- cannot self-verify offline".to_string());
-        return result;
-    }
-    let key_bytes: [u8; DIGEST_LEN] = kid.clone().try_into().unwrap();
-    if let Err(e) = VerifyingKey::from_bytes(&key_bytes) {
-        result
-            .errors
-            .push(format!("kid is not a valid Ed25519 public key: {e}"));
-        return result;
-    }
+    if let Some(keys) = keys {
+        match verify_trusted_signature(&sign1, keys, uncovered) {
+            Ok(key) => *ml_dsa_key = key,
+            Err(error) => {
+                result.errors.push(error.to_string());
+                return result;
+            }
+        }
+    } else {
+        if matches!(
+            sign1.protected.header.alg,
+            Some(coset::RegisteredLabelWithPrivate::Assigned(
+                iana::Algorithm::ML_DSA_65 | iana::Algorithm::ML_DSA_87
+            ))
+        ) {
+            // An ML-DSA kid is a thumbprint: only a trusted key can check it.
+            *uncovered = true;
+            result
+                .errors
+                .push("an ML-DSA checkpoint statement needs trusted keys to verify".to_string());
+            return result;
+        }
+        if kid.len() != DIGEST_LEN {
+            result.errors.push("COSE checkpoint statement carries no 32-byte kid (label 4) -- cannot self-verify offline".to_string());
+            return result;
+        }
+        let key_bytes: [u8; DIGEST_LEN] = kid.clone().try_into().unwrap();
+        if let Err(e) = VerifyingKey::from_bytes(&key_bytes) {
+            result
+                .errors
+                .push(format!("kid is not a valid Ed25519 public key: {e}"));
+            return result;
+        }
 
-    let verify_result = sign1.verify_signature(b"", |sig, tbs| -> Result<(), ()> {
-        let sig_bytes: [u8; 64] = sig.try_into().map_err(|_| ())?;
-        verify_ed25519(&key_bytes, tbs, &sig_bytes)
-            .then_some(())
-            .ok_or(())
-    });
-    if verify_result.is_err() {
-        result
-            .errors
-            .push("COSE checkpoint signature does not verify under its own kid".to_string());
-        return result;
+        let verify_result = sign1.verify_signature(b"", |sig, tbs| -> Result<(), ()> {
+            let sig_bytes: [u8; 64] = sig.try_into().map_err(|_| ())?;
+            verify_ed25519(&key_bytes, tbs, &sig_bytes)
+                .then_some(())
+                .ok_or(())
+        });
+        if verify_result.is_err() {
+            result
+                .errors
+                .push("COSE checkpoint signature does not verify under its own kid".to_string());
+            return result;
+        }
     }
 
     let content_type = match &sign1.protected.header.content_type {

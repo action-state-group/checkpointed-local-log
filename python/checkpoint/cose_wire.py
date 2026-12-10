@@ -126,6 +126,7 @@ signature and, if present, the consistency proof.
 """
 from __future__ import annotations
 
+import base64
 from dataclasses import dataclass, field
 from typing import Sequence
 
@@ -136,7 +137,7 @@ from ..cbor import check_structure
 from .core import MAX_MMR_SIZE, ConsistencyProof, commitment_object, root_from_peaks, verify_consistency
 from .core import peaks as mmr_peaks
 from .emit import CheckpointRecord
-from .sigprofile import TrustedKey, signature_length, verify_signature_profile
+from .sigprofile import ALG_ML_DSA_65, ALG_ML_DSA_87, TrustedKey, signature_length, verify_signature_profile
 
 __all__ = [
     "CLL_CHECKPOINT_CONTENT_TYPE",
@@ -146,12 +147,20 @@ __all__ = [
     "encode_checkpoint_claims",
     "checkpoint_to_cose",
     "verify_checkpoint_cose_offline",
+    "CHECKPOINT_KEY_HEADER",
+    "checkpoint_key_header",
 ]
 
 #: Pending IANA media-type registration -- same "pinned now, exact value
 #: confirmed against the registered type later" posture as the #107
 #: producer-envelope profile's ``CAPSULE_ID_MEDIA_TYPE``.
 CLL_CHECKPOINT_CONTENT_TYPE = "application/cll-checkpoint+cbor"
+
+#: An optional witness request header: the ML-DSA public key of the statement
+#: being submitted, in unpadded base64url. An ML-DSA ``kid`` is a thumbprint,
+#: so a witness holding no key for the log needs it to check the statement.
+#: Any witness may read it; it is not part of the CLL draft.
+CHECKPOINT_KEY_HEADER = "Checkpoint-Key"
 
 #: The CBOR claims map's ``kind`` value -- the CLL I-D §3 spec name, always
 #: written on encode regardless of the internal ``CheckpointRecord.kind``
@@ -762,6 +771,35 @@ def verify_checkpoint_cose_offline(
         return result
 
     return _check_parsed(parsed, kid, result)
+
+
+def checkpoint_key_header(statement: bytes, trusted_keys: Sequence[TrustedKey] | None) -> dict[str, str]:
+    """The :data:`CHECKPOINT_KEY_HEADER` to send with ``statement``: the key in
+    ``trusted_keys`` for the statement's log (CWT ``iss``), algorithm and
+    ``kid``, for ML-DSA (-49, -50) only. ``{}`` for any other statement, or when
+    no key matches. This selects a key by what the statement says about itself
+    and checks no signature: the witness does that. Never raises."""
+    try:
+        cose = _snapshot(statement)
+        kid = _extract_kid(cose)
+        protected = cbor_loads(cbor_loads(cose).value[0])
+        alg = protected.get(1)
+        log_id = protected.get(_HDR_CWT_CLAIMS).get(1)
+    except Exception:  # noqa: BLE001 -- an unreadable statement has no key to name
+        return {}
+    if alg not in (ALG_ML_DSA_65, ALG_ML_DSA_87):
+        return {}
+    for key in trusted_keys or ():
+        if (
+            isinstance(key, TrustedKey)
+            and key.log_id == log_id
+            and key.fits()
+            and key.alg == alg
+            and key.key_id() == kid
+        ):
+            encoded = base64.urlsafe_b64encode(key.public_key).rstrip(b"=").decode("ascii")
+            return {CHECKPOINT_KEY_HEADER: encoded}
+    return {}
 
 
 def _header_alg(cose_bytes: bytes) -> object:

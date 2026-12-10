@@ -7,6 +7,8 @@ import {
   decodeReceiptItem,
 } from "./cbor-strict.js";
 import { checkpointEntryHash } from "./checkpoint.js";
+import type { TrustedKey } from "./signature.js";
+import { copyTrustedKeys, requireCoveringKey } from "./trusted.js";
 import { verifyEd25519 } from "./ed25519.js";
 import { limits } from "./types.js";
 import type { WitnessReceipt } from "./witness.js";
@@ -204,16 +206,27 @@ export function verifyReceiptInclusion(
 /** Offline RFC 9162 receipt verifier under a pinned Ed25519 authority key. */
 export class ReceiptVerifier {
   private readonly publicKey: Uint8Array;
-  public constructor(publicKey: Uint8Array) {
+  private readonly trustedKeys: readonly TrustedKey[] | undefined;
+  /**
+   * `trustedKeys` are the keys the checkpoint a receipt covers must verify
+   * under, as for `HttpWitnessClient`; an ML-DSA checkpoint needs them.
+   */
+  public constructor(
+    publicKey: Uint8Array,
+    trustedKeys?: readonly TrustedKey[],
+  ) {
     if (publicKey.length !== 32)
       throw new TypeError("pinned Ed25519 authority key must be 32 bytes");
     this.publicKey = Uint8Array.from(publicKey);
+    this.trustedKeys = copyTrustedKeys(trustedKeys);
   }
 
   public async verify(
     checkpoint: Uint8Array,
     receipt: WitnessReceipt,
   ): Promise<boolean> {
+    // A statement no key covers is a configuration gap, not a bad receipt.
+    requireCoveringKey(checkpoint, this.trustedKeys);
     try {
       if (
         receipt.bytes.length === 0 ||
@@ -225,7 +238,7 @@ export class ReceiptVerifier {
         !Number.isSafeInteger(receipt.leafIndex)
       )
         return false;
-      const entry = await checkpointEntryHash(checkpoint);
+      const entry = await checkpointEntryHash(checkpoint, this.trustedKeys);
       if (
         entry === undefined ||
         Buffer.from(entry).toString("hex") !== receipt.entryHash

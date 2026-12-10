@@ -8,6 +8,16 @@ import { encode, rfc8949EncodeOptions } from "cborg";
 import { verifyEd25519 } from "./ed25519.js";
 import { sha256 } from "./sha256.js";
 
+/**
+ * A public key trusted to sign the checkpoints of one log. Its length gives
+ * its algorithm: 32 bytes Ed25519, 1952 ML-DSA-65, 2592 ML-DSA-87; a key of
+ * any other length covers no statement.
+ */
+export interface TrustedKey {
+  readonly logId: string;
+  readonly publicKey: Uint8Array;
+}
+
 /** The COSE algorithms `publicKey` signs with; `undefined` for any other length. */
 export function keyAlgs(publicKey: Uint8Array): readonly bigint[] | undefined {
   switch (publicKey.length) {
