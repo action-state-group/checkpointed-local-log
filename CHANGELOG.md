@@ -10,11 +10,10 @@ TypeScript) and its drafts are documented here. The format follows
 ## Python 0.11.0, TypeScript 0.5.0, Rust crate 0.7.0 and Go module 0.5.0 — 2026-12-10
 
 Tags `python/v0.11.0`, `ts/v0.5.0`, `crates/checkpointed-local-log-v0.7.0` and
-`go/v0.5.0`. The Python parts of the entries below, except the database
-identity one (checkpointed-local-log#235), the checkpoint key ones
-(checkpointed-local-log#221) and the `Checkpoint-Key` header
-(checkpointed-local-log#275), were already released in Python package 0.10.0,
-listed in its own section.
+`go/v0.5.0`. For TypeScript and Go, everything below is new since 0.4.0. Python
+package 0.10.0 already released the Python changes listed in its own section
+below, and crates 0.6.1 to 0.6.3 released some of the Rust changes (see
+`rust/checkpointed-local-log/CHANGELOG.md`).
 
 ### Added
 
@@ -30,7 +29,7 @@ listed in its own section.
   `checkpoint::TrustedKey`, `verify_checkpoint_cose_with_keys`,
   `with_trusted_keys` on `HttpWitnessClient` and `DeliveryRunner`,
   `witness_delivery::CHECKPOINT_KEY_HEADER` and `SubmitError::Untrusted`;
-  TypeScript `TrustedKey`, an optional key list on `verifyCheckpoint`,
+  TypeScript `TrustedKey`, an optional key list on the Node entry's `verifyCheckpoint`,
   `checkpointMetadata`, `checkpointEntryHash`, `HttpWitnessClient`,
   `ReceiptVerifier` and `WitnessDeliveryRunner`, `CHECKPOINT_KEY_HEADER` and
   `UntrustedCheckpointError`. Go adds `witness.KeyHeader` and
@@ -74,8 +73,8 @@ listed in its own section.
 - Conformance vectors for Receipt continuity assertions
   (`receipt-continuity-vectors/`): what a Transparency Service applying a
   Consistency Registration Policy puts in a Receipt and which Receipts a
-  verifier counts, as proposed for draft -04. No published package reads these
-  fields yet (checkpointed-local-log#142). Contributed by @yashksaini-coder
+  verifier counts, as proposed for draft -04 (checkpointed-local-log#142). The
+  receipt counting above reads these fields. Contributed by @yashksaini-coder
   in checkpointed-local-log#236.
 - The Python SQLite, MySQL and PostgreSQL log stores have `log_id` and
   `database_identity()`, and each module has `database_identity(connection)`,
@@ -122,7 +121,7 @@ listed in its own section.
   2.0 profile uses ML-DSA-87 with a SHA-384 key thumbprint. A signer that
   uses Ed25519 SHOULD use -19; a verifier still accepts -8
   (checkpointed-local-log#189). The implementations here do not all do this
-  yet: only Go signs or verifies ML-DSA, and every default writer signs with
+  yet: only Go signs ML-DSA checkpoints, and every default writer signs with
   Ed25519 under -8.
 - **Transaction capability** in the backend contract, with `transaction/*`
   conformance cases: one database transaction that holds the log's write lock,
@@ -175,6 +174,9 @@ listed in its own section.
 
 ### Fixed
 
+- TypeScript and Go make and verify equal-size checkpoints (`log_size` equal to
+  `prev_size`), as CLL -02 allows. `ts/v0.4.0` and `go/v0.4.0` refuse them
+  (checkpointed-local-log#174).
 - The TypeScript witness delivery runner holds a checkpoint while the same
   witness's row for its previous checkpoint has no receipt, as the Go, Rust and
   Python runners do, and reads due rows per witness, so held rows do not use up

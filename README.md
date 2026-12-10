@@ -39,7 +39,7 @@ Python 3, `make` and a C++ compiler.
 ## Quickstart (Python)
 
 Append three records, sign a checkpoint, prove one record is in it, and verify
-that proof as a stranger would. Python 3.9 or newer; the JSONL log uses POSIX
+that proof as a stranger would. Python 3.9.2 or newer; the JSONL log uses POSIX
 `flock`, so run it on Linux or macOS.
 
 ```python
