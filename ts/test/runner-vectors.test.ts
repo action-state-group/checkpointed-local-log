@@ -204,16 +204,10 @@ describe("runner conformance vectors", () => {
   it("skips exactly the cases that need a missing capability", () => {
     expect(
       vectors.cases
-        .filter((item) => (item.requires ?? []).length > 0)
+        .filter((item) =>
+          (item.requires ?? []).some((c) => !capabilities.has(c)),
+        )
         .map((item) => item.name),
-    ).toEqual([
-      "checkpoint/bounded-batches",
-      "witness/stop-after-retryable",
-      "witness/chain-order-held",
-      "witness/chain-order-permanent",
-      "witness/chain-order-no-predecessor-row",
-      "witness/chain-order-no-predecessor-row-refused",
-      "witness/chain-order-limit-per-witness",
-    ]);
+    ).toEqual(["checkpoint/bounded-batches", "witness/stop-after-retryable"]);
   });
 });

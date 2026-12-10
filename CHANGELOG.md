@@ -46,7 +46,7 @@ its own section.
   (checkpointed-local-log#277). A row already marked permanent stays so until
   reset.
 - With no trusted keys, the TypeScript `HttpWitnessClient` now refuses an ML-DSA
-  statement before sending it, as the other libraries do (it posted it before),
+  checkpoint before sending it, as the other libraries do (it posted it before),
   and `ReceiptVerifier.verify` throws `UntrustedCheckpointError` for one (it
   returned `false`) (checkpointed-local-log#277).
 

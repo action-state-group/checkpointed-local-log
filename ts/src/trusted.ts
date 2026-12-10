@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The trusted-key configuration the witness client, runner and receipt
 // verifier share.
-import { coveringKey, mlDsaShape } from "./checkpoint-verify.js";
+import { coveringKey, isMlDsaStatement } from "./checkpoint-verify.js";
 import type { TrustedKey } from "./signature.js";
 import { CllError } from "./types.js";
 
@@ -27,23 +27,16 @@ export const copyTrustedKeys = (
   }));
 
 /**
- * Throw when the statement reads as a checkpoint but no key covers it. With no
- * keys, an ML-DSA statement is refused: for good when no key could cover it.
- * Anything else is left to verification to refuse.
+ * Throw when the statement reads as a checkpoint but no key covers it. A
+ * statement that does not read is left to verification to refuse.
  */
 export function requireCoveringKey(
   checkpoint: Uint8Array,
   trustedKeys: readonly TrustedKey[] | undefined,
 ): void {
-  if (trustedKeys === undefined) {
-    const coverable = mlDsaShape(checkpoint);
-    if (coverable === false)
-      throw new CllError(
-        "rejected",
-        "ML-DSA checkpoint has a wrong kid or signature length",
-      );
-    if (coverable) throw new UntrustedCheckpointError();
-  } else if (coveringKey(checkpoint, trustedKeys) === null) {
-    throw new UntrustedCheckpointError();
-  }
+  const uncovered =
+    trustedKeys === undefined
+      ? isMlDsaStatement(checkpoint)
+      : coveringKey(checkpoint, trustedKeys) === null;
+  if (uncovered) throw new UntrustedCheckpointError();
 }

@@ -325,38 +325,44 @@ describe("witness delivery with trusted keys", () => {
     }
   });
 
-  it("never sends an ML-DSA statement no key could cover", async () => {
+  it("marks an ML-DSA row the decoder cannot read permanent and sends nothing", async () => {
     const log = mldsa[0]!;
     const parts = decode(statements(log)[0]!.subarray(1), {
       useMaps: true,
     }) as Uint8Array[];
-    const statement = (header: Uint8Array, signature: Uint8Array) =>
-      Uint8Array.from([
-        0xd2,
-        ...encode(
-          [header, new Map(), parts[2], signature],
-          rfc8949EncodeOptions,
-        ),
-      ]);
     const headers = decode(parts[0]!, { useMaps: true }) as Map<
       number,
       unknown
     >;
+    const statement = (
+      header: Uint8Array,
+      payload: Uint8Array,
+      signature: unknown,
+    ) =>
+      Uint8Array.from([
+        0xd2,
+        ...encode(
+          [header, new Map(), payload, signature],
+          rfc8949EncodeOptions,
+        ),
+      ]);
     const withKid = (length: number) =>
       encode(
         new Map(headers).set(4, new Uint8Array(length)),
         rfc8949EncodeOptions,
       );
     const bad = [
-      statement(parts[0]!, parts[3]!.subarray(1)),
-      statement(withKid(0), parts[3]!),
+      statement(parts[0]!, parts[2]!, parts[3]!.subarray(1)),
+      statement(parts[0]!, parts[2]!, null),
+      statement(parts[0]!, Uint8Array.of(0xff), parts[3]),
+      statement(withKid(0), parts[2]!, parts[3]),
       // A CNSA 2.0 kid, which no trusted key here covers.
-      statement(withKid(48), parts[3]!),
+      statement(withKid(48), parts[2]!, parts[3]),
     ];
     const { url, seen } = await witness([key(log)]);
     for (const cose of bad) {
-      expect(coveringKey(cose, [key(log, "another-log")])).toBeUndefined();
       for (const keys of [undefined, [key(log)]]) {
+        const state = rows([cose]);
         const client = new HttpWitnessClient(
           "w-a",
           url,
@@ -364,15 +370,28 @@ describe("witness delivery with trusted keys", () => {
           undefined,
           keys,
         );
-        await expect(client.submit(cose)).rejects.toMatchObject({
-          code: "rejected",
-        });
+        expect(await run(state.store, client, keys)).toBe(0);
+        expect(state.rows[0]).toMatchObject({ permanent: true });
       }
-      const state = rows([cose]);
-      expect(await run(state.store, new HttpWitnessClient("w-a", url))).toBe(0);
-      expect(state.rows[0]).toMatchObject({ permanent: true });
     }
     expect(seen).toEqual([]);
+  });
+
+  it("holds by the signed sizes, not the row's key", async () => {
+    const log = mldsa[0]!;
+    const keys = [key(log)];
+    const { url, seen } = await witness(keys);
+    const state = rows(statements(log));
+    // The predecessor is backing off; the grown row is stored under a size
+    // below its predecessor's.
+    state.rows[0] = { ...state.rows[0]!, nextAttemptAt: new Date(10) };
+    state.rows[1] = { ...state.rows[1]!, checkpointSize: 0n };
+    state.store.pendingWitnessesFor = async () => [state.rows[1]!];
+    state.store.pendingWitnesses = async () => [state.rows[1]!];
+    const client = new HttpWitnessClient("w-a", url, 30_000, undefined, keys);
+    expect(await run(state.store, client, keys)).toBe(0);
+    expect(seen).toEqual([]);
+    expect(state.rows[1]).toMatchObject({ attempts: 0 });
   });
 
   it("names the covering key without checking a signature", () => {

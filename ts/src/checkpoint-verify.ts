@@ -260,27 +260,15 @@ export function coveringKey(
 }
 
 /**
- * For an ML-DSA statement, whether its `kid` and signature have lengths a
- * trusted key could cover; `undefined` for any other statement. It reads the
- * header alone, so a statement the checkpoint decoder refuses is still seen.
+ * Whether the checkpoint decoder reads the statement as an ML-DSA checkpoint,
+ * which only a trusted key can verify. It checks no signature.
  */
-export function mlDsaShape(cose: Uint8Array): boolean | undefined {
+export function isMlDsaStatement(cose: Uint8Array): boolean {
   try {
-    if (cose[0] !== 0xd2) return undefined;
-    const items = decode(cose.subarray(1), { useMaps: true }) as unknown[];
-    const headers = decode(items[0] as Uint8Array, {
-      useMaps: true,
-    }) as Map<unknown, unknown>;
-    const alg = headers.get(1);
-    if (alg !== -49 && alg !== -50) return undefined;
-    const kid = headers.get(4);
-    return (
-      kid instanceof Uint8Array &&
-      kid.length === 32 &&
-      (items[3] as Uint8Array).length === signatureLength(alg)
-    );
+    const alg = decodeCheckpointStatement(cose, true)?.alg;
+    return alg === -49 || alg === -50;
   } catch {
-    return undefined;
+    return false;
   }
 }
 

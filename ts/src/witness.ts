@@ -100,8 +100,8 @@ export class HttpWitnessClient implements WitnessClient {
       accept: "application/json",
       "content-type": "application/cll-checkpoint+cbor",
     };
-    // Without keys an Ed25519 statement is sent as it is; an ML-DSA one needs
-    // its key, for the header the witness checks it with.
+    // Without keys an ML-DSA checkpoint is refused, since the witness needs its
+    // key; any other bytes are sent as they are.
     requireCoveringKey(checkpoint, this.trustedKeys);
     if (this.trustedKeys !== undefined) {
       if (!(await verifyCheckpoint(checkpoint, this.trustedKeys)))
@@ -321,10 +321,7 @@ export class WitnessDeliveryRunner {
         );
       // Chain order: held, unchanged, while this witness's row for the
       // predecessor has no receipt. With no such row the witness decides.
-      if (
-        metadata.previousSize > 0n &&
-        metadata.previousSize < item.checkpointSize
-      ) {
+      if (metadata.previousSize > 0n && metadata.previousSize < metadata.size) {
         const predecessor = await this.store.getWitness(
           item.witnessId,
           metadata.previousSize,
