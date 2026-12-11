@@ -55,7 +55,8 @@ export const witnessToWire = (value: WitnessState): WireWitness => {
   const { receipt } = value;
   // A plain object of the persisted fields only, so what is checked is what
   // gets written: nothing of the caller's, a `toJSON` included, is copied.
-  const fields: Record<string, unknown> = {
+  // `satisfies` makes a field added to the wire form a type error here.
+  const named = {
     witnessId: value.witnessId,
     checkpointSize: String(value.checkpointSize),
     checkpoint: Buffer.from(value.checkpoint).toString("base64"),
@@ -71,9 +72,10 @@ export const witnessToWire = (value: WitnessState): WireWitness => {
     treeSize: value.treeSize,
     permanent: value.permanent,
     lastError: value.lastError,
-  };
-  for (const [name, field] of Object.entries(fields))
-    if (field === undefined) delete fields[name];
+  } satisfies Record<keyof WireWitness, unknown>;
+  const fields: Record<string, unknown> = Object.fromEntries(
+    Object.entries(named).filter(([, field]) => field !== undefined),
+  );
   checkWitnessWire(fields, "invalid");
   return fields as unknown as WireWitness;
 };
