@@ -56,13 +56,15 @@ TypeScript) and its drafts are documented here. The format follows
     lengths only of the structure that is signed over.
   - A protected header with IV, Partial IV or a countersignature header (labels
     5, 6, 7, 9, 11, 12), a `typ` (16) that is not an unsigned integer or a
-    `type/subtype` text, or any integer, label or value, outside int64 is
-    `malformed`. Python accepted all of these and Rust some; Go and TypeScript
-    refused any extra header.
+    `type/subtype` text (the two forms of RFC 9596), or any integer, label or
+    value, outside int64 is `malformed`. Refusing those labels and integers is
+    a restriction of these libraries. Python accepted all of these and Rust
+    some; Go and TypeScript refused any extra header.
 - Go and TypeScript now accept what Python and Rust already did
   (checkpointed-local-log#288): any other protected header label that `crit`
   does not name (RFC 9052 Section 3.1), an unknown member of
-  `consistency_proof`, and a CWT claim besides `iss` and `sub`, such as `iat`
+  `consistency_proof`, and a CWT claim besides `iss` and `sub`, such as `iat`,
+  unless it holds an integer outside int64
   ("all claims that are not understood by implementations MUST be ignored",
   RFC 8392 Section 3). None of these is reported to the caller: the time of a
   checkpoint is its `issued_at`. Python `verify_signature_profile` and Go
