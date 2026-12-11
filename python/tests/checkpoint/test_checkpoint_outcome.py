@@ -37,6 +37,17 @@ def test_outcome_vectors(case):
     assert verify_checkpoint_cose_offline(statement, trusted_keys=keys).ok == (case["expected"] == "verified")
 
 
+@pytest.mark.parametrize("name", VECTORS["signed_fields"])
+def test_the_verifier_returns_the_signed_fields(name):
+    fields = VECTORS["signed_fields"][name]
+    result = verify_checkpoint_cose_offline(_statement(name))
+    assert result.ok, result.errors
+    decoded = result.decoded
+    assert (decoded.log_id, decoded.key_id, decoded.mmr_size, decoded.prev_size, decoded.timestamp) == (
+        fields["log_id"], fields["key_id"], fields["log_size"], fields["prev_size"], fields["issued_at"],
+    )
+
+
 @pytest.mark.parametrize("value", [None, 3, "text", b""])
 def test_input_that_is_not_a_statement_is_malformed(value):
     assert checkpoint_outcome(value) == "malformed"

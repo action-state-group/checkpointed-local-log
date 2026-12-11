@@ -2,13 +2,7 @@
 
 package checkpoint
 
-import (
-	"crypto/ed25519"
-	"encoding/hex"
-
-	"github.com/action-state-group/checkpointed-local-log/go/internal/ed25519strict"
-	"github.com/veraison/go-cose"
-)
+import "github.com/veraison/go-cose"
 
 // Outcome says why a checkpoint statement does or does not verify.
 type Outcome string
@@ -36,7 +30,7 @@ const (
 // slice, even an empty one, is the whole list of keys: the kid is then never a
 // key by itself.
 func StatementOutcome(statement []byte, trusted []TrustedSigner) Outcome {
-	record, err := parseRecord(statement, true)
+	record, err := ParseRecord(statement)
 	if err != nil {
 		return OutcomeMalformed
 	}
@@ -46,8 +40,12 @@ func StatementOutcome(statement []byte, trusted []TrustedSigner) Outcome {
 	}
 	// Only a key list can verify ML-DSA, so its rules apply to such a
 	// statement even when the caller gave none.
-	if trusted == nil && (record.Alg == AlgEdDSA || record.Alg == AlgEd25519) {
-		return selfKeyedOutcome(record, message)
+	if trusted == nil && isEd25519(record.Alg) {
+		// Checked under the key its kid carries.
+		if record.VerifySignature() != nil {
+			return OutcomeSignatureInvalid
+		}
+		return OutcomeVerified
 	}
 	// A key list also requires the deterministic protected header. With no key
 	// at all, VerifySignatureProfile gets as far as the key only for a
@@ -75,26 +73,3 @@ func (t TrustedSigner) covers(record Record) bool {
 	kid, err := t.KeyID()
 	return err == nil && kid == record.KeyID
 }
-
-// selfKeyedOutcome checks an Ed25519 statement under the key its kid carries,
-// over the protected header bytes as they are.
-func selfKeyedOutcome(record Record, message cose.Sign1Message) Outcome {
-	public, err := hex.DecodeString(record.KeyID)
-	if err != nil || len(public) != ed25519.PublicKeySize {
-		return OutcomeSignatureInvalid
-	}
-	verifier := namedVerifier{Verifier: ed25519strict.NewVerifier(public), alg: cose.Algorithm(record.Alg)}
-	if message.Verify(nil, verifier) != nil {
-		return OutcomeSignatureInvalid
-	}
-	return OutcomeVerified
-}
-
-// namedVerifier is an Ed25519 verifier under whichever of its two COSE
-// identifiers, -8 or -19, the statement names.
-type namedVerifier struct {
-	cose.Verifier
-	alg cose.Algorithm
-}
-
-func (v namedVerifier) Algorithm() cose.Algorithm { return v.alg }

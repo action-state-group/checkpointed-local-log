@@ -103,7 +103,10 @@ encoding, and the signed checkpoint record that wraps a root.
   statement under a key list: `verified`, `no-covering-key`,
   `signature-invalid` or `malformed`. A case's `keys` is `null` when no key
   list is given, so an Ed25519 statement is checked under its own `kid`, and
-  `[]` when the list is empty, so nothing is trusted. The TypeScript browser
+  `[]` when the list is empty, so nothing is trusted. Each library's verifier
+  accepts a statement exactly when its outcome is `verified`, and
+  `signed_fields` holds what its reader returns for an `alg` -19 statement
+  with no key list. The TypeScript browser
   entry takes Ed25519 keys only and reports a readable ML-DSA statement as
   `no-covering-key`. `generate_outcome.py` writes the file from statements
   that `go/witness/testdata/checkpoint_key.json` and `cose-vectors.json`

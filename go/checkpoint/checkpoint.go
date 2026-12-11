@@ -165,7 +165,7 @@ type Record struct {
 	PrevSize uint64
 	PrevRoot string
 	KeyID    string
-	// Alg is the COSE algorithm in the protected header: -8, -49 or -50.
+	// Alg is the COSE algorithm in the protected header: -8, -19, -49 or -50.
 	Alg              int64
 	Timestamp        time.Time
 	Cadence          *uint64
@@ -187,12 +187,6 @@ func (r Record) Payload() Payload {
 // ParseRecord accepts only the canonical raw COSE_Sign1 checkpoint profile
 // consumed by POST /checkpoints.
 func ParseRecord(data []byte) (Record, error) {
-	return parseRecord(data, false)
-}
-
-// parseRecord is ParseRecord; acceptEd25519 also reads a statement whose alg is
-// the fully specified Ed25519 (-19), which StatementOutcome reports on.
-func parseRecord(data []byte, acceptEd25519 bool) (Record, error) {
 	if len(data) == 0 || len(data) > MaxEncodedBytes {
 		return Record{}, fmt.Errorf("signed checkpoint size is invalid")
 	}
@@ -208,7 +202,7 @@ func parseRecord(data []byte, acceptEd25519 bool) (Record, error) {
 		return Record{}, fmt.Errorf("checkpoint COSE headers are invalid")
 	}
 	algorithm, err := message.Headers.Protected.Algorithm()
-	isEdDSA := algorithm == cose.AlgorithmEdDSA || (acceptEd25519 && int64(algorithm) == AlgEd25519)
+	isEdDSA := isEd25519(int64(algorithm))
 	if err != nil || (!isEdDSA && int64(algorithm) != AlgMLDSA65 && int64(algorithm) != AlgMLDSA87) {
 		return Record{}, fmt.Errorf("checkpoint COSE algorithm is invalid")
 	}
@@ -217,11 +211,7 @@ func parseRecord(data []byte, acceptEd25519 bool) (Record, error) {
 		return Record{}, fmt.Errorf("checkpoint COSE content type is invalid")
 	}
 	kid, ok := message.Headers.Protected[cose.HeaderLabelKeyID].([]byte)
-	kidAlg := int64(algorithm)
-	if isEdDSA {
-		kidAlg = int64(cose.AlgorithmEdDSA)
-	}
-	if !ok || !validKeyIDLength(kidAlg, len(kid)) {
+	if !ok || !validKeyIDLength(int64(algorithm), len(kid)) {
 		return Record{}, fmt.Errorf("checkpoint COSE key id is invalid")
 	}
 	claims, err := protectedCWTClaims(message.Headers.Protected[cose.HeaderLabelCWTClaims])
@@ -325,12 +315,12 @@ func (r Record) EntryHash() ([]byte, error) {
 }
 
 // validKeyIDLength is the kid length -03 gives each algorithm: the raw
-// 32-byte Ed25519 key for -8, and for the AKP algorithms the 32-byte SHA-256
+// 32-byte Ed25519 key for -8 and -19, and for the AKP algorithms the 32-byte SHA-256
 // thumbprint, or under the CNSA 2.0 profile (ML-DSA-87 only) the 48-byte
 // SHA-384 thumbprint.
 func validKeyIDLength(alg int64, length int) bool {
 	switch alg {
-	case int64(cose.AlgorithmEdDSA), AlgMLDSA65:
+	case AlgEdDSA, AlgEd25519, AlgMLDSA65:
 		return length == sha256.Size
 	case AlgMLDSA87:
 		return length == sha256.Size || length == sha512.Size384
@@ -338,11 +328,24 @@ func validKeyIDLength(alg int64, length int) bool {
 	return false
 }
 
+// namedVerifier is an Ed25519 verifier under whichever of its two COSE
+// identifiers, -8 or -19, the statement names.
+type namedVerifier struct {
+	cose.Verifier
+	alg cose.Algorithm
+}
+
+func (v namedVerifier) Algorithm() cose.Algorithm { return v.alg }
+
+// isEd25519 reports whether alg names Ed25519: EdDSA (-8) or the fully
+// specified -19.
+func isEd25519(alg int64) bool { return alg == AlgEdDSA || alg == AlgEd25519 }
+
 // VerifySignature checks the self-contained Ed25519 checkpoint signature. An
 // ML-DSA record names its key only by thumbprint, so it needs
 // VerifySignatureWith and a key the verifier already trusts.
 func (r Record) VerifySignature() error {
-	if r.Alg != int64(cose.AlgorithmEdDSA) {
+	if !isEd25519(r.Alg) {
 		return fmt.Errorf("checkpoint signature algorithm %d needs a trusted key", r.Alg)
 	}
 	public, err := hex.DecodeString(r.KeyID)
@@ -353,7 +356,8 @@ func (r Record) VerifySignature() error {
 	if err := message.UnmarshalCBOR(r.statement); err != nil {
 		return fmt.Errorf("decode checkpoint signature: %w", err)
 	}
-	if err := message.Verify(nil, ed25519strict.NewVerifier(public)); err != nil {
+	verifier := namedVerifier{Verifier: ed25519strict.NewVerifier(public), alg: cose.Algorithm(r.Alg)}
+	if err := message.Verify(nil, verifier); err != nil {
 		return fmt.Errorf("verify checkpoint signature: %w", err)
 	}
 	return nil

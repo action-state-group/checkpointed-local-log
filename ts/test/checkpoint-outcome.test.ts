@@ -2,22 +2,37 @@
 import { describe, expect, it } from "vitest";
 
 import vectors from "../../checkpoint-conformance-vectors/outcome-vectors.json" with { type: "json" };
-import { checkpointOutcome, verifyCheckpoint } from "../src/index.js";
+import {
+  checkpointMetadata,
+  checkpointOutcome,
+  verifyCheckpoint,
+} from "../src/index.js";
 import { outcomeCases } from "./outcome-cases.js";
 
 describe("checkpointOutcome", () => {
-  for (const { name, cose, keys, expected, alg } of outcomeCases(vectors)) {
+  for (const { name, cose, keys, expected } of outcomeCases(vectors)) {
     it(`${name}: ${expected}`, async () => {
       expect(await checkpointOutcome(cose, keys)).toBe(expected);
       // The outcome only names the reason: it is "verified" exactly when the
-      // verifier accepts. The one exception is -19 with no key list, which
-      // verifyCheckpoint refuses and this function checks under its own kid.
-      if (!(alg === -19 && keys === undefined))
-        expect(await verifyCheckpoint(cose, keys)).toBe(
-          expected === "verified",
-        );
+      // verifier accepts.
+      expect(await verifyCheckpoint(cose, keys)).toBe(expected === "verified");
     });
   }
+
+  it("returns the signed fields of a -19 checkpoint with no key list", async () => {
+    for (const [statement, fields] of Object.entries(vectors.signed_fields)) {
+      const { cose } = outcomeCases(vectors).find(
+        (c) => c.statement === statement,
+      )!;
+      expect(await checkpointMetadata(cose)).toMatchObject({
+        logId: fields.log_id,
+        keyId: fields.key_id,
+        size: BigInt(fields.log_size),
+        previousSize: BigInt(fields.prev_size),
+        timestamp: fields.issued_at,
+      });
+    }
+  });
 
   it("reads the key list as it stands at the call", async () => {
     const covered = outcomeCases(vectors).find(

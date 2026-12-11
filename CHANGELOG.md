@@ -14,15 +14,20 @@ TypeScript) and its drafts are documented here. The format follows
   `checkpointOutcome`, Rust `checkpoint::checkpoint_outcome` and Go
   `checkpoint.StatementOutcome` return `verified`, `no-covering-key`,
   `signature-invalid` or `malformed`. With no key list an Ed25519 checkpoint is
-  checked under its own `kid`; an empty list trusts nothing. Existing
-  verification functions return what they returned before. One difference: with
-  no key list, the new functions verify an `alg` -19 (Ed25519) checkpoint under
-  its own `kid` in all four languages, while the existing Go and TypeScript
-  verifiers still refuse it (checkpointed-local-log#284).
+  checked under its own `kid`; an empty list trusts nothing.
 - The TypeScript browser entry's `verifyCheckpoint` and `checkpointMetadata`
   take an optional list of trusted Ed25519 keys, as the Node entry's do. A
   TypeScript caller that passes either one straight to `Array.prototype.map`
   must now wrap it (`cose => verifyCheckpoint(cose)`) to type-check.
+
+### Changed
+
+- **With no key list, an `alg` -19 (Ed25519) checkpoint verifies exactly as an
+  `alg` -8 one does** (checkpointed-local-log#284). The Go and TypeScript
+  verifiers refused it: Go `ParseRecord` and `Record.VerifySignature` now
+  accept it, the Go witness client with no trusted signers checks it under the
+  key it carries, and TypeScript `verifyCheckpoint`, `checkpointMetadata` and
+  `checkpointRejectionField` read it. Python and Rust already did.
 
 ## Python 0.11.0, TypeScript 0.5.0, Rust crate 0.7.0 and Go module 0.5.0 — 2026-12-10
 

@@ -653,5 +653,15 @@
    ],
    "expected": "malformed"
   }
- ]
+ ],
+ "signed_fields": {
+  "ed25519 valid": {
+   "log_id": "outcome-ed25519",
+   "key_id": "31f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f",
+   "alg": -19,
+   "log_size": 1,
+   "prev_size": 0,
+   "issued_at": "2026-12-09T00:00:00Z"
+  }
+ }
 }

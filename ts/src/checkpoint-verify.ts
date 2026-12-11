@@ -134,7 +134,10 @@ const keysAtCall = (
 ): readonly TrustedKey[] | undefined =>
   trustedKeys === undefined ? undefined : (copyTrustedKeys(trustedKeys) ?? []);
 
-const ALGORITHMS: readonly number[] = [-8, -19, -49, -50];
+// Ed25519 under either of its COSE identifiers: the algorithms a statement can
+// be checked under with no trusted key, since its `kid` is the public key.
+const ED25519_ALGORITHMS: readonly number[] = [-8, -19];
+const ALGORITHMS: readonly number[] = [...ED25519_ALGORITHMS, -49, -50];
 
 /**
  * The part of verification every checkpoint check shares: the COSE shape, the
@@ -147,7 +150,7 @@ const ALGORITHMS: readonly number[] = [-8, -19, -49, -50];
 function decodeCheckpointStatement(
   cose: Uint8Array,
   trusted = false,
-  algorithms: readonly number[] = trusted ? ALGORITHMS : [-8],
+  algorithms: readonly number[] = trusted ? ALGORITHMS : ED25519_ALGORITHMS,
 ):
   | {
       items: [Uint8Array, Map<unknown, unknown>, Uint8Array, Uint8Array];
@@ -541,7 +544,7 @@ export async function checkpointOutcomeWith(
     const { items, kid, alg } = statement;
     const message = signatureMessage(items);
     if (keys === undefined) {
-      if (alg !== -8 && alg !== -19) return "no-covering-key";
+      if (!ED25519_ALGORITHMS.includes(alg)) return "no-covering-key";
       return (await crypto.verifyEd25519(kid, message, items[3])) === true
         ? "verified"
         : "signature-invalid";

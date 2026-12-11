@@ -6,8 +6,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"os"
-	"strings"
 	"testing"
+	"time"
 
 	"github.com/action-state-group/checkpointed-local-log/go/checkpoint"
 	"github.com/stretchr/testify/assert"
@@ -26,6 +26,14 @@ type outcomeVectors struct {
 		Keys      *[]string          `json:"keys"`
 		Expected  checkpoint.Outcome `json:"expected"`
 	} `json:"cases"`
+	SignedFields map[string]struct {
+		LogID    string `json:"log_id"`
+		KeyID    string `json:"key_id"`
+		Alg      int64  `json:"alg"`
+		LogSize  uint64 `json:"log_size"`
+		PrevSize uint64 `json:"prev_size"`
+		IssuedAt string `json:"issued_at"`
+	} `json:"signed_fields"`
 }
 
 func readOutcomeVectors(t *testing.T) outcomeVectors {
@@ -83,15 +91,27 @@ func TestStatementOutcomeVectors(t *testing.T) {
 			signers := vectors.signers(t, c.Keys)
 			assert.Equal(t, c.Expected, checkpoint.StatementOutcome(statement, signers))
 			// The outcome only names the reason: it is "verified" exactly when
-			// the existing verifier accepts. The one exception is -19, which
-			// ParseRecord refuses and StatementOutcome reads.
-			if strings.HasPrefix(c.Statement, "ed25519 ") {
-				_, err := checkpoint.ParseRecord(statement)
-				assert.Error(t, err, "ParseRecord still refuses -19")
-				return
-			}
+			// the existing verifier accepts.
 			assert.Equal(t, c.Expected == checkpoint.OutcomeVerified, accepts(statement, signers))
 		})
+	}
+}
+
+func TestParseRecordReturnsTheSignedFields(t *testing.T) {
+	vectors := readOutcomeVectors(t)
+	require.NotEmpty(t, vectors.SignedFields)
+	for name, want := range vectors.SignedFields {
+		statement, err := hex.DecodeString(vectors.Statements[name])
+		require.NoError(t, err)
+		record, err := checkpoint.ParseRecord(statement)
+		require.NoError(t, err, name)
+		require.NoError(t, record.VerifySignature(), name)
+		assert.Equal(t, want.LogID, record.LogID, name)
+		assert.Equal(t, want.KeyID, record.KeyID, name)
+		assert.Equal(t, want.Alg, record.Alg, name)
+		assert.Equal(t, want.LogSize, record.MMRSize, name)
+		assert.Equal(t, want.PrevSize, record.PrevSize, name)
+		assert.Equal(t, want.IssuedAt, record.Timestamp.Format(time.RFC3339Nano), name)
 	}
 }
 

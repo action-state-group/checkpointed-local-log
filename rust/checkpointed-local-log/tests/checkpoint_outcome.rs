@@ -123,6 +123,23 @@ fn an_algorithm_written_in_a_longer_form_still_verifies() {
 }
 
 #[test]
+fn the_verifier_returns_the_signed_fields() {
+    let doc = vectors();
+    let fields = doc["signed_fields"].as_object().unwrap();
+    assert!(!fields.is_empty());
+    for (name, want) in fields {
+        let result = verify_checkpoint_cose_offline(&unhex(&doc["statements"][name]));
+        assert!(result.ok, "{name}: {:?}", result.errors);
+        let decoded = result.decoded.unwrap();
+        assert_eq!(decoded.log_id, want["log_id"].as_str().unwrap());
+        assert_eq!(decoded.key_id, want["key_id"].as_str().unwrap());
+        assert_eq!(decoded.mmr_size, want["log_size"].as_u64().unwrap());
+        assert_eq!(decoded.prev_size, want["prev_size"].as_u64().unwrap());
+        assert_eq!(decoded.timestamp, want["issued_at"].as_str().unwrap());
+    }
+}
+
+#[test]
 fn input_that_is_not_a_statement_is_malformed() {
     assert_eq!(checkpoint_outcome(&[], None), CheckpointOutcome::Malformed);
     assert_eq!(
