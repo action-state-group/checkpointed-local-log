@@ -27,7 +27,7 @@ TypeScript) and its drafts are documented here. The format follows
 ### Changed
 
 - **Breaking (TypeScript): `@action-state-group/cll` no longer installs the storage drivers.** Installing it builds no native code. A project that imports a store installs its driver: `/jsonl` needs `npm install fs-ext@2` (`fs-ext` still compiles; it needs Python 3, `make` and a C++ compiler), `/sqlite` `npm install better-sqlite3@13` (TypeScript also `npm install -D @types/better-sqlite3@7`), `/mysql` `npm install mysql2@3`, `/postgres` `npm install pg@8` (TypeScript also `npm install -D @types/pg@8`). The root import, the browser entry and `/conformance` need nothing more. The drivers are now loaded from `node_modules` at run time, so a bundled application must ship them there. (#256, #216)
-- **The four libraries now accept the same checkpoints**
+- **Breaking:** the four libraries now accept the same checkpoints
   (checkpointed-local-log#284). The verifiers and outcome functions of Python,
   TypeScript, Rust and Go follow one rule for each of these; some now accept a
   statement they refused, and some refuse one they accepted. Python
@@ -41,8 +41,8 @@ TypeScript) and its drafts are documented here. The format follows
     refused for good, as Go already did.
   - A claim the verifier does not know is ignored, as draft -04 requires (Go and
     TypeScript refused it). The whole claims map must be deterministic CBOR,
-    with integer or text map keys at every level (Python and Rust did not
-    require it).
+    with text claim names and integer or text keys in nested maps (Python and
+    Rust did not require it).
   - `issued_at` must be an RFC 3339 `date-time` with upper-case `T` and `Z`, no
     leap second, an offset of at most 23:59 and a UTC year of 0000-9999. This is
     narrower than RFC 3339 and is these libraries' restriction. Python and Rust
