@@ -26,6 +26,10 @@ That is all that verifying, MMR proofs, signing checkpoints, witnesses and the
 in-memory store need. It builds no native code, so it works in a slim container
 image such as `node:22-slim`.
 
+The Node entry's type declarations use Node's own types, which come with this
+package. A TypeScript project on Node loads them with `"types": ["node"]` in its
+`compilerOptions`, which TypeScript 6 and later no longer do by default.
+
 The other stores use a driver that you install yourself, an optional peer
 dependency of this package:
 
