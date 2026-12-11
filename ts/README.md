@@ -314,10 +314,8 @@ webpack select, `@action-state-group/cll` resolves to an entry with no Node
 imports. It exports the MMR functions above and checkpoint verification:
 `verifyCheckpoint`, `checkpointMetadata`, `checkpointOutcome`,
 `CHECKPOINT_CONTENT_TYPE` and the draft-form `verifyWire02Checkpoint`, with
-the Node entry's signatures and results, with one exception: here
-`statements.map(verifyCheckpoint)` (or `.map(checkpointMetadata)`) is a call
-with no key list, while the Node entry returns `false` (or `undefined`) for
-it. Signing, storage, witnesses and runners need Node.
+the Node entry's signatures and results. Signing, storage, witnesses and
+runners need Node.
 
 ```ts
 import { checkpointMetadata, checkpointOutcome } from "@action-state-group/cll";

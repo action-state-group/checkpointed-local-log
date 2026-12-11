@@ -195,16 +195,18 @@ it("returns the signed fields of a -19 checkpoint with no key list", async () =>
 });
 
 // A JavaScript caller's map(verifyCheckpoint) passes the index as the second
-// argument.
-it("still works as an Array.prototype.map callback", async () => {
+// argument. An index is not a key list, so it trusts nothing, as in the Node
+// entry (test/browser-checkpoint.test.ts).
+it("trusts nothing as an Array.prototype.map callback", async () => {
   const cases = vectors.map(({ cose }) => cose);
   const unary = <T>(verify: unknown) =>
     cases.map(verify as (cose: Uint8Array) => Promise<T>);
   expect(await Promise.all(unary<boolean>(verifyCheckpoint))).toEqual(
-    cases.map(() => true),
+    cases.map(() => false),
   );
-  const metadata = await Promise.all(unary<unknown>(checkpointMetadata));
-  expect(metadata.every((value) => value !== undefined)).toBe(true);
+  expect(await Promise.all(unary<unknown>(checkpointMetadata))).toEqual(
+    cases.map(() => undefined),
+  );
 });
 
 it("trusts nothing when the key list is not a list", async () => {

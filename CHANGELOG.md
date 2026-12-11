@@ -9,11 +9,12 @@ TypeScript) and its drafts are documented here. The format follows
 
 ### Added
 
-- **The TypeScript browser entry verifies ML-DSA checkpoints** (checkpointed-local-log#295). `verifyCheckpoint`, `checkpointMetadata` and `checkpointOutcome` use every trusted key the caller passes, ML-DSA-65 and ML-DSA-87 included, and answer as the Node entry does, with one exception that predates this: the browser entry reads `statements.map(verifyCheckpoint)` (or `.map(checkpointMetadata)`) as a call with no key list, while the Node entry returns `false` (or `undefined`) for it. Without a key list an ML-DSA checkpoint is still `no-covering-key`.
+- **The TypeScript browser entry verifies ML-DSA checkpoints** (checkpointed-local-log#295). `verifyCheckpoint`, `checkpointMetadata` and `checkpointOutcome` use every trusted key the caller passes, ML-DSA-65 and ML-DSA-87 included, and answer as the Node entry does. Without a key list an ML-DSA checkpoint is still `no-covering-key`.
 - Go: the SCRAPI client accepts a Receipt signed with ES256 as well as EdDSA, as the Rust client does (checkpointed-local-log#179). It verifies no Receipt signature: such a Receipt is accepted for the host to verify, not verified. `ReceiptVerifier` still refuses ES256, and its error now names the refused `alg`.
 
 ### Fixed
 
+- **Breaking (TypeScript browser entry):** `statements.map(verifyCheckpoint)` and `.map(checkpointMetadata)` trust nothing, as in the Node entry: the index `map` passes is not a key list, so they return `false` and `undefined`. It was read as a call with no key list. Write `statements.map((statement) => verifyCheckpoint(statement))`.
 - Go: the SCRAPI client reads the Location again after a 204 ("registration running") instead of failing the checkpoint for good (checkpointed-local-log#178).
 - **Breaking:** a SQLite entry value stored as TEXT is `corrupt` in all four libraries: at an open with full validation, on read and before an append could store the same bytes a second time (checkpointed-local-log#208, #198). The libraries never wrote one; only something writing the table directly can have. To repair, restore from a backup, or, where the text is the entry's own bytes and no BLOB row holds them, run `UPDATE cll_entries SET value=CAST(value AS BLOB) WHERE typeof(value)='text'`.
 - Go and TypeScript: a SQLite witness row with `attempts` above 4294967295 is `corrupt` (checkpointed-local-log#215).
