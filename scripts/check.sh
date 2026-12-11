@@ -105,7 +105,7 @@ remove_containers() {
 release_run() {
   [[ -n $run_token ]] || return 0
   if [[ -e $work/containers-started ]] && ! remove_containers; then
-    echo "check.sh: could not remove this run's containers; the next run, or scripts/check-reap.sh, will" >&2
+    echo "check.sh: could not remove this run's containers; its lock file is kept, so the next run removes them on a Colima daemon and only lists them elsewhere" >&2
     return 0
   fi
   rm -f "$run_lock"
