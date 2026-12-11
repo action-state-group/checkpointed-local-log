@@ -16,7 +16,6 @@ trap 'rm -rf "$work"' EXIT
 
 dev_version() { node -p "require('$ts/package.json').devDependencies['$1']"; }
 typescript="typescript@$(dev_version typescript)"
-node_types="@types/node@$(dev_version @types/node)"
 major=$(node -p 'process.versions.node.split(".")[0]')
 
 (cd "$ts" && npm pack --loglevel=error --pack-destination "$work" >/dev/null)
@@ -30,7 +29,7 @@ cp "$ts/../checkpoint-conformance-vectors/cose-vectors.json" "$work/bare/"
 # The files go in on stdin, so no host directory has to be shared with Docker.
 COPYFILE_DISABLE=1 tar --no-xattrs -C "$work/bare" -cf - . |
   docker run --rm -i "node:$major-slim" bash -c \
-    'mkdir /work && cd /work && tar -xf - && bash bare.sh "$@"' bare "$typescript" "$node_types"
+    'mkdir /work && cd /work && tar -xf - && bash bare.sh "$@"' bare "$typescript"
 
 # Each store, in its own project, with only what ts/README.md says to install.
 backend() {
@@ -42,7 +41,7 @@ backend() {
     cd "$work/$name"
     cp "$checks/backend.mjs" .
     npm init -y >/dev/null
-    npm install --no-audit --no-fund --loglevel=error ../cll.tgz "$@" "$typescript" "$node_types"
+    npm install --no-audit --no-fund --loglevel=error ../cll.tgz "$@" "$typescript"
     node backend.mjs "$name"
     node backend.mjs "$name" types >types.mts
     npx tsc --noEmit --strict --skipLibCheck false --module nodenext --target es2024 --types node types.mts

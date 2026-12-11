@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Checks a project that installed only this package. Run by bare.sh.
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -25,6 +26,13 @@ const checks = {
       );
     }
     console.log("installed no storage driver and ran no install script");
+  },
+
+  "browser-entry"() {
+    assert.match(
+      import.meta.resolve("@action-state-group/cll"),
+      /\/dist\/browser\.js$/,
+    );
   },
 
   async verify() {

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // The storage drivers are optional peer dependencies: a project installs only
 // the driver of the store it imports, so installing this package builds no
 // native code.

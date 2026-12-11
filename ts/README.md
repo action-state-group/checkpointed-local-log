@@ -29,21 +29,24 @@ image such as `node:22-slim`.
 The other stores use a driver that you install yourself, an optional peer
 dependency of this package:
 
-| Import                                | Also install                                          | A TypeScript project also installs       |
-| ------------------------------------- | ----------------------------------------------------- | ---------------------------------------- |
-| `@action-state-group/cll`             | nothing                                               | nothing                                  |
-| `@action-state-group/cll/conformance` | nothing                                               | nothing                                  |
-| `@action-state-group/cll/jsonl`       | `npm install fs-ext@2` (compiles; see below)          | nothing                                  |
-| `@action-state-group/cll/sqlite`      | `npm install better-sqlite3@13` (compiles; see below) | `npm install -D @types/better-sqlite3@7` |
-| `@action-state-group/cll/mysql`       | `npm install mysql2@3`                                | nothing                                  |
-| `@action-state-group/cll/postgres`    | `npm install pg@8`                                    | `npm install -D @types/pg@8`             |
+| Import                                | Also install                                 | A TypeScript project also installs       |
+| ------------------------------------- | -------------------------------------------- | ---------------------------------------- |
+| `@action-state-group/cll`             | nothing                                      | nothing                                  |
+| `@action-state-group/cll/conformance` | nothing                                      | nothing                                  |
+| `@action-state-group/cll/jsonl`       | `npm install fs-ext@2` (compiles; see below) | nothing                                  |
+| `@action-state-group/cll/sqlite`      | `npm install better-sqlite3@13`              | `npm install -D @types/better-sqlite3@7` |
+| `@action-state-group/cll/mysql`       | `npm install mysql2@3`                       | nothing                                  |
+| `@action-state-group/cll/postgres`    | `npm install pg@8`                           | `npm install -D @types/pg@8`             |
 
-`fs-ext` and `better-sqlite3` are native addons that npm compiles with
-[node-gyp](https://github.com/nodejs/node-gyp#installation), so installing
-either needs Python 3, `make` and a C++ compiler. Importing a store whose
-driver is missing fails with a message naming the command above. The drivers are
-loaded from `node_modules` at run time, so an application that you bundle must
-still ship them there.
+`fs-ext` is a native addon that npm compiles with
+[node-gyp](https://github.com/nodejs/node-gyp#installation), so installing it
+needs Python 3, `make` and a C++ compiler, which a slim image does not have.
+`better-sqlite3` is native too but ships prebuilt binaries for Linux, macOS and
+Windows on x64 and arm64.
+
+Importing a store whose driver is missing fails with a message naming the
+command above. The drivers are loaded from `node_modules` at run time, so an
+application that you bundle must still ship them there.
 
 Up to 0.5, installing this package installed all four drivers. If you import one
 of these stores, add its driver to your own dependencies when you upgrade.

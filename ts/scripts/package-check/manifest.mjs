@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Reads the packed package.json on stdin: every storage driver, and the types
 // its store's declarations use, must be an optional peer dependency and nothing
 // npm would install by default.

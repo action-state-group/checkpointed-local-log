@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Checks one store in a project that installed what it needs. Run by
 // check-package.sh: `node backend.mjs <store>` opens it, and
 // `node backend.mjs <store> types` prints a file to type-check.
