@@ -74,54 +74,9 @@ export function countFromMaximum(
   return count;
 }
 
-const isString = (value: unknown): boolean => typeof value === "string";
-const isNumber = (value: unknown): boolean => typeof value === "number";
-const isBase64 = (value: unknown): boolean =>
-  typeof value === "string" &&
-  Buffer.from(value, "base64").toString("base64") === value;
-const isTime = (value: unknown): boolean => {
-  if (typeof value !== "string") return false;
-  const time = new Date(value);
-  return Number.isFinite(time.valueOf()) && time.toISOString() === value;
-};
-
-/** Each field of the witness JSON in its portable encoding. */
-const witnessFields: Readonly<Record<string, (value: unknown) => boolean>> = {
-  witnessId: isString,
-  checkpointSize: (value) =>
-    typeof value === "string" && /^(?:0|[1-9][0-9]*)$/u.test(value),
-  checkpoint: isBase64,
-  attempts: isNumber,
-  nextAttemptAt: isTime,
-  permanent: (value) => typeof value === "boolean",
-};
-const optionalWitnessFields: typeof witnessFields = {
-  receipt: isBase64,
-  entryHash: isString,
-  entryHashScheme: isString,
-  leafIndex: isNumber,
-  treeSize: isNumber,
-  lastError: isString,
-};
-
-/**
- * Parses the witness JSON and checks each field before any conversion, which
- * would turn a null time into 1970 or a number into a counter. Unknown fields
- * are accepted.
- */
-function parseWitnessWire(json: string): WireWitness {
-  const wire = JSON.parse(json) as Record<string, unknown>;
-  for (const [name, valid] of Object.entries(witnessFields))
-    if (!valid(wire[name])) throw new Error(`witness ${name} is invalid`);
-  for (const [name, valid] of Object.entries(optionalWitnessFields))
-    if (wire[name] !== undefined && !valid(wire[name]))
-      throw new Error(`witness ${name} is invalid`);
-  return wire as unknown as WireWitness;
-}
-
 function witnessWireFromSqlRow(row: SqlWitnessRow): WireWitness {
   try {
-    const wire = parseWitnessWire(text(row.witness));
+    const wire = JSON.parse(text(row.witness)) as WireWitness;
     const witness = witnessFromWire(wire);
     // The contract's witness rules, so a field of the wrong type is corrupt.
     validateWitness(witness, "corrupt");

@@ -17,7 +17,7 @@ TypeScript) and its drafts are documented here. The format follows
 - Go: the SCRAPI client reads the Location again after a 204 ("registration running") instead of failing the checkpoint for good (checkpointed-local-log#178).
 - A SQLite entry value stored as TEXT is `corrupt` in all four libraries, at open, on read and before an append could store the same bytes a second time (checkpointed-local-log#208, #198).
 - Go and TypeScript: a SQLite witness row with `attempts` above 4294967295 is `corrupt` (checkpointed-local-log#215).
-- TypeScript SQL backends: a witness row with a field of the wrong type, such as `"permanent": "false"`, is `corrupt`. It was read as stored, and that string hid the row from `pendingWitnesses`.
+- TypeScript SQL and JSONL backends: a stored witness with a field of the wrong type or encoding is `corrupt` (checkpointed-local-log#296). `"permanent": "false"` hid the row from `pendingWitnesses`, and a null `nextAttemptAt` read as 1970.
 - Go and TypeScript SQLite and MySQL: `pendingWitnesses` reports bad arguments as `invalid` before it reads any row (checkpointed-local-log#214).
 - TypeScript SQLite and MySQL: lock contention outside `transaction()` is reported as `contention` (checkpointed-local-log#205).
 - TypeScript MySQL: works on a server whose `completion_type` is `CHAIN`, and drops a connection whose rollback fails (checkpointed-local-log#204).
