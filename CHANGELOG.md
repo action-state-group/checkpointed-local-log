@@ -32,8 +32,9 @@ TypeScript) and its drafts are documented here. The format follows
   `.000` fraction or more than nine fraction digits had one witness entry hash
   in Go and another in Python and TypeScript. Go now computes theirs, and
   `Ed25519Signer.VerifyCheckpoint` and `MLDSASigner.VerifyCheckpoint` accept
-  the payload with that text (they reported a mismatch for an offset), as well
-  as the UTC form. A receipt stored for such a checkpoint over the old Go hash no longer
+  the payload with that text (they reported a mismatch for an offset). They
+  still accept the UTC form, which holds at most nanoseconds and so does not
+  tell apart fraction digits past the ninth. A receipt stored for such a checkpoint over the old Go hash no longer
   verifies in Go. The delivery runner does not send a row that has a receipt
   again: submit the stored checkpoint with a witness client and keep the new
   receipt. Checkpoints signed by this repository's libraries from a UTC time as

@@ -354,7 +354,9 @@ func (r Record) signedJSON() ([]byte, error) {
 }
 
 // matchPayload reports whether payload is this record's signing body, with
-// issued_at as signed or in the UTC form this library writes.
+// issued_at as signed or in the UTC form this library writes. That form holds
+// at most nanoseconds, so it also matches a signed time with more fraction
+// digits.
 func (r Record) matchPayload(payload []byte) error {
 	for _, encode := range []func() ([]byte, error){r.signedJSON, r.Payload().CanonicalJSON} {
 		body, err := encode()
