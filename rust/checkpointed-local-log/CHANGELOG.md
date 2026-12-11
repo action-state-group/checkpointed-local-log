@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Breaking:** a SQLite entry value stored as TEXT is `corrupt`: at an open with full validation, on read and before an append could store the same bytes a second time (checkpointed-local-log#208). The libraries never wrote one. To repair, restore from a backup, or, where the text is the entry's own bytes and no BLOB row holds them, run `UPDATE cll_entries SET value=CAST(value AS BLOB) WHERE typeof(value)='text'`.
+
 ## 0.8.0 — 2026-12-11
 
 - **Breaking: checkpoint verification refuses more**, as the Python, Go and TypeScript libraries do: a consistency proof whose sizes are not the checkpoint's (a negative size wrapped to a matching one); a COSE_Sign1 head or a peak commitment array not in its shortest form; a first checkpoint whose `prev_commitment` is an encoded empty array; in the offline verifier with no key list, an Ed25519 signature under an `alg` that is missing or not Ed25519 (`checkpoint_outcome` did not return `Verified` for it); and the old `<log>#<size>` subject on an ML-DSA checkpoint.

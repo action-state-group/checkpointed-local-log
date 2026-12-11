@@ -53,6 +53,8 @@ libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3"
+# `progress_handler`, which one SQLite test counts work with.
+rusqlite = { version = "0.40", features = ["bundled", "hooks"] }
 # A local HTTPS server for the TLS trust tests. Both stay on aws-lc-rs (rcgen's
 # default `ring` feature is off) so the test graph has no ring either.
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }

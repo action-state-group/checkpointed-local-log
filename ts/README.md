@@ -172,9 +172,9 @@ With keys, a checkpoint verifies only under a key trusted for its log, Ed25519
 checkpoints included, and an empty list trusts nothing. A checkpoint no key
 covers is not sent and its row is retried, including an ML-DSA checkpoint when
 no keys are given. `verifyCheckpoint`, `checkpointMetadata` and
-`checkpointEntryHash` take the same list; the browser entry's `verifyCheckpoint`
-and `checkpointMetadata` take it too but use only its Ed25519 keys. This library
-does not sign ML-DSA checkpoints.
+`checkpointEntryHash` take the same list, as do the browser entry's
+`verifyCheckpoint` and `checkpointMetadata`. This library does not sign ML-DSA
+checkpoints.
 
 `checkpointOutcome(statement, trustedKeys?)`, in both entries, says why a
 checkpoint does or does not verify: `verified`, `no-covering-key` (its signature
@@ -314,15 +314,17 @@ webpack select, `@action-state-group/cll` resolves to an entry with no Node
 imports. It exports the MMR functions above and checkpoint verification:
 `verifyCheckpoint`, `checkpointMetadata`, `checkpointOutcome`,
 `CHECKPOINT_CONTENT_TYPE` and the draft-form `verifyWire02Checkpoint`, with
-the Node entry's signatures and results, except that a trusted key list counts
-only for its Ed25519 keys. Signing, storage, witnesses and runners need Node.
+the Node entry's signatures and results. Signing, storage, witnesses and
+runners need Node.
 
 ```ts
-import { checkpointMetadata } from "@action-state-group/cll";
+import { checkpointMetadata, checkpointOutcome } from "@action-state-group/cll";
 
-const metadata = await checkpointMetadata(signedCheckpointBytes);
-if (metadata === undefined) {
-  // Not a valid checkpoint statement.
+const outcome = await checkpointOutcome(signedCheckpointBytes, trustedKeys);
+// "no-covering-key" means no key given here covers it, so its signature was
+// not checked; "signature-invalid" and "malformed" are failures.
+if (outcome === "verified") {
+  const metadata = await checkpointMetadata(signedCheckpointBytes, trustedKeys);
 }
 ```
 

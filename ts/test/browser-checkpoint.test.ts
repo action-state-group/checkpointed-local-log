@@ -181,6 +181,28 @@ describe("browser entry checkpoint verifier", () => {
   }
 });
 
+describe.each([
+  ["Node", node],
+  ["browser", browser],
+])("the %s entry as an Array.prototype.map callback", (_name, entry) => {
+  // The index arrives where the key list goes, so nothing is trusted.
+  it("trusts nothing", async () => {
+    const cases = vectors.map(({ cose }) => cose);
+    const unary = <T>(verify: unknown) =>
+      Promise.all(cases.map(verify as (cose: Uint8Array) => Promise<T>));
+    expect(await unary<boolean>(entry.verifyCheckpoint)).toEqual(
+      cases.map(() => false),
+    );
+    expect(await unary<unknown>(entry.checkpointMetadata)).toEqual(
+      cases.map(() => undefined),
+    );
+    // Wrapped, each statement verifies under its own key.
+    expect(
+      await Promise.all(cases.map((cose) => entry.verifyCheckpoint(cose))),
+    ).toEqual(cases.map(() => true));
+  });
+});
+
 describe("checkpoint Ed25519", () => {
   const cases = ed25519Cases();
 

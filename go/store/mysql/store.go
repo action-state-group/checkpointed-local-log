@@ -708,6 +708,10 @@ func commitState(ctx context.Context, tx queryer, logID string, expectedSize uin
 
 func (s *Store) PendingWitnesses(ctx context.Context, now time.Time, limit int) (result []cll.WitnessState, err error) {
 	err = s.read(ctx, func(q queryer) error {
+		// The arguments are checked before the stored rows are read.
+		if _, err := backend.New().PendingWitnesses(now, limit); err != nil {
+			return err
+		}
 		witnesses, err := loadWireWitnesses(ctx, q, s.logID, "")
 		if err != nil {
 			return err
@@ -728,6 +732,10 @@ func (s *Store) PendingWitnesses(ctx context.Context, now time.Time, limit int) 
 
 func (s *Store) PendingWitnessesFor(ctx context.Context, witnessID string, now time.Time, limit int) (result []cll.WitnessState, err error) {
 	err = s.read(ctx, func(q queryer) error {
+		// The arguments are checked before the stored rows are read.
+		if _, err := backend.New().PendingWitnessesFor(witnessID, now, limit); err != nil {
+			return err
+		}
 		witnesses, err := loadWireWitnesses(ctx, q, s.logID, witnessID)
 		if err != nil {
 			return err

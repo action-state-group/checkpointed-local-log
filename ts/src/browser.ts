@@ -128,69 +128,35 @@ export const checkpointRejectionField = (
   cose: Uint8Array,
 ): Promise<"issued_at" | undefined> =>
   checkpointRejectionFieldWith(checkpointCrypto, cose);
-// This entry verifies under Ed25519 keys only: any other key covers nothing,
-// and a value that is not a list trusts nothing.
-const ed25519Keys = (
+// A value that is not a list trusts nothing.
+const keyList = (
   trustedKeys: readonly TrustedKey[] | undefined,
-): readonly TrustedKey[] | undefined => {
-  if (trustedKeys === undefined) return undefined;
-  return Array.isArray(trustedKeys)
-    ? (trustedKeys as readonly TrustedKey[]).filter(
-        ({ publicKey }) => publicKey.length === 32,
-      )
-    : [];
-};
-// `statements.map(verifyCheckpoint)` passes the index and the array after the
-// statement: that call gives no key list.
-const isMapCall = (
-  cose: Uint8Array,
-  second: unknown,
-  rest: readonly unknown[],
-): boolean => {
-  const [array] = rest;
-  return (
-    typeof second === "number" && Array.isArray(array) && array[second] === cose
-  );
-};
+): readonly TrustedKey[] | undefined =>
+  trustedKeys === undefined || Array.isArray(trustedKeys) ? trustedKeys : [];
 /**
- * Without `trustedKeys`, an Ed25519 statement verifies under its own `kid`.
- * With them it verifies only under an Ed25519 key trusted for its log, and an
- * empty list trusts nothing.
+ * Without `trustedKeys`, an Ed25519 statement verifies under its own `kid` and
+ * an ML-DSA statement does not verify. With them it verifies only under a key
+ * trusted for its log (Ed25519, ML-DSA-65 or ML-DSA-87), and an empty list
+ * trusts nothing.
  */
-export const verifyCheckpoint: (
+export const verifyCheckpoint = (
   cose: Uint8Array,
   trustedKeys?: readonly TrustedKey[],
-) => Promise<boolean> = (
-  cose: Uint8Array,
-  trustedKeys?: readonly TrustedKey[],
-  ...rest: unknown[]
-) =>
-  verifyCheckpointWith(
-    checkpointCrypto,
-    cose,
-    isMapCall(cose, trustedKeys, rest) ? undefined : ed25519Keys(trustedKeys),
-  );
+): Promise<boolean> =>
+  verifyCheckpointWith(checkpointCrypto, cose, keyList(trustedKeys));
 /** Return linkage metadata only after the complete checkpoint validates. */
-export const checkpointMetadata: (
+export const checkpointMetadata = (
   cose: Uint8Array,
   trustedKeys?: readonly TrustedKey[],
-) => Promise<CheckpointMetadata | undefined> = (
-  cose: Uint8Array,
-  trustedKeys?: readonly TrustedKey[],
-  ...rest: unknown[]
-) =>
-  checkpointMetadataWith(
-    checkpointCrypto,
-    cose,
-    isMapCall(cose, trustedKeys, rest) ? undefined : ed25519Keys(trustedKeys),
-  );
+): Promise<CheckpointMetadata | undefined> =>
+  checkpointMetadataWith(checkpointCrypto, cose, keyList(trustedKeys));
 /**
  * Why a checkpoint does or does not verify: `verified`, `no-covering-key`,
- * `signature-invalid` or `malformed`. This entry takes Ed25519 keys only, so a
- * readable ML-DSA statement is always `no-covering-key` here.
+ * `signature-invalid` or `malformed`, as in the Node entry. Without
+ * `trustedKeys` a readable ML-DSA statement is `no-covering-key`.
  */
 export const checkpointOutcome = (
   cose: Uint8Array,
   trustedKeys?: readonly TrustedKey[],
 ): Promise<CheckpointOutcome> =>
-  checkpointOutcomeWith(checkpointCrypto, cose, ed25519Keys(trustedKeys));
+  checkpointOutcomeWith(checkpointCrypto, cose, keyList(trustedKeys));

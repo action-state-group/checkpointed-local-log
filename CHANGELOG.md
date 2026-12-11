@@ -7,6 +7,22 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+### Added
+
+- **The TypeScript browser entry verifies ML-DSA checkpoints** (checkpointed-local-log#295). `verifyCheckpoint`, `checkpointMetadata` and `checkpointOutcome` use every trusted key the caller passes, ML-DSA-65 and ML-DSA-87 included, and answer as the Node entry does. Without a key list an ML-DSA checkpoint is still `no-covering-key`.
+- Go: the SCRAPI client accepts a Receipt signed with ES256 as well as EdDSA, as the Rust client does (checkpointed-local-log#179). It verifies no Receipt signature: such a Receipt is accepted for the host to verify, not verified. `ReceiptVerifier` still refuses ES256, and its error now names the refused `alg`.
+
+### Fixed
+
+- **Breaking (TypeScript browser entry):** `statements.map(verifyCheckpoint)` and `.map(checkpointMetadata)` trust nothing, as in the Node entry: the index `map` passes is not a key list, so they return `false` and `undefined`. It was read as a call with no key list. Write `statements.map((statement) => verifyCheckpoint(statement))`.
+- Go: the SCRAPI client reads the Location again after a 204 ("registration running") instead of failing the checkpoint for good (checkpointed-local-log#178).
+- **Breaking:** a SQLite entry value stored as TEXT is `corrupt` in all four libraries: at an open with full validation, on read and before an append could store the same bytes a second time (checkpointed-local-log#208, #198). The libraries never wrote one; only something writing the table directly can have. To repair, restore from a backup, or, where the text is the entry's own bytes and no BLOB row holds them, run `UPDATE cll_entries SET value=CAST(value AS BLOB) WHERE typeof(value)='text'`.
+- Go and TypeScript: a SQLite witness row with `attempts` above 4294967295 is `corrupt` (checkpointed-local-log#215).
+- **Breaking (TypeScript):** in the SQL and JSONL backends, a stored witness with a field of the wrong type or encoding is `corrupt` (checkpointed-local-log#296). `"permanent": "false"` hid the row from `pendingWitnesses`, and a null `nextAttemptAt` read as 1970. Only something writing outside the library, or an untyped TypeScript caller, can have stored one; such a write is now `invalid`. A JSONL journal that already holds one no longer opens, as the other three libraries already refuse it: restore it from a backup, or correct that field in its line.
+- Go and TypeScript SQLite and MySQL: `pendingWitnesses` reports bad arguments as `invalid` before it reads any row (checkpointed-local-log#214).
+- TypeScript SQLite and MySQL: lock contention outside `transaction()` is reported as `contention` (checkpointed-local-log#205).
+- TypeScript MySQL: works on a server whose `completion_type` is `CHAIN`, and drops a connection whose rollback fails (checkpointed-local-log#204).
+
 ## Python 0.12.0, TypeScript 0.6.0, Rust crate 0.8.0 and Go module 0.6.0 — 2026-12-11
 
 Tags `python/v0.12.0`, `ts/v0.6.0`, `crates/checkpointed-local-log-v0.8.0` and
