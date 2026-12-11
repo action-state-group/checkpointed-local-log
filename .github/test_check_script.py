@@ -147,15 +147,21 @@ elif args[0] == "ps":
         else:
             key, _, val = value.partition("=")
             found = [c for c in found if c["labels"].get(key) == val]
+    def field(expr, c):
+        plain = {".ID": c["id"], ".Names": c["name"], ".CreatedAt": "today"}
+        if expr in plain:
+            return plain[expr]
+        label = re.fullmatch(r'json \(\.Label "([^"]+)"\)', expr)
+        if not label:
+            sys.exit(f"fake docker: unknown format field {expr}")
+        return json.dumps(c["labels"].get(label[1], ""))
+
     for c in found:
         if "-aq" in args:
             print(c["id"])
         else:
-            row = [c["id"], c["name"], "today"] + [
-                json.dumps(c["labels"].get(f"cll-check.{k}", ""))
-                for k in ("run", "host", "endpoint", "lock-id")
-            ]
-            print("\x1f".join(row))
+            template = args[args.index("--format") + 1]
+            print(re.sub(r"\{\{(.*?)\}\}", lambda m: field(m[1], c), template))
 else:
     gone = [a for a in args[1:] if not a.startswith("-")]
     containers = [c for c in containers if c["id"] not in gone and c["name"] not in gone]
@@ -431,6 +437,7 @@ def killed_run(tree):
                 os.killpg(group, signal.SIGKILL)
             except ProcessLookupError:
                 pass
+        groups.clear()
         wait_until(lambda: all(is_free(lock) for lock in locks(tree)), "the lock stayed held")
 
     try:
@@ -448,7 +455,10 @@ def killed_run(tree):
         yield {"names": names, "end": end}
     finally:
         if proc.poll() is None:
-            proc.kill()
+            # The setup failed before the group was known: TERM lets the
+            # script stop its own groups.
+            proc.terminate()
+            proc.wait(timeout=30)
         end()
 
 
@@ -545,6 +555,18 @@ def test_a_run_that_needs_no_container_passes_without_docker(tree, fail):
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert summary(proc.stdout) == {name: "ok" for name in ["tooling tests"] + LIGHT}
     assert locks(tree) == []
+
+
+def test_a_run_that_cannot_take_its_lock_starts_no_container(tree):
+    # A file where the lock directory belongs, which not even root can use.
+    (tree["home"] / ".cache").write_text("")
+    proc = tooling_run(tree)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "cannot lock this run" in proc.stderr
+    proc = light(tree, FAKE_CHANGED="python/a.py")
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    assert summary(proc.stdout)["python 3.12: test"] == "FAIL"
+    assert docker_calls(tree["log"].read_text().splitlines(), "run") == []
 
 
 def test_without_a_docker_endpoint_no_container_is_started(tree):

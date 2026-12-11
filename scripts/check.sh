@@ -15,7 +15,8 @@
 #
 # Needs Go, npm, Rust (stable, rustfmt, clippy), Python 3.12 (and 3.9 for
 # --full) found by `uv python find` or as python3.12/python3.9, and a running
-# Docker daemon; the light run needs only what the changed trees use. With
+# Docker daemon; the light run needs only what the changed trees use. Starting
+# a container also needs perl, for the run's lock. With
 # DOCKER_HOST unset, the current docker context's endpoint is used, and for a
 # Colima socket testcontainers is pointed at /var/run/docker.sock inside it.
 # The Python, Rust and interlock MySQL and PostgreSQL tests get mysql:8.4 and
@@ -66,7 +67,7 @@ prefix=${CLL_CHECK_CONTAINER_PREFIX:-cll-check}
 work=$(mktemp -d)
 # shellcheck source=scripts/check-reap.sh
 . "$root/scripts/check-reap.sh"
-# Set by setup_run; empty means no container can be started.
+# Set by setup_run (run_lock_take); empty means no container can be started.
 run_token=""
 group_pids=()
 # kill_group <pgid>: stops every process in a process group. A process the
@@ -103,8 +104,9 @@ remove_containers() {
 # otherwise it stays for the reaper.
 release_run() {
   [[ -n $run_token ]] || return 0
-  if [[ -e $work/containers-started ]]; then
-    remove_containers || return 0
+  if [[ -e $work/containers-started ]] && ! remove_containers; then
+    echo "check.sh: could not remove this run's containers; the next run, or scripts/check-reap.sh, will" >&2
+    return 0
   fi
   rm -f "$run_lock"
 }
@@ -204,7 +206,7 @@ venv() {
 # container carrying the run's labels, which the reaper needs.
 run_db() {
   local name=$1; shift
-  [[ -n $run_token ]] || { echo "no Docker endpoint; cannot start $name" >&2; return 1; }
+  [[ -n $run_token ]] || { echo "this run has no lock (see above); cannot start $name" >&2; return 1; }
   : > "$work/containers-started"
   dk run -d --name "$name" "${run_labels[@]}" "$@" >/dev/null
 }
@@ -544,14 +546,15 @@ use_docker_context() {
 }
 
 # Takes this run's lock, which every group inherits, and removes the containers
-# of dead runs before this one starts any. Without Docker the run goes on: steps
-# that need no container still pass.
+# of dead runs before this one starts any. Without Docker, or when the lock
+# cannot be taken, the run goes on without starting containers: steps that need
+# none still pass.
 setup_run() {
   if ! docker_resolve; then
     echo "check.sh: cannot resolve the Docker endpoint; no database container can start" >&2
     return 0
   fi
-  run_lock_take || { echo "check.sh: cannot lock this run" >&2; exit 2; }
+  run_lock_take || echo "check.sh: cannot lock this run; no database container can start" >&2
   reap_containers || echo "check.sh: could not remove old containers" >&2
 }
 
