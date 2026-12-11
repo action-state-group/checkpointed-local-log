@@ -90,6 +90,7 @@ python cll-02-vectors/generate.py --check
 python backend-conformance-vectors/generate.py --check
 python checkpoint-conformance-vectors/generate_ed25519.py --check
 python checkpoint-conformance-vectors/generate_receipts.py --check
+python checkpoint-conformance-vectors/generate_outcome.py --check
 python mmr-profile-01-vectors/generate.py --check
 python receipt-continuity-vectors/generate.py --check
 go run cll-03-signature-vectors/generate.go -check  # Go 1.27 or later

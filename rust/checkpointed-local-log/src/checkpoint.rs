@@ -813,6 +813,73 @@ pub fn verify_checkpoint_cose_with_keys(
     verify_cose(cose_bytes, Some(keys)).result
 }
 
+/// Why a checkpoint statement does or does not verify.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CheckpointOutcome {
+    /// It verifies.
+    Verified,
+    /// It reads as a checkpoint, but no key given covers it, so its signature
+    /// was not checked.
+    NoCoveringKey,
+    /// A covering key's signature does not verify.
+    SignatureInvalid,
+    /// It fails a check that needs no key (the COSE shape, the protected
+    /// header, the claims), whatever keys are given.
+    Malformed,
+}
+
+/// Why [`verify_checkpoint_cose_offline`] (`keys` is `None`) or
+/// [`verify_checkpoint_cose_with_keys`] would or would not accept a
+/// statement. Never panics.
+///
+/// A covering key is one trusted for the statement's log, for its algorithm,
+/// with its `kid` as identifier. With `None`, an Ed25519 statement is checked
+/// under the key its `kid` carries and an ML-DSA statement has no covering
+/// key. Once a slice is given, even an empty one, the `kid` is never a key by
+/// itself.
+pub fn checkpoint_outcome(cose_bytes: &[u8], keys: Option<&[TrustedKey]>) -> CheckpointOutcome {
+    use CheckpointOutcome::{Malformed, NoCoveringKey, SignatureInvalid, Verified};
+    let Ok(sign1) = CoseSign1::from_tagged_slice(cose_bytes) else {
+        return Malformed;
+    };
+    // The algorithm as the offline verifier reads it.
+    let alg = match &sign1.protected.header.alg {
+        Some(coset::RegisteredLabelWithPrivate::Assigned(alg)) => {
+            i128::from(coset::iana::EnumI64::to_i64(alg))
+        }
+        Some(coset::RegisteredLabelWithPrivate::PrivateUse(alg)) => i128::from(*alg),
+        _ => return Malformed,
+    };
+    let kid = &sign1.protected.header.key_id;
+    if signature_len(alg) != Some(sign1.signature.len())
+        || kid.len() != DIGEST_LEN
+        || !check_claims(&sign1, kid).ok
+    {
+        return Malformed;
+    }
+    // Only a key list can verify ML-DSA, so its rules apply to such a statement
+    // even when the caller gave none.
+    let keys = match keys {
+        Some(keys) => keys,
+        None if matches!(alg, -49 | -50) => &[],
+        None if verify_checkpoint_cose_offline(cose_bytes).ok => return Verified,
+        None => return SignatureInvalid,
+    };
+    // With no keys at all, a statement that passes every check not about a key
+    // ends uncovered; one that does not is malformed.
+    let mut uncovered = false;
+    let _ = verify_trusted_signature(&sign1, &[], &mut uncovered);
+    if !uncovered {
+        return Malformed;
+    }
+    uncovered = false;
+    match verify_trusted_signature(&sign1, keys, &mut uncovered) {
+        Ok(_) => Verified,
+        Err(_) if uncovered => NoCoveringKey,
+        Err(_) => SignatureInvalid,
+    }
+}
+
 /// A public key trusted to sign the checkpoints of one log. Its length gives
 /// its algorithm: 32 bytes Ed25519, 1952 ML-DSA-65, 2592 ML-DSA-87; a key of
 /// any other length matches no statement.
@@ -1010,6 +1077,14 @@ fn verify_claims(
         }
     }
 
+    check_claims(&sign1, &kid)
+}
+
+/// Every check that needs no key: the content type, the CWT claims, the
+/// claims map and the consistency proof it carries.
+fn check_claims(sign1: &CoseSign1, kid: &[u8]) -> CoseCheckpointVerification {
+    let mut result = CoseCheckpointVerification::default();
+
     let content_type = match &sign1.protected.header.content_type {
         Some(RegisteredLabel::Text(s)) => s.clone(),
         _ => String::new(),
@@ -1204,7 +1279,7 @@ fn verify_claims(
         prev_root,
         prev_peak_hashes,
         timestamp: issued_at,
-        key_id: hex::encode(&kid),
+        key_id: hex::encode(kid),
         cadence_seconds,
         consistency_proof,
     };

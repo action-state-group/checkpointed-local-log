@@ -7,6 +7,7 @@ import {
 import { canonicalJson } from "./canonical-json.js";
 import {
   checkpointMetadataWith,
+  checkpointOutcomeWith,
   encodeCanonical,
   formatTime,
   checkpointRejectionFieldWith,
@@ -14,6 +15,7 @@ import {
   verifyCheckpointWith,
   type CheckpointCrypto,
   type CheckpointMetadata,
+  type CheckpointOutcome,
 } from "./checkpoint-verify.js";
 import type { TrustedKey } from "./signature.js";
 import { verifyEd25519 } from "./ed25519.js";
@@ -28,6 +30,7 @@ import {
 export {
   CHECKPOINT_CONTENT_TYPE,
   type CheckpointMetadata,
+  type CheckpointOutcome,
 } from "./checkpoint-verify.js";
 export interface ConsistencyProof {
   readonly sizeA: bigint;
@@ -272,6 +275,17 @@ export const verifyCheckpoint = (
   cose: Uint8Array,
   trustedKeys?: readonly TrustedKey[],
 ): Promise<boolean> => verifyCheckpointWith(nodeCrypto, cose, trustedKeys);
+
+/**
+ * Why a checkpoint does or does not verify: `verified`, `no-covering-key`,
+ * `signature-invalid` or `malformed`. Without `trustedKeys` an Ed25519
+ * statement is checked under its own `kid`; an empty list trusts nothing.
+ */
+export const checkpointOutcome = (
+  cose: Uint8Array,
+  trustedKeys?: readonly TrustedKey[],
+): Promise<CheckpointOutcome> =>
+  checkpointOutcomeWith(nodeCrypto, cose, trustedKeys);
 
 /** Return linkage metadata only after the complete checkpoint validates. */
 export const checkpointMetadata = (

@@ -406,6 +406,7 @@ research_vectors() (
     python backend-conformance-vectors/generate.py --check &&
     python checkpoint-conformance-vectors/generate_ed25519.py --check &&
     python checkpoint-conformance-vectors/generate_receipts.py --check &&
+    python checkpoint-conformance-vectors/generate_outcome.py --check &&
     (cd python && python -m pytest tests/checkpoint/test_mmr_profile_vectors.py)
 )
 

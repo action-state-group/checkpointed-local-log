@@ -187,6 +187,12 @@ func (r Record) Payload() Payload {
 // ParseRecord accepts only the canonical raw COSE_Sign1 checkpoint profile
 // consumed by POST /checkpoints.
 func ParseRecord(data []byte) (Record, error) {
+	return parseRecord(data, false)
+}
+
+// parseRecord is ParseRecord; acceptEd25519 also reads a statement whose alg is
+// the fully specified Ed25519 (-19), which StatementOutcome reports on.
+func parseRecord(data []byte, acceptEd25519 bool) (Record, error) {
 	if len(data) == 0 || len(data) > MaxEncodedBytes {
 		return Record{}, fmt.Errorf("signed checkpoint size is invalid")
 	}
@@ -202,7 +208,8 @@ func ParseRecord(data []byte) (Record, error) {
 		return Record{}, fmt.Errorf("checkpoint COSE headers are invalid")
 	}
 	algorithm, err := message.Headers.Protected.Algorithm()
-	if err != nil || (algorithm != cose.AlgorithmEdDSA && int64(algorithm) != AlgMLDSA65 && int64(algorithm) != AlgMLDSA87) {
+	isEdDSA := algorithm == cose.AlgorithmEdDSA || (acceptEd25519 && int64(algorithm) == AlgEd25519)
+	if err != nil || (!isEdDSA && int64(algorithm) != AlgMLDSA65 && int64(algorithm) != AlgMLDSA87) {
 		return Record{}, fmt.Errorf("checkpoint COSE algorithm is invalid")
 	}
 	contentType, ok := message.Headers.Protected[cose.HeaderLabelContentType].(string)
@@ -210,7 +217,11 @@ func ParseRecord(data []byte) (Record, error) {
 		return Record{}, fmt.Errorf("checkpoint COSE content type is invalid")
 	}
 	kid, ok := message.Headers.Protected[cose.HeaderLabelKeyID].([]byte)
-	if !ok || !validKeyIDLength(int64(algorithm), len(kid)) {
+	kidAlg := int64(algorithm)
+	if isEdDSA {
+		kidAlg = int64(cose.AlgorithmEdDSA)
+	}
+	if !ok || !validKeyIDLength(kidAlg, len(kid)) {
 		return Record{}, fmt.Errorf("checkpoint COSE key id is invalid")
 	}
 	claims, err := protectedCWTClaims(message.Headers.Protected[cose.HeaderLabelCWTClaims])
@@ -230,7 +241,7 @@ func ParseRecord(data []byte) (Record, error) {
 	// signed before that carry "<log>#<size>", which stays verifiable so stored history still reads.
 	// ML-DSA checkpoints are new in -03 and carry only the log id.
 	legacySubject := fmt.Sprintf("%s#%d", issuer, wire.LogSize)
-	if subject != issuer && (algorithm != cose.AlgorithmEdDSA || subject != legacySubject) {
+	if subject != issuer && (!isEdDSA || subject != legacySubject) {
 		return Record{}, fmt.Errorf("checkpoint CWT subject must be the log id (or the pre-02 \"<log>#<size>\" with this checkpoint's size)")
 	}
 	newPeaks, err := decodeCommitment(wire.Commitment, "commitment")
