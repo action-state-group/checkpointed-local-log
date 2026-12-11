@@ -127,6 +127,7 @@ signature and, if present, the consistency proof.
 from __future__ import annotations
 
 import base64
+import re
 from dataclasses import dataclass, field
 from typing import Sequence
 
@@ -138,6 +139,8 @@ from .core import MAX_MMR_SIZE, ConsistencyProof, commitment_object, root_from_p
 from .core import peaks as mmr_peaks
 from .emit import CheckpointRecord
 from .sigprofile import (
+    MAX_STATEMENT_BYTES,
+    understands_critical,
     ALG_ML_DSA_65,
     ALG_ML_DSA_87,
     TrustedKey,
@@ -145,6 +148,7 @@ from .sigprofile import (
     signature_length,
     verify_signature_profile,
 )
+from .strictcbor import check_strict, claim_entries
 
 __all__ = [
     "CLL_CHECKPOINT_CONTENT_TYPE",
@@ -179,6 +183,7 @@ WIRE_KIND = "cll-checkpoint"
 #: COSE protected-header label for `kid` (RFC 9052 §3.1) -- hardcoded here
 #: rather than imported, matching the existing convention in
 #: ``capsule_emit.signing.LocalKeypairSigner.sign_envelope``.
+_HDR_CRIT = 2
 _HDR_KID = 4
 
 #: COSE header label for CWT_Claims (RFC 9597), whose map holds iss and sub.
@@ -197,6 +202,13 @@ def _consistency_proof_to_cbor(p: ConsistencyProof) -> dict:
 
 #: No MMR over a 64-bit size has more peaks, or a longer path, than this.
 _MAX_PROOF_ENTRIES = 64
+
+#: The claims this library reads, ``cadence`` aside. -04 says a verifier ignores
+#: any other.
+_KNOWN_CLAIMS = (
+    "kind", "log_size", "commitment", "prev_size", "prev_commitment", "issued_at", "consistency_proof",
+)
+_MAX_CADENCE = (1 << 53) - 1
 
 
 def _proof_array(value: object, what: str) -> "list | tuple":
@@ -370,8 +382,12 @@ def checkpoint_to_cose(
     ``consistency_proof`` on a first checkpoint (``prev_size == 0``), which
     has nothing to prove continuity with, and on a checkpoint whose log did
     not grow (``cp.prev_size == cp.mmr_size``), which CLL -02 check 7 says
-    carries no proof and repeats its predecessor's commitment.
+    carries no proof and repeats its predecessor's commitment. Refuses a
+    timestamp this module's verifier would not read, and a statement over its
+    size limit.
     """
+    if not isinstance(cp.timestamp, str) or not _is_issued_at(cp.timestamp):
+        raise ValueError("checkpoint timestamp is not an RFC 3339 date-time")
     if 0 < cp.prev_size < cp.mmr_size and consistency_proof is None:
         raise ValueError(
             f"checkpoint at mmr_size={cp.mmr_size} has prev_size={cp.prev_size} > 0 but no "
@@ -409,12 +425,15 @@ def checkpoint_to_cose(
         )
     # -02: `sub` is one value per log, never per checkpoint.
     subject = cp.log_id
-    return sign_cose_statement(
+    statement = sign_cose_statement(
         payload,
         content_type=CLL_CHECKPOINT_CONTENT_TYPE,
         issuer=cp.log_id,
         subject=subject,
     )
+    if len(statement) > MAX_STATEMENT_BYTES:
+        raise ValueError(f"checkpoint statement is larger than {MAX_STATEMENT_BYTES} bytes")
+    return statement
 
 
 @dataclass(frozen=True)
@@ -446,6 +465,10 @@ class DecodedCheckpointCose:
     key_id: str
     cadence_seconds: int | None
     consistency_proof: ConsistencyProof | None
+    #: A ``cadence`` claim is present but is not an unsigned integer up to
+    #: 2^53-1. The checkpoint still verifies; a verifier counting Receipts
+    #: counts none for it.
+    cadence_invalid: bool = False
 
     def to_checkpoint_record(self) -> CheckpointRecord:
         """Reconstruct a :class:`CheckpointRecord` from these fields --
@@ -487,13 +510,11 @@ def _snapshot(data: object) -> bytes:
     """One immutable copy of a statement, so every check reads the same bytes.
     The size is checked and the copy made through one view, which keeps a
     ``bytearray`` from being resized in between."""
-    from scitt_cose.cose_sign1 import MAX_MESSAGE_BYTES
-
     if isinstance(data, (bytes, bytearray, memoryview)):
         with memoryview(data) as view:
-            if view.nbytes <= MAX_MESSAGE_BYTES:
+            if view.nbytes <= MAX_STATEMENT_BYTES:
                 return view.tobytes()
-    raise ValueError(f"statement is not a byte string of at most {MAX_MESSAGE_BYTES} bytes")
+    raise ValueError(f"statement is not a byte string of at most {MAX_STATEMENT_BYTES} bytes")
 
 
 def _extract_kid(cose_bytes: bytes) -> bytes | None:
@@ -534,6 +555,10 @@ def _extract_kid(cose_bytes: bytes) -> bytes | None:
         return None
     protected = cbor_loads(protected_bstr)
     _check_labels(protected, "protected header")
+    if hasattr(protected, "keys") and _HDR_CRIT in protected:
+        check_strict(protected_bstr, ordered=False)
+        if not understands_critical(protected):
+            raise ValueError("crit names a header the checkpoint verifier does not process")
     if hasattr(protected, "get"):
         _check_labels(protected.get(_HDR_CWT_CLAIMS, {}), "CWT claims")
     kid = protected.get(_HDR_KID) if hasattr(protected, "get") else None
@@ -596,9 +621,40 @@ def _check_sizes_and_peaks(log_size: int, prev_size: int, new_peaks, prev_peaks)
         raise ValueError("checkpoint commitment peak count does not match its size")
 
 
-def _decode_claims(claims, *, issuer: str | None, subject: str | None, key_id: str) -> DecodedCheckpointCose:
-    if not hasattr(claims, "get"):
-        raise ValueError("claims payload is not a map")
+_ISSUED_AT = re.compile(
+    r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.[0-9]+)?"
+    r"(?:Z|([+-])([0-9]{2}):([0-9]{2}))"
+)
+
+
+def _is_issued_at(text: str) -> bool:
+    """The rule every library applies to ``issued_at``: an RFC 3339 date-time
+    with a real calendar date, upper-case T and Z, no leap second and an offset
+    of at most 23:59, whose UTC year is 0000 to 9999. ``datetime`` has no year
+    0000, so the date is checked here."""
+    match = _ISSUED_AT.fullmatch(text)
+    if match is None:
+        return False
+    year, month, day, hour, minute, second = (int(part) for part in match.groups()[:6])
+    leap = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+    days = (31, 29 if leap else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+    sign, offset_hour, offset_minute = match.group(7), int(match.group(8) or 0), int(match.group(9) or 0)
+    if not (1 <= month <= 12 and 1 <= day <= days[month - 1]):
+        return False
+    if hour > 23 or minute > 59 or second > 59 or offset_hour > 23 or offset_minute > 59:
+        return False
+    offset = (offset_hour * 60 + offset_minute) * (-1 if sign == "-" else 1)
+    utc_minute = hour * 60 + minute - offset
+    if (year, month, day) == (0, 1, 1) and utc_minute < 0:
+        return False
+    return not ((year, month, day) == (9999, 12, 31) and utc_minute >= 24 * 60)
+
+
+def _decode_claims(payload: bytes, *, issuer: str | None, subject: str | None, key_id: str) -> DecodedCheckpointCose:
+    # A claim this library does not know is ignored, but the whole map must be
+    # deterministically encoded.
+    entries = claim_entries(payload)
+    claims = {name: cbor_loads(entries[name]) for name in _KNOWN_CLAIMS if name in entries}
     if claims.get("kind") != WIRE_KIND:
         raise ValueError(f"claims 'kind' is not {WIRE_KIND!r}")
     if not issuer:
@@ -626,17 +682,24 @@ def _decode_claims(claims, *, issuer: str | None, subject: str | None, key_id: s
     else:
         prev_peak_hashes = ()
         prev_root = ""
-    if not isinstance(issued_at, str):
-        raise ValueError("issued_at must be a string (ISO 8601)")
+    if not isinstance(issued_at, str) or not _is_issued_at(issued_at):
+        raise ValueError("issued_at must be an RFC 3339 date-time")
 
     # The log's own id is what -02 requires; "<log>#<size>" is the pre-02 form, still accepted
     # so stored checkpoints keep verifying.
     if subject not in (issuer, f"{issuer}#{mmr_size}"):
         raise ValueError("CWT subject must be the log id (or the pre-02 '<log>#<size>' with this checkpoint's size)")
 
-    cadence = claims.get("cadence")
-    if cadence is not None and (not isinstance(cadence, int) or isinstance(cadence, bool)):
-        raise ValueError("cadence must be an integer (seconds)")
+    # A cadence never fails a checkpoint. Major type 0 is an unsigned integer;
+    # a float, null or negative integer is not one.
+    cadence, cadence_invalid = None, False
+    if "cadence" in entries:
+        raw = entries["cadence"]
+        value = cbor_loads(raw) if raw[0] >> 5 == 0 else None
+        if value is not None and value <= _MAX_CADENCE:
+            cadence = value
+        else:
+            cadence_invalid = True
 
     _check_sizes_and_peaks(mmr_size, prev_size, new_peak_hashes, prev_peak_hashes)
 
@@ -670,6 +733,7 @@ def _decode_claims(claims, *, issuer: str | None, subject: str | None, key_id: s
         key_id=key_id,
         cadence_seconds=cadence,
         consistency_proof=consistency_proof,
+        cadence_invalid=cadence_invalid,
     )
 
 
@@ -717,7 +781,7 @@ def verify_checkpoint_cose_offline(
     caller already trusts, Ed25519 (-8, -19) or ML-DSA-65/-87 (-49, -50): the
     key is the one whose :class:`~cll.checkpoint.sigprofile.TrustedKey`
     identifier is the statement's ``kid``, the algorithm, key fit, ``kid``,
-    signature length and canonical protected header follow
+    signature length and strictly encoded protected header follow
     :func:`~cll.checkpoint.sigprofile.verify_signature_profile`, and the
     claims' log must be the log that key is trusted for. An empty sequence
     trusts nothing. Every other check below is the same.
@@ -752,7 +816,8 @@ def verify_checkpoint_cose_offline(
         if _wrong_signature_shape(cose_bytes):
             result.errors.append("COSE checkpoint statement has a wrong signature length")
             return result
-        result.unverifiable = True
+        # A malformed statement waits for no key: none would make it verify.
+        result.unverifiable = checkpoint_outcome(cose_bytes) != "malformed"
         result.errors.append("an ML-DSA checkpoint statement needs trusted_keys to verify")
         return result
 
@@ -812,16 +877,13 @@ def checkpoint_outcome(cose_bytes: bytes, *, trusted_keys: Sequence[TrustedKey] 
         alg = header.get(1)
         if kid is None or len(kid) != 32 or type(alg) is not int or _wrong_signature_shape(cose):
             return "malformed"
-        if not _understands_critical(header):
-            return "malformed"
-        # Under a key list the protected header must be the one deterministic
-        # encoding of its map, as verify_signature_profile requires. Only a key
-        # list can verify ML-DSA, so that holds for it even without one.
-        if (trusted_keys is not None or alg in (ALG_ML_DSA_65, ALG_ML_DSA_87)) and (
-            any(type(label) is not int for label in header)
-            or cbor2.dumps(header, canonical=True) != protected_bstr
-        ):
-            return "malformed"
+        # Under a key list the protected header must be strictly encoded, in any
+        # map order, as verify_signature_profile requires. Only a key list can
+        # verify ML-DSA, so that holds for it even without one.
+        if trusted_keys is not None or alg in (ALG_ML_DSA_65, ALG_ML_DSA_87):
+            check_strict(protected_bstr, ordered=False)
+            if any(type(label) is not int for label in header):
+                return "malformed"
         claims = _check_parsed(_verified_fields(cose, payload), kid, CoseCheckpointVerification())
         if not claims.ok:
             return "malformed"
@@ -851,19 +913,6 @@ def checkpoint_outcome(cose_bytes: bytes, *, trusted_keys: Sequence[TrustedKey] 
 
         raise UnsupportedAlgorithm(f"this runtime cannot verify COSE algorithm {alg}")
     return "signature-invalid"
-
-
-def _understands_critical(header: dict) -> bool:
-    """RFC 9052 Section 3.1: ``crit``, when present, lists at least one label,
-    each present in the header and one the checkpoint verifier processes."""
-    if 2 not in header:
-        return True
-    crit = header[2]
-    return (
-        isinstance(crit, (list, tuple))
-        and len(crit) > 0
-        and all(type(label) is int and label in header and label in (1, 2, 3, 4, 15) for label in crit)
-    )
 
 
 def checkpoint_key_header(statement: bytes, trusted_keys: Sequence[TrustedKey] | None) -> dict[str, str]:
@@ -936,7 +985,8 @@ def _verify_trusted(
         if _wrong_signature_shape(cose_bytes):
             result.errors.append("COSE checkpoint statement has an unaccepted algorithm or a wrong signature length")
             return result
-        result.unverifiable = True
+        # A malformed statement waits for no key: none would make it verify.
+        result.unverifiable = checkpoint_outcome(cose_bytes, trusted_keys=[]) != "malformed"
         result.errors.append("no trusted key has the statement's kid")
         return result
     errors: list = []
@@ -955,9 +1005,19 @@ def _verify_trusted(
         if checked.ok:
             return checked
         errors.extend(checked.errors)
-    result.unverifiable = unverifiable
+    # A key listed for another log covers nothing, whatever its check said.
+    if not any(key.log_id == _statement_log(cose_bytes) for key in candidates):
+        unverifiable = True
+    # A malformed statement waits for no key or backend. With an empty key list
+    # the outcome runs every check that needs neither.
+    result.unverifiable = unverifiable and checkpoint_outcome(cose_bytes, trusted_keys=[]) != "malformed"
     result.errors.extend(errors)
     return result
+
+
+def _statement_log(cose_bytes: bytes) -> str | None:
+    """The log (CWT ``iss``) of a statement ``_extract_kid`` accepted."""
+    return _verified_fields(cose_bytes, b"")["issuer"]
 
 
 def _verified_fields(cose_bytes: bytes, payload: bytes) -> dict:
@@ -994,15 +1054,8 @@ def _check_parsed(parsed: dict, kid: bytes, result: CoseCheckpointVerification) 
         return result
 
     try:
-        check_structure(parsed["payload"])
-        claims = cbor_loads(parsed["payload"])
-    except Exception as exc:  # noqa: BLE001
-        result.errors.append(f"payload is not valid CBOR: {exc}")
-        return result
-
-    try:
         decoded = _decode_claims(
-            claims, issuer=parsed["issuer"], subject=parsed["subject"], key_id=kid.hex()
+            parsed["payload"], issuer=parsed["issuer"], subject=parsed["subject"], key_id=kid.hex()
         )
     except Exception as exc:  # noqa: BLE001
         result.errors.append(f"claims map is malformed: {exc}")

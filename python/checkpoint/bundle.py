@@ -53,7 +53,13 @@ from typing import Any, Sequence
 
 from .sigprofile import TrustedKey
 
-__all__ = ["Bundle", "BundleError", "bundle", "verify_bundle_log_integrity"]
+__all__ = [
+    "Bundle",
+    "BundleError",
+    "bundle",
+    "verify_bundle_log_integrity",
+    "verify_bundle_log_integrity_detailed",
+]
 
 
 class BundleError(RuntimeError):
@@ -303,6 +309,21 @@ def verify_bundle_log_integrity(
     trust_anchor: dict[str, bytes | str] | None = None,
     checkpoint_keys: Sequence[TrustedKey] | None = None,
 ) -> tuple[bool, list[str]]:
+    """:func:`verify_bundle_log_integrity_detailed` with its two lists joined:
+    ``(ok, errors + notices)``. The list holds non-fatal notices too, so it is
+    not empty on plenty of fully-passing bundles."""
+    ok, errors, notices = verify_bundle_log_integrity_detailed(
+        b, trust_anchor=trust_anchor, checkpoint_keys=checkpoint_keys
+    )
+    return ok, errors + notices
+
+
+def verify_bundle_log_integrity_detailed(
+    b: Bundle,
+    *,
+    trust_anchor: dict[str, bytes | str] | None = None,
+    checkpoint_keys: Sequence[TrustedKey] | None = None,
+) -> tuple[bool, list[str], list[str]]:
     """Pure, offline verification of everything the LOG itself proves about
     a standalone :class:`Bundle` — no reader, no network, never raises.
     Deliberately does NOT check the leaf record's own content authenticity
@@ -372,9 +393,10 @@ def verify_bundle_log_integrity(
     key trusted for another log vouches for none of them. An empty sequence
     trusts nothing, so nothing verifies.
 
-    Returns ``(ok, errors)`` — ``ok`` is false iff a FATAL problem was
-    found; ``errors`` also carries non-fatal notices — so it is not empty
-    on plenty of fully-passing bundles, not just the mixed-witness case.
+    Returns ``(ok, errors, notices)``: ``errors`` holds the FATAL problems,
+    and ``ok`` is true iff there is none; ``notices`` holds everything else, so
+    it is not empty on plenty of fully-passing bundles, not just the
+    mixed-witness case.
     """
     from . import core as mmr_core
     from .cose_wire import verify_checkpoint_cose_offline
@@ -492,6 +514,6 @@ def verify_bundle_log_integrity(
                 )
     except Exception as exc:  # noqa: BLE001 — pure verifier, never raises
         errors.append(f"unexpected error: {exc}")
-        return False, errors + notices
+        return False, errors, notices
 
-    return not errors, errors + notices
+    return not errors, errors, notices

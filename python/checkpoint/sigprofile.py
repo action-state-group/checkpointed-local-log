@@ -199,6 +199,24 @@ def verify_signature_profile(
         return None, "cose-malformed"
 
 
+#: The largest signed statement this implementation reads, in every library. It
+#: is a limit of the implementation, not a rule of the draft.
+MAX_STATEMENT_BYTES = 1 << 16
+
+
+def understands_critical(header: dict) -> bool:
+    """RFC 9052 Section 3.1: ``crit``, when present, lists at least one label,
+    each present in the header and one the checkpoint verifier processes."""
+    if 2 not in header:
+        return True
+    crit = header[2]
+    return (
+        isinstance(crit, (list, tuple))
+        and len(crit) > 0
+        and all(type(label) is int and label in header and label in _UNDERSTOOD_LABELS for label in crit)
+    )
+
+
 def _verify(statement: bytes, key: TrustedKey, profile: str) -> tuple[bytes | None, str | None]:
     import cbor2
     from cryptography.exceptions import UnsupportedAlgorithm
@@ -207,8 +225,9 @@ def _verify(statement: bytes, key: TrustedKey, profile: str) -> tuple[bytes | No
     from ..cbor import check_structure
     from ..cbor import loads as cbor_loads
     from ..ed25519 import acceptable_signature
+    from .strictcbor import check_strict
 
-    if not isinstance(statement, (bytes, bytearray)) or not statement:
+    if not isinstance(statement, (bytes, bytearray)) or not 0 < len(statement) <= MAX_STATEMENT_BYTES:
         return None, "cose-malformed"
     statement = bytes(statement)
     try:
@@ -224,16 +243,16 @@ def _verify(statement: bytes, key: TrustedKey, profile: str) -> tuple[bytes | No
         ):
             return None, "cose-malformed"
         protected_bstr, _, payload, signature = item
-        check_structure(protected_bstr)
+        # The signature covers the header bytes as sent, so their map order is
+        # not judged: shipped signers write more than one.
+        check_strict(protected_bstr, ordered=False)
         header = cbor2.loads(protected_bstr)
     except Exception:
         return None, "cose-malformed"
-    # RFC 8949 Section 4.2.1: the protected header is the bytes that are signed,
-    # so a second encoding of the same map is a different statement.
     if (
         not isinstance(header, dict)
         or any(isinstance(label, bool) or not isinstance(label, int) for label in header)
-        or cbor2.dumps(header, canonical=True) != protected_bstr
+        or not understands_critical(header)
     ):
         return None, "cose-malformed"
 

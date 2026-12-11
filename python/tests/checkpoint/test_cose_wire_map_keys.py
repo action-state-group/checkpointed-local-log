@@ -25,7 +25,9 @@ from cll.checkpoint.store import MemoryNodeStore
 from tests.checkpoint.conftest import Ed25519TestSigner
 
 LOG_ID = "log-a"
-COLLIDING = "equal as a Python value"
+# A boolean is not a map key anywhere in the claims, so no two keys that Python
+# holds equal can reach it.
+NOT_A_KEY = "map key is not an integer or text"
 
 # Two entries whose keys collide in Python: (1, true) and (0, false).
 PAIRS = {
@@ -39,6 +41,12 @@ def _map(entries: list[tuple[bytes, bytes]]) -> bytes:
     the order given (fewer than 24 entries)."""
     assert len(entries) < 24
     return bytes([0xA0 + len(entries)]) + b"".join(k + v for k, v in entries)
+
+
+def _deterministic(entries: list[tuple[bytes, bytes]]) -> bytes:
+    """:func:`_map` with the entries in RFC 8949 4.2.1 order, as the claims
+    payload must be."""
+    return _map(sorted(entries, key=lambda entry: entry[0]))
 
 
 def _enc(*items: object) -> list[bytes]:
@@ -93,7 +101,7 @@ def _statement(
     return _sign1(
         signer,
         protected=_map(_protected_entries(signer, size) + list(extra_protected)),
-        payload=_map(claims + list(extra_claims)),
+        payload=_deterministic(claims + list(extra_claims)),
         unprotected=unprotected,
     )
 
@@ -125,7 +133,7 @@ def test_protected_header_collision_scitt_cose_misses_is_refused(signer: Ed25519
     protected = _map(
         [(b"\x01", cbor2.dumps("x" * 18)), (b"\xf5", b"\x27")] + entries[1:] + [(b"\x18\x63", b"\xc1\x00")]
     )
-    result = verify_checkpoint_cose_offline(_sign1(signer, protected=protected, payload=_map(claims)))
+    result = verify_checkpoint_cose_offline(_sign1(signer, protected=protected, payload=_deterministic(claims)))
     assert not result.ok
     assert any("CBOR tag 1 is not allowed" in e for e in result.errors), result.errors
 
@@ -148,22 +156,22 @@ def test_unprotected_header_collision_scitt_cose_misses_is_refused(signer: Ed255
 def test_claims_map_keys_that_collide_are_refused(signer: Ed25519TestSigner, pair: str) -> None:
     result = verify_checkpoint_cose_offline(_statement(signer, extra_claims=PAIRS[pair]))
     assert not result.ok
-    assert any(COLLIDING in e for e in result.errors), result.errors
+    assert any(NOT_A_KEY in e for e in result.errors), result.errors
 
 
 @pytest.mark.parametrize("pair", PAIRS)
 def test_collision_nested_in_an_ignored_claim_is_refused(signer: Ed25519TestSigner, pair: str) -> None:
     # -01 says verifiers ignore claims they do not understand; this one is
     # still refused, since its map cannot be read back faithfully (#104).
-    nested = _map([(cbor2.dumps("k"), _map(PAIRS[pair]))])
+    nested = _map([(cbor2.dumps("k"), _deterministic(PAIRS[pair]))])
     result = verify_checkpoint_cose_offline(_statement(signer, extra_claims=[(cbor2.dumps("x-ext"), nested)]))
     assert not result.ok
-    assert any(COLLIDING in e for e in result.errors), result.errors
+    assert any(NOT_A_KEY in e for e in result.errors), result.errors
 
 
 def test_ignored_claim_without_collision_is_accepted(signer: Ed25519TestSigner) -> None:
-    # true next to 2 collides with nothing, and claims have no label rule.
-    nested = _map([(b"\x02", cbor2.dumps("a")), (b"\xf5", cbor2.dumps("b"))])
+    # Integer and text keys are the ones a map may hold.
+    nested = _map([(b"\x02", cbor2.dumps("a")), (cbor2.dumps("b"), cbor2.dumps("b"))])
     result = verify_checkpoint_cose_offline(_statement(signer, extra_claims=[(cbor2.dumps("x-ext"), nested)]))
     assert result.ok, result.errors
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The trusted-key configuration the witness client, runner and receipt
 // verifier share.
-import { coveringKey, isMlDsaStatement } from "./checkpoint-verify.js";
+import { checkpointOutcome } from "./checkpoint.js";
 import { copyTrustedKeys, type TrustedKey } from "./signature.js";
 import { CllError } from "./types.js";
 
@@ -21,15 +21,13 @@ export { copyTrustedKeys };
 
 /**
  * Throw when the statement reads as a checkpoint but no key covers it. A
- * statement that does not read is left to verification to refuse.
+ * malformed statement, which no key would make verify, is left to verification
+ * to refuse.
  */
-export function requireCoveringKey(
+export async function requireCoveringKey(
   checkpoint: Uint8Array,
   trustedKeys: readonly TrustedKey[] | undefined,
-): void {
-  const uncovered =
-    trustedKeys === undefined
-      ? isMlDsaStatement(checkpoint)
-      : coveringKey(checkpoint, trustedKeys) === null;
-  if (uncovered) throw new UntrustedCheckpointError();
+): Promise<void> {
+  if ((await checkpointOutcome(checkpoint, trustedKeys)) === "no-covering-key")
+    throw new UntrustedCheckpointError();
 }

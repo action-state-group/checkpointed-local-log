@@ -20,7 +20,9 @@ import (
 	"github.com/veraison/go-cose"
 )
 
-// MaxEncodedBytes bounds canonical checkpoint signing bodies and signed records.
+// MaxEncodedBytes bounds canonical checkpoint signing bodies and signed
+// records. For a signed statement it is this implementation's limit, the same
+// in every library, not a rule of the draft.
 const MaxEncodedBytes = 64 << 10
 
 // Payload is the canonical checkpoint signing body.
@@ -154,8 +156,10 @@ const ContentType = "application/cll-checkpoint+cbor"
 const wireKind = "cll-checkpoint"
 
 // Record is a verified-shape CLL checkpoint decoded from its COSE_Sign1 wire
-// statement. Cadence is the optional positive maximum checkpoint interval in
-// seconds. NewPeaks and PrevPeaks are the ordered commitment accumulators.
+// statement. Cadence is the optional declared maximum checkpoint interval in
+// seconds. CadenceInvalid reports a cadence claim that is present but is not an
+// unsigned integer up to 2^53-1: the checkpoint still reads, and a verifier
+// counting Receipts counts none for it. NewPeaks and PrevPeaks are the ordered commitment accumulators.
 type Record struct {
 	Version  uint64
 	Kind     string
@@ -165,10 +169,11 @@ type Record struct {
 	PrevSize uint64
 	PrevRoot string
 	KeyID    string
-	// Alg is the COSE algorithm in the protected header: -8, -49 or -50.
+	// Alg is the COSE algorithm in the protected header: -8, -19, -49 or -50.
 	Alg              int64
 	Timestamp        time.Time
 	Cadence          *uint64
+	CadenceInvalid   bool
 	NewPeaks         [][]byte
 	PrevPeaks        [][]byte
 	ConsistencyProof *mmr.ConsistencyProof
@@ -187,12 +192,6 @@ func (r Record) Payload() Payload {
 // ParseRecord accepts only the canonical raw COSE_Sign1 checkpoint profile
 // consumed by POST /checkpoints.
 func ParseRecord(data []byte) (Record, error) {
-	return parseRecord(data, false)
-}
-
-// parseRecord is ParseRecord; acceptEd25519 also reads a statement whose alg is
-// the fully specified Ed25519 (-19), which StatementOutcome reports on.
-func parseRecord(data []byte, acceptEd25519 bool) (Record, error) {
 	if len(data) == 0 || len(data) > MaxEncodedBytes {
 		return Record{}, fmt.Errorf("signed checkpoint size is invalid")
 	}
@@ -204,11 +203,26 @@ func parseRecord(data []byte, acceptEd25519 bool) (Record, error) {
 	if err != nil || !bytes.Equal(reencoded, data) {
 		return Record{}, fmt.Errorf("signed checkpoint COSE is not canonical")
 	}
-	if len(message.Headers.Unprotected) != 0 || len(message.Headers.Protected) != 4 {
+	// alg, content type, kid and CWT claims, and optionally a crit that names
+	// only those.
+	expected := 4
+	if _, critical := message.Headers.Protected[cose.HeaderLabelCritical]; critical {
+		expected = 5
+		// A header with crit is strictly encoded, in every library, which also
+		// bounds how many labels crit lists.
+		var protected []byte
+		if err := cbor.Unmarshal(message.Headers.RawProtected, &protected); err != nil {
+			return Record{}, fmt.Errorf("decode checkpoint protected header: %w", err)
+		}
+		if err := checkStrictCBOR(protected, false); err != nil {
+			return Record{}, fmt.Errorf("checkpoint protected header: %w", err)
+		}
+	}
+	if len(message.Headers.Unprotected) != 0 || len(message.Headers.Protected) != expected || !understandsCritical(message.Headers.Protected) {
 		return Record{}, fmt.Errorf("checkpoint COSE headers are invalid")
 	}
 	algorithm, err := message.Headers.Protected.Algorithm()
-	isEdDSA := algorithm == cose.AlgorithmEdDSA || (acceptEd25519 && int64(algorithm) == AlgEd25519)
+	isEdDSA := isEd25519(int64(algorithm))
 	if err != nil || (!isEdDSA && int64(algorithm) != AlgMLDSA65 && int64(algorithm) != AlgMLDSA87) {
 		return Record{}, fmt.Errorf("checkpoint COSE algorithm is invalid")
 	}
@@ -217,11 +231,7 @@ func parseRecord(data []byte, acceptEd25519 bool) (Record, error) {
 		return Record{}, fmt.Errorf("checkpoint COSE content type is invalid")
 	}
 	kid, ok := message.Headers.Protected[cose.HeaderLabelKeyID].([]byte)
-	kidAlg := int64(algorithm)
-	if isEdDSA {
-		kidAlg = int64(cose.AlgorithmEdDSA)
-	}
-	if !ok || !validKeyIDLength(kidAlg, len(kid)) {
+	if !ok || !validKeyIDLength(int64(algorithm), len(kid)) {
 		return Record{}, fmt.Errorf("checkpoint COSE key id is invalid")
 	}
 	claims, err := protectedCWTClaims(message.Headers.Protected[cose.HeaderLabelCWTClaims])
@@ -255,9 +265,9 @@ func parseRecord(data []byte, acceptEd25519 bool) (Record, error) {
 			return Record{}, err
 		}
 	}
-	timestamp, err := time.Parse(time.RFC3339Nano, wire.IssuedAt)
-	if err != nil {
-		return Record{}, fmt.Errorf("checkpoint timestamp is invalid: %w", err)
+	timestamp, ok := parseIssuedAt(wire.IssuedAt)
+	if !ok {
+		return Record{}, fmt.Errorf("checkpoint timestamp is not an RFC 3339 date-time")
 	}
 	record := Record{
 		Version: 1, Kind: "mmr_checkpoint", LogID: issuer, MMRSize: wire.LogSize,
@@ -266,10 +276,7 @@ func parseRecord(data []byte, acceptEd25519 bool) (Record, error) {
 		Timestamp: timestamp, NewPeaks: clonePeaks(newPeaks), PrevPeaks: clonePeaks(prevPeaks),
 		statement: append([]byte(nil), data...), signedLog: issuer,
 	}
-	if wire.Cadence != nil {
-		cadence := *wire.Cadence
-		record.Cadence = &cadence
-	}
+	record.Cadence, record.CadenceInvalid = wire.Cadence, wire.cadenceInvalid
 	if wire.ConsistencyProof != nil {
 		record.ConsistencyProof = &mmr.ConsistencyProof{
 			V:       1,
@@ -325,12 +332,12 @@ func (r Record) EntryHash() ([]byte, error) {
 }
 
 // validKeyIDLength is the kid length -03 gives each algorithm: the raw
-// 32-byte Ed25519 key for -8, and for the AKP algorithms the 32-byte SHA-256
+// 32-byte Ed25519 key for -8 and -19, and for the AKP algorithms the 32-byte SHA-256
 // thumbprint, or under the CNSA 2.0 profile (ML-DSA-87 only) the 48-byte
 // SHA-384 thumbprint.
 func validKeyIDLength(alg int64, length int) bool {
 	switch alg {
-	case int64(cose.AlgorithmEdDSA), AlgMLDSA65:
+	case AlgEdDSA, AlgEd25519, AlgMLDSA65:
 		return length == sha256.Size
 	case AlgMLDSA87:
 		return length == sha256.Size || length == sha512.Size384
@@ -338,11 +345,24 @@ func validKeyIDLength(alg int64, length int) bool {
 	return false
 }
 
+// namedVerifier is an Ed25519 verifier under whichever of its two COSE
+// identifiers, -8 or -19, the statement names.
+type namedVerifier struct {
+	cose.Verifier
+	alg cose.Algorithm
+}
+
+func (v namedVerifier) Algorithm() cose.Algorithm { return v.alg }
+
+// isEd25519 reports whether alg names Ed25519: EdDSA (-8) or the fully
+// specified -19.
+func isEd25519(alg int64) bool { return alg == AlgEdDSA || alg == AlgEd25519 }
+
 // VerifySignature checks the self-contained Ed25519 checkpoint signature. An
 // ML-DSA record names its key only by thumbprint, so it needs
 // VerifySignatureWith and a key the verifier already trusts.
 func (r Record) VerifySignature() error {
-	if r.Alg != int64(cose.AlgorithmEdDSA) {
+	if !isEd25519(r.Alg) {
 		return fmt.Errorf("checkpoint signature algorithm %d needs a trusted key", r.Alg)
 	}
 	public, err := hex.DecodeString(r.KeyID)
@@ -353,7 +373,8 @@ func (r Record) VerifySignature() error {
 	if err := message.UnmarshalCBOR(r.statement); err != nil {
 		return fmt.Errorf("decode checkpoint signature: %w", err)
 	}
-	if err := message.Verify(nil, ed25519strict.NewVerifier(public)); err != nil {
+	verifier := namedVerifier{Verifier: ed25519strict.NewVerifier(public), alg: cose.Algorithm(r.Alg)}
+	if err := message.Verify(nil, verifier); err != nil {
 		return fmt.Errorf("verify checkpoint signature: %w", err)
 	}
 	return nil
@@ -466,13 +487,14 @@ func (s *Ed25519Signer) VerifyCheckpoint(payload, statement []byte) error {
 }
 
 type wireClaims struct {
-	Kind             string                `cbor:"kind"`
-	LogSize          uint64                `cbor:"log_size"`
-	Commitment       []byte                `cbor:"commitment"`
-	PrevSize         uint64                `cbor:"prev_size"`
-	PrevCommitment   []byte                `cbor:"prev_commitment"`
-	IssuedAt         string                `cbor:"issued_at"`
-	Cadence          *uint64               `cbor:"cadence,omitempty"`
+	Kind             string  `cbor:"kind"`
+	LogSize          uint64  `cbor:"log_size"`
+	Commitment       []byte  `cbor:"commitment"`
+	PrevSize         uint64  `cbor:"prev_size"`
+	PrevCommitment   []byte  `cbor:"prev_commitment"`
+	IssuedAt         string  `cbor:"issued_at"`
+	Cadence          *uint64 `cbor:"cadence,omitempty"`
+	cadenceInvalid   bool
 	ConsistencyProof *wireConsistencyProof `cbor:"consistency_proof,omitempty"`
 }
 
@@ -548,25 +570,52 @@ func encodeWireClaims(payload Payload, newPeaks, prevPeaks [][]byte, proof *mmr.
 	return canonicalCBOR.Marshal(claims)
 }
 
+// knownClaims are the claims this library reads. -04 says a verifier ignores
+// any other.
+var knownClaims = []string{"kind", "log_size", "commitment", "prev_size", "prev_commitment", "issued_at", "consistency_proof"}
+
+// decodeWireClaims reads a deterministically encoded claims map. The claims it
+// knows must have exactly their own encoding; the others are ignored.
 func decodeWireClaims(data []byte) (wireClaims, error) {
 	var claims wireClaims
+	entries, err := claimEntries(data)
+	if err != nil {
+		return wireClaims{}, fmt.Errorf("decode checkpoint claims: %w", err)
+	}
+	known := map[string]cbor.RawMessage{}
+	for _, name := range knownClaims {
+		if value, ok := entries[name]; ok {
+			known[name] = value
+		}
+	}
+	encodedKnown, err := canonicalCBOR.Marshal(known)
+	if err != nil {
+		return wireClaims{}, fmt.Errorf("decode checkpoint claims: %w", err)
+	}
 	options := cbor.DecOptions{DupMapKey: cbor.DupMapKeyEnforcedAPF, IndefLength: cbor.IndefLengthForbidden}
 	mode, err := options.DecMode()
 	if err != nil {
 		return wireClaims{}, err
 	}
-	if err := mode.Unmarshal(data, &claims); err != nil {
+	if err := mode.Unmarshal(encodedKnown, &claims); err != nil {
 		return wireClaims{}, fmt.Errorf("decode checkpoint claims: %w", err)
 	}
 	encoded, err := canonicalCBOR.Marshal(claims)
-	if err != nil || !bytes.Equal(encoded, data) {
+	if err != nil || !bytes.Equal(encoded, encodedKnown) {
 		return wireClaims{}, fmt.Errorf("checkpoint claims are not canonical")
 	}
 	if claims.Kind != wireKind || claims.LogSize == 0 || len(claims.Commitment) == 0 || claims.IssuedAt == "" {
 		return wireClaims{}, fmt.Errorf("checkpoint claims are invalid")
 	}
-	if claims.Cadence != nil && (*claims.Cadence == 0 || *claims.Cadence > cll.MaxPortableInteger) {
-		return wireClaims{}, fmt.Errorf("checkpoint cadence must be a positive portable integer")
+	if value, ok := entries["cadence"]; ok {
+		var cadence uint64
+		// Major type 0 is an unsigned integer; a float, null or negative
+		// integer is not one.
+		if value[0]>>5 == 0 && mode.Unmarshal(value, &cadence) == nil && cadence <= cll.MaxPortableInteger {
+			claims.Cadence = &cadence
+		} else {
+			claims.cadenceInvalid = true
+		}
 	}
 	return claims, nil
 }
@@ -650,6 +699,35 @@ func cloneWitness(witness [][][]byte) [][][]byte {
 		cloned[index] = clonePeaks(witness[index])
 	}
 	return cloned
+}
+
+// understandsCritical applies RFC 9052 Section 3.1: crit, when present, lists
+// at least one label, each present in the header and one this verifier reads.
+func understandsCritical(header cose.ProtectedHeader) bool {
+	raw, present := header[cose.HeaderLabelCritical]
+	if !present {
+		return true
+	}
+	labels, ok := raw.([]any)
+	if !ok || len(labels) == 0 {
+		return false
+	}
+	for _, label := range labels {
+		value, ok := label.(int64)
+		if !ok || !understoodLabel(value) {
+			return false
+		}
+		if _, listed := header[value]; !listed {
+			return false
+		}
+	}
+	return true
+}
+
+// understoodLabel reports whether label is alg, crit, content type, kid or CWT
+// claims.
+func understoodLabel(label int64) bool {
+	return (label >= 1 && label <= 4) || label == 15
 }
 
 func protectedCWTClaims(value any) (cose.CWTClaims, error) {

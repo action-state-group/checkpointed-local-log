@@ -25,7 +25,13 @@ does not live under a ``capsule-*``-branded name. ``capsule-emit`` now
 depends on this package and re-exports ``capsule_emit.checkpoint`` /
 ``capsule_emit.bundle`` as thin compatibility wrappers over it.
 """
-from .bundle import Bundle, BundleError, bundle, verify_bundle_log_integrity
+from .bundle import (
+    Bundle,
+    BundleError,
+    bundle,
+    verify_bundle_log_integrity,
+    verify_bundle_log_integrity_detailed,
+)
 from .core import (
     ConsistencyProof,
     InclusionProof,
@@ -94,6 +100,7 @@ __all__ = [
     "BundleError",
     "bundle",
     "verify_bundle_log_integrity",
+    "verify_bundle_log_integrity_detailed",
     "CLL_CHECKPOINT_CONTENT_TYPE",
     "WIRE_KIND",
     "CoseCheckpointVerification",

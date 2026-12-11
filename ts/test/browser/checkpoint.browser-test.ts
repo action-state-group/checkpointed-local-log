@@ -143,6 +143,24 @@ it("returns the signed fields of a -19 checkpoint under its trusted key", async 
   await expect(verifyCheckpoint(signed.cose, signed.keys)).resolves.toBe(true);
 });
 
+it("returns the signed fields of a -19 checkpoint with no key list", async () => {
+  for (const [statement, fields] of Object.entries(
+    outcomeVectors.signed_fields,
+  )) {
+    const { cose } = outcomeCases(outcomeVectors).find(
+      (c) => c.statement === statement,
+    )!;
+    await expect(verifyCheckpoint(cose)).resolves.toBe(true);
+    await expect(checkpointMetadata(cose)).resolves.toMatchObject({
+      logId: fields.log_id,
+      keyId: fields.key_id,
+      size: BigInt(fields.log_size),
+      previousSize: BigInt(fields.prev_size),
+      timestamp: fields.issued_at,
+    });
+  }
+});
+
 // A JavaScript caller's map(verifyCheckpoint) passes the index as the second
 // argument.
 it("still works as an Array.prototype.map callback", async () => {

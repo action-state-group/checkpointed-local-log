@@ -36,7 +36,7 @@ func verifyCheckpointSignature(record checkpoint.Record, trusted []checkpoint.Tr
 			return record.VerifySignatureWith(signer)
 		}
 	}
-	if len(trusted) == 0 && record.Alg == checkpoint.AlgEdDSA {
+	if len(trusted) == 0 && (record.Alg == checkpoint.AlgEdDSA || record.Alg == checkpoint.AlgEd25519) {
 		return record.VerifySignature()
 	}
 	return fmt.Errorf("%w: algorithm %d key %s", ErrSignerNotTrusted, record.Alg, record.KeyID)

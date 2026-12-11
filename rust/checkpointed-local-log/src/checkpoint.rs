@@ -31,6 +31,7 @@ use coset::{
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as Sha2Digest, Sha256};
+use std::collections::BTreeSet;
 
 /// Whether a 32-byte point encoding has y < p (RFC 8032 section 5.1.3).
 fn canonical_point(encoded: &[u8; 32]) -> bool {
@@ -659,6 +660,9 @@ pub fn checkpoint_to_cose(
     consistency_proof: Option<&ConsistencyProof>,
     cadence_seconds: Option<i64>,
 ) -> Result<Vec<u8>, CheckpointError> {
+    if !is_issued_at(&cp.timestamp) {
+        return Err(invalid("checkpoint timestamp is not an RFC 3339 date-time"));
+    }
     let grew = cp.prev_size > 0 && cp.prev_size < cp.mmr_size;
     if grew && consistency_proof.is_none() {
         return Err(invalid(format!(
@@ -710,9 +714,15 @@ pub fn checkpoint_to_cose(
         .try_create_signature(b"", |tbs| signer.sign(tbs).map(|s| s.0.to_vec()))?
         .build();
 
-    sign1
+    let statement = sign1
         .to_tagged_vec()
-        .map_err(|e| CheckpointError::Cbor(format!("{e:?}")))
+        .map_err(|e| CheckpointError::Cbor(format!("{e:?}")))?;
+    if statement.len() > MAX_STATEMENT_BYTES {
+        return Err(invalid(format!(
+            "checkpoint statement is larger than {MAX_STATEMENT_BYTES} bytes"
+        )));
+    }
+    Ok(statement)
 }
 
 #[derive(Debug, Clone)]
@@ -728,6 +738,10 @@ pub struct DecodedCheckpointCose {
     pub key_id: String,
     pub cadence_seconds: Option<i64>,
     pub consistency_proof: Option<ConsistencyProof>,
+    /// A `cadence` claim is present but is not an unsigned integer up to
+    /// 2^53-1. The checkpoint still verifies; a verifier counting Receipts
+    /// counts none for it.
+    pub cadence_invalid: bool,
 }
 
 impl DecodedCheckpointCose {
@@ -804,8 +818,8 @@ pub fn verify_checkpoint_cose_offline(cose_bytes: &[u8]) -> CoseCheckpointVerifi
 /// verifies only under a key trusted for its own log (the CWT `iss`) whose
 /// identifier its `kid` is: there is no fallback to the `kid` itself, for
 /// Ed25519 either, and an empty slice trusts nothing. The protected header
-/// must be in deterministic map order, as the other libraries require under
-/// trusted keys.
+/// must be strictly encoded, in any map order: the signature covers its bytes
+/// as sent.
 pub fn verify_checkpoint_cose_with_keys(
     cose_bytes: &[u8],
     keys: &[TrustedKey],
@@ -839,6 +853,9 @@ pub enum CheckpointOutcome {
 /// itself.
 pub fn checkpoint_outcome(cose_bytes: &[u8], keys: Option<&[TrustedKey]>) -> CheckpointOutcome {
     use CheckpointOutcome::{Malformed, NoCoveringKey, SignatureInvalid, Verified};
+    if cose_bytes.len() > MAX_STATEMENT_BYTES || !is_well_formed(cose_bytes) {
+        return Malformed;
+    }
     let Ok(sign1) = CoseSign1::from_tagged_slice(cose_bytes) else {
         return Malformed;
     };
@@ -902,6 +919,8 @@ pub(crate) fn verify_cose(cose_bytes: &[u8], keys: Option<&[TrustedKey]>) -> Cos
     let mut uncovered = false;
     let mut ml_dsa_key = None;
     let result = verify_claims(cose_bytes, keys, &mut uncovered, &mut ml_dsa_key);
+    // A malformed statement waits for no key: none would make it verify.
+    uncovered = uncovered && checkpoint_outcome(cose_bytes, keys) != CheckpointOutcome::Malformed;
     CoseOutcome {
         result,
         uncovered,
@@ -909,20 +928,100 @@ pub(crate) fn verify_cose(cose_bytes: &[u8], keys: Option<&[TrustedKey]>) -> Cos
     }
 }
 
-/// Whether the map's keys are in RFC 8949 Section 4.2.1 order: unsigned
-/// integers, then negative ones, then text by length and bytes.
-fn ordered_map(item: &Item) -> bool {
-    let Item::Map(pairs) = item else {
+const BAD_HEADER: &str =
+    "protected header is not well formed or has a crit this verifier does not understand";
+
+/// The largest signed statement this implementation reads, in every library.
+/// It is a limit of the implementation, not a rule of the draft.
+const MAX_STATEMENT_BYTES: usize = 1 << 16;
+
+/// RFC 9052 Section 3.1: `crit`, when present, lists at least one label, each
+/// present in the header and one the checkpoint verifier reads.
+fn understands_critical(headers: &Item) -> bool {
+    let Some(crit) = headers.get(&Item::Int(2)) else {
+        return true;
+    };
+    // Looked up once: crit may repeat a label many times.
+    let present: Vec<i128> = [1, 2, 3, 4, 15]
+        .into_iter()
+        .filter(|label| headers.get(&Item::Int(*label)).is_some())
+        .collect();
+    matches!(crit, Item::Array(labels) if !labels.is_empty()
+        && labels.iter().all(|label| matches!(label, Item::Int(label)
+            if present.contains(label))))
+}
+
+/// The header checks that need no key, for a header otherwise read as the COSE
+/// decoder reads it: it is well formed, and `crit` is understood.
+fn header_is_acceptable(sign1: &CoseSign1) -> bool {
+    let Some(data) = sign1.protected.original_data.as_deref() else {
         return false;
     };
-    let rank = |key: &Item| match key {
-        Item::Int(i) if *i >= 0 => Some((0, *i, Vec::new())),
-        Item::Int(i) => Some((1, -1 - *i, Vec::new())),
-        Item::Text(t) => Some((2, t.len() as i128, t.clone().into_bytes())),
-        _ => None,
-    };
-    let ranks: Vec<_> = pairs.iter().map(|(key, _)| rank(key)).collect();
-    ranks.iter().all(Option::is_some) && ranks.windows(2).all(|pair| pair[0] < pair[1])
+    is_well_formed(data)
+        && (sign1.protected.header.crit.is_empty()
+            || checkpoint_item(data, false).is_some_and(|headers| understands_critical(&headers)))
+}
+
+/// Whether no length in `data` is indefinite and no map in it, at any depth,
+/// repeats a key. The COSE decoder joins an indefinite-length string and keeps
+/// the first of two equal CWT claims, so this reads the bytes themselves.
+fn is_well_formed(data: &[u8]) -> bool {
+    walk_well_formed(data, &mut 0, 0).is_some()
+}
+
+/// Walk the item at `offset`, returning its major type, argument and, for a
+/// string, its content.
+fn walk_well_formed<'a>(
+    data: &'a [u8],
+    offset: &mut usize,
+    depth: usize,
+) -> Option<(u8, u64, &'a [u8])> {
+    let initial = *data.get(*offset)?;
+    *offset += 1;
+    let (major, info) = (initial >> 5, initial & 31);
+    if depth > 16 || info > 27 {
+        return None;
+    }
+    let mut argument = u64::from(info);
+    if info >= 24 {
+        let end = offset.checked_add(1 << (info - 24))?;
+        argument = data
+            .get(*offset..end)?
+            .iter()
+            .fold(0, |sum, byte| (sum << 8) | u64::from(*byte));
+        *offset = end;
+    }
+    let mut content: &[u8] = &[];
+    // Each item takes a byte, so a huge count ends at the end of the input.
+    match major {
+        2 | 3 => {
+            let end = offset.checked_add(usize::try_from(argument).ok()?)?;
+            content = data.get(*offset..end)?;
+            *offset = end;
+        }
+        4 => {
+            for _ in 0..argument {
+                walk_well_formed(data, offset, depth + 1)?;
+            }
+        }
+        5 => {
+            let mut seen = BTreeSet::new();
+            for _ in 0..argument {
+                let (kind, number, text) = walk_well_formed(data, offset, depth + 1)?;
+                // A string key is its content; any other key its number.
+                let key = (kind, if matches!(kind, 2 | 3) { 0 } else { number }, text);
+                if !seen.insert(key) {
+                    return None;
+                }
+                walk_well_formed(data, offset, depth + 1)?;
+            }
+        }
+        6 => {
+            walk_well_formed(data, offset, depth + 1)?;
+        }
+        _ => {}
+    }
+    Some((major, argument, content))
 }
 
 /// The signature length of an accepted COSE algorithm. Another length, or
@@ -943,31 +1042,15 @@ fn verify_trusted_signature(
     keys: &[TrustedKey],
     uncovered: &mut bool,
 ) -> Result<Option<Vec<u8>>, &'static str> {
-    const MALFORMED: &str = "COSE protected header is not deterministically encoded";
+    const MALFORMED: &str = "COSE protected header is not strictly encoded";
     let protected = sign1.protected.original_data.as_deref().ok_or(MALFORMED)?;
     let headers = checkpoint_item(protected, false).ok_or(MALFORMED)?;
-    if !ordered_map(&headers) {
-        return Err(MALFORMED);
-    }
     let int = |i: i128| Item::Int(i);
     let cwt = headers
         .get(&int(HDR_CWT_CLAIMS.into()))
         .ok_or("statement carries no CWT claims")?;
-    if !ordered_map(cwt) {
-        return Err(MALFORMED);
-    }
-    if let Some(crit) = headers.get(&int(2)) {
-        // Looked up once: crit may repeat a label many times.
-        let present: Vec<i128> = [1, 2, 3, 4, 15]
-            .into_iter()
-            .filter(|label| headers.get(&int(*label)).is_some())
-            .collect();
-        let understood = matches!(crit, Item::Array(labels) if !labels.is_empty()
-            && labels.iter().all(|label| matches!(label, Item::Int(label)
-                if present.contains(label))));
-        if !understood {
-            return Err("crit names a header this verifier does not understand");
-        }
+    if !understands_critical(&headers) {
+        return Err("crit names a header this verifier does not understand");
     }
     let (Some(Item::Int(alg)), Some(Item::Text(issuer))) =
         (headers.get(&int(1)), cwt.get(&int(CWT_ISS.into())))
@@ -1008,6 +1091,18 @@ fn verify_claims(
 ) -> CoseCheckpointVerification {
     let mut result = CoseCheckpointVerification::default();
 
+    if cose_bytes.len() > MAX_STATEMENT_BYTES {
+        result.errors.push(format!(
+            "statement is larger than {MAX_STATEMENT_BYTES} bytes"
+        ));
+        return result;
+    }
+    if !is_well_formed(cose_bytes) {
+        result
+            .errors
+            .push("statement has an indefinite length or a repeated map key".to_string());
+        return result;
+    }
     let sign1 = match CoseSign1::from_tagged_slice(cose_bytes) {
         Ok(s) => s,
         Err(e) => {
@@ -1028,6 +1123,10 @@ fn verify_claims(
             }
         }
     } else {
+        if !header_is_acceptable(&sign1) {
+            result.errors.push(BAD_HEADER.to_string());
+            return result;
+        }
         let ml_dsa = match sign1.protected.header.alg {
             Some(coset::RegisteredLabelWithPrivate::Assigned(iana::Algorithm::ML_DSA_65)) => {
                 Some(-49)
@@ -1080,10 +1179,232 @@ fn verify_claims(
     check_claims(&sign1, &kid)
 }
 
+/// The claims this library reads, `cadence` aside. -04 says a verifier ignores
+/// any other.
+const KNOWN_CLAIMS: [&str; 7] = [
+    "kind",
+    "log_size",
+    "commitment",
+    "prev_size",
+    "prev_commitment",
+    "issued_at",
+    "consistency_proof",
+];
+const MAX_CADENCE: u64 = (1 << 53) - 1;
+
+/// The name and encoded value of each claim of a deterministically encoded
+/// claims map, or `None`. Every library applies this rule: one CBOR map with
+/// text claim names, definite lengths, every argument and float in its shortest
+/// form, no tag, no simple value but false, true and null, valid UTF-8, integer
+/// or text map keys in the order of RFC 8949 Section 4.2.1 (ascending by their
+/// encoded bytes, so none repeated), at most 16 levels and 10,000 array
+/// elements and map entries.
+fn claim_entries(payload: &[u8]) -> Option<Vec<(&str, &[u8])>> {
+    if payload.first()? >> 5 != 5 {
+        return None;
+    }
+    let mut reader = Deterministic {
+        data: payload,
+        offset: 0,
+        left: 10_000,
+        top: Vec::new(),
+    };
+    reader.item(0)?;
+    if reader.offset != payload.len() {
+        return None;
+    }
+    reader
+        .top
+        .into_iter()
+        .map(|(key, value)| {
+            let info = key.first()? & 31;
+            if key[0] >> 5 != 3 {
+                return None;
+            }
+            let start = if info < 24 { 1 } else { 1 + (1 << (info - 24)) };
+            Some((std::str::from_utf8(key.get(start..)?).ok()?, value))
+        })
+        .collect()
+}
+
+struct Deterministic<'a> {
+    data: &'a [u8],
+    offset: usize,
+    left: u64,
+    /// The encoded key and value of each entry of the outermost map.
+    top: Vec<(&'a [u8], &'a [u8])>,
+}
+
+impl<'a> Deterministic<'a> {
+    fn take(&mut self, length: u64) -> Option<&'a [u8]> {
+        let end = self.offset.checked_add(usize::try_from(length).ok()?)?;
+        let out = self.data.get(self.offset..end)?;
+        self.offset = end;
+        Some(out)
+    }
+
+    fn item(&mut self, depth: usize) -> Option<()> {
+        if depth > 16 {
+            return None;
+        }
+        let initial = self.take(1)?[0];
+        let (major, info) = (initial >> 5, initial & 31);
+        if info > 27 {
+            return None;
+        }
+        let mut argument = u64::from(info);
+        if info >= 24 {
+            let raw = self.take(1 << (info - 24))?;
+            if major == 7 {
+                return (info != 24 && shortest_float(raw)).then_some(());
+            }
+            argument = raw
+                .iter()
+                .fold(0, |sum, byte| (sum << 8) | u64::from(*byte));
+            if argument < [24, 1 << 8, 1 << 16, 1 << 32][usize::from(info - 24)] {
+                return None;
+            }
+        }
+        match major {
+            0 | 1 => Some(()),
+            2 => self.take(argument).map(drop),
+            3 => std::str::from_utf8(self.take(argument)?).ok().map(drop),
+            4 => {
+                self.left = self.left.checked_sub(argument)?;
+                (0..argument).try_for_each(|_| self.item(depth + 1))
+            }
+            5 => {
+                self.left = self.left.checked_sub(argument)?;
+                let mut previous: Option<&[u8]> = None;
+                for _ in 0..argument {
+                    let start = self.offset;
+                    if !matches!(self.data.get(start)? >> 5, 0 | 1 | 3) {
+                        return None;
+                    }
+                    self.item(depth + 1)?;
+                    let key = &self.data[start..self.offset];
+                    if previous.is_some_and(|previous| previous >= key) {
+                        return None;
+                    }
+                    previous = Some(key);
+                    let start = self.offset;
+                    self.item(depth + 1)?;
+                    if depth == 0 {
+                        self.top.push((key, &self.data[start..self.offset]));
+                    }
+                }
+                Some(())
+            }
+            7 => matches!(info, 20..=22).then_some(()),
+            _ => None,
+        }
+    }
+}
+
+/// Whether no narrower float holds the same value, with 0x7e00 the one NaN
+/// (RFC 8949 Section 4.2.2).
+fn shortest_float(raw: &[u8]) -> bool {
+    if let Ok(bytes) = <[u8; 2]>::try_from(raw) {
+        let bits = u16::from_be_bytes(bytes);
+        bits & 0x7c00 != 0x7c00 || bits & 0x03ff == 0 || bits == 0x7e00
+    } else if let Ok(bytes) = <[u8; 4]>::try_from(raw) {
+        let value = f32::from_be_bytes(bytes);
+        !value.is_nan() && !fits_half(f64::from(value))
+    } else {
+        <[u8; 8]>::try_from(raw).is_ok_and(|bytes| {
+            let value = f64::from_be_bytes(bytes);
+            !value.is_nan() && f64::from(value as f32) != value
+        })
+    }
+}
+
+fn fits_half(value: f64) -> bool {
+    if value == 0.0 || value.is_infinite() {
+        return true;
+    }
+    let size = value.abs();
+    if size < 1.0 / 16384.0 {
+        return (size * 16_777_216.0).fract() == 0.0;
+    }
+    // A half keeps 10 fraction bits of the 52.
+    size <= 65504.0 && value.to_bits() & ((1 << 42) - 1) == 0
+}
+
+/// The rule every library applies to `issued_at`: an RFC 3339 date-time with a
+/// real calendar date, upper-case T and Z, no leap second and an offset of at
+/// most 23:59, whose UTC year is 0000 to 9999.
+fn is_issued_at(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let number = |from: usize, length: usize| -> Option<i64> {
+        bytes
+            .get(from..from + length)?
+            .iter()
+            .try_fold(0, |sum, b| {
+                b.is_ascii_digit().then(|| sum * 10 + i64::from(b - b'0'))
+            })
+    };
+    let at = |index: usize, want: u8| bytes.get(index) == Some(&want);
+    let (Some(year), Some(month), Some(day), Some(hour), Some(minute), Some(second)) = (
+        number(0, 4),
+        number(5, 2),
+        number(8, 2),
+        number(11, 2),
+        number(14, 2),
+        number(17, 2),
+    ) else {
+        return false;
+    };
+    if !(at(4, b'-') && at(7, b'-') && at(10, b'T') && at(13, b':') && at(16, b':')) {
+        return false;
+    }
+    let mut end = 19;
+    if at(end, b'.') {
+        let digits = bytes[end + 1..]
+            .iter()
+            .take_while(|b| b.is_ascii_digit())
+            .count();
+        if digits == 0 {
+            return false;
+        }
+        end += 1 + digits;
+    }
+    let offset = match bytes.get(end..) {
+        Some(b"Z") => 0,
+        Some([sign @ (b'+' | b'-'), _, _, b':', _, _]) => {
+            let (Some(hours), Some(minutes)) = (number(end + 1, 2), number(end + 4, 2)) else {
+                return false;
+            };
+            if hours > 23 || minutes > 59 {
+                return false;
+            }
+            (hours * 60 + minutes) * if *sign == b'-' { -1 } else { 1 }
+        }
+        _ => return false,
+    };
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => 28 + i64::from(leap),
+        _ => return false,
+    };
+    if !(1..=days).contains(&day) || hour > 23 || minute > 59 || second > 59 {
+        return false;
+    }
+    let utc_minute = hour * 60 + minute - offset;
+    !((year, month, day) == (0, 1, 1) && utc_minute < 0
+        || (year, month, day) == (9999, 12, 31) && utc_minute >= 24 * 60)
+}
+
 /// Every check that needs no key: the content type, the CWT claims, the
 /// claims map and the consistency proof it carries.
 fn check_claims(sign1: &CoseSign1, kid: &[u8]) -> CoseCheckpointVerification {
     let mut result = CoseCheckpointVerification::default();
+
+    if !header_is_acceptable(sign1) {
+        result.errors.push(BAD_HEADER.to_string());
+        return result;
+    }
 
     let content_type = match &sign1.protected.header.content_type {
         Some(RegisteredLabel::Text(s)) => s.clone(),
@@ -1136,28 +1457,33 @@ fn check_claims(sign1: &CoseSign1, kid: &[u8]) -> CoseCheckpointVerification {
             return result;
         }
     };
-    let claims: CborValue = match coset::cbor::de::from_reader(payload.as_slice()) {
-        Ok(c) => c,
-        Err(e) => {
-            result
-                .errors
-                .push(format!("payload is not valid CBOR: {e:?}"));
-            return result;
-        }
+    // A claim this library does not know is ignored, but the whole map must be
+    // deterministically encoded.
+    let Some(entries) = claim_entries(&payload) else {
+        result
+            .errors
+            .push("claims payload is not a deterministically encoded map".to_string());
+        return result;
     };
-    let claims_map = match claims.as_map() {
-        Some(m) => m,
-        None => {
-            result
-                .errors
-                .push("claims payload is not a map".to_string());
-            return result;
+    let mut known = Vec::new();
+    for &(name, value) in &entries {
+        if !KNOWN_CLAIMS.contains(&name) {
+            continue;
         }
-    };
+        match coset::cbor::de::from_reader::<CborValue, _>(value) {
+            Ok(value) => known.push((name, value)),
+            Err(e) => {
+                result
+                    .errors
+                    .push(format!("claim {name:?} is not valid CBOR: {e:?}"));
+                return result;
+            }
+        }
+    }
     let get = |key: &str| -> Option<&CborValue> {
-        claims_map
+        known
             .iter()
-            .find_map(|(k, v)| (k.as_text() == Some(key)).then_some(v))
+            .find_map(|(name, value)| (*name == key).then_some(value))
     };
 
     if get("kind").and_then(CborValue::as_text) != Some(WIRE_KIND) {
@@ -1226,11 +1552,11 @@ fn check_claims(sign1: &CoseSign1, kid: &[u8]) -> CoseCheckpointVerification {
     };
 
     let issued_at = match get("issued_at").and_then(CborValue::as_text) {
-        Some(s) => s.to_string(),
-        None => {
+        Some(s) if is_issued_at(s) => s.to_string(),
+        _ => {
             result
                 .errors
-                .push("issued_at must be a string (ISO 8601)".to_string());
+                .push("issued_at must be an RFC 3339 date-time".to_string());
             return result;
         }
     };
@@ -1247,9 +1573,17 @@ fn check_claims(sign1: &CoseSign1, kid: &[u8]) -> CoseCheckpointVerification {
         return result;
     }
 
-    let cadence_seconds = get("cadence")
-        .and_then(CborValue::as_integer)
-        .map(|i| i128::from(i) as i64);
+    // A cadence never fails a checkpoint. Only major type 0 is an unsigned
+    // integer; a float, null or negative integer is not one.
+    let cadence = entries
+        .iter()
+        .find_map(|&(name, value)| (name == "cadence").then_some(value));
+    let cadence_seconds = cadence
+        .filter(|value| value.first().is_some_and(|byte| byte >> 5 == 0))
+        .and_then(|value| coset::cbor::de::from_reader::<u64, _>(value).ok())
+        .filter(|seconds| *seconds <= MAX_CADENCE)
+        .map(|seconds| seconds as i64);
+    let cadence_invalid = cadence.is_some() && cadence_seconds.is_none();
 
     let consistency_proof = match get("consistency_proof") {
         Some(raw) => {
@@ -1282,6 +1616,7 @@ fn check_claims(sign1: &CoseSign1, kid: &[u8]) -> CoseCheckpointVerification {
         key_id: hex::encode(kid),
         cadence_seconds,
         consistency_proof,
+        cadence_invalid,
     };
 
     // -02 checks 3 and 4: complete sizes, in order, and each commitment
@@ -1424,6 +1759,44 @@ mod ed25519_tests {
                     &bytes(case, "signature_hex")
                 ),
                 case["valid"].as_bool().unwrap(),
+                "{}",
+                case["name"]
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod delivery_tests {
+    use super::*;
+
+    // Delivery retries a statement only when a key could still make it verify.
+    #[test]
+    fn only_a_sound_statement_waits_for_a_key() {
+        let path = format!(
+            "{}/../../checkpoint-conformance-vectors/outcome-vectors.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let doc: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let unhex = |value: &serde_json::Value| hex::decode(value.as_str().unwrap()).unwrap();
+        for case in doc["cases"].as_array().unwrap() {
+            let statement = unhex(&doc["statements"][case["statement"].as_str().unwrap()]);
+            let keys: Option<Vec<TrustedKey>> = case["keys"].as_array().map(|names| {
+                names
+                    .iter()
+                    .map(|name| {
+                        let key = &doc["keys"][name.as_str().unwrap()];
+                        TrustedKey {
+                            log_id: key["log_id"].as_str().unwrap().to_string(),
+                            public_key: unhex(&key["public_key_hex"]),
+                        }
+                    })
+                    .collect()
+            });
+            assert_eq!(
+                verify_cose(&statement, keys.as_deref()).uncovered,
+                case["expected"] == "no-covering-key",
                 "{}",
                 case["name"]
             );

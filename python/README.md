@@ -93,6 +93,10 @@ key = TrustedKey("my-log", -49, ml_dsa_65_public_key_bytes)
 ok, errors = verify_bundle_log_integrity(bundle, checkpoint_keys=[key])
 ```
 
+That list holds non-fatal notices beside the errors.
+`verify_bundle_log_integrity_detailed` takes the same arguments and returns them
+apart, as `(ok, errors, notices)`; `ok` is true exactly when `errors` is empty.
+
 `checkpoint_keys` verifies the covering and the previous checkpoint's JSON
 signatures and the attached COSE statement, each under a key trusted for that
 log; a key trusted for another log, or an empty list, verifies nothing. A statement no supplied key covers, or an ML-DSA

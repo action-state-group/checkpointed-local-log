@@ -9,6 +9,7 @@ import pytest
 from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives.asymmetric import mldsa
 
+from cll.checkpoint import cose_wire
 from cll.checkpoint import TrustedKey, checkpoint_outcome, verify_checkpoint_cose_offline
 
 VECTORS = json.loads(
@@ -34,13 +35,48 @@ def test_outcome_vectors(case):
     statement, keys = _statement(case["statement"]), _keys(case["keys"])
     assert checkpoint_outcome(statement, trusted_keys=keys) == case["expected"]
     # The outcome only names the reason: it is "verified" exactly when the verifier accepts.
-    assert verify_checkpoint_cose_offline(statement, trusted_keys=keys).ok == (case["expected"] == "verified")
+    result = verify_checkpoint_cose_offline(statement, trusted_keys=keys)
+    assert result.ok == (case["expected"] == "verified")
+    # Delivery retries a statement only when a key could still make it verify.
+    assert result.unverifiable == (case["expected"] == "no-covering-key")
+
+
+@pytest.mark.parametrize("name", VECTORS["signed_fields"])
+def test_the_verifier_returns_the_signed_fields(name):
+    fields = VECTORS["signed_fields"][name]
+    result = verify_checkpoint_cose_offline(_statement(name))
+    assert result.ok, result.errors
+    decoded = result.decoded
+    assert (decoded.log_id, decoded.key_id, decoded.mmr_size, decoded.prev_size, decoded.timestamp) == (
+        fields["log_id"], fields["key_id"], fields["log_size"], fields["prev_size"], fields["issued_at"],
+    )
+
+
+@pytest.mark.parametrize("name", VECTORS["cadence"])
+def test_the_verifier_returns_the_cadence(name):
+    want = VECTORS["cadence"][name]
+    result = verify_checkpoint_cose_offline(_statement(name))
+    assert result.ok, result.errors
+    assert result.decoded.cadence_seconds == want.get("value")
+    assert result.decoded.cadence_invalid == want.get("invalid", False)
 
 
 @pytest.mark.parametrize("value", [None, 3, "text", b""])
 def test_input_that_is_not_a_statement_is_malformed(value):
     assert checkpoint_outcome(value) == "malformed"
     assert checkpoint_outcome(value, trusted_keys=[]) == "malformed"
+
+
+def test_without_a_backend_only_a_sound_statement_waits(monkeypatch):
+    monkeypatch.setattr(cose_wire, "verify_signature_profile", lambda *_: (None, "backend-unavailable"))
+    covered = [case for case in VECTORS["cases"] if case["keys"]]
+    assert any(case["expected"] == "malformed" for case in covered)
+    for case in covered:
+        statement, keys = _statement(case["statement"]), _keys(case["keys"])
+        if case["expected"] == "malformed":
+            assert not verify_checkpoint_cose_offline(statement, trusted_keys=keys).unverifiable, case["name"]
+        elif case["expected"] == "verified":
+            assert verify_checkpoint_cose_offline(statement, trusted_keys=keys).unverifiable, case["name"]
 
 
 def test_a_runtime_without_mldsa_raises_for_a_covered_statement(monkeypatch):

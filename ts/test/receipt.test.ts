@@ -45,6 +45,13 @@ describe("capsule-anchor receipt interoperability", () => {
     ).toBe(true);
   });
 
+  it("verifies the bytes as they were at the call", async () => {
+    const buffer = Uint8Array.from(checkpoint);
+    const verified = new ReceiptVerifier(authorityKey).verify(buffer, receipt);
+    buffer.fill(0);
+    expect(await verified).toBe(true);
+  });
+
   it("rejects every authenticated binding when tampered", async () => {
     const verifier = new ReceiptVerifier(authorityKey);
     expect(
