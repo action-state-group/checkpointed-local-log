@@ -11,7 +11,8 @@
 #   research vectors         research-vectors.yml: reproduce; python, *-vectors, go/go.mod and the
 #                            vector copies (the light run runs it too when *-vectors change)
 #   TypeScript on Node.js 22 ci-ts.yml: test (22); ts, *-vectors
-#   Python 3.9               python.yml: test (3.9); python, *-vectors, .github, scripts/check.sh
+#   Python 3.9               python.yml: test (3.9); python, *-vectors, .github, scripts/check.sh,
+#                            scripts/check-reap.sh
 #   spec build               spec.yml: build; spec
 scripts/check.sh
 scripts/check.sh --full

@@ -15,7 +15,8 @@
 #
 # Needs Go, npm, Rust (stable, rustfmt, clippy), Python 3.12 (and 3.9 for
 # --full) found by `uv python find` or as python3.12/python3.9, and a running
-# Docker daemon; the light run needs only what the changed trees use. With
+# Docker daemon; the light run needs only what the changed trees use. Starting
+# a container also needs perl, for the run's lock. With
 # DOCKER_HOST unset, the current docker context's endpoint is used, and for a
 # Colima socket testcontainers is pointed at /var/run/docker.sock inside it.
 # The Python, Rust and interlock MySQL and PostgreSQL tests get mysql:8.4 and
@@ -41,8 +42,10 @@
 # fail without a server). The summary lists each step's result and the script exits
 # 1 when any failed, or when a group ended without reporting its steps. Ctrl-C
 # or a TERM stops every group. Containers it starts are named
-# $CLL_CHECK_CONTAINER_PREFIX-<step>-<pid> (default prefix cll-check) and
-# removed on exit.
+# $CLL_CHECK_CONTAINER_PREFIX-<step>-<pid> (default prefix cll-check), have a
+# memory limit and are removed on exit. Those of a run that was killed are
+# removed by the next run, or by scripts/check-reap.sh, which says what it
+# removes and what it only lists.
 set -uo pipefail
 # Job control gives each background group its own process group, so stopping
 # a group stops every command it started.
@@ -62,10 +65,10 @@ cd "$root" || exit 2
 export CI=true GITHUB_WORKSPACE="$root"
 prefix=${CLL_CHECK_CONTAINER_PREFIX:-cll-check}
 work=$(mktemp -d)
-# Every container a step starts, from any group, is listed here so the parent
-# removes it on exit.
-container_list=$work/containers
-: > "$container_list"
+# shellcheck source=scripts/check-reap.sh
+. "$root/scripts/check-reap.sh"
+# Set by setup_run (run_lock_take); empty means no container can be started.
+run_token=""
 group_pids=()
 # kill_group <pgid>: stops every process in a process group. A process the
 # group forks while the first signal is sent can miss it, so the group is
@@ -87,10 +90,29 @@ stop_groups() {
   for pid in "${group_pids[@]}"; do wait "$pid" 2>/dev/null; done
   group_pids=()
 }
+# remove_containers [name]: removes this run's containers, or the one so named,
+# with their anonymous volumes. They are found by the run's label, so a
+# container this run did not create is never removed, whatever its name.
+remove_containers() {
+  local ids filters=(--filter "label=cll-check.run=$run_token")
+  [[ -z ${1:-} ]] || filters+=(--filter "name=^$1\$")
+  ids=$(dk ps -aq "${filters[@]}") || return 1
+  # shellcheck disable=SC2086 # one container id per word
+  [[ -z $ids ]] || dk rm -f -v $ids >/dev/null 2>&1
+}
+# The lock file is removed only when no container of this run is left;
+# otherwise it stays for the reaper.
+release_run() {
+  [[ -n $run_token ]] || return 0
+  if [[ -e $work/containers-started ]] && ! remove_containers; then
+    echo "check.sh: could not remove this run's containers; its lock file is kept, so the next run removes them on a Colima daemon and only lists them elsewhere" >&2
+    return 0
+  fi
+  rm -f "$run_lock"
+}
 cleanup() {
   stop_groups
-  local c
-  while read -r c; do [[ -n $c ]] && docker rm -f -v "$c" >/dev/null 2>&1; done < "$container_list"
+  release_run
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -180,16 +202,27 @@ venv() {
   echo "$dir/bin"
 }
 
+# run_db <name> <docker run options, image and server arguments...>: starts a
+# container carrying the run's labels, which the reaper needs.
+run_db() {
+  local name=$1; shift
+  [[ -n $run_token ]] || { echo "this run has no lock (see above); cannot start $name" >&2; return 1; }
+  : > "$work/containers-started"
+  dk run -d --name "$name" "${run_labels[@]}" "$@" >/dev/null
+}
+
 # Starts a mysql:8.4 container like CI's service (database cll, the given root
-# password) and exports CLL_MYSQL_URL and CLL_MYSQL_DSN for it.
+# password) and exports CLL_MYSQL_URL and CLL_MYSQL_DSN for it. The server is
+# tuned down and capped in memory, as capsule-evidence's is.
 start_mysql() {
   local name="$prefix-$1-$$" password=$2 port i
-  echo "$name" >> "$container_list"
-  docker run -d --name "$name" -e MYSQL_ROOT_PASSWORD="$password" -e MYSQL_DATABASE=cll \
-    -p 127.0.0.1::3306 mysql:8.4 >/dev/null || return 1
-  port=$(docker port "$name" 3306/tcp | head -n 1 | sed 's/.*://') || return 1
+  run_db "$name" -e MYSQL_ROOT_PASSWORD="$password" -e MYSQL_DATABASE=cll \
+    -e MALLOC_ARENA_MAX=2 -e MALLOC_MMAP_THRESHOLD_=131072 -e MALLOC_TRIM_THRESHOLD_=131072 \
+    -p 127.0.0.1::3306 --memory=600m mysql:8.4 \
+    --performance-schema=OFF --innodb-buffer-pool-size=32M --innodb-log-buffer-size=4M || return 1
+  port=$(dk port "$name" 3306/tcp | head -n 1 | sed 's/.*://') || return 1
   for ((i = 0; i < 90; i++)); do
-    if docker exec "$name" mysql -h 127.0.0.1 -uroot -p"$password" -e 'SELECT 1' cll >/dev/null 2>&1; then
+    if dk exec "$name" mysql -h 127.0.0.1 -uroot -p"$password" -e 'SELECT 1' cll >/dev/null 2>&1; then
       export CLL_MYSQL_URL="mysql://root:$password@127.0.0.1:$port/cll"
       export CLL_MYSQL_DSN="root:$password@tcp(127.0.0.1:$port)/cll"
       return 0
@@ -200,20 +233,19 @@ start_mysql() {
   return 1
 }
 stop_mysql() {
-  docker rm -f -v "$prefix-$1-$$" >/dev/null 2>&1
+  [[ -z $run_token ]] || remove_containers "$prefix-$1-$$"
   unset CLL_MYSQL_URL CLL_MYSQL_DSN
 }
 
 # The same for a postgres:17 container, exporting CLL_POSTGRES_URL.
 start_postgres() {
   local name="$prefix-postgres-$1-$$" password=$2 port i
-  echo "$name" >> "$container_list"
-  docker run -d --name "$name" -e POSTGRES_PASSWORD="$password" -e POSTGRES_DB=cll \
-    -p 127.0.0.1::5432 postgres:17 >/dev/null || return 1
-  port=$(docker port "$name" 5432/tcp | head -n 1 | sed 's/.*://') || return 1
+  run_db "$name" -e POSTGRES_PASSWORD="$password" -e POSTGRES_DB=cll \
+    -p 127.0.0.1::5432 --memory=300m postgres:17 -c shared_buffers=16MB || return 1
+  port=$(dk port "$name" 5432/tcp | head -n 1 | sed 's/.*://') || return 1
   for ((i = 0; i < 90; i++)); do
     # Over TCP: the server that initializes the database listens on a socket only.
-    if docker exec "$name" psql -h 127.0.0.1 -U postgres -d cll -c 'SELECT 1' >/dev/null 2>&1; then
+    if dk exec "$name" psql -h 127.0.0.1 -U postgres -d cll -c 'SELECT 1' >/dev/null 2>&1; then
       export CLL_POSTGRES_URL="postgresql://postgres:$password@127.0.0.1:$port/cll"
       return 0
     fi
@@ -223,7 +255,7 @@ start_postgres() {
   return 1
 }
 stop_postgres() {
-  docker rm -f -v "$prefix-postgres-$1-$$" >/dev/null 2>&1
+  [[ -z $run_token ]] || remove_containers "$prefix-postgres-$1-$$"
   unset CLL_POSTGRES_URL
 }
 
@@ -513,6 +545,19 @@ use_docker_context() {
   echo "docker host: ${DOCKER_HOST:-unset (docker default)}"
 }
 
+# Takes this run's lock, which every group inherits, and removes the containers
+# of dead runs before this one starts any. Without Docker, or when the lock
+# cannot be taken, the run goes on without starting containers: steps that need
+# none still pass.
+setup_run() {
+  if ! docker_resolve; then
+    echo "check.sh: cannot resolve the Docker endpoint; no database container can start" >&2
+    return 0
+  fi
+  run_lock_take || echo "check.sh: cannot lock this run; no database container can start" >&2
+  reap_containers || echo "check.sh: could not remove old containers" >&2
+}
+
 summarize() {
   echo
   echo "=== summary ($([[ $full == true ]] && echo full || echo light), ${SECONDS}s)"
@@ -633,6 +678,7 @@ python_rust_group() {
 # Resolved here, before the groups start, so every later step (the groups and
 # the cross-language steps) runs on Node.js 24 from PATH.
 use_docker_context
+setup_run
 if ! $full; then
   select_changed
   light_run
