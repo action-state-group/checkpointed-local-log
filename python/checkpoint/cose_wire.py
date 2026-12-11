@@ -573,18 +573,18 @@ def _extract_kid(cose_bytes: bytes) -> bytes | None:
     protected_bstr = value[0]
     if not protected_bstr:
         return None
+    protected = cbor_loads(protected_bstr)
+    _check_labels(protected, "protected header")
+    if hasattr(protected, "get"):
+        _check_labels(protected.get(_HDR_CWT_CLAIMS, {}), "CWT claims")
     # Strictly encoded in every library, with or without a key list; map order
     # is not judged, since the signature covers the bytes as sent.
     check_strict(protected_bstr, ordered=False, int64_only=True)
-    protected = cbor_loads(protected_bstr)
-    _check_labels(protected, "protected header")
     if hasattr(protected, "keys") and not _acceptable_labels(protected):
         raise ValueError("protected header carries a header no checkpoint may")
     if hasattr(protected, "keys") and _HDR_CRIT in protected:
         if not understands_critical(protected):
             raise ValueError("crit names a header the checkpoint verifier does not process")
-    if hasattr(protected, "get"):
-        _check_labels(protected.get(_HDR_CWT_CLAIMS, {}), "CWT claims")
     kid = protected.get(_HDR_KID) if hasattr(protected, "get") else None
     return kid if isinstance(kid, bytes) else None
 
