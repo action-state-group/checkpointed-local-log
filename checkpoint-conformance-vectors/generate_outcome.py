@@ -133,6 +133,12 @@ def raw_map(entries: list) -> bytes:
     return head(5, len(entries)) + b"".join(k + v for k, v in entries)
 
 
+def parts_after_header(statement: bytes) -> bytes:
+    """The encoded unprotected header, payload and signature of ``statement``."""
+    _, unprotected, payload, signature = cbor2.loads(statement).value
+    return canonical(unprotected) + canonical(payload) + canonical(signature)
+
+
 def sign_header_19(seed: bytes, protected: bytes, payload: bytes) -> bytes:
     """``payload`` signed under exactly the header bytes given."""
     to_sign = canonical(["Signature1", protected, b"", payload])
@@ -415,6 +421,68 @@ def build() -> dict:
     ):
         statement = sign_header_19(seed_19, protected, parts(statement_19)[2])
         three(f"ed25519 {label}", statement, "ed25519", self_keyed=True, expected=MALFORMED)
+
+    # The edges of the claims encoding rule, each in an unknown claim.
+    def nested(levels: int) -> object:
+        value: object = 0
+        for _ in range(levels):
+            value = [value]
+        return value
+
+    def elements(value: object) -> int:
+        if isinstance(value, dict):
+            return len(value) + sum(map(elements, value.values()))
+        if isinstance(value, list):
+            return len(value) + sum(map(elements, value))
+        return 0
+
+    signed_claims("unknown claim nested 16 levels deep", zz=nested(15))
+    signed_claims("unknown claim nested 17 levels deep", MALFORMED, zz=nested(16))
+    room = 10_000 - elements({**base, "zz": 0})
+    signed_claims("claims with 10000 elements", zz=[0] * room)
+    signed_claims("claims with 10001 elements", MALFORMED, zz=[0] * (room + 1))
+    for label, encoded, expected in (
+        ("negative zero", "f98000", VERIFIED),
+        ("smallest half", "f90001", VERIFIED),
+        ("smallest half written as a single", "fa33800000", MALFORMED),
+        ("largest half", "f97bff", VERIFIED),
+        ("largest half written as a single", "fa477fe000", MALFORMED),
+        ("a single no half holds", "fa47c35000", VERIFIED),
+        ("a double no single holds", "fb3ff0000000000001", VERIFIED),
+        ("infinity", "f97c00", VERIFIED),
+        ("infinity written as a single", "fa7f800000", MALFORMED),
+        ("NaN", "f97e00", VERIFIED),
+        ("NaN with a payload", "f97e01", MALFORMED),
+        ("undefined", "f7", MALFORMED),
+        ("an unassigned simple value", "f0", MALFORMED),
+        ("a map with a boolean key", "a1f500", MALFORMED),
+    ):
+        signed_payload(f"unknown claim holding {label}", with_entry("zz", bytes.fromhex(encoded)), expected)
+
+    # Header encodings no library may read, with or without keys.
+    def signed_header(label: str, protected: bytes) -> None:
+        statement = sign_header_19(seed_19, protected, parts(statement_19)[2])
+        three(f"ed25519 {label}", statement, "ed25519", self_keyed=True, expected=MALFORMED)
+
+    def header_with(label_: int, encoded: bytes) -> bytes:
+        return raw_map([(k, encoded if k == canonical(label_) else v) for k, v in pairs])
+
+    signed_header("header whose alg is a float", header_with(1, bytes.fromhex("f9ccc0")))
+    cwt_pair = (canonical(1), canonical(log_19))
+    signed_header(
+        "header with a repeated CWT claim",
+        header_with(15, raw_map([cwt_pair, (canonical(2), canonical(log_19)), cwt_pair])),
+    )
+    three(
+        "ed25519 crit repeating a label 10000 times",
+        sign_minus_19(seed_19, log_19, parts(statement_19)[2], extra={2: [1] * 10_000}),
+        "ed25519",
+        self_keyed=True,
+        expected=MALFORMED,
+    )
+    # The header bytes written as an indefinite-length byte string.
+    split = b"\xd2\x84\x5f" + canonical(header_19) + b"\xff" + parts_after_header(statement_19)
+    three("ed25519 protected header in an indefinite-length string", split, "ed25519", self_keyed=True, expected=MALFORMED)
 
     # What each library's reader returns for a verified statement, with no key
     # list: -19 reads exactly as -8 does.

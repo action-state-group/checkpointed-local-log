@@ -182,12 +182,14 @@ const fitsHalf = (value: number): boolean => {
  * no tag, no simple value but false, true and null, valid UTF-8, integer or
  * text map keys with none repeated, at most 16 levels and 10000 array elements
  * and map entries. `ordered` also requires the map keys of RFC 8949 Section
- * 4.2.1: ascending by their encoded bytes. Returns the encoded key and value of
+ * 4.2.1: ascending by their encoded bytes. `anyWidth` accepts integers and
+ * lengths longer than their shortest form. Returns the encoded key and value of
  * each entry when the item is a map; throws when the rule is broken.
  */
 function readStrictCbor(
   data: Uint8Array,
   ordered: boolean,
+  anyWidth = false,
 ): [key: Uint8Array, value: Uint8Array][] {
   let offset = 0;
   let left = MAX_ITEMS;
@@ -215,7 +217,8 @@ function readStrictCbor(
       }
       let wide = 0n;
       for (const byte of bytes) wide = (wide << 8n) | BigInt(byte);
-      if (wide < [24n, 1n << 8n, 1n << 16n, 1n << 32n][info - 24]!) bad();
+      if (!anyWidth && wide < [24n, 1n << 8n, 1n << 16n, 1n << 32n][info - 24]!)
+        bad();
       // Rounding a huge value keeps it huge, and so out of range below.
       argument = Number(wide);
     }
@@ -332,6 +335,13 @@ const understandsCritical = (headers: Map<unknown, unknown>): boolean => {
   );
 };
 
+// Whether `alg` is written as an integer, of any width: cborg reads the float
+// -19.0 as -19.
+const hasIntegerAlg = (encoded: Uint8Array): boolean =>
+  readStrictCbor(encoded, false, true).some(
+    ([key, value]) => decodeItem(key) === 1 && value[0]! >>> 5 <= 1,
+  );
+
 // Strict CBOR in any map order. cborg reads a float that holds an integer as
 // that integer, so the re-encoded length also has to match.
 const isStrictHeader = (
@@ -401,6 +411,7 @@ function decodeCheckpointStatement(
     headers.size !== (headers.has(2) ? 5 : 4) ||
     !understandsCritical(headers) ||
     !algorithms.includes(alg as number) ||
+    !hasIntegerAlg(items[0]) ||
     ((trusted || headers.has(2)) && !isStrictHeader(items[0], headers)) ||
     // A wrong length is bad whatever keys the caller holds.
     (trusted && items[3].length !== signatureLength(alg as number)) ||

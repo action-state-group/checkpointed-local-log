@@ -382,8 +382,12 @@ def checkpoint_to_cose(
     ``consistency_proof`` on a first checkpoint (``prev_size == 0``), which
     has nothing to prove continuity with, and on a checkpoint whose log did
     not grow (``cp.prev_size == cp.mmr_size``), which CLL -02 check 7 says
-    carries no proof and repeats its predecessor's commitment.
+    carries no proof and repeats its predecessor's commitment. Refuses a
+    timestamp this module's verifier would not read, and a statement over its
+    size limit.
     """
+    if not isinstance(cp.timestamp, str) or not _is_issued_at(cp.timestamp):
+        raise ValueError("checkpoint timestamp is not an RFC 3339 date-time")
     if 0 < cp.prev_size < cp.mmr_size and consistency_proof is None:
         raise ValueError(
             f"checkpoint at mmr_size={cp.mmr_size} has prev_size={cp.prev_size} > 0 but no "
@@ -421,12 +425,15 @@ def checkpoint_to_cose(
         )
     # -02: `sub` is one value per log, never per checkpoint.
     subject = cp.log_id
-    return sign_cose_statement(
+    statement = sign_cose_statement(
         payload,
         content_type=CLL_CHECKPOINT_CONTENT_TYPE,
         issuer=cp.log_id,
         subject=subject,
     )
+    if len(statement) > MAX_STATEMENT_BYTES:
+        raise ValueError(f"checkpoint statement is larger than {MAX_STATEMENT_BYTES} bytes")
+    return statement
 
 
 @dataclass(frozen=True)

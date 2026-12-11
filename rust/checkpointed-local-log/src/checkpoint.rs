@@ -31,6 +31,7 @@ use coset::{
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as Sha2Digest, Sha256};
+use std::collections::BTreeSet;
 
 /// Whether a 32-byte point encoding has y < p (RFC 8032 section 5.1.3).
 fn canonical_point(encoded: &[u8; 32]) -> bool {
@@ -659,6 +660,9 @@ pub fn checkpoint_to_cose(
     consistency_proof: Option<&ConsistencyProof>,
     cadence_seconds: Option<i64>,
 ) -> Result<Vec<u8>, CheckpointError> {
+    if !is_issued_at(&cp.timestamp) {
+        return Err(invalid("checkpoint timestamp is not an RFC 3339 date-time"));
+    }
     let grew = cp.prev_size > 0 && cp.prev_size < cp.mmr_size;
     if grew && consistency_proof.is_none() {
         return Err(invalid(format!(
@@ -710,9 +714,15 @@ pub fn checkpoint_to_cose(
         .try_create_signature(b"", |tbs| signer.sign(tbs).map(|s| s.0.to_vec()))?
         .build();
 
-    sign1
+    let statement = sign1
         .to_tagged_vec()
-        .map_err(|e| CheckpointError::Cbor(format!("{e:?}")))
+        .map_err(|e| CheckpointError::Cbor(format!("{e:?}")))?;
+    if statement.len() > MAX_STATEMENT_BYTES {
+        return Err(invalid(format!(
+            "checkpoint statement is larger than {MAX_STATEMENT_BYTES} bytes"
+        )));
+    }
+    Ok(statement)
 }
 
 #[derive(Debug, Clone)]
@@ -843,7 +853,7 @@ pub enum CheckpointOutcome {
 /// itself.
 pub fn checkpoint_outcome(cose_bytes: &[u8], keys: Option<&[TrustedKey]>) -> CheckpointOutcome {
     use CheckpointOutcome::{Malformed, NoCoveringKey, SignatureInvalid, Verified};
-    if cose_bytes.len() > MAX_STATEMENT_BYTES {
+    if cose_bytes.len() > MAX_STATEMENT_BYTES || !is_well_formed(cose_bytes) {
         return Malformed;
     }
     let Ok(sign1) = CoseSign1::from_tagged_slice(cose_bytes) else {
@@ -917,7 +927,7 @@ pub(crate) fn verify_cose(cose_bytes: &[u8], keys: Option<&[TrustedKey]>) -> Cos
 }
 
 const BAD_HEADER: &str =
-    "protected header has an indefinite length or a crit this verifier does not understand";
+    "protected header is not well formed or has a crit this verifier does not understand";
 
 /// The largest signed statement this implementation reads, in every library.
 /// It is a limit of the implementation, not a rule of the draft.
@@ -940,20 +950,30 @@ fn understands_critical(headers: &Item) -> bool {
 }
 
 /// The header checks that need no key, for a header otherwise read as the COSE
-/// decoder reads it (which already refuses a repeated label): every length is
-/// definite, and `crit` is understood.
+/// decoder reads it: it is well formed, and `crit` is understood.
 fn header_is_acceptable(sign1: &CoseSign1) -> bool {
     let Some(data) = sign1.protected.original_data.as_deref() else {
         return false;
     };
-    definite_lengths(data, &mut 0, 0).is_some()
+    is_well_formed(data)
         && (sign1.protected.header.crit.is_empty()
             || checkpoint_item(data, false).is_some_and(|headers| understands_critical(&headers)))
 }
 
-/// Walk the item at `offset`; `None` when it holds an indefinite length, is
-/// truncated or nests more than 16 levels.
-fn definite_lengths(data: &[u8], offset: &mut usize, depth: usize) -> Option<()> {
+/// Whether no length in `data` is indefinite and no map in it, at any depth,
+/// repeats a key. The COSE decoder joins an indefinite-length string and keeps
+/// the first of two equal CWT claims, so this reads the bytes themselves.
+fn is_well_formed(data: &[u8]) -> bool {
+    walk_well_formed(data, &mut 0, 0).is_some()
+}
+
+/// Walk the item at `offset`, returning its major type, argument and, for a
+/// string, its content.
+fn walk_well_formed<'a>(
+    data: &'a [u8],
+    offset: &mut usize,
+    depth: usize,
+) -> Option<(u8, u64, &'a [u8])> {
     let initial = *data.get(*offset)?;
     *offset += 1;
     let (major, info) = (initial >> 5, initial & 31);
@@ -969,21 +989,37 @@ fn definite_lengths(data: &[u8], offset: &mut usize, depth: usize) -> Option<()>
             .fold(0, |sum, byte| (sum << 8) | u64::from(*byte));
         *offset = end;
     }
-    let items = match major {
-        2 | 3 => {
-            *offset = offset.checked_add(usize::try_from(argument).ok()?)?;
-            return (*offset <= data.len()).then_some(());
-        }
-        4 => argument,
-        5 => argument.checked_mul(2)?,
-        6 => 1,
-        _ => 0,
-    };
+    let mut content: &[u8] = &[];
     // Each item takes a byte, so a huge count ends at the end of the input.
-    for _ in 0..items {
-        definite_lengths(data, offset, depth + 1)?;
+    match major {
+        2 | 3 => {
+            let end = offset.checked_add(usize::try_from(argument).ok()?)?;
+            content = data.get(*offset..end)?;
+            *offset = end;
+        }
+        4 => {
+            for _ in 0..argument {
+                walk_well_formed(data, offset, depth + 1)?;
+            }
+        }
+        5 => {
+            let mut seen = BTreeSet::new();
+            for _ in 0..argument {
+                let (kind, number, text) = walk_well_formed(data, offset, depth + 1)?;
+                // A string key is its content; any other key its number.
+                let key = (kind, if matches!(kind, 2 | 3) { 0 } else { number }, text);
+                if !seen.insert(key) {
+                    return None;
+                }
+                walk_well_formed(data, offset, depth + 1)?;
+            }
+        }
+        6 => {
+            walk_well_formed(data, offset, depth + 1)?;
+        }
+        _ => {}
     }
-    Some(())
+    Some((major, argument, content))
 }
 
 /// The signature length of an accepted COSE algorithm. Another length, or
@@ -1057,6 +1093,12 @@ fn verify_claims(
         result.errors.push(format!(
             "statement is larger than {MAX_STATEMENT_BYTES} bytes"
         ));
+        return result;
+    }
+    if !is_well_formed(cose_bytes) {
+        result
+            .errors
+            .push("statement has an indefinite length or a repeated map key".to_string());
         return result;
     }
     let sign1 = match CoseSign1::from_tagged_slice(cose_bytes) {

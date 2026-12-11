@@ -569,3 +569,25 @@ def test_subject_is_constant_per_log_and_the_pre_02_form_still_verifies(signer: 
         subjects["force"] = bad
         result = verify_checkpoint_cose_offline(checkpoint_to_cose(cp, Capture(), peaks))
         assert not result.ok, bad
+
+
+@pytest.mark.parametrize(
+    "timestamp, why",
+    [
+        ("yesterday", "RFC 3339"),
+        ("2026-08-26 00:00:00Z", "RFC 3339"),
+        ("2026-08-26T00:00:00." + "1" * 65536 + "Z", "larger than"),
+    ],
+)
+def test_the_signer_refuses_what_the_verifier_would(signer: Ed25519TestSigner, timestamp: str, why: str) -> None:
+    store = MemoryNodeStore()
+    _grow(store, 3, seed=1)
+    cp = _checkpoint(
+        log_id="log-a",
+        mmr_size=store.size(),
+        root_hex=_root_hex(store, store.size()),
+        key_id=signer.key_id,
+        timestamp=timestamp,
+    )
+    with pytest.raises(ValueError, match=why):
+        checkpoint_to_cose(cp, signer, _peak_hashes(store, store.size()))

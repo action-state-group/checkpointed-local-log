@@ -29,8 +29,12 @@ TypeScript) and its drafts are documented here. The format follows
 - **The four libraries now accept the same checkpoints**
   (checkpointed-local-log#284). The verifiers and outcome functions of Python,
   TypeScript, Rust and Go follow one rule for each of these; some now accept a
-  statement they refused, and some refuse one they accepted. No statement any of
-  these libraries signs changes.
+  statement they refused, and some refuse one they accepted. Python
+  `checkpoint_to_cose` and Rust `checkpoint_to_cose` now refuse a timestamp
+  that is not such an `issued_at`, and a statement over the size limit, instead
+  of signing a checkpoint that would not verify.
+  - A header with a float `alg`, a repeated label or an indefinite length is
+    refused with or without a key list.
   - A claim the verifier does not know is ignored, as draft -04 requires (Go and
     TypeScript refused it). The whole claims map must be deterministic CBOR,
     with integer or text map keys at every level (Python and Rust did not

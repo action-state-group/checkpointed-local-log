@@ -208,6 +208,15 @@ func ParseRecord(data []byte) (Record, error) {
 	expected := 4
 	if _, critical := message.Headers.Protected[cose.HeaderLabelCritical]; critical {
 		expected = 5
+		// A header with crit is strictly encoded, in every library, which also
+		// bounds how many labels crit lists.
+		var protected []byte
+		if err := cbor.Unmarshal(message.Headers.RawProtected, &protected); err != nil {
+			return Record{}, fmt.Errorf("decode checkpoint protected header: %w", err)
+		}
+		if err := checkStrictCBOR(protected, false); err != nil {
+			return Record{}, fmt.Errorf("checkpoint protected header: %w", err)
+		}
 	}
 	if len(message.Headers.Unprotected) != 0 || len(message.Headers.Protected) != expected || !understandsCritical(message.Headers.Protected) {
 		return Record{}, fmt.Errorf("checkpoint COSE headers are invalid")
