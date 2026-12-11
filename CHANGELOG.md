@@ -9,6 +9,10 @@ TypeScript) and its drafts are documented here. The format follows
 
 ### Added
 
+- Python `verify_bundle_log_integrity_detailed` (checkpointed-local-log#286)
+  returns a bundle's fatal errors and non-fatal notices apart, as
+  `(ok, errors, notices)`. `verify_bundle_log_integrity` is unchanged by this:
+  it takes the same arguments and returns `(ok, errors + notices)`.
 - **A caller can tell a checkpoint it could not check from one that failed**
   (agent-action-capsule#907). Python `checkpoint_outcome`, TypeScript
   `checkpointOutcome`, Rust `checkpoint::checkpoint_outcome` and Go
