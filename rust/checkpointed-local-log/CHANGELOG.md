@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- SQLite: an entry value stored as TEXT is `corrupt`, at open, on read and before an append could store the same bytes a second time (checkpointed-local-log#208).
+- **Breaking:** a SQLite entry value stored as TEXT is `corrupt`: at an open with full validation, on read and before an append could store the same bytes a second time (checkpointed-local-log#208). The libraries never wrote one. To repair, restore from a backup, or, where the text is the entry's own bytes and no BLOB row holds them, run `UPDATE cll_entries SET value=CAST(value AS BLOB) WHERE typeof(value)='text'`.
 
 ## 0.8.0 — 2026-12-11
 
