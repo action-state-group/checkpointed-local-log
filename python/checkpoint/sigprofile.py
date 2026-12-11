@@ -249,11 +249,8 @@ def _verify(statement: bytes, key: TrustedKey, profile: str) -> tuple[bytes | No
         header = cbor2.loads(protected_bstr)
     except Exception:
         return None, "cose-malformed"
-    if (
-        not isinstance(header, dict)
-        or any(isinstance(label, bool) or not isinstance(label, int) for label in header)
-        or not understands_critical(header)
-    ):
+    # check_strict has refused any label that is not an integer or text.
+    if not isinstance(header, dict) or not understands_critical(header):
         return None, "cose-malformed"
 
     alg = header.get(_HDR_ALG)

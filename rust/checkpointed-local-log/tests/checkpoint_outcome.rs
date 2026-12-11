@@ -70,10 +70,10 @@ fn every_vector_gives_its_outcome() {
     }
 }
 
-// The offline verifier reads the algorithm in any CBOR width, so the outcome
-// does too: -8 written in two bytes still verifies under its own kid.
+// The protected header is strictly encoded with or without a key list: -8
+// written in two bytes is refused, though its signature is good.
 #[test]
-fn an_algorithm_written_in_a_longer_form_still_verifies() {
+fn an_algorithm_written_in_a_longer_form_is_refused() {
     let doc = vectors();
     let statement = unhex(&doc["statements"]["eddsa valid"]);
     let parsed = CoseSign1::from_tagged_slice(&statement).unwrap();
@@ -115,10 +115,10 @@ fn an_algorithm_written_in_a_longer_form_still_verifies() {
         &mut signed,
     )
     .unwrap();
-    assert!(verify_checkpoint_cose_offline(&signed).ok);
+    assert!(!verify_checkpoint_cose_offline(&signed).ok);
     assert_eq!(
         checkpoint_outcome(&signed, None),
-        CheckpointOutcome::Verified
+        CheckpointOutcome::Malformed
     );
 }
 

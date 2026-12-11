@@ -951,15 +951,45 @@ fn understands_critical(headers: &Item) -> bool {
             if present.contains(label))))
 }
 
-/// The header checks that need no key, for a header otherwise read as the COSE
-/// decoder reads it: it is well formed, and `crit` is understood.
+/// The header checks that need no key: the protected header is strictly
+/// encoded, in any map order, and `crit` is understood. A header this verifier
+/// does not read is ignored.
 fn header_is_acceptable(sign1: &CoseSign1) -> bool {
     let Some(data) = sign1.protected.original_data.as_deref() else {
         return false;
     };
-    is_well_formed(data)
-        && (sign1.protected.header.crit.is_empty()
-            || checkpoint_item(data, false).is_some_and(|headers| understands_critical(&headers)))
+    let mut reader = Deterministic {
+        data,
+        offset: 0,
+        left: 10_000,
+        ordered: false,
+        int64_only: true,
+        top: Vec::new(),
+    };
+    reader.item(0).is_some()
+        && reader.offset == data.len()
+        && checkpoint_item(data, false)
+            .is_some_and(|headers| acceptable_labels(&headers) && understands_critical(&headers))
+}
+
+/// The rule every library applies to the headers it does not read: no IV,
+/// Partial IV or countersignature header (5, 6, 7, 9, 11, 12), and a `typ`
+/// (RFC 9596) that is an unsigned integer or a `type/subtype` text.
+fn acceptable_labels(headers: &Item) -> bool {
+    let Item::Map(pairs) = headers else {
+        return false;
+    };
+    pairs.iter().all(|(label, value)| match label {
+        Item::Int(5..=7 | 9 | 11 | 12) => false,
+        Item::Int(16) => match value {
+            Item::Int(n) => *n >= 0,
+            Item::Text(t) => {
+                t.matches('/').count() == 1 && !t.starts_with(' ') && !t.ends_with(' ')
+            }
+            _ => false,
+        },
+        _ => true,
+    })
 }
 
 /// Whether no length in `data` is indefinite and no map in it, at any depth,
@@ -1207,6 +1237,8 @@ fn claim_entries(payload: &[u8]) -> Option<Vec<(&str, &[u8])>> {
         data: payload,
         offset: 0,
         left: 10_000,
+        ordered: true,
+        int64_only: false,
         top: Vec::new(),
     };
     reader.item(0)?;
@@ -1231,6 +1263,10 @@ struct Deterministic<'a> {
     data: &'a [u8],
     offset: usize,
     left: u64,
+    /// Whether map keys must ascend; otherwise they need only not repeat.
+    ordered: bool,
+    /// Whether an integer outside int64 is refused.
+    int64_only: bool,
     /// The encoded key and value of each entry of the outermost map.
     top: Vec<(&'a [u8], &'a [u8])>,
 }
@@ -1266,7 +1302,7 @@ impl<'a> Deterministic<'a> {
             }
         }
         match major {
-            0 | 1 => Some(()),
+            0 | 1 => (!self.int64_only || argument <= i64::MAX as u64).then_some(()),
             2 => self.take(argument).map(drop),
             3 => std::str::from_utf8(self.take(argument)?).ok().map(drop),
             4 => {
@@ -1276,6 +1312,7 @@ impl<'a> Deterministic<'a> {
             5 => {
                 self.left = self.left.checked_sub(argument)?;
                 let mut previous: Option<&[u8]> = None;
+                let mut seen = BTreeSet::new();
                 for _ in 0..argument {
                     let start = self.offset;
                     if !matches!(self.data.get(start)? >> 5, 0 | 1 | 3) {
@@ -1283,7 +1320,11 @@ impl<'a> Deterministic<'a> {
                     }
                     self.item(depth + 1)?;
                     let key = &self.data[start..self.offset];
-                    if previous.is_some_and(|previous| previous >= key) {
+                    // Every argument is in its shortest form, so equal keys
+                    // are equal bytes.
+                    if (self.ordered && previous.is_some_and(|previous| previous >= key))
+                        || !seen.insert(key)
+                    {
                         return None;
                     }
                     previous = Some(key);
@@ -1536,9 +1577,17 @@ fn check_claims(sign1: &CoseSign1, kid: &[u8]) -> CoseCheckpointVerification {
     };
     let root = hex::encode(root_from_peaks(&new_peak_hashes));
 
-    let prev_commitment = get("prev_commitment").and_then(CborValue::as_bytes);
-    let (prev_peak_hashes, prev_root) = match prev_commitment {
-        Some(b) if !b.is_empty() => match decode_commitment(b, "prev_commitment") {
+    let Some(prev_commitment) = get("prev_commitment").and_then(CborValue::as_bytes) else {
+        result.errors.push(
+            "prev_commitment must be present, a CBOR byte string (empty for the first checkpoint)"
+                .to_string(),
+        );
+        return result;
+    };
+    let (prev_peak_hashes, prev_root) = if prev_commitment.is_empty() {
+        (Vec::new(), String::new())
+    } else {
+        match decode_commitment(prev_commitment, "prev_commitment") {
             Ok(v) => {
                 let r = hex::encode(root_from_peaks(&v));
                 (v, r)
@@ -1547,8 +1596,7 @@ fn check_claims(sign1: &CoseSign1, kid: &[u8]) -> CoseCheckpointVerification {
                 result.errors.push(e.to_string());
                 return result;
             }
-        },
-        _ => (Vec::new(), String::new()),
+        }
     };
 
     let issued_at = match get("issued_at").and_then(CborValue::as_text) {

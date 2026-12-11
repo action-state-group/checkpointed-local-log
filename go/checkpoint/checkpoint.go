@@ -178,6 +178,9 @@ type Record struct {
 	PrevPeaks        [][]byte
 	ConsistencyProof *mmr.ConsistencyProof
 	statement        []byte
+	// issuedAt is the signed issued_at text, which Timestamp may not keep:
+	// the offset, trailing zeros and digits past the ninth.
+	issuedAt string
 	// signedLog is the issuer the signed claims name. Trust is checked against
 	// it, not against the exported LogID a caller may have changed.
 	signedLog string
@@ -203,22 +206,25 @@ func ParseRecord(data []byte) (Record, error) {
 	if err != nil || !bytes.Equal(reencoded, data) {
 		return Record{}, fmt.Errorf("signed checkpoint COSE is not canonical")
 	}
-	// alg, content type, kid and CWT claims, and optionally a crit that names
-	// only those.
-	expected := 4
-	if _, critical := message.Headers.Protected[cose.HeaderLabelCritical]; critical {
-		expected = 5
-		// A header with crit is strictly encoded, in every library, which also
-		// bounds how many labels crit lists.
-		var protected []byte
-		if err := cbor.Unmarshal(message.Headers.RawProtected, &protected); err != nil {
-			return Record{}, fmt.Errorf("decode checkpoint protected header: %w", err)
-		}
-		if err := checkStrictCBOR(protected, false); err != nil {
-			return Record{}, fmt.Errorf("checkpoint protected header: %w", err)
-		}
+	// The protected header is strictly encoded, in every library and with or
+	// without a key list, in any map order; this also bounds how many labels
+	// crit lists.
+	var protected []byte
+	if err := cbor.Unmarshal(message.Headers.RawProtected, &protected); err != nil {
+		return Record{}, fmt.Errorf("decode checkpoint protected header: %w", err)
 	}
-	if len(message.Headers.Unprotected) != 0 || len(message.Headers.Protected) != expected || !understandsCritical(message.Headers.Protected) {
+	if err := checkProtectedHeader(protected); err != nil {
+		return Record{}, fmt.Errorf("checkpoint protected header: %w", err)
+	}
+	// alg, content type, kid and CWT claims are read, each checked below, and
+	// optionally a crit that names only those. A header this verifier does not
+	// read is ignored (RFC 9052 Section 3.1).
+	// IV and Partial IV belong to encryption. The COSE decoder has already
+	// refused countersignature headers and a malformed typ (16), as every
+	// library does.
+	_, iv := message.Headers.Protected[cose.HeaderLabelIV]
+	_, partialIV := message.Headers.Protected[cose.HeaderLabelPartialIV]
+	if iv || partialIV || len(message.Headers.Unprotected) != 0 || !understandsCritical(message.Headers.Protected) {
 		return Record{}, fmt.Errorf("checkpoint COSE headers are invalid")
 	}
 	algorithm, err := message.Headers.Protected.Algorithm()
@@ -234,8 +240,9 @@ func ParseRecord(data []byte) (Record, error) {
 	if !ok || !validKeyIDLength(int64(algorithm), len(kid)) {
 		return Record{}, fmt.Errorf("checkpoint COSE key id is invalid")
 	}
+	// iss and sub are read; any other CWT claim is ignored (RFC 8392 Section 3).
 	claims, err := protectedCWTClaims(message.Headers.Protected[cose.HeaderLabelCWTClaims])
-	if err != nil || len(claims) != 2 {
+	if err != nil {
 		return Record{}, fmt.Errorf("checkpoint CWT claims are invalid")
 	}
 	issuer, issuerOK := claims[cose.CWTClaimIssuer].(string)
@@ -273,7 +280,7 @@ func ParseRecord(data []byte) (Record, error) {
 		Version: 1, Kind: "mmr_checkpoint", LogID: issuer, MMRSize: wire.LogSize,
 		Root: hex.EncodeToString(rootFromPeaks(newPeaks)), PrevSize: wire.PrevSize,
 		PrevRoot: hex.EncodeToString(rootFromPeaks(prevPeaks)), KeyID: hex.EncodeToString(kid), Alg: int64(algorithm),
-		Timestamp: timestamp, NewPeaks: clonePeaks(newPeaks), PrevPeaks: clonePeaks(prevPeaks),
+		Timestamp: timestamp, issuedAt: wire.IssuedAt, NewPeaks: clonePeaks(newPeaks), PrevPeaks: clonePeaks(prevPeaks),
 		statement: append([]byte(nil), data...), signedLog: issuer,
 	}
 	record.Cadence, record.CadenceInvalid = wire.Cadence, wire.cadenceInvalid
@@ -322,13 +329,45 @@ func ParseRecord(data []byte) (Record, error) {
 }
 
 // EntryHash returns the CT-log entry hash used by the checkpoint-only witness.
+// It hashes issued_at as signed, as the other libraries do.
 func (r Record) EntryHash() ([]byte, error) {
-	digest, err := r.Payload().Digest()
+	body, err := r.signedJSON()
 	if err != nil {
 		return nil, err
 	}
+	digest := sha256.Sum256(body)
 	entry := sha256.Sum256(digest[:])
 	return entry[:], nil
+}
+
+// signedJSON is Payload().CanonicalJSON() with the issued_at text that was
+// signed. A caller that changed Timestamp gets the changed time.
+func (r Record) signedJSON() ([]byte, error) {
+	fields, err := r.Payload().canonicalFields()
+	if err != nil {
+		return nil, err
+	}
+	if signed, ok := parseIssuedAt(r.issuedAt); ok && signed.Equal(r.Timestamp) {
+		fields.Timestamp = r.issuedAt
+	}
+	return json.Marshal(fields)
+}
+
+// matchPayload reports whether payload is this record's signing body, with
+// issued_at as signed or in the UTC form this library writes. That form holds
+// at most nanoseconds, so it also matches a signed time with more fraction
+// digits.
+func (r Record) matchPayload(payload []byte) error {
+	for _, encode := range []func() ([]byte, error){r.signedJSON, r.Payload().CanonicalJSON} {
+		body, err := encode()
+		if err != nil {
+			return err
+		}
+		if bytes.Equal(body, payload) {
+			return nil
+		}
+	}
+	return fmt.Errorf("checkpoint payload mismatch")
 }
 
 // validKeyIDLength is the kid length -03 gives each algorithm: the raw
@@ -472,15 +511,14 @@ func signCheckpointCOSE(ctx context.Context, verifier Signer, payload []byte, ne
 }
 
 func (s *Ed25519Signer) VerifyCheckpoint(payload, statement []byte) error {
-	parsedPayload, err := ParsePayload(payload)
-	if err != nil {
-		return err
-	}
 	record, err := ParseRecord(statement)
 	if err != nil {
 		return err
 	}
-	if record.Payload() != parsedPayload || record.KeyID != s.KeyID() {
+	if err := record.matchPayload(payload); err != nil {
+		return err
+	}
+	if record.KeyID != s.KeyID() {
 		return fmt.Errorf("checkpoint payload mismatch")
 	}
 	return record.VerifySignature()
@@ -588,6 +626,11 @@ func decodeWireClaims(data []byte) (wireClaims, error) {
 			known[name] = value
 		}
 	}
+	if proof, ok := known["consistency_proof"]; ok && proof[0]>>5 == 5 {
+		if known["consistency_proof"], err = knownProofMembers(proof); err != nil {
+			return wireClaims{}, fmt.Errorf("decode checkpoint claims: %w", err)
+		}
+	}
 	encodedKnown, err := canonicalCBOR.Marshal(known)
 	if err != nil {
 		return wireClaims{}, fmt.Errorf("decode checkpoint claims: %w", err)
@@ -604,7 +647,9 @@ func decodeWireClaims(data []byte) (wireClaims, error) {
 	if err != nil || !bytes.Equal(encoded, encodedKnown) {
 		return wireClaims{}, fmt.Errorf("checkpoint claims are not canonical")
 	}
-	if claims.Kind != wireKind || claims.LogSize == 0 || len(claims.Commitment) == 0 || claims.IssuedAt == "" {
+	// A null prev_commitment decodes to nil and re-encodes as null, so the
+	// comparison above does not catch it.
+	if claims.Kind != wireKind || claims.LogSize == 0 || len(claims.Commitment) == 0 || claims.PrevCommitment == nil || claims.IssuedAt == "" {
 		return wireClaims{}, fmt.Errorf("checkpoint claims are invalid")
 	}
 	if value, ok := entries["cadence"]; ok {
@@ -618,6 +663,22 @@ func decodeWireClaims(data []byte) (wireClaims, error) {
 		}
 	}
 	return claims, nil
+}
+
+// knownProofMembers re-encodes a consistency_proof map with only the members
+// this library reads, each in its own bytes; any other member is ignored.
+func knownProofMembers(proof []byte) (cbor.RawMessage, error) {
+	members, err := textEntries(proof, false)
+	if err != nil {
+		return nil, err
+	}
+	known := map[string]cbor.RawMessage{}
+	for _, name := range []string{"size_a", "size_b", "old_peaks", "witness", "new_peaks"} {
+		if value, ok := members[name]; ok {
+			known[name] = value
+		}
+	}
+	return canonicalCBOR.Marshal(known)
 }
 
 func decodeCommitment(data []byte, name string) ([][]byte, error) {

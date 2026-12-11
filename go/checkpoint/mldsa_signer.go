@@ -142,15 +142,14 @@ func (s *MLDSASigner) signCheckpoint(ctx context.Context, payload []byte, newPea
 }
 
 func (s *MLDSASigner) VerifyCheckpoint(payload, statement []byte) error {
-	parsedPayload, err := ParsePayload(payload)
-	if err != nil {
-		return err
-	}
 	record, err := ParseRecord(statement)
 	if err != nil {
 		return err
 	}
-	if record.Payload() != parsedPayload || record.KeyID != s.keyID || record.Alg != s.alg {
+	if err := record.matchPayload(payload); err != nil {
+		return err
+	}
+	if record.KeyID != s.keyID || record.Alg != s.alg {
 		return fmt.Errorf("checkpoint payload mismatch")
 	}
 	_, err = VerifySignatureProfile(statement, s.trusted.key, s.trusted.profile)

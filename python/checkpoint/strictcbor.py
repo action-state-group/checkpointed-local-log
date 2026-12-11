@@ -17,9 +17,11 @@ _MAX_DEPTH = 16
 _MAX_ITEMS = 10_000
 
 
-def check_strict(data: bytes, *, ordered: bool) -> None:
-    """Raise ``ValueError`` unless ``data`` is one item meeting the rule."""
-    _read(bytes(data), ordered)
+def check_strict(data: bytes, *, ordered: bool, int64_only: bool = False) -> None:
+    """Raise ``ValueError`` unless ``data`` is one item meeting the rule.
+    ``int64_only``, for the protected header, also refuses an integer outside
+    int64."""
+    _read(bytes(data), ordered, int64_only)
 
 
 def claim_entries(data: bytes) -> dict[str, bytes]:
@@ -38,7 +40,7 @@ def claim_entries(data: bytes) -> dict[str, bytes]:
     return entries
 
 
-def _read(data: bytes, ordered: bool) -> list[tuple[bytes, bytes]]:
+def _read(data: bytes, ordered: bool, int64_only: bool = False) -> list[tuple[bytes, bytes]]:
     """Walk the item; return the encoded key and value of each entry when it
     is a map."""
     top: list[tuple[bytes, bytes]] = []
@@ -70,6 +72,8 @@ def _read(data: bytes, ordered: bool) -> list[tuple[bytes, bytes]]:
             argument = int.from_bytes(raw, "big")
             if argument < (24, 1 << 8, 1 << 16, 1 << 32)[info - 24]:
                 raise ValueError("CBOR argument is not in its shortest form")
+        if int64_only and major <= 1 and argument >= 1 << 63:
+            raise ValueError("CBOR integer is outside int64")
         if major == 7:
             if info < 20 or info == 23:
                 raise ValueError("CBOR simple value is not allowed")

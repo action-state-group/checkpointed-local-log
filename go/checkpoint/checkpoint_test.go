@@ -170,7 +170,8 @@ func TestDecodeWireClaimsAcceptsCanonicalCadence(t *testing.T) {
 	commitment, err := canonicalCBOR.Marshal([][]byte{bytes.Repeat([]byte{0xab}, 32)})
 	require.NoError(t, err)
 	encoded, err := canonicalCBOR.Marshal(wireClaims{
-		Kind: wireKind, LogSize: 1, Commitment: commitment, IssuedAt: "2026-08-27T12:34:56Z", Cadence: &cadence,
+		Kind: wireKind, LogSize: 1, Commitment: commitment, PrevCommitment: commitment[:0],
+		IssuedAt: "2026-08-27T12:34:56Z", Cadence: &cadence,
 	})
 	require.NoError(t, err)
 	claims, err := decodeWireClaims(encoded)

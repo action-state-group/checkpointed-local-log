@@ -94,6 +94,9 @@ export class HttpWitnessClient implements WitnessClient {
     statement: Uint8Array,
     signal?: AbortSignal,
   ): Promise<WitnessReceipt> {
+    // The verifier reads no larger statement, so none is copied or sent.
+    if (statement.length > limits.checkpointPayload)
+      throw new CllError("rejected", "checkpoint failed verification");
     // The bytes checked are the bytes sent.
     const checkpoint = Uint8Array.from(statement);
     const headers: Record<string, string> = {
@@ -101,7 +104,7 @@ export class HttpWitnessClient implements WitnessClient {
       "content-type": "application/cll-checkpoint+cbor",
     };
     // Without keys an ML-DSA checkpoint is refused, since the witness needs its
-    // key; any other bytes are sent as they are.
+    // key; any other bytes within the size limit are sent as they are.
     await requireCoveringKey(checkpoint, this.trustedKeys);
     if (this.trustedKeys === undefined) {
       // Still ML-DSA here means malformed.

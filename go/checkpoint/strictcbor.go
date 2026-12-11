@@ -11,7 +11,7 @@ import (
 )
 
 // The encoding rule every library applies to a checkpoint's claims map and,
-// except for map order, to its protected header under trusted keys: one CBOR
+// except for map order, to its protected header: one CBOR
 // item with definite lengths, every argument and float in its shortest form,
 // no tag, no simple value but false, true and null, valid UTF-8, integer or
 // text map keys with none repeated, at most strictMaxDepth levels and
@@ -26,10 +26,22 @@ type strictReader struct {
 	data    []byte
 	ordered bool
 	left    uint64
+	// int64Only refuses an integer outside int64.
+	int64Only bool
 }
 
 func checkStrictCBOR(data []byte, ordered bool) error {
-	reader := strictReader{data: data, ordered: ordered, left: strictMaxItems}
+	return readStrictItem(strictReader{data: data, ordered: ordered, left: strictMaxItems})
+}
+
+// checkProtectedHeader is the rule for a checkpoint's protected header: strict,
+// in any map order, with every integer, label or value, within int64 (the COSE
+// libraries cannot all read a wider one).
+func checkProtectedHeader(data []byte) error {
+	return readStrictItem(strictReader{data: data, left: strictMaxItems, int64Only: true})
+}
+
+func readStrictItem(reader strictReader) error {
 	if err := reader.item(0); err != nil {
 		return err
 	}
@@ -42,6 +54,13 @@ func checkStrictCBOR(data []byte, ordered bool) error {
 // claimEntries returns the encoded value of each claim of a deterministically
 // encoded claims map, whose keys are text strings.
 func claimEntries(data []byte) (map[string][]byte, error) {
+	return textEntries(data, true)
+}
+
+// textEntries returns the encoded value of each text-keyed entry of a
+// deterministically encoded map. An integer key is refused when onlyText is
+// set and left out otherwise.
+func textEntries(data []byte, onlyText bool) (map[string][]byte, error) {
 	reader := strictReader{data: data, ordered: true, left: strictMaxItems}
 	major, count, err := reader.head()
 	if err != nil {
@@ -53,7 +72,10 @@ func claimEntries(data []byte) (map[string][]byte, error) {
 	entries := map[string][]byte{}
 	err = reader.entries(0, count, func(key, value []byte) error {
 		if key[0]>>5 != 3 {
-			return fmt.Errorf("claim name is not a text string")
+			if onlyText {
+				return fmt.Errorf("claim name is not a text string")
+			}
+			return nil
 		}
 		name := strictReader{data: key}
 		_, length, err := name.head()
@@ -147,6 +169,9 @@ func (r *strictReader) item(depth int) error {
 	major, arg, err := r.head()
 	if err != nil {
 		return err
+	}
+	if r.int64Only && major <= 1 && arg > math.MaxInt64 {
+		return fmt.Errorf("CBOR integer is outside int64")
 	}
 	switch major {
 	case 2, 3:

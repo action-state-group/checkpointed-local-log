@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"sync"
 	"time"
 
@@ -32,6 +33,7 @@ type DeliveryConfig struct {
 	// TrustedSigners are the keys the caller trusts for the checkpoints it
 	// delivers, one per key a log has signed with that is still queued; they
 	// verify ML-DSA checkpoints before submission (see Client.WithTrustedSigners).
+	// Nil means no list; an empty, non-nil slice trusts nothing.
 	TrustedSigners []checkpoint.TrustedSigner
 }
 
@@ -55,7 +57,7 @@ func NewDeliveryRunner(config DeliveryConfig, store cll.WitnessStateStore, clien
 	if config.PollInterval <= 0 || config.BaseBackoff <= 0 || config.MaxBackoff < config.BaseBackoff || store == nil || len(clients) == 0 || len(clients) > cll.MaxWitnesses || len(verifiers) != len(clients) {
 		return nil, fmt.Errorf("%w: invalid witness delivery configuration", cll.ErrInvalid)
 	}
-	config.TrustedSigners = append([]checkpoint.TrustedSigner(nil), config.TrustedSigners...)
+	config.TrustedSigners = slices.Clone(config.TrustedSigners)
 	for _, signer := range config.TrustedSigners {
 		if _, err := signer.KeyID(); err != nil {
 			return nil, fmt.Errorf("%w: invalid trusted signer", cll.ErrInvalid)
@@ -172,7 +174,7 @@ func (r *DeliveryRunner) deliver(ctx context.Context, now time.Time, id string, 
 		next := failedWitness(item, now, true, "stored checkpoint failed verification", r.backoff(item.Attempts))
 		return false, false, r.store.CommitWitness(ctx, item.Attempts, next)
 	}
-	if err := verifyCheckpointSignature(record, r.config.TrustedSigners); err != nil {
+	if err := verifyCheckpointSignature(item.Checkpoint, record, r.config.TrustedSigners); err != nil {
 		// A key the host has not configured is the host's to fix, so the row
 		// stays retryable; any other failure is a bad signature.
 		untrusted := errors.Is(err, ErrSignerNotTrusted)

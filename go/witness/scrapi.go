@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -57,7 +58,7 @@ type SCRAPIClient struct {
 // checkpoints against signers the caller trusts (see Client.WithTrustedSigners).
 func (c *SCRAPIClient) WithTrustedSigners(signers ...checkpoint.TrustedSigner) *SCRAPIClient {
 	next := *c
-	next.trusted = append([]checkpoint.TrustedSigner(nil), signers...)
+	next.trusted = slices.Clone(signers)
 	return &next
 }
 
@@ -96,7 +97,7 @@ func (c *SCRAPIClient) Submit(ctx context.Context, signedCheckpoint []byte) (Rec
 	if err != nil {
 		return Receipt{}, err
 	}
-	if err := verifyCheckpointSignature(record, c.trusted); err != nil {
+	if err := verifyCheckpointSignature(signedCheckpoint, record, c.trusted); err != nil {
 		return Receipt{}, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)

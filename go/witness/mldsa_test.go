@@ -323,19 +323,19 @@ func TestTrustedSignersExcludeUnlistedEd25519Keys(t *testing.T) {
 	statement := checkpointStatement(t)
 	record, err := checkpoint.ParseRecord(statement)
 	require.NoError(t, err)
-	require.NoError(t, verifyCheckpointSignature(record, nil), "unconfigured: the Ed25519 record verifies against its own key")
+	require.NoError(t, verifyCheckpointSignature(statement, record, nil), "unconfigured: the Ed25519 record verifies against its own key")
 	other := newMLDSASigner(t, mldsa.MLDSA87(), checkpoint.ProfileCNSA2)
-	require.ErrorIs(t, verifyCheckpointSignature(record, []checkpoint.TrustedSigner{trusted(t, other, "log")}), ErrSignerNotTrusted)
+	require.ErrorIs(t, verifyCheckpointSignature(statement, record, []checkpoint.TrustedSigner{trusted(t, other, "log")}), ErrSignerNotTrusted)
 
 	// Listing the Ed25519 key for its log is how a rotation keeps old history readable.
 	public, err := hex.DecodeString(record.KeyID)
 	require.NoError(t, err)
 	listed, err := checkpoint.NewTrustedSigner("log", checkpoint.TrustedKey{Kty: checkpoint.KeyTypeOKP, Crv: checkpoint.CurveEd25519, Pub: public}, checkpoint.ProfileDefault)
 	require.NoError(t, err)
-	require.NoError(t, verifyCheckpointSignature(record, []checkpoint.TrustedSigner{trusted(t, other, "log"), listed}))
+	require.NoError(t, verifyCheckpointSignature(statement, record, []checkpoint.TrustedSigner{trusted(t, other, "log"), listed}))
 	wrongLog, err := checkpoint.NewTrustedSigner("another-log", checkpoint.TrustedKey{Kty: checkpoint.KeyTypeOKP, Crv: checkpoint.CurveEd25519, Pub: public}, checkpoint.ProfileDefault)
 	require.NoError(t, err)
-	require.ErrorIs(t, verifyCheckpointSignature(record, []checkpoint.TrustedSigner{wrongLog}), ErrSignerNotTrusted)
+	require.ErrorIs(t, verifyCheckpointSignature(statement, record, []checkpoint.TrustedSigner{wrongLog}), ErrSignerNotTrusted)
 }
 
 func TestNewDeliveryRunnerRejectsAnInvalidTrustedSigner(t *testing.T) {

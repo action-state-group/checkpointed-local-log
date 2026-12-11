@@ -8,6 +8,7 @@ import (
 	"crypto/sha512"
 	"errors"
 	"fmt"
+	"math"
 
 	"github.com/action-state-group/checkpointed-local-log/go/internal/ed25519strict"
 	"github.com/fxamacker/cbor/v2"
@@ -177,11 +178,11 @@ func VerifySignatureProfile(statement []byte, key TrustedKey, profile SignatureP
 	}
 	// The signature covers the header bytes as sent, so their map order is not
 	// judged: shipped signers write more than one.
-	var header map[int64]any
 	if err := checkStrictCBOR(message.Protected, false); err != nil {
 		return nil, sigErr("cose-malformed")
 	}
-	if err := strictDecode.Unmarshal(message.Protected, &header); err != nil || !criticalLabelsUnderstood(header) {
+	header, err := integerLabels(message.Protected)
+	if err != nil || !criticalLabelsUnderstood(header) {
 		return nil, sigErr("cose-malformed")
 	}
 	alg, ok := header[1].(int64)
@@ -209,6 +210,27 @@ func VerifySignatureProfile(statement []byte, key TrustedKey, profile SignatureP
 		return nil, sigErr("signature-invalid")
 	}
 	return message.Payload, nil
+}
+
+// integerLabels returns the entries of a protected header that have an integer
+// label, the only ones this verifier reads. A text label is ignored.
+func integerLabels(protected []byte) (map[int64]any, error) {
+	var labels map[any]any
+	if err := strictDecode.Unmarshal(protected, &labels); err != nil {
+		return nil, err
+	}
+	header := make(map[int64]any, len(labels))
+	for label, value := range labels {
+		switch l := label.(type) {
+		case uint64:
+			if l <= math.MaxInt64 {
+				header[int64(l)] = value
+			}
+		case int64:
+			header[l] = value
+		}
+	}
+	return header, nil
 }
 
 // criticalLabelsUnderstood is understandsCritical for a header decoded here,

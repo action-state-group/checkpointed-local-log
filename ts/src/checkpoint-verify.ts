@@ -177,19 +177,19 @@ const fitsHalf = (value: number): boolean => {
 
 /**
  * The encoding rule every library applies to a checkpoint's claims map and,
- * except for map order, to its protected header under trusted keys: one CBOR
+ * except for map order, to its protected header: one CBOR
  * item with definite lengths, every argument and float in its shortest form,
  * no tag, no simple value but false, true and null, valid UTF-8, integer or
  * text map keys with none repeated, at most 16 levels and 10000 array elements
  * and map entries. `ordered` also requires the map keys of RFC 8949 Section
- * 4.2.1: ascending by their encoded bytes. `anyWidth` accepts integers and
- * lengths longer than their shortest form. Returns the encoded key and value of
- * each entry when the item is a map; throws when the rule is broken.
+ * 4.2.1: ascending by their encoded bytes. `int64Only`, for the protected
+ * header, refuses an integer outside int64. Returns the encoded key and value
+ * of each entry when the item is a map; throws when the rule is broken.
  */
 function readStrictCbor(
   data: Uint8Array,
   ordered: boolean,
-  anyWidth = false,
+  int64Only = false,
 ): [key: Uint8Array, value: Uint8Array][] {
   let offset = 0;
   let left = MAX_ITEMS;
@@ -217,11 +217,13 @@ function readStrictCbor(
       }
       let wide = 0n;
       for (const byte of bytes) wide = (wide << 8n) | BigInt(byte);
-      if (!anyWidth && wide < [24n, 1n << 8n, 1n << 16n, 1n << 32n][info - 24]!)
-        bad();
+      if (wide < [24n, 1n << 8n, 1n << 16n, 1n << 32n][info - 24]!) bad();
       // Rounding a huge value keeps it huge, and so out of range below.
       argument = Number(wide);
     }
+    // The first byte of an 8-byte argument holds int64's sign bit.
+    if (int64Only && major <= 1 && info === 27 && data[offset - 8]! > 127)
+      bad();
     if (major === 7) {
       if (info < 20 || info === 23) bad();
     } else if (major === 2) {
@@ -273,6 +275,14 @@ const KNOWN_CLAIMS = [
   "consistency_proof",
 ] as const;
 
+const PROOF_MEMBERS = [
+  "size_a",
+  "size_b",
+  "old_peaks",
+  "witness",
+  "new_peaks",
+] as const;
+
 const decodeItem = (data: Uint8Array): unknown =>
   decode(data, {
     allowIndefinite: false,
@@ -300,12 +310,32 @@ function decodeClaims(payload: Uint8Array):
     return entries.find(([key]) => bytesEqual(key, encoded))?.[1];
   };
   const claims = new Map<string, unknown>();
+  // A known value must have exactly its own encoding.
+  const exact = (encoded: Uint8Array): { value: unknown } | undefined => {
+    const value = decodeItem(encoded);
+    return bytesEqual(encodeCanonical(value), encoded) ? { value } : undefined;
+  };
   for (const name of KNOWN_CLAIMS) {
     const encoded = raw(name);
     if (encoded === undefined) continue;
-    const value = decodeItem(encoded);
-    if (!bytesEqual(encodeCanonical(value), encoded)) return undefined;
-    claims.set(name, value);
+    if (name === "consistency_proof" && encoded[0]! >>> 5 === 5) {
+      // Only the members read here are held to that; any other is ignored.
+      const proof = new Map<string, unknown>();
+      for (const [key, value] of readStrictCbor(encoded, true)) {
+        const member = PROOF_MEMBERS.find((m) =>
+          bytesEqual(key, encodeCanonical(m)),
+        );
+        if (member === undefined) continue;
+        const read = exact(value);
+        if (read === undefined) return undefined;
+        proof.set(member, read.value);
+      }
+      claims.set(name, proof);
+      continue;
+    }
+    const read = exact(encoded);
+    if (read === undefined) return undefined;
+    claims.set(name, read.value);
   }
   const encoded = raw("cadence");
   if (encoded === undefined) return { claims, cadence: {} };
@@ -335,21 +365,45 @@ const understandsCritical = (headers: Map<unknown, unknown>): boolean => {
   );
 };
 
-// Whether `alg` is written as an integer, of any width: cborg reads the float
-// -19.0 as -19.
-const hasIntegerAlg = (encoded: Uint8Array): boolean =>
-  readStrictCbor(encoded, false, true).some(
-    ([key, value]) => decodeItem(key) === 1 && value[0]! >>> 5 <= 1,
-  );
+// The rule every library applies to the headers it does not read: no IV,
+// Partial IV or countersignature header, and a `typ` (RFC 9596) that is an
+// unsigned integer or a `type/subtype` text.
+const REFUSED_LABELS = [5, 6, 7, 9, 11, 12];
 
-// Strict CBOR in any map order. cborg reads a float that holds an integer as
-// that integer, so the re-encoded length also has to match.
+const isType = (encoded: Uint8Array): boolean => {
+  const major = encoded[0]! >>> 5;
+  if (major === 0) return true;
+  if (major !== 3) return false;
+  const text = decodeItem(encoded) as string;
+  return (
+    text.split("/").length === 2 && !text.startsWith(" ") && !text.endsWith(" ")
+  );
+};
+
+// Strict CBOR in any map order, with `alg` and the `crit` labels written as
+// integers: cborg reads a float that holds an integer, such as -19.0, as that
+// integer.
 const isStrictHeader = (
   encoded: Uint8Array,
   headers: Map<unknown, unknown>,
 ): boolean => {
-  readStrictCbor(encoded, false);
-  return encodeCanonical(headers).length === encoded.length;
+  const integer = new Map(
+    readStrictCbor(encoded, false, true).map(([key, value]) => [
+      decodeItem(key),
+      value,
+    ]),
+  );
+  const alg = integer.get(1);
+  const crit = integer.get(2);
+  const typ = integer.get(16);
+  return (
+    !REFUSED_LABELS.some((label) => integer.has(label)) &&
+    (typ === undefined || isType(typ)) &&
+    alg !== undefined &&
+    alg[0]! >>> 5 <= 1 &&
+    (crit === undefined ||
+      encodeCanonical(headers.get(2)).length === crit.length)
+  );
 };
 
 /**
@@ -404,22 +458,20 @@ function decodeCheckpointStatement(
   const kid = headers.get(4);
   const cwt = headers.get(15);
   const alg = headers.get(1) as unknown;
-  // Only a caller with trusted keys reads the other algorithms, and for it, as
-  // for a header with crit, the header must be strictly encoded. Its map order
-  // is not judged: the signature covers the bytes as sent.
+  // Only a caller with trusted keys reads the other algorithms. The header is
+  // strictly encoded for every caller; its map order is not judged, since the
+  // signature covers the bytes as sent. A header not read here is ignored.
   if (
-    headers.size !== (headers.has(2) ? 5 : 4) ||
     !understandsCritical(headers) ||
     !algorithms.includes(alg as number) ||
-    !hasIntegerAlg(items[0]) ||
-    ((trusted || headers.has(2)) && !isStrictHeader(items[0], headers)) ||
+    !isStrictHeader(items[0], headers) ||
     // A wrong length is bad whatever keys the caller holds.
     (trusted && items[3].length !== signatureLength(alg as number)) ||
     headers.get(3) !== CHECKPOINT_CONTENT_TYPE ||
     !(kid instanceof Uint8Array) ||
     kid.length !== 32 ||
-    !(cwt instanceof Map) ||
-    cwt.size !== 2
+    // iss and sub are read below; any other CWT claim is ignored (RFC 8392).
+    !(cwt instanceof Map)
   )
     return undefined;
   const logId = cwt.get(1);
@@ -464,12 +516,13 @@ export function coveringKey(
 }
 
 /**
- * Whether the checkpoint decoder reads the statement as an ML-DSA checkpoint,
- * which only a trusted key can verify. It checks no signature.
+ * Whether the statement reads as an ML-DSA checkpoint, which only a trusted key
+ * can verify. It checks no signature, and not its length, so a statement with a
+ * signature of the wrong length is one too.
  */
 export function isMlDsaStatement(cose: Uint8Array): boolean {
   try {
-    const alg = decodeCheckpointStatement(cose, true)?.alg;
+    const alg = decodeCheckpointStatement(cose, false, ALGORITHMS)?.alg;
     return alg === -49 || alg === -50;
   } catch {
     return false;
@@ -599,7 +652,6 @@ async function checkpointClaimsHold(
     const witness = proof.get("witness");
     const newPeaks = proof.get("new_peaks");
     if (
-      proof.size !== 5 ||
       sizeA !== previousSize ||
       sizeB !== logSize ||
       !Array.isArray(oldPeaks) ||
@@ -649,6 +701,8 @@ export async function verifyCheckpointWith(
   trustedKeys?: readonly TrustedKey[],
 ): Promise<boolean> {
   try {
+    // Before the copy, so a huge input costs nothing.
+    if (cose.length > limits.checkpointPayload) return false;
     // The keys as they stand at the call: a caller changing the list or a key's
     // bytes during an await changes nothing.
     const keys = keysAtCall(trustedKeys);
@@ -710,6 +764,7 @@ export async function checkpointOutcomeWith(
   trustedKeys?: readonly TrustedKey[],
 ): Promise<CheckpointOutcome> {
   try {
+    if (cose.length > limits.checkpointPayload) return "malformed";
     const keys = keysAtCall(trustedKeys);
     const bytes = Uint8Array.from(cose);
     let statement = decodeCheckpointStatement(
@@ -751,6 +806,7 @@ export async function checkpointMetadataWith(
   statement: Uint8Array,
   trustedKeys?: readonly TrustedKey[],
 ): Promise<CheckpointMetadata | undefined> {
+  if (statement.length > limits.checkpointPayload) return undefined;
   // One copy, so a caller changing its buffer during the await changes nothing.
   const cose = Uint8Array.from(statement);
   if (!(await verifyCheckpointWith(crypto, cose, trustedKeys)))
