@@ -17,6 +17,36 @@ const witness = {
   permanent: false,
 };
 
+// The write rules coerce a one-element array to a string; the encoder must
+// still not write what a reader refuses.
+it("refuses to write a witness field it could not read back", async () => {
+  const path = join(mkdtempSync(join(tmpdir(), "cll-journal-")), "cll.jsonl");
+  const store = await JsonlStore.open(path);
+  await store.commitCll(0n, undefined, {
+    size: 1n,
+    nodes: [new Uint8Array(32)],
+    indexedSeq: 1n,
+    witnesses: [witness],
+  });
+  const before = readFileSync(path, "utf8");
+  for (const wrong of [
+    {
+      receipt: Uint8Array.of(1),
+      entryHash: ["00".repeat(32)] as unknown as string,
+    },
+    { witnessId: ["w"] as unknown as string },
+  ])
+    await expect(
+      store.commitWitness(0, { ...witness, attempts: 1, ...wrong }),
+    ).rejects.toMatchObject({ code: "invalid" });
+  await expect(store.getWitness("w", 1n)).resolves.toMatchObject({
+    attempts: 0,
+  });
+  await store.close();
+  expect(readFileSync(path, "utf8")).toBe(before);
+  await (await JsonlStore.open(path)).close();
+});
+
 it("reports a mistyped witness field in a journal as corrupt", async () => {
   const path = join(mkdtempSync(join(tmpdir(), "cll-journal-")), "cll.jsonl");
   const store = await JsonlStore.open(path);

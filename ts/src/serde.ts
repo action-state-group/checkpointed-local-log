@@ -53,7 +53,7 @@ export const entryFromWire = (entry: WireEntry): CllEntry => {
 
 export const witnessToWire = (value: WitnessState): WireWitness => {
   const { checkpointSize, checkpoint, nextAttemptAt, receipt, ...rest } = value;
-  return {
+  const wire: WireWitness = {
     ...rest,
     checkpointSize: String(checkpointSize),
     checkpoint: Buffer.from(checkpoint).toString("base64"),
@@ -62,6 +62,8 @@ export const witnessToWire = (value: WitnessState): WireWitness => {
       ? {}
       : { receipt: Buffer.from(receipt).toString("base64") }),
   };
+  checkWitnessWire(wire, "invalid");
+  return wire;
 };
 
 const isString = (value: unknown): boolean => typeof value === "string";
@@ -97,13 +99,15 @@ const optionalWitnessFields: FieldChecks = {
 };
 
 /**
- * Checks each field before any conversion, which would turn a null time into
- * 1970 or a number into a counter. Unknown fields are accepted.
+ * Checks each field of the JSON form. A reader runs it before any conversion,
+ * which would turn a null time into 1970 or a number into a counter; a writer
+ * runs it so that it stores nothing a reader refuses. Unknown fields are
+ * accepted.
  */
-function checkWitnessWire(value: unknown): void {
+function checkWitnessWire(value: unknown, code: "invalid" | "corrupt"): void {
   const wire = (value ?? {}) as Record<string, unknown>;
   const invalid = (name: string): never => {
-    throw new CllError("corrupt", `stored witness ${name} is invalid`);
+    throw new CllError(code, `witness ${name} is invalid`);
   };
   for (const [name, valid] of Object.entries(witnessFields))
     if (!valid(wire[name])) invalid(name);
@@ -112,7 +116,7 @@ function checkWitnessWire(value: unknown): void {
 }
 
 export const witnessFromWire = (value: WireWitness): WitnessState => {
-  checkWitnessWire(value);
+  checkWitnessWire(value, "corrupt");
   const { checkpointSize, checkpoint, nextAttemptAt, receipt, ...rest } = value;
   return {
     ...rest,
