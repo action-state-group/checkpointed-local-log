@@ -147,8 +147,13 @@ With keys, a checkpoint verifies only under a key trusted for its log, Ed25519
 checkpoints included, and an empty list trusts nothing. A checkpoint no key
 covers is not sent and its row is retried, including an ML-DSA checkpoint when
 no keys are given. `verifyCheckpoint`, `checkpointMetadata` and
-`checkpointEntryHash` take the same list; the browser entry takes no trusted
-keys. This library does not sign ML-DSA checkpoints.
+`checkpointEntryHash` take the same list; the browser entry's `verifyCheckpoint`
+and `checkpointMetadata` take it too but use only its Ed25519 keys. This library
+does not sign ML-DSA checkpoints.
+
+`checkpointOutcome(statement, trustedKeys?)`, in both entries, says why a
+checkpoint does or does not verify: `verified`, `no-covering-key` (its signature
+was not checked), `signature-invalid` or `malformed`.
 
 For an ML-DSA checkpoint the client also sends the public key, in unpadded
 base64url, in an optional `Checkpoint-Key` request header, which a witness
@@ -281,10 +286,10 @@ the RFC 9162 checkpoint entry identity used by witness receipts.
 Under the `browser` export condition, which bundlers such as Vite, esbuild and
 webpack select, `@action-state-group/cll` resolves to an entry with no Node
 imports. It exports the MMR functions above and checkpoint verification:
-`verifyCheckpoint`, `checkpointMetadata`, `CHECKPOINT_CONTENT_TYPE` and the
-draft-form `verifyWire02Checkpoint`, with
-the Node entry's signatures and results. Signing, storage, witnesses and
-runners need Node.
+`verifyCheckpoint`, `checkpointMetadata`, `checkpointOutcome`,
+`CHECKPOINT_CONTENT_TYPE` and the draft-form `verifyWire02Checkpoint`, with
+the Node entry's signatures and results, except that a trusted key list counts
+only for its Ed25519 keys. Signing, storage, witnesses and runners need Node.
 
 ```ts
 import { checkpointMetadata } from "@action-state-group/cll";
