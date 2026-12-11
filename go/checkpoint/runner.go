@@ -263,16 +263,19 @@ func (r *Runner) verifyCheckpoint(state cll.State, tree *mmr.Tree) (Record, erro
 	if err != nil || !bytes.Equal(root, mmr.RootFromPeaks(checkpoint.Peaks)) || record.Root != hex.EncodeToString(root) {
 		return Record{}, fmt.Errorf("%w: stored checkpoint root mismatch", cll.ErrCorrupt)
 	}
-	// A signer is given the canonical form, which ParsePayload reads. This
-	// package's own signers are given issued_at as signed, which they must
-	// have where the canonical form would drop part of it.
-	encode := record.Payload().CanonicalJSON
-	switch r.signer.(type) {
-	case *Ed25519Signer, *MLDSASigner:
-		encode = record.signedJSON
+	// A signer is given the canonical form, which ParsePayload reads. Where
+	// that form drops part of the signed time, this package's signers refuse
+	// it, so a signer that does is given issued_at as signed.
+	payload, err := record.Payload().CanonicalJSON()
+	if err == nil {
+		err = r.verifySignature(record, payload, checkpoint.Bytes)
+		if err != nil && finerThanNanoseconds(record.issuedAt) {
+			if payload, err = record.signedJSON(); err == nil {
+				err = r.verifySignature(record, payload, checkpoint.Bytes)
+			}
+		}
 	}
-	payload, err := encode()
-	if err != nil || r.verifySignature(record, payload, checkpoint.Bytes) != nil {
+	if err != nil {
 		return Record{}, fmt.Errorf("%w: stored checkpoint signature mismatch", cll.ErrCorrupt)
 	}
 	return record, nil

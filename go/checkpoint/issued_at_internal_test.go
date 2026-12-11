@@ -179,14 +179,20 @@ func (s parsingSigner) VerifyCheckpoint(payload, statement []byte) error {
 	return record.VerifySignature()
 }
 
-// A caller's signer is given the canonical payload, whatever text was signed.
-func TestRunnerGivesACallersSignerTheCanonicalPayload(t *testing.T) {
+// wrappingSigner is a caller's own Signer that keeps the built-in
+// verification.
+type wrappingSigner struct{ *Ed25519Signer }
+
+// A caller's signer reads a stored checkpoint whether it parses the payload
+// itself or wraps one of this package's signers.
+func TestRunnerReadsAStoredCheckpointWithACallersSigner(t *testing.T) {
 	_, private, err := ed25519.GenerateKey(rand.Reader)
 	require.NoError(t, err)
 	signer, err := NewEd25519Signer(private)
 	require.NoError(t, err)
 	for _, text := range storedIssuedAt {
 		assert.NoError(t, readStored(t, private, parsingSigner{signer}, text), text)
+		assert.NoError(t, readStored(t, private, wrappingSigner{signer}, text), text)
 	}
 }
 
