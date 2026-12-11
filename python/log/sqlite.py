@@ -160,6 +160,15 @@ def _connect(absolute: str, query: str) -> sqlite3.Connection:
     )
 
 
+def _refuse_text_value(cursor: sqlite3.Cursor, log_id: str, value: bytes) -> None:
+    """A lookup by BLOB does not match the same bytes stored as TEXT, so an
+    append would store the identity a second time. The unique index serves
+    this query."""
+    cursor.execute("SELECT 1 FROM cll_entries WHERE log_id=? AND value=CAST(? AS TEXT)", (log_id, value))
+    if cursor.fetchone() is not None:
+        raise CorruptError("stored entry value is not binary")
+
+
 def _require_log(cursor: sqlite3.Cursor, log_id: str) -> None:
     cursor.execute("SELECT 1 FROM cll_meta WHERE log_id=?", (log_id,))
     if cursor.fetchone() is None:
@@ -232,7 +241,10 @@ class SqliteStore:
                     )
             with store._transaction("BEGIN") as cursor:
                 if validate:
-                    sql.validate_entries(cursor, log_id, "length")
+                    # SQLite stores TEXT in a BLOB column, and its length() counts characters.
+                    sql.validate_entries(
+                        cursor, log_id, "length", "CASE typeof(value) WHEN 'blob' THEN length(value) ELSE -1 END"
+                    )
                     sql.load_state(cursor, log_id)
                 else:
                     _require_log(cursor, log_id)
@@ -277,7 +289,8 @@ class SqliteStore:
                 connection.execute("BEGIN IMMEDIATE")
             self._in_transaction = True
             transaction = sql.Transaction(
-                connection, self._log_id, self._cursor, lambda: connection.in_transaction, for_update=False
+                connection, self._log_id, self._cursor, lambda: connection.in_transaction, for_update=False,
+                before_lookup=_refuse_text_value,
             )
             try:
                 with _classified():
@@ -311,11 +324,11 @@ class SqliteStore:
 
     def append(self, input: AppendInput) -> AppendResult:
         with self._write() as cursor:
-            return sql.append(cursor, self._log_id, input)
+            return sql.append(cursor, self._log_id, input, before_lookup=_refuse_text_value)
 
     def get_entry(self, value: bytes) -> Entry:
         with self._read() as cursor:
-            return sql.get_entry(cursor, self._log_id, value)
+            return sql.get_entry(cursor, self._log_id, value, before_lookup=_refuse_text_value)
 
     def entry_count(self) -> int:
         with self._read() as cursor:
