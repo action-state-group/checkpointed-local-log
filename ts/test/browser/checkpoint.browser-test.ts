@@ -157,7 +157,12 @@ it("still works as an Array.prototype.map callback", async () => {
 });
 
 it("trusts nothing when the key list is not a list", async () => {
-  await expect(
-    verifyCheckpoint(vectors[0]!.cose, null as unknown as []),
-  ).resolves.toBe(false);
+  const { cose } = vectors[0]!;
+  for (const value of [null, 0, "keys", {}] as unknown as []) {
+    await expect(verifyCheckpoint(cose, value)).resolves.toBe(false);
+    await expect(checkpointMetadata(cose, value)).resolves.toBeUndefined();
+    await expect(checkpointOutcome(cose, value)).resolves.toBe(
+      await checkpointOutcome(cose, []),
+    );
+  }
 });

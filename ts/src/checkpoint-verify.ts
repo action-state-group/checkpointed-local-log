@@ -10,6 +10,7 @@ import {
   type MmrHash,
 } from "./mmr.js";
 import {
+  copyTrustedKeys,
   keyAlgs,
   keyId,
   verifySignature,
@@ -125,6 +126,13 @@ const isRfc3339 = (value: string): boolean => {
     return false;
   }
 };
+
+// Only an omitted list means "no list": null, from an untyped caller, trusts
+// nothing.
+const keysAtCall = (
+  trustedKeys: readonly TrustedKey[] | undefined,
+): readonly TrustedKey[] | undefined =>
+  trustedKeys === undefined ? undefined : (copyTrustedKeys(trustedKeys) ?? []);
 
 const ALGORITHMS: readonly number[] = [-8, -19, -49, -50];
 
@@ -452,9 +460,9 @@ export async function verifyCheckpointWith(
   trustedKeys?: readonly TrustedKey[],
 ): Promise<boolean> {
   try {
-    // The list as it stands at the call: a caller changing it during an await
-    // changes nothing.
-    const keys = trustedKeys?.slice();
+    // The keys as they stand at the call: a caller changing the list or a key's
+    // bytes during an await changes nothing.
+    const keys = keysAtCall(trustedKeys);
     const statement = decodeCheckpointStatement(
       Uint8Array.from(cose),
       keys !== undefined,
@@ -513,7 +521,7 @@ export async function checkpointOutcomeWith(
   trustedKeys?: readonly TrustedKey[],
 ): Promise<CheckpointOutcome> {
   try {
-    const keys = trustedKeys?.slice();
+    const keys = keysAtCall(trustedKeys);
     const bytes = Uint8Array.from(cose);
     let statement = decodeCheckpointStatement(
       bytes,

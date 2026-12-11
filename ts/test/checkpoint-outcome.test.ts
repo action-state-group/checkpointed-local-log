@@ -31,6 +31,31 @@ describe("checkpointOutcome", () => {
     expect(await outcome).toBe("no-covering-key");
   });
 
+  it("never reads a value that is not a list as no list", async () => {
+    const own = outcomeCases(vectors).find(
+      ({ name }) => name === "eddsa valid, no key list",
+    )!;
+    expect(await checkpointOutcome(own.cose)).toBe("verified");
+    for (const value of [null, 0, "keys", {}] as unknown as []) {
+      expect(await verifyCheckpoint(own.cose, value)).toBe(false);
+      expect(await checkpointOutcome(own.cose, value)).not.toBe("verified");
+    }
+  });
+
+  it("reads each key's bytes as they stand at the call", async () => {
+    const covered = outcomeCases(vectors).find(
+      ({ name }) => name === "eddsa valid, covering key",
+    )!;
+    const { logId, publicKey } = covered.keys![0]!;
+    const filledLater = new Uint8Array(publicKey.length);
+    const keys = [{ logId, publicKey: filledLater }];
+    const verified = verifyCheckpoint(covered.cose, keys);
+    const outcome = checkpointOutcome(covered.cose, keys);
+    filledLater.set(publicKey);
+    expect(await verified).toBe(false);
+    expect(await outcome).toBe("no-covering-key");
+  });
+
   it("reads input that is not a statement as malformed", async () => {
     expect(await checkpointOutcome(new Uint8Array())).toBe("malformed");
     expect(await checkpointOutcome(new Uint8Array(), [])).toBe("malformed");

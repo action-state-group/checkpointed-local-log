@@ -2,7 +2,7 @@
 // The trusted-key configuration the witness client, runner and receipt
 // verifier share.
 import { coveringKey, isMlDsaStatement } from "./checkpoint-verify.js";
-import type { TrustedKey } from "./signature.js";
+import { copyTrustedKeys, type TrustedKey } from "./signature.js";
 import { CllError } from "./types.js";
 
 /**
@@ -17,14 +17,7 @@ export class UntrustedCheckpointError extends CllError {
   }
 }
 
-/** One copy of the keys, so a caller cannot change what is trusted. */
-export const copyTrustedKeys = (
-  keys: readonly TrustedKey[] | undefined,
-): readonly TrustedKey[] | undefined =>
-  keys?.map(({ logId, publicKey }) => ({
-    logId,
-    publicKey: Uint8Array.from(publicKey),
-  }));
+export { copyTrustedKeys };
 
 /**
  * Throw when the statement reads as a checkpoint but no key covers it. A

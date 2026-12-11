@@ -18,6 +18,15 @@ export interface TrustedKey {
   readonly publicKey: Uint8Array;
 }
 
+/** One copy of the keys, so a caller cannot change what is trusted. */
+export const copyTrustedKeys = (
+  keys: readonly TrustedKey[] | undefined,
+): readonly TrustedKey[] | undefined =>
+  keys?.map(({ logId, publicKey }) => ({
+    logId,
+    publicKey: Uint8Array.from(publicKey),
+  }));
+
 /** The COSE algorithms `publicKey` signs with; `undefined` for any other length. */
 export function keyAlgs(publicKey: Uint8Array): readonly bigint[] | undefined {
   switch (publicKey.length) {
