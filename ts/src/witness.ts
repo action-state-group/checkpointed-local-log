@@ -5,7 +5,7 @@ import {
   type WitnessState,
 } from "./types.js";
 import { checkpointMetadata, verifyCheckpoint } from "./checkpoint.js";
-import { coveringKey } from "./checkpoint-verify.js";
+import { coveringKey, isMlDsaStatement } from "./checkpoint-verify.js";
 import type { TrustedKey } from "./signature.js";
 import {
   copyTrustedKeys,
@@ -103,7 +103,11 @@ export class HttpWitnessClient implements WitnessClient {
     // Without keys an ML-DSA checkpoint is refused, since the witness needs its
     // key; any other bytes are sent as they are.
     await requireCoveringKey(checkpoint, this.trustedKeys);
-    if (this.trustedKeys !== undefined) {
+    if (this.trustedKeys === undefined) {
+      // Still ML-DSA here means malformed.
+      if (isMlDsaStatement(checkpoint))
+        throw new CllError("rejected", "checkpoint failed verification");
+    } else {
       if (!(await verifyCheckpoint(checkpoint, this.trustedKeys)))
         throw new CllError("rejected", "checkpoint failed verification");
       const key = coveringKey(checkpoint, this.trustedKeys);

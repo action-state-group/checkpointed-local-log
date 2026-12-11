@@ -463,6 +463,19 @@ export function coveringKey(
   }
 }
 
+/**
+ * Whether the checkpoint decoder reads the statement as an ML-DSA checkpoint,
+ * which only a trusted key can verify. It checks no signature.
+ */
+export function isMlDsaStatement(cose: Uint8Array): boolean {
+  try {
+    const alg = decodeCheckpointStatement(cose, true)?.alg;
+    return alg === -49 || alg === -50;
+  } catch {
+    return false;
+  }
+}
+
 function selectKey(
   statement: { kid: Uint8Array; logId: string; alg: number },
   trustedKeys: readonly TrustedKey[],

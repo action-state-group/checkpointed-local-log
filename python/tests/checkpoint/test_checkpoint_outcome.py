@@ -9,6 +9,7 @@ import pytest
 from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives.asymmetric import mldsa
 
+from cll.checkpoint import cose_wire
 from cll.checkpoint import TrustedKey, checkpoint_outcome, verify_checkpoint_cose_offline
 
 VECTORS = json.loads(
@@ -64,6 +65,18 @@ def test_the_verifier_returns_the_cadence(name):
 def test_input_that_is_not_a_statement_is_malformed(value):
     assert checkpoint_outcome(value) == "malformed"
     assert checkpoint_outcome(value, trusted_keys=[]) == "malformed"
+
+
+def test_without_a_backend_only_a_sound_statement_waits(monkeypatch):
+    monkeypatch.setattr(cose_wire, "verify_signature_profile", lambda *_: (None, "backend-unavailable"))
+    covered = [case for case in VECTORS["cases"] if case["keys"]]
+    assert any(case["expected"] == "malformed" for case in covered)
+    for case in covered:
+        statement, keys = _statement(case["statement"]), _keys(case["keys"])
+        if case["expected"] == "malformed":
+            assert not verify_checkpoint_cose_offline(statement, trusted_keys=keys).unverifiable, case["name"]
+        elif case["expected"] == "verified":
+            assert verify_checkpoint_cose_offline(statement, trusted_keys=keys).unverifiable, case["name"]
 
 
 def test_a_runtime_without_mldsa_raises_for_a_covered_statement(monkeypatch):

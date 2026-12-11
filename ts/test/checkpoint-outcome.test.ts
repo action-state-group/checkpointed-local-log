@@ -1,10 +1,11 @@
 // checkpointOutcome says why a statement does or does not verify.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import vectors from "../../checkpoint-conformance-vectors/outcome-vectors.json" with { type: "json" };
 import {
   checkpointMetadata,
   checkpointOutcome,
+  HttpWitnessClient,
   verifyCheckpoint,
   UntrustedCheckpointError,
 } from "../src/index.js";
@@ -30,6 +31,21 @@ describe("checkpointOutcome", () => {
       );
       expect(waits, name).toBe(expected === "no-covering-key");
     }
+  });
+
+  it("never sends an ML-DSA statement without keys, sound or not", async () => {
+    const sent = vi.spyOn(globalThis, "fetch");
+    const client = new HttpWitnessClient("w", new URL("https://w.example"));
+    for (const name of ["valid", "grown, broken proof"]) {
+      const { cose } = outcomeCases(vectors).find(
+        (c) => c.statement === `ml-dsa-65 ${name}`,
+      )!;
+      await expect(client.submit(cose), name).rejects.toThrow(
+        /key|verification/,
+      );
+    }
+    expect(sent).not.toHaveBeenCalled();
+    sent.mockRestore();
   });
 
   it("returns the cadence, or says it is invalid", async () => {

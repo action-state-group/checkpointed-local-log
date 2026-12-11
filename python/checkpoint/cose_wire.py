@@ -986,7 +986,7 @@ def _verify_trusted(
             result.errors.append("COSE checkpoint statement has an unaccepted algorithm or a wrong signature length")
             return result
         # A malformed statement waits for no key: none would make it verify.
-        result.unverifiable = checkpoint_outcome(cose_bytes, trusted_keys=trusted_keys) != "malformed"
+        result.unverifiable = checkpoint_outcome(cose_bytes, trusted_keys=[]) != "malformed"
         result.errors.append("no trusted key has the statement's kid")
         return result
     errors: list = []
@@ -1007,8 +1007,10 @@ def _verify_trusted(
         errors.extend(checked.errors)
     # A key listed for another log covers nothing, whatever its check said.
     if not any(key.log_id == _statement_log(cose_bytes) for key in candidates):
-        unverifiable = checkpoint_outcome(cose_bytes, trusted_keys=trusted_keys) != "malformed"
-    result.unverifiable = unverifiable
+        unverifiable = True
+    # A malformed statement waits for no key or backend. With an empty key list
+    # the outcome runs every check that needs neither.
+    result.unverifiable = unverifiable and checkpoint_outcome(cose_bytes, trusted_keys=[]) != "malformed"
     result.errors.extend(errors)
     return result
 
