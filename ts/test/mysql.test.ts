@@ -413,7 +413,10 @@ describe("MySQL backend", () => {
         indexedSeq: 0n,
         witnesses: [],
       }),
-    ).rejects.toMatchObject({ name: "CllError" });
+    ).rejects.toMatchObject({
+      code: "contention",
+      message: "CLL state changed",
+    });
     expect(calls).toBe(2);
     expect(destroy).toHaveBeenCalledOnce();
     expect(release).not.toHaveBeenCalled();

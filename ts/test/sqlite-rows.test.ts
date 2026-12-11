@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // What the SQLite backend does with rows written outside the library, with bad
 // arguments, and with a write lock held elsewhere.
 import { mkdtempSync } from "node:fs";
@@ -75,6 +76,26 @@ it("reports witness attempts above 4294967295 as corrupt", async () => {
   await expect(store.pendingWitnesses(new Date(), 10)).rejects.toMatchObject({
     code: "corrupt",
   });
+});
+
+it("reports a witness field of the wrong type as corrupt", async () => {
+  for (const field of [
+    `"permanent":"false"`,
+    `"permanent":false,"lastError":7`,
+    `"permanent":false,"entryHash":"00"`,
+  ]) {
+    const { path, db } = rawLog();
+    db.prepare(witnessRow).run(
+      0,
+      `{"witnessId":"w","checkpointSize":"1","checkpoint":"AQ==","attempts":0,"nextAttemptAt":"${at}",${field}}`,
+    );
+    const store = unvalidated(path);
+    const corrupt = { code: "corrupt" };
+    await expect(store.getWitness("w", 1n)).rejects.toMatchObject(corrupt);
+    await expect(store.pendingWitnesses(new Date(), 10)).rejects.toMatchObject(
+      corrupt,
+    );
+  }
 });
 
 it("checks pending witness arguments before it reads rows", async () => {

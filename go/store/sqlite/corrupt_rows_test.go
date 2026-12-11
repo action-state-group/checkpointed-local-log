@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+
 package sqlite
 
 import (
@@ -73,6 +75,18 @@ func TestWitnessAttemptsOutOfRangeIsCorrupt(t *testing.T) {
 		_, err = store.PendingWitnesses(t.Context(), time.Now(), 10)
 		require.ErrorIs(t, err, cll.ErrCorrupt, "%v", attempts)
 	}
+}
+
+// The column must be an integer even when its bytes read as the JSON's number.
+func TestWitnessAttemptsStoredAsBlobIsCorrupt(t *testing.T) {
+	path, db := rawLog(t)
+	_, err := db.Exec(witnessRow, []byte("0"), `{"witnessId":"w","checkpointSize":"1","checkpoint":"AQ==","attempts":0,"nextAttemptAt":"2026-09-01T12:00:00.000Z","permanent":false}`)
+	require.NoError(t, err)
+	store := openUnvalidated(t, path)
+	_, err = store.GetWitness(t.Context(), "w", 1)
+	require.ErrorIs(t, err, cll.ErrCorrupt)
+	_, err = store.PendingWitnesses(t.Context(), time.Now(), 10)
+	require.ErrorIs(t, err, cll.ErrCorrupt)
 }
 
 // Bad arguments are invalid before any stored row is read.

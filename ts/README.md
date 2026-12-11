@@ -318,11 +318,13 @@ the Node entry's signatures and results. Signing, storage, witnesses and
 runners need Node.
 
 ```ts
-import { checkpointMetadata } from "@action-state-group/cll";
+import { checkpointMetadata, checkpointOutcome } from "@action-state-group/cll";
 
-const metadata = await checkpointMetadata(signedCheckpointBytes);
-if (metadata === undefined) {
-  // Not a valid checkpoint statement.
+const outcome = await checkpointOutcome(signedCheckpointBytes, trustedKeys);
+// "no-covering-key" means no key given here covers it, so its signature was
+// not checked; "signature-invalid" and "malformed" are failures.
+if (outcome === "verified") {
+  const metadata = await checkpointMetadata(signedCheckpointBytes, trustedKeys);
 }
 ```
 

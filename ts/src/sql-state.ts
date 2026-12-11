@@ -1,3 +1,4 @@
+import { validateWitness } from "./backend-state.js";
 import {
   cllFromWire,
   entryFromWire,
@@ -7,7 +8,6 @@ import {
 } from "./serde.js";
 import {
   CllError,
-  validateIdentifier,
   type CllEntry,
   type CllState,
   type WitnessState,
@@ -78,16 +78,12 @@ function witnessWireFromSqlRow(row: SqlWitnessRow): WireWitness {
   try {
     const wire = JSON.parse(text(row.witness)) as WireWitness;
     const witness = witnessFromWire(wire);
-    validateIdentifier(witness.witnessId);
+    // The contract's witness rules, so a field of the wrong type is corrupt.
+    validateWitness(witness, "corrupt");
     if (
       witness.witnessId !== row.witnessId ||
       String(witness.checkpointSize) !== row.checkpointSize ||
-      witness.attempts !== row.attempts ||
-      witness.checkpointSize < 1n ||
-      !Number.isSafeInteger(witness.attempts) ||
-      witness.attempts < 0 ||
-      witness.attempts > 4_294_967_295 ||
-      !Number.isFinite(witness.nextAttemptAt.valueOf())
+      witness.attempts !== row.attempts
     )
       throw new Error("witness index disagrees with payload");
     return wire;
