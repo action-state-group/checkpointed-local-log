@@ -245,7 +245,7 @@ def _verify(statement: bytes, key: TrustedKey, profile: str) -> tuple[bytes | No
         protected_bstr, _, payload, signature = item
         # The signature covers the header bytes as sent, so their map order is
         # not judged: shipped signers write more than one.
-        check_strict(protected_bstr, ordered=False, int64_only=True)
+        check_strict(protected_bstr, ordered=False)
         header = cbor2.loads(protected_bstr)
     except Exception:
         return None, "cose-malformed"

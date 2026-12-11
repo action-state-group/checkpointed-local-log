@@ -5,7 +5,6 @@ package checkpoint
 import (
 	"regexp"
 	"strconv"
-	"strings"
 	"time"
 )
 
@@ -35,18 +34,4 @@ func parseIssuedAt(text string) (time.Time, bool) {
 		return time.Time{}, false
 	}
 	return parsed, true
-}
-
-// finerThanNanoseconds reports whether an issued_at has a non-zero digit past
-// the ninth of its fraction, which a time.Time drops.
-func finerThanNanoseconds(text string) bool {
-	_, fraction, found := strings.Cut(text, ".")
-	if !found {
-		return false
-	}
-	end := strings.IndexFunc(fraction, func(r rune) bool { return r < '0' || r > '9' })
-	if end >= 0 {
-		fraction = fraction[:end]
-	}
-	return len(fraction) > 9 && strings.Trim(fraction[9:], "0") != ""
 }
