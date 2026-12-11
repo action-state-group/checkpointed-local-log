@@ -1,11 +1,15 @@
 // checkpointOutcome says why a statement does or does not verify.
+import { decode, encode } from "cborg";
 import { describe, expect, it, vi } from "vitest";
 
 import vectors from "../../checkpoint-conformance-vectors/outcome-vectors.json" with { type: "json" };
 import {
+  checkpointEntryHash,
   checkpointMetadata,
   checkpointOutcome,
   HttpWitnessClient,
+  limits,
+  ReceiptVerifier,
   verifyCheckpoint,
   UntrustedCheckpointError,
 } from "../src/index.js";
@@ -46,6 +50,61 @@ describe("checkpointOutcome", () => {
     }
     expect(sent).not.toHaveBeenCalled();
     sent.mockRestore();
+  });
+
+  it("never sends an ML-DSA statement whose signature has a wrong length", async () => {
+    const sent = vi.spyOn(globalThis, "fetch");
+    const client = new HttpWitnessClient("w", new URL("https://w.example"));
+    const { cose } = outcomeCases(vectors).find(
+      (c) => c.statement === "ml-dsa-65 valid",
+    )!;
+    const items = decode(cose.subarray(1), { useMaps: true }) as Uint8Array[];
+    items[3] = items[3]!.subarray(1);
+    const short = Uint8Array.from([0xd2, ...encode(items)]);
+    // Permanent: no key would make it verify.
+    await expect(client.submit(short)).rejects.toMatchObject({
+      code: "rejected",
+    });
+    await expect(client.submit(cose)).rejects.toThrow(UntrustedCheckpointError);
+    expect(sent).not.toHaveBeenCalled();
+    sent.mockRestore();
+  });
+
+  it("refuses a statement over the size limit before copying it", async () => {
+    const huge = new Uint8Array(limits.checkpointPayload + 1);
+    const copy = vi.spyOn(Uint8Array, "from");
+    const sent = vi.spyOn(globalThis, "fetch");
+    const client = new HttpWitnessClient("w", new URL("https://w.example"));
+    await expect(client.submit(huge)).rejects.toMatchObject({
+      code: "rejected",
+    });
+    expect(await verifyCheckpoint(huge)).toBe(false);
+    expect(await checkpointOutcome(huge)).toBe("malformed");
+    expect(await checkpointMetadata(huge)).toBeUndefined();
+    expect(await checkpointEntryHash(huge)).toBeUndefined();
+    const receipts = new ReceiptVerifier(new Uint8Array(32));
+    expect(
+      await receipts.verify(huge, {
+        bytes: Uint8Array.of(1),
+        entryHash: "",
+        entryHashScheme: "legacy",
+        leafIndex: 0,
+        treeSize: 1,
+      }),
+    ).toBe(false);
+    expect(copy.mock.calls.some(([source]) => source === huge)).toBe(false);
+    expect(sent).not.toHaveBeenCalled();
+    copy.mockRestore();
+    sent.mockRestore();
+  });
+
+  it("hashes issued_at as signed", async () => {
+    const cases = outcomeCases(vectors);
+    for (const [statement, want] of Object.entries(vectors.entry_hashes)) {
+      const { cose } = cases.find((c) => c.statement === statement)!;
+      const hash = await checkpointEntryHash(cose);
+      expect(Buffer.from(hash!).toString("hex"), statement).toBe(want);
+    }
   });
 
   it("returns the cadence, or says it is invalid", async () => {

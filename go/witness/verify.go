@@ -13,6 +13,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"slices"
 
 	"github.com/action-state-group/checkpointed-local-log/go/checkpoint"
 	"github.com/action-state-group/checkpointed-local-log/go/internal/ed25519strict"
@@ -88,7 +89,7 @@ type ReceiptVerifier struct {
 // Client.WithTrustedSigners).
 func (v *ReceiptVerifier) WithTrustedSigners(signers ...checkpoint.TrustedSigner) *ReceiptVerifier {
 	next := *v
-	next.trusted = append([]checkpoint.TrustedSigner(nil), signers...)
+	next.trusted = slices.Clone(signers)
 	return &next
 }
 
@@ -111,7 +112,7 @@ func (v *ReceiptVerifier) Verify(statement []byte, receipt Receipt) error {
 	if err != nil {
 		return err
 	}
-	if err := verifyCheckpointSignature(record, v.trusted); err != nil {
+	if err := verifyCheckpointSignature(statement, record, v.trusted); err != nil {
 		return err
 	}
 	entry, err := record.EntryHash()

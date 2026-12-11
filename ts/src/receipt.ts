@@ -225,6 +225,8 @@ export class ReceiptVerifier {
     checkpoint: Uint8Array,
     receipt: WitnessReceipt,
   ): Promise<boolean> {
+    // The verifier reads no larger statement, so none is copied.
+    if (checkpoint.length > limits.checkpointPayload) return false;
     // Every check below reads the bytes as they were at the call.
     const statement = Uint8Array.from(checkpoint);
     // A statement no key covers is a configuration gap, not a bad receipt.

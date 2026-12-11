@@ -11,7 +11,7 @@ import (
 )
 
 // The encoding rule every library applies to a checkpoint's claims map and,
-// except for map order, to its protected header under trusted keys: one CBOR
+// except for map order, to its protected header: one CBOR
 // item with definite lengths, every argument and float in its shortest form,
 // no tag, no simple value but false, true and null, valid UTF-8, integer or
 // text map keys with none repeated, at most strictMaxDepth levels and
@@ -42,6 +42,13 @@ func checkStrictCBOR(data []byte, ordered bool) error {
 // claimEntries returns the encoded value of each claim of a deterministically
 // encoded claims map, whose keys are text strings.
 func claimEntries(data []byte) (map[string][]byte, error) {
+	return textEntries(data, true)
+}
+
+// textEntries returns the encoded value of each text-keyed entry of a
+// deterministically encoded map. An integer key is refused when onlyText is
+// set and left out otherwise.
+func textEntries(data []byte, onlyText bool) (map[string][]byte, error) {
 	reader := strictReader{data: data, ordered: true, left: strictMaxItems}
 	major, count, err := reader.head()
 	if err != nil {
@@ -53,7 +60,10 @@ func claimEntries(data []byte) (map[string][]byte, error) {
 	entries := map[string][]byte{}
 	err = reader.entries(0, count, func(key, value []byte) error {
 		if key[0]>>5 != 3 {
-			return fmt.Errorf("claim name is not a text string")
+			if onlyText {
+				return fmt.Errorf("claim name is not a text string")
+			}
+			return nil
 		}
 		name := strictReader{data: key}
 		_, length, err := name.head()

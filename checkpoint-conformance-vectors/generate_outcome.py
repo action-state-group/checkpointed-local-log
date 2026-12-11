@@ -32,6 +32,8 @@ import cbor2
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from cll.checkpoint.witness import _checkpoint_entry_hash
+
 HERE = pathlib.Path(__file__).resolve().parent
 OUTPUT = HERE / "outcome-vectors.json"
 SIGNED = HERE.parent / "go" / "witness" / "testdata" / "checkpoint_key.json"
@@ -334,15 +336,21 @@ def build() -> dict:
 
     # issued_at: RFC 3339 with upper-case T and Z, no leap second, an offset up
     # to 23:59, and a UTC year of 0000 to 9999.
+    # The witness entry hash covers issued_at as the signed text, so each of
+    # these, which a UTC re-formatting would change, has its own.
+    entry_hashes: dict[str, str] = {}
     for text in (
         "2026-10-02T02:40:00.000Z",
         "2026-10-02T02:40:00.1234567891Z",
+        "2026-10-02T02:40:00+01:00",
+        "2026-10-02T02:40:00+00:00",
         "2026-10-02T02:40:00+23:59",
         "2026-10-02T02:40:00-00:00",
         "0000-02-29T00:00:00Z",
         "9999-12-31T23:59:59Z",
     ):
-        signed_claims(f"issued_at {text}", issued_at=text)
+        statement = signed_claims(f"issued_at {text}", issued_at=text)
+        entry_hashes[f"ed25519 issued_at {text}"] = _checkpoint_entry_hash(statement)
     for text in (
         "yesterday",
         "",
@@ -484,6 +492,91 @@ def build() -> dict:
     split = b"\xd2\x84\x5f" + canonical(header_19) + b"\xff" + parts_after_header(statement_19)
     three("ed25519 protected header in an indefinite-length string", split, "ed25519", self_keyed=True, expected=MALFORMED)
 
+    # A protected header the verifier does not read is ignored (RFC 9052
+    # Section 3.1), unless crit names it.
+    payload_19 = parts(statement_19)[2]
+
+    def signed_extra(label: str, extra: dict, expected: str = VERIFIED) -> None:
+        three(
+            f"ed25519 {label}",
+            sign_minus_19(seed_19, log_19, payload_19, extra=extra),
+            "ed25519",
+            self_keyed=True,
+            expected=expected,
+        )
+
+    signed_extra("unknown header label", {99: "x"})
+    signed_extra("unknown header label that is text", {"x": 1})
+    signed_extra("unknown header label that is negative", {-70000: b"x"})
+    signed_extra("unknown header holding a float", {99: Raw(bytes.fromhex("f93c00"))})
+    signed_extra("unknown header label named by crit", {2: [99], 99: "x"}, MALFORMED)
+    signed_extra("unknown header label at the top of int64", {2**63 - 1: 1})
+    signed_extra("header label past int64", {2**63: 1}, MALFORMED)
+    # IV, Partial IV and countersignature headers do not belong in a signed
+    # checkpoint's protected header.
+    for number, name in (
+        (5, "IV"),
+        (6, "Partial IV"),
+        (7, "counter signature"),
+        (9, "CounterSignature0"),
+        (11, "counter signature version 2"),
+        (12, "CounterSignature0 version 2"),
+    ):
+        signed_extra(f"{name} header", {number: b"x"}, MALFORMED)
+    signed_extra("typ that is a media type", {16: "application/cll-checkpoint+cose"})
+    signed_extra("typ that is an unsigned integer", {16: 1})
+    signed_extra("typ that is not a media type", {16: "x"}, MALFORMED)
+    signed_extra("typ with a leading space", {16: " a/b"}, MALFORMED)
+    signed_extra("typ that is a negative integer", {16: -1}, MALFORMED)
+    signed_extra("typ that is bytes", {16: b"a/b"}, MALFORMED)
+
+    # A CWT claim besides iss and sub is ignored (RFC 8392 Section 3). An iat
+    # here is not a time any library reports: see signed_fields.
+    def signed_cwt(label: str, claims: dict) -> None:
+        signed_extra(label, {15: {1: log_19, 2: log_19, **claims}})
+
+    signed_cwt("extra CWT claim iat", {6: 946684800})
+    signed_cwt("extra CWT claim with a text key", {"x": "y"})
+
+    # The protected header is strictly encoded, with or without a key list.
+    for label, protected in (
+        ("alg longer than its shortest form", header_with(1, bytes.fromhex("3812"))),
+        ("kid length longer than its shortest form", header_with(4, b"\x59\x00\x20" + raw_public(seed_19))),
+        (
+            "header label longer than its shortest form",
+            raw_map([(bytes.fromhex("1801") if k == canonical(1) else k, v) for k, v in pairs]),
+        ),
+        ("unknown header integer longer than its shortest form", raw_map(pairs + [(canonical(99), bytes.fromhex("1801"))])),
+        ("unknown header float that fits fewer bytes", raw_map(pairs + [(canonical(99), bytes.fromhex("fb3ff8000000000000"))])),
+    ):
+        statement = sign_header_19(seed_19, protected, payload_19)
+        three(f"ed25519 {label}", statement, "ed25519", self_keyed=True, expected=MALFORMED)
+
+    # A member of consistency_proof the verifier does not read is ignored; the
+    # ones it reads are still required.
+    grown_claims = cbor2.loads(parts(bytes.fromhex(eddsa["statements_hex"][1]))[2])
+    proof = grown_claims["consistency_proof"]
+    signed_payload("grown claims", deterministic(grown_claims), VERIFIED)
+    for label, members, expected in (
+        ("unknown member", {**proof, "zz": 1}, VERIFIED),
+        ("unknown member with an integer key", {**proof, 1: 0}, VERIFIED),
+        ("unknown member holding a float", {**proof, "zz": Raw(bytes.fromhex("f93c00"))}, VERIFIED),
+        ("unknown member holding a map", {**proof, "zz": {"a": [1]}}, VERIFIED),
+        ("no old_peaks", {k: v for k, v in proof.items() if k != "old_peaks"}, MALFORMED),
+        ("old_peaks null", {**proof, "old_peaks": None}, MALFORMED),
+        ("new_peaks null", {**proof, "new_peaks": None}, MALFORMED),
+        ("witness null", {**proof, "witness": None}, MALFORMED),
+    ):
+        signed_payload(
+            f"consistency_proof with {label}",
+            deterministic({**grown_claims, "consistency_proof": members}),
+            expected,
+        )
+
+    # prev_commitment is required; it is empty for the first checkpoint.
+    signed_payload("no prev_commitment", deterministic({k: v for k, v in base.items() if k != "prev_commitment"}))
+    signed_claims("prev_commitment null", MALFORMED, prev_commitment=None)
+
     # What each library's reader returns for a verified statement, with no key
     # list: -19 reads exactly as -8 does.
     claims_19 = cbor2.loads(parts(statement_19)[2])
@@ -498,6 +591,8 @@ def build() -> dict:
         }
     }
 
+    signed_fields["ed25519 extra CWT claim iat"] = signed_fields["ed25519 valid"]
+
     return {
         "format_version": "1",
         "note": "Generated by generate_outcome.py. keys: null is no key list, [] is an empty one.",
@@ -505,6 +600,7 @@ def build() -> dict:
         "statements": statements,
         "cases": cases,
         "signed_fields": signed_fields,
+        "entry_hashes": entry_hashes,
         "cadence": cadence,
     }
 

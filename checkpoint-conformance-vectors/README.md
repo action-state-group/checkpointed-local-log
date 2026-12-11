@@ -107,7 +107,9 @@ encoding, and the signed checkpoint record that wraps a root.
   accepts a statement exactly when its outcome is `verified`, and
   `signed_fields` holds what its reader returns for an `alg` -19 statement
   with no key list. `cadence` holds what the reader returns for that claim:
-  its value, that it is present but invalid, or neither. The TypeScript browser
+  its value, that it is present but invalid, or neither. `entry_hashes` holds
+  the witness entry hash of statements whose `issued_at` a UTC re-formatting
+  would change (Go, Python and TypeScript derive it). The TypeScript browser
   entry takes Ed25519 keys only and reports a readable ML-DSA statement as
   `no-covering-key`. `generate_outcome.py` writes the file, signing most
   statements with a fixed seed and taking the others from
@@ -124,6 +126,12 @@ encoding, and the signed checkpoint record that wraps a root.
   | `cadence` | Never fails a checkpoint. An unsigned integer up to 2^53-1, 0 included, is returned; anything else is reported as present and invalid |
   | Statement size | At most 65,536 bytes for the whole COSE statement, a limit of these implementations rather than of the draft |
   | `crit` | Accepted when it is a non-empty array of labels that are all present and among 1, 2, 3, 4 and 15 |
+  | A protected header label the verifier does not read | Ignored, unless it is one of the next row's |
+  | Labels 5, 6, 7, 9, 11, 12 (IV, Partial IV, countersignatures); `typ` (16) that is not an unsigned integer or a `type/subtype` text; an integer label outside int64 | `malformed` |
+  | A CWT claim besides `iss` and `sub`, `iat` included | Ignored (RFC 8392 Section 3) |
+  | A member of `consistency_proof` besides `size_a`, `size_b`, `old_peaks`, `witness` and `new_peaks` | Ignored |
+  | `prev_commitment` | Required, a byte string, empty for the first checkpoint |
+  | Protected header encoding, with or without a key list | Shortest integers, lengths and floats, definite lengths, no repeated label. A restriction of these libraries |
   | `alg` -19 with no key list | Verified under the key in `kid`, exactly as -8 |
   | Protected header map order | Not judged: the signature covers the bytes as sent |
 - `reference_verifier.py` regenerates every case from `CheckpointRecord`

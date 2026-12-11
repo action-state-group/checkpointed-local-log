@@ -517,6 +517,27 @@ def _snapshot(data: object) -> bytes:
     raise ValueError(f"statement is not a byte string of at most {MAX_STATEMENT_BYTES} bytes")
 
 
+#: IV, Partial IV and the countersignature headers, none of which belongs in a
+#: signed checkpoint's protected header.
+_REFUSED_LABELS = frozenset({5, 6, 7, 9, 11, 12})
+_HDR_TYP = 16
+
+
+def _acceptable_labels(header: dict) -> bool:
+    """The rule every library applies to the headers it does not read: none of
+    :data:`_REFUSED_LABELS`, no integer label outside int64, and a ``typ``
+    (RFC 9596) that is an unsigned integer or a ``type/subtype`` text."""
+    for label, value in header.items():
+        if type(label) is int and (label in _REFUSED_LABELS or not -(1 << 63) <= label < 1 << 63):
+            return False
+    if _HDR_TYP not in header:
+        return True
+    typ = header[_HDR_TYP]
+    if type(typ) is int:
+        return typ >= 0
+    return isinstance(typ, str) and typ.count("/") == 1 and typ == typ.strip(" ")
+
+
 def _extract_kid(cose_bytes: bytes) -> bytes | None:
     """Pull the raw ``kid`` bytes (protected header label 4) out of a
     COSE_Sign1 message WITHOUT verifying the signature -- needed to look up
@@ -553,10 +574,14 @@ def _extract_kid(cose_bytes: bytes) -> bytes | None:
     protected_bstr = value[0]
     if not protected_bstr:
         return None
+    # Strictly encoded in every library, with or without a key list; map order
+    # is not judged, since the signature covers the bytes as sent.
+    check_strict(protected_bstr, ordered=False)
     protected = cbor_loads(protected_bstr)
     _check_labels(protected, "protected header")
+    if hasattr(protected, "keys") and not _acceptable_labels(protected):
+        raise ValueError("protected header carries a header no checkpoint may")
     if hasattr(protected, "keys") and _HDR_CRIT in protected:
-        check_strict(protected_bstr, ordered=False)
         if not understands_critical(protected):
             raise ValueError("crit names a header the checkpoint verifier does not process")
     if hasattr(protected, "get"):
@@ -663,7 +688,7 @@ def _decode_claims(payload: bytes, *, issuer: str | None, subject: str | None, k
     mmr_size = claims.get("log_size")
     prev_size = claims.get("prev_size")
     commitment = claims.get("commitment")
-    prev_commitment = claims.get("prev_commitment", b"")
+    prev_commitment = claims.get("prev_commitment")
     issued_at = claims.get("issued_at")
 
     if not isinstance(mmr_size, int) or isinstance(mmr_size, bool) or mmr_size < 0:
@@ -675,7 +700,7 @@ def _decode_claims(payload: bytes, *, issuer: str | None, subject: str | None, k
     new_peak_hashes = _decode_commitment(commitment, what="commitment")
     root = root_from_peaks(list(new_peak_hashes)).hex()
     if not isinstance(prev_commitment, (bytes, bytearray)):
-        raise ValueError("prev_commitment must be a CBOR byte string or empty")
+        raise ValueError("prev_commitment must be present, a CBOR byte string (empty for the first checkpoint)")
     if prev_commitment:
         prev_peak_hashes = _decode_commitment(prev_commitment, what="prev_commitment")
         prev_root = root_from_peaks(list(prev_peak_hashes)).hex()
@@ -877,13 +902,6 @@ def checkpoint_outcome(cose_bytes: bytes, *, trusted_keys: Sequence[TrustedKey] 
         alg = header.get(1)
         if kid is None or len(kid) != 32 or type(alg) is not int or _wrong_signature_shape(cose):
             return "malformed"
-        # Under a key list the protected header must be strictly encoded, in any
-        # map order, as verify_signature_profile requires. Only a key list can
-        # verify ML-DSA, so that holds for it even without one.
-        if trusted_keys is not None or alg in (ALG_ML_DSA_65, ALG_ML_DSA_87):
-            check_strict(protected_bstr, ordered=False)
-            if any(type(label) is not int for label in header):
-                return "malformed"
         claims = _check_parsed(_verified_fields(cose, payload), kid, CoseCheckpointVerification())
         if not claims.ok:
             return "malformed"

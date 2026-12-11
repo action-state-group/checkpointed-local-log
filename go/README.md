@@ -352,13 +352,13 @@ It is a convention of these libraries, not part of the CLL draft, and says
 nothing about whether the key should be trusted: that is the witness's
 decision. An Ed25519 checkpoint sends no header.
 
-Once any signer is configured, a checkpoint whose key is not listed for its log
+Once a signer list is given, a checkpoint whose key is not listed for its log
 is rejected, even an Ed25519 checkpoint that carries its own key, so keep each
 earlier key in the list while its checkpoints are still queued, and remove it
 afterwards: CLL -03 says a verifier SHOULD stop accepting Ed25519 for a log
-that has moved to ML-DSA. A missing signer leaves the row retryable. With no
-signers configured, only Ed25519 checkpoints verify, against the key they
-carry. `SCRAPIClient` takes the same `WithTrustedSigners`; `ReceiptVerifier`
+that has moved to ML-DSA. A missing signer leaves the row retryable. An empty,
+non-nil list trusts nothing. With no list (nil), only Ed25519 checkpoints
+verify, against the key they carry. `SCRAPIClient` takes the same `WithTrustedSigners`; `ReceiptVerifier`
 does not check its receipts (see below).
 
 `RunOnce` delivers a witness's checkpoints in chain order, reading at most
