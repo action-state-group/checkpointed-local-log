@@ -1,5 +1,5 @@
 // checkpointOutcome says why a statement does or does not verify.
-import { decode, encode } from "cborg";
+import { decode, encode, rfc8949EncodeOptions } from "cborg";
 import { describe, expect, it, vi } from "vitest";
 
 import vectors from "../../checkpoint-conformance-vectors/outcome-vectors.json" with { type: "json" };
@@ -66,6 +66,33 @@ describe("checkpointOutcome", () => {
       code: "rejected",
     });
     await expect(client.submit(cose)).rejects.toThrow(UntrustedCheckpointError);
+    expect(sent).not.toHaveBeenCalled();
+    sent.mockRestore();
+  });
+
+  // Extra headers are now read past, so such a statement reads as ML-DSA.
+  it("treats an ML-DSA statement with an unknown header as ML-DSA", async () => {
+    const sent = vi.spyOn(globalThis, "fetch");
+    const client = new HttpWitnessClient("w", new URL("https://w.example"));
+    const extended = (name: string): Uint8Array => {
+      const { cose } = outcomeCases(vectors).find(
+        (c) => c.statement === `ml-dsa-65 ${name}`,
+      )!;
+      const items = decode(cose.subarray(1), { useMaps: true }) as Uint8Array[];
+      const header = decode(items[0]!, { useMaps: true }) as Map<
+        number,
+        unknown
+      >;
+      header.set(99, 1);
+      items[0] = encode(header, rfc8949EncodeOptions);
+      return Uint8Array.from([0xd2, ...encode(items)]);
+    };
+    await expect(client.submit(extended("valid"))).rejects.toThrow(
+      UntrustedCheckpointError,
+    );
+    await expect(
+      client.submit(extended("grown, broken proof")),
+    ).rejects.toMatchObject({ code: "rejected" });
     expect(sent).not.toHaveBeenCalled();
     sent.mockRestore();
   });

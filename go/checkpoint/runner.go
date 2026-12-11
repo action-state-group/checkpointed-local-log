@@ -263,7 +263,13 @@ func (r *Runner) verifyCheckpoint(state cll.State, tree *mmr.Tree) (Record, erro
 	if err != nil || !bytes.Equal(root, mmr.RootFromPeaks(checkpoint.Peaks)) || record.Root != hex.EncodeToString(root) {
 		return Record{}, fmt.Errorf("%w: stored checkpoint root mismatch", cll.ErrCorrupt)
 	}
-	payload, err := record.Payload().CanonicalJSON()
+	// A signer is given the UTC form it signed, unless that form would drop
+	// part of the signed time.
+	encode := record.Payload().CanonicalJSON
+	if finerThanNanoseconds(record.issuedAt) {
+		encode = record.signedJSON
+	}
+	payload, err := encode()
 	if err != nil || r.verifySignature(record, payload, checkpoint.Bytes) != nil {
 		return Record{}, fmt.Errorf("%w: stored checkpoint signature mismatch", cll.ErrCorrupt)
 	}

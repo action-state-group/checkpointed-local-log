@@ -182,12 +182,14 @@ const fitsHalf = (value: number): boolean => {
  * no tag, no simple value but false, true and null, valid UTF-8, integer or
  * text map keys with none repeated, at most 16 levels and 10000 array elements
  * and map entries. `ordered` also requires the map keys of RFC 8949 Section
- * 4.2.1: ascending by their encoded bytes. Returns the encoded key and value of
- * each entry when the item is a map; throws when the rule is broken.
+ * 4.2.1: ascending by their encoded bytes. `int64Only`, for the protected
+ * header, refuses an integer outside int64. Returns the encoded key and value
+ * of each entry when the item is a map; throws when the rule is broken.
  */
 function readStrictCbor(
   data: Uint8Array,
   ordered: boolean,
+  int64Only = false,
 ): [key: Uint8Array, value: Uint8Array][] {
   let offset = 0;
   let left = MAX_ITEMS;
@@ -219,6 +221,9 @@ function readStrictCbor(
       // Rounding a huge value keeps it huge, and so out of range below.
       argument = Number(wide);
     }
+    // The first byte of an 8-byte argument holds int64's sign bit.
+    if (int64Only && major <= 1 && info === 27 && data[offset - 8]! > 127)
+      bad();
     if (major === 7) {
       if (info < 20 || info === 23) bad();
     } else if (major === 2) {
@@ -361,13 +366,9 @@ const understandsCritical = (headers: Map<unknown, unknown>): boolean => {
 };
 
 // The rule every library applies to the headers it does not read: no IV,
-// Partial IV or countersignature header, no integer label outside int64, and a
-// `typ` (RFC 9596) that is an unsigned integer or a `type/subtype` text.
+// Partial IV or countersignature header, and a `typ` (RFC 9596) that is an
+// unsigned integer or a `type/subtype` text.
 const REFUSED_LABELS = [5, 6, 7, 9, 11, 12];
-const isAllowedLabel = (label: unknown): boolean =>
-  typeof label === "bigint"
-    ? label >= -(1n << 63n) && label < 1n << 63n
-    : !REFUSED_LABELS.includes(label as number);
 
 const isType = (encoded: Uint8Array): boolean => {
   const major = encoded[0]! >>> 5;
@@ -387,7 +388,7 @@ const isStrictHeader = (
   headers: Map<unknown, unknown>,
 ): boolean => {
   const integer = new Map(
-    readStrictCbor(encoded, false).map(([key, value]) => [
+    readStrictCbor(encoded, false, true).map(([key, value]) => [
       decodeItem(key),
       value,
     ]),
@@ -396,7 +397,7 @@ const isStrictHeader = (
   const crit = integer.get(2);
   const typ = integer.get(16);
   return (
-    [...integer.keys()].every(isAllowedLabel) &&
+    !REFUSED_LABELS.some((label) => integer.has(label)) &&
     (typ === undefined || isType(typ)) &&
     alg !== undefined &&
     alg[0]! >>> 5 <= 1 &&

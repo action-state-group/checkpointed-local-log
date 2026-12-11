@@ -963,6 +963,7 @@ fn header_is_acceptable(sign1: &CoseSign1) -> bool {
         offset: 0,
         left: 10_000,
         ordered: false,
+        int64_only: true,
         top: Vec::new(),
     };
     reader.item(0).is_some()
@@ -972,9 +973,8 @@ fn header_is_acceptable(sign1: &CoseSign1) -> bool {
 }
 
 /// The rule every library applies to the headers it does not read: no IV,
-/// Partial IV or countersignature header (5, 6, 7, 9, 11, 12), no integer
-/// label outside int64, and a `typ` (RFC 9596) that is an unsigned integer or a
-/// `type/subtype` text.
+/// Partial IV or countersignature header (5, 6, 7, 9, 11, 12), and a `typ`
+/// (RFC 9596) that is an unsigned integer or a `type/subtype` text.
 fn acceptable_labels(headers: &Item) -> bool {
     let Item::Map(pairs) = headers else {
         return false;
@@ -988,7 +988,6 @@ fn acceptable_labels(headers: &Item) -> bool {
             }
             _ => false,
         },
-        Item::Int(label) => i64::try_from(*label).is_ok(),
         _ => true,
     })
 }
@@ -1239,6 +1238,7 @@ fn claim_entries(payload: &[u8]) -> Option<Vec<(&str, &[u8])>> {
         offset: 0,
         left: 10_000,
         ordered: true,
+        int64_only: false,
         top: Vec::new(),
     };
     reader.item(0)?;
@@ -1265,6 +1265,8 @@ struct Deterministic<'a> {
     left: u64,
     /// Whether map keys must ascend; otherwise they need only not repeat.
     ordered: bool,
+    /// Whether an integer outside int64 is refused.
+    int64_only: bool,
     /// The encoded key and value of each entry of the outermost map.
     top: Vec<(&'a [u8], &'a [u8])>,
 }
@@ -1300,7 +1302,7 @@ impl<'a> Deterministic<'a> {
             }
         }
         match major {
-            0 | 1 => Some(()),
+            0 | 1 => (!self.int64_only || argument <= i64::MAX as u64).then_some(()),
             2 => self.take(argument).map(drop),
             3 => std::str::from_utf8(self.take(argument)?).ok().map(drop),
             4 => {

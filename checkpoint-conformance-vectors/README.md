@@ -127,7 +127,7 @@ encoding, and the signed checkpoint record that wraps a root.
   | Statement size | At most 65,536 bytes for the whole COSE statement, a limit of these implementations rather than of the draft |
   | `crit` | Accepted when it is a non-empty array of labels that are all present and among 1, 2, 3, 4 and 15 |
   | A protected header label the verifier does not read | Ignored, unless it is one of the next row's |
-  | Labels 5, 6, 7, 9, 11, 12 (IV, Partial IV, countersignatures); `typ` (16) that is not an unsigned integer or a `type/subtype` text; an integer label outside int64 | `malformed` |
+  | Labels 5, 6, 7, 9, 11, 12 (IV, Partial IV, countersignatures); `typ` (16) that is not an unsigned integer or a `type/subtype` text; any integer, label or value, outside int64 | `malformed` |
   | A CWT claim besides `iss` and `sub`, `iat` included | Ignored (RFC 8392 Section 3) |
   | A member of `consistency_proof` besides `size_a`, `size_b`, `old_peaks`, `witness` and `new_peaks` | Ignored |
   | `prev_commitment` | Required, a byte string, empty for the first checkpoint |

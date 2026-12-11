@@ -525,11 +525,10 @@ _HDR_TYP = 16
 
 def _acceptable_labels(header: dict) -> bool:
     """The rule every library applies to the headers it does not read: none of
-    :data:`_REFUSED_LABELS`, no integer label outside int64, and a ``typ``
-    (RFC 9596) that is an unsigned integer or a ``type/subtype`` text."""
-    for label, value in header.items():
-        if type(label) is int and (label in _REFUSED_LABELS or not -(1 << 63) <= label < 1 << 63):
-            return False
+    :data:`_REFUSED_LABELS`, and a ``typ`` (RFC 9596) that is an unsigned
+    integer or a ``type/subtype`` text."""
+    if any(type(label) is int and label in _REFUSED_LABELS for label in header):
+        return False
     if _HDR_TYP not in header:
         return True
     typ = header[_HDR_TYP]
@@ -576,7 +575,7 @@ def _extract_kid(cose_bytes: bytes) -> bytes | None:
         return None
     # Strictly encoded in every library, with or without a key list; map order
     # is not judged, since the signature covers the bytes as sent.
-    check_strict(protected_bstr, ordered=False)
+    check_strict(protected_bstr, ordered=False, int64_only=True)
     protected = cbor_loads(protected_bstr)
     _check_labels(protected, "protected header")
     if hasattr(protected, "keys") and not _acceptable_labels(protected):

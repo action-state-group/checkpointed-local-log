@@ -512,6 +512,13 @@ def build() -> dict:
     signed_extra("unknown header label named by crit", {2: [99], 99: "x"}, MALFORMED)
     signed_extra("unknown header label at the top of int64", {2**63 - 1: 1})
     signed_extra("header label past int64", {2**63: 1}, MALFORMED)
+    # Every integer of the protected header is within int64.
+    signed_extra("unknown header value at the top of int64", {99: 2**63 - 1})
+    signed_extra("unknown header value at the bottom of int64", {99: -(2**63)})
+    signed_extra("unknown header value past int64", {99: 2**63}, MALFORMED)
+    signed_extra("unknown header value below int64", {99: -(2**63) - 1}, MALFORMED)
+    signed_extra("typ past int64", {16: 2**63}, MALFORMED)
+    signed_extra("CWT claim value past int64", {15: {1: log_19, 2: log_19, 99: 2**63}}, MALFORMED)
     # IV, Partial IV and countersignature headers do not belong in a signed
     # checkpoint's protected header.
     for number, name in (

@@ -223,11 +223,16 @@ func integerLabels(protected []byte) (map[int64]any, error) {
 	for label, value := range labels {
 		switch l := label.(type) {
 		case uint64:
-			if l <= math.MaxInt64 {
-				header[int64(l)] = value
+			if l > math.MaxInt64 {
+				return nil, fmt.Errorf("header label is outside int64")
 			}
+			header[int64(l)] = value
 		case int64:
 			header[l] = value
+		case string:
+			// A text label is not one this verifier reads.
+		default:
+			return nil, fmt.Errorf("header label is not an int64 or text")
 		}
 	}
 	return header, nil

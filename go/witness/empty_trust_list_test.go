@@ -4,6 +4,7 @@ package witness
 
 import (
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/rand"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 	"github.com/action-state-group/checkpointed-local-log/go/checkpoint"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	cose "github.com/veraison/go-cose"
 )
 
 // An empty, non-nil list trusts nothing, as in checkpoint.StatementOutcome;
@@ -60,12 +62,23 @@ func TestAnEmptyTrustedSignerListTrustsNothing(t *testing.T) {
 // No key would make a malformed statement verify, so an empty list does not
 // report it as one waiting for a key.
 func TestAMalformedStatementIsNotAnUntrustedSigner(t *testing.T) {
-	statement := checkpointStatement(t)
-	record, err := checkpoint.ParseRecord(statement)
+	// A signature one byte short parses as a record, but verifies under no key.
+	var message cose.Sign1Message
+	require.NoError(t, message.UnmarshalCBOR(mldsaStatement(t, newMLDSASigner(t, mldsa.MLDSA65(), checkpoint.ProfileDefault))))
+	message.Signature = message.Signature[1:]
+	statement, err := message.MarshalCBOR()
 	require.NoError(t, err)
-	err = verifyCheckpointSignature(statement[:len(statement)-1], record, []checkpoint.TrustedSigner{})
-	require.Error(t, err)
-	require.NotErrorIs(t, err, ErrSignerNotTrusted)
+	_, err = checkpoint.ParseRecord(statement)
+	require.NoError(t, err)
+
+	service := newSCRAPIService(t, "created")
+	for name, list := range map[string][]checkpoint.TrustedSigner{"no list": nil, "empty list": {}} {
+		_, err = service.client(t).WithTrustedSigners(list...).Submit(t.Context(), statement)
+		require.Error(t, err, name)
+		require.NotErrorIs(t, err, ErrSignerNotTrusted, name)
+		require.False(t, IsRetryable(err), name)
+	}
+	require.Empty(t, service.received)
 }
 
 func TestDeliveryRunnerKeepsARowUnderAnEmptyListRetryable(t *testing.T) {

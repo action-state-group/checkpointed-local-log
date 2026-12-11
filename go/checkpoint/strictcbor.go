@@ -26,10 +26,22 @@ type strictReader struct {
 	data    []byte
 	ordered bool
 	left    uint64
+	// int64Only refuses an integer outside int64.
+	int64Only bool
 }
 
 func checkStrictCBOR(data []byte, ordered bool) error {
-	reader := strictReader{data: data, ordered: ordered, left: strictMaxItems}
+	return readStrictItem(strictReader{data: data, ordered: ordered, left: strictMaxItems})
+}
+
+// checkProtectedHeader is the rule for a checkpoint's protected header: strict,
+// in any map order, with every integer, label or value, within int64 (the COSE
+// libraries cannot all read a wider one).
+func checkProtectedHeader(data []byte) error {
+	return readStrictItem(strictReader{data: data, left: strictMaxItems, int64Only: true})
+}
+
+func readStrictItem(reader strictReader) error {
 	if err := reader.item(0); err != nil {
 		return err
 	}
@@ -157,6 +169,9 @@ func (r *strictReader) item(depth int) error {
 	major, arg, err := r.head()
 	if err != nil {
 		return err
+	}
+	if r.int64Only && major <= 1 && arg > math.MaxInt64 {
+		return fmt.Errorf("CBOR integer is outside int64")
 	}
 	switch major {
 	case 2, 3:

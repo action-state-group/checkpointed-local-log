@@ -213,15 +213,15 @@ func ParseRecord(data []byte) (Record, error) {
 	if err := cbor.Unmarshal(message.Headers.RawProtected, &protected); err != nil {
 		return Record{}, fmt.Errorf("decode checkpoint protected header: %w", err)
 	}
-	if err := checkStrictCBOR(protected, false); err != nil {
+	if err := checkProtectedHeader(protected); err != nil {
 		return Record{}, fmt.Errorf("checkpoint protected header: %w", err)
 	}
 	// alg, content type, kid and CWT claims are read, each checked below, and
 	// optionally a crit that names only those. A header this verifier does not
 	// read is ignored (RFC 9052 Section 3.1).
 	// IV and Partial IV belong to encryption. The COSE decoder has already
-	// refused countersignature headers, a malformed typ (16) and a label
-	// outside int64, as every library does.
+	// refused countersignature headers and a malformed typ (16), as every
+	// library does.
 	_, iv := message.Headers.Protected[cose.HeaderLabelIV]
 	_, partialIV := message.Headers.Protected[cose.HeaderLabelPartialIV]
 	if iv || partialIV || len(message.Headers.Unprotected) != 0 || !understandsCritical(message.Headers.Protected) {
@@ -354,9 +354,14 @@ func (r Record) signedJSON() ([]byte, error) {
 }
 
 // matchPayload reports whether payload is this record's signing body, with
-// issued_at as signed or in the UTC form this library writes.
+// issued_at as signed or in the UTC form this library writes when that form
+// holds the same time.
 func (r Record) matchPayload(payload []byte) error {
-	for _, encode := range []func() ([]byte, error){r.signedJSON, r.Payload().CanonicalJSON} {
+	forms := []func() ([]byte, error){r.signedJSON}
+	if !finerThanNanoseconds(r.issuedAt) {
+		forms = append(forms, r.Payload().CanonicalJSON)
+	}
+	for _, encode := range forms {
 		body, err := encode()
 		if err != nil {
 			return err
