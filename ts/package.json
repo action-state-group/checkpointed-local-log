@@ -70,12 +70,35 @@
     "@noble/curves": "2.4.0",
     "@noble/hashes": "2.4.0",
     "@noble/post-quantum": "0.7.1",
-    "@types/pg": "8.23.1",
-    "better-sqlite3": "13.0.3",
-    "cborg": "6.1.2",
-    "fs-ext": "2.1.1",
-    "mysql2": "3.24.3",
-    "pg": "8.23.1"
+    "cborg": "6.1.2"
+  },
+  "peerDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/pg": "^8.23.1",
+    "better-sqlite3": "^13.0.3",
+    "fs-ext": "^2.1.1",
+    "mysql2": "^3.24.3",
+    "pg": "^8.23.1"
+  },
+  "peerDependenciesMeta": {
+    "@types/better-sqlite3": {
+      "optional": true
+    },
+    "@types/pg": {
+      "optional": true
+    },
+    "better-sqlite3": {
+      "optional": true
+    },
+    "fs-ext": {
+      "optional": true
+    },
+    "mysql2": {
+      "optional": true
+    },
+    "pg": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@testcontainers/mysql": "11.7.2",
@@ -83,10 +106,15 @@
     "@types/better-sqlite3": "7.6.13",
     "@types/fs-ext": "2.0.3",
     "@types/node": "22.20.2",
+    "@types/pg": "8.23.1",
     "@vitest/browser-playwright": "4.1.11",
     "@vitest/coverage-v8": "4.1.11",
+    "better-sqlite3": "13.0.3",
     "esbuild": "0.27.7",
+    "fs-ext": "2.1.1",
+    "mysql2": "3.24.3",
     "oxlint": "1.81.0",
+    "pg": "8.23.1",
     "playwright": "1.64.1",
     "prettier": "3.6.2",
     "tsup": "8.5.1",

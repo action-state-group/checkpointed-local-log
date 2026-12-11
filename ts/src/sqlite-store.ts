@@ -1,5 +1,5 @@
 import { realpathSync } from "node:fs";
-import Database from "better-sqlite3";
+import type Database from "better-sqlite3";
 import {
   addedWitnesses,
   applyCll,
@@ -13,6 +13,7 @@ import {
   validateEntryScan,
   validateEntryValue,
 } from "./backend-state.js";
+import { requireBackend } from "./optional-backend.js";
 import { cllToWire, entryToWire, witnessToWire } from "./serde.js";
 import {
   cllFromSqlRows,
@@ -43,6 +44,12 @@ import {
   type TransactionStore,
   type WitnessState,
 } from "./types.js";
+
+const Driver = requireBackend<typeof Database>(
+  "sqlite",
+  "better-sqlite3",
+  "better-sqlite3@13",
+);
 
 /** What this process's handles on one database file share. */
 interface SharedLock {
@@ -85,7 +92,7 @@ export class SqliteStore
   ): SqliteStore {
     validateIdentifier(logId);
     const validate = options.validate !== false;
-    const db = new Database(path, { fileMustExist: !validate });
+    const db = new Driver(path, { fileMustExist: !validate });
     try {
       db.pragma("foreign_keys = ON");
       db.pragma("busy_timeout = 5000");

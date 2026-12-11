@@ -1,4 +1,4 @@
-import pg, { type Pool, type PoolClient, type PoolConfig } from "pg";
+import type { Pool, PoolClient, PoolConfig } from "pg";
 import {
   addedWitnesses,
   applyCll,
@@ -12,6 +12,7 @@ import {
   validateEntryScan,
   validateEntryValue,
 } from "./backend-state.js";
+import { requireBackend } from "./optional-backend.js";
 import { cllToWire, entryToWire, witnessToWire } from "./serde.js";
 import {
   cllFromSqlRows,
@@ -42,6 +43,8 @@ import {
   type TransactionStore,
   type WitnessState,
 } from "./types.js";
+
+const pg = requireBackend<typeof import("pg")>("postgres", "pg", "pg@8");
 
 /** Serialization failure, deadlock, lock timeout. */
 const contentionErrors: ReadonlySet<unknown> = new Set([

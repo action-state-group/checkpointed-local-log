@@ -267,18 +267,7 @@ ts_unit_and_build() (
 # CI adds --with-deps, which installs Linux system packages.
 ts_browser() (cd ts && export CLL_ROOT=.. && npx playwright install chromium && npm run test:browser)
 ts_mysql() (cd ts && CLL_ROOT=.. npx vitest run test/mysql.test.ts)
-ts_package_smoke() (
-  cd ts || exit 1
-  package_dir="$work/ts-package" consumer_dir="$work/ts-consumer"
-  rm -rf "$package_dir" "$consumer_dir" && mkdir -p "$package_dir" "$consumer_dir" &&
-    npm run build &&
-    npm pack --pack-destination "$package_dir" &&
-    cd "$consumer_dir" &&
-    npm init -y >/dev/null &&
-    npm install "$package_dir"/*.tgz &&
-    node -e 'await import("@action-state-group/cll"); await import("@action-state-group/cll/jsonl"); await import("@action-state-group/cll/sqlite"); await import("@action-state-group/cll/mysql"); await import("@action-state-group/cll/postgres"); const { conformanceCases } = await import("@action-state-group/cll/conformance"); if (conformanceCases({ open: () => ({}) }).length === 0) throw new Error("no conformance cases")' &&
-    node --conditions=browser -e 'const { checkpointMetadata } = await import("@action-state-group/cll"); const { readFileSync } = await import("node:fs"); const { cases } = JSON.parse(readFileSync(`${process.env.GITHUB_WORKSPACE}/checkpoint-conformance-vectors/cose-vectors.json`, "utf8")); for (const vector of cases) if ((await checkpointMetadata(Buffer.from(vector.cose_hex, "hex"))) === undefined) throw new Error(`browser entry refused ${vector.name}`)'
-)
+ts_package_smoke() (cd ts && npm run build && bash scripts/check-package.sh)
 
 # Replaces the installed agent-action-capsule with its main, as python.yml does,
 # and logs which commit that was. Forced: main and the release can carry the
