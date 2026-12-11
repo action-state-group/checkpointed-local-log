@@ -122,7 +122,7 @@ fn signed(signer: &SigningKey, header: Vec<(Cbor, Cbor)>, payload: &[u8]) -> Vec
 }
 
 #[test]
-fn trusted_keys_refuse_a_signed_header_out_of_order_or_with_an_unknown_crit() {
+fn trusted_keys_accept_a_signed_header_in_any_order_and_refuse_an_unknown_crit() {
     let log = logs().into_iter().find(|log| log.alg == -8).unwrap();
     let Cbor::Tag(18, body) = coset::cbor::de::from_reader(log.statements[0].as_slice()).unwrap()
     else {
@@ -167,9 +167,9 @@ fn trusted_keys_refuse_a_signed_header_out_of_order_or_with_an_unknown_crit() {
         claims,
         (int(99), int(1)),
     ];
-    for header in [reordered, critical] {
-        assert!(!verify_checkpoint_cose_with_keys(&signed(&signer, header, &payload), &trusted).ok);
-    }
+    let result = verify_checkpoint_cose_with_keys(&signed(&signer, reordered, &payload), &trusted);
+    assert!(result.ok, "{:?}", result.errors);
+    assert!(!verify_checkpoint_cose_with_keys(&signed(&signer, critical, &payload), &trusted).ok);
 }
 
 /// The witness leaf of a checkpoint: SHA-256 of its digest's bytes.

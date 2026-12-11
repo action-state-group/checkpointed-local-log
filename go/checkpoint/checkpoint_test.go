@@ -179,17 +179,21 @@ func TestDecodeWireClaimsAcceptsCanonicalCadence(t *testing.T) {
 	require.Equal(t, cadence, *claims.Cadence)
 }
 
-func TestDecodeWireClaimsRejectsInvalidCadence(t *testing.T) {
+// A cadence never fails a checkpoint: 0 is returned as written, and a value
+// past 2^53-1 is reported as present and invalid.
+func TestDecodeWireClaimsReportsAnInvalidCadence(t *testing.T) {
 	commitment, err := canonicalCBOR.Marshal([][]byte{bytes.Repeat([]byte{0xab}, 32)})
 	require.NoError(t, err)
-	for _, cadence := range []uint64{0, cll.MaxPortableInteger + 1} {
+	for cadence, invalid := range map[uint64]bool{0: false, cll.MaxPortableInteger: false, cll.MaxPortableInteger + 1: true} {
 		encoded, err := canonicalCBOR.Marshal(wireClaims{
-			Kind: wireKind, LogSize: 1, Commitment: commitment,
+			Kind: wireKind, LogSize: 1, Commitment: commitment, PrevCommitment: commitment[:0],
 			IssuedAt: "2026-08-27T12:34:56Z", Cadence: &cadence,
 		})
 		require.NoError(t, err)
-		_, err = decodeWireClaims(encoded)
-		require.ErrorContains(t, err, "positive portable integer")
+		claims, err := decodeWireClaims(encoded)
+		require.NoError(t, err)
+		require.Equal(t, invalid, claims.cadenceInvalid)
+		require.Equal(t, !invalid, claims.Cadence != nil)
 	}
 }
 

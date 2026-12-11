@@ -22,6 +22,34 @@ TypeScript) and its drafts are documented here. The format follows
 
 ### Changed
 
+- **The four libraries now accept the same checkpoints**
+  (checkpointed-local-log#284). The verifiers and outcome functions of Python,
+  TypeScript, Rust and Go follow one rule for each of these; some now accept a
+  statement they refused, and some refuse one they accepted. No statement any of
+  these libraries signs changes.
+  - A claim the verifier does not know is ignored, as draft -04 requires (Go and
+    TypeScript refused it). The whole claims map must be deterministic CBOR,
+    with integer or text map keys at every level (Python and Rust did not
+    require it).
+  - `issued_at` must be an RFC 3339 `date-time` with upper-case `T` and `Z`, no
+    leap second, an offset of at most 23:59 and a UTC year of 0000-9999. This is
+    narrower than RFC 3339 and is these libraries' restriction. Python and Rust
+    accepted any text; Go accepted a comma fraction, a one-digit hour and
+    offsets such as `+24:00`.
+  - `cadence` no longer fails a checkpoint. 0 is returned (Go and TypeScript
+    refused it); a value that is not an unsigned integer up to 2^53-1 is
+    reported by `Record.CadenceInvalid` (Go), `cadenceInvalid` (TypeScript),
+    `cadence_invalid` (Python and Rust) with no cadence value. A verifier that
+    counts Receipts should count none for such a checkpoint.
+  - A statement over 65,536 bytes is refused. This is an implementation limit,
+    not a rule of the draft; Go and TypeScript already applied it, Python read
+    up to 10 MiB and Rust had no limit.
+  - A `crit` header that is a non-empty array of labels present in the header and
+    among 1, 2, 3, 4 and 15 is accepted (Go and TypeScript refused it); any other
+    `crit` is refused with or without a key list.
+  - The map order of the protected header is not judged, under trusted keys too
+    (all four required deterministic order there). The signature covers the
+    header bytes as sent, and a shipped producer writes them in another order.
 - **With no key list, an `alg` -19 (Ed25519) checkpoint verifies exactly as an
   `alg` -8 one does** (checkpointed-local-log#284). The Go and TypeScript
   verifiers refused it: Go `ParseRecord` and `Record.VerifySignature` now

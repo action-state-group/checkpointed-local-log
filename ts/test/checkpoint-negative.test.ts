@@ -258,7 +258,7 @@ describe("checkpoint verifier negative boundaries", () => {
         await firstCheckpoint(),
         (_headers, claims) => {
           claims.set("issued_at", "yesterday");
-          claims.set("unknown_claim", 1);
+          claims.set("kind", "not-a-checkpoint");
         },
       );
       expect(await verifyCheckpoint(cose)).toBe(false);

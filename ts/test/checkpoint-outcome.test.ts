@@ -19,6 +19,18 @@ describe("checkpointOutcome", () => {
     });
   }
 
+  it("returns the cadence, or says it is invalid", async () => {
+    const cases = outcomeCases(vectors);
+    for (const [statement, want] of Object.entries(vectors.cadence)) {
+      const { cose } = cases.find((c) => c.statement === statement)!;
+      const metadata = (await checkpointMetadata(cose))!;
+      expect([metadata.cadence, metadata.cadenceInvalid], statement).toEqual([
+        (want as { value?: number }).value,
+        (want as { invalid?: true }).invalid,
+      ]);
+    }
+  });
+
   it("returns the signed fields of a -19 checkpoint with no key list", async () => {
     for (const [statement, fields] of Object.entries(vectors.signed_fields)) {
       const { cose } = outcomeCases(vectors).find(

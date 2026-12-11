@@ -48,6 +48,15 @@ def test_the_verifier_returns_the_signed_fields(name):
     )
 
 
+@pytest.mark.parametrize("name", VECTORS["cadence"])
+def test_the_verifier_returns_the_cadence(name):
+    want = VECTORS["cadence"][name]
+    result = verify_checkpoint_cose_offline(_statement(name))
+    assert result.ok, result.errors
+    assert result.decoded.cadence_seconds == want.get("value")
+    assert result.decoded.cadence_invalid == want.get("invalid", False)
+
+
 @pytest.mark.parametrize("value", [None, 3, "text", b""])
 def test_input_that_is_not_a_statement_is_malformed(value):
     assert checkpoint_outcome(value) == "malformed"

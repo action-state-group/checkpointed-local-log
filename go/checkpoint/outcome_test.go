@@ -34,6 +34,10 @@ type outcomeVectors struct {
 		PrevSize uint64 `json:"prev_size"`
 		IssuedAt string `json:"issued_at"`
 	} `json:"signed_fields"`
+	Cadence map[string]struct {
+		Value   *uint64 `json:"value"`
+		Invalid bool    `json:"invalid"`
+	} `json:"cadence"`
 }
 
 func readOutcomeVectors(t *testing.T) outcomeVectors {
@@ -112,6 +116,19 @@ func TestParseRecordReturnsTheSignedFields(t *testing.T) {
 		assert.Equal(t, want.LogSize, record.MMRSize, name)
 		assert.Equal(t, want.PrevSize, record.PrevSize, name)
 		assert.Equal(t, want.IssuedAt, record.Timestamp.Format(time.RFC3339Nano), name)
+	}
+}
+
+func TestParseRecordReturnsTheCadence(t *testing.T) {
+	vectors := readOutcomeVectors(t)
+	require.NotEmpty(t, vectors.Cadence)
+	for name, want := range vectors.Cadence {
+		statement, err := hex.DecodeString(vectors.Statements[name])
+		require.NoError(t, err)
+		record, err := checkpoint.ParseRecord(statement)
+		require.NoError(t, err, name)
+		assert.Equal(t, want.Value, record.Cadence, name)
+		assert.Equal(t, want.Invalid, record.CadenceInvalid, name)
 	}
 }
 

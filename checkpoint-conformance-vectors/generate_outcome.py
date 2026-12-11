@@ -9,9 +9,14 @@ caller gives an empty one (nothing is trusted). The two are different.
 
 The Ed25519 (-8) and ML-DSA-65 statements and keys are the ones
 ``go/witness/testdata/checkpoint_key.json`` already holds, because ML-DSA
-signing is hedged; the non-deterministic-header statement is
-``cose-vectors.json``'s. Every other statement is derived from them here, and
-the -19 one is signed with a fixed seed, so the output is deterministic.
+signing is hedged; one Ed25519 statement with an unordered header is
+``cose-vectors.json``'s, and the ML-DSA one is
+``mldsa-unordered-header.json``'s. Every other statement is derived from them
+or signed here with a fixed seed, so the output is deterministic.
+
+``cadence`` holds, for some verified statements, what a reader returns for the
+claim: ``{"value": n}``, ``{"invalid": true}`` (present, but not an unsigned
+integer up to 2^53-1) or ``{}`` (absent).
 
 Run: ``python3 generate_outcome.py`` (needs ``cbor2`` and ``cryptography``) to
 rewrite the file, or ``python3 generate_outcome.py --check`` to fail if it is
@@ -30,6 +35,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 HERE = pathlib.Path(__file__).resolve().parent
 OUTPUT = HERE / "outcome-vectors.json"
 SIGNED = HERE.parent / "go" / "witness" / "testdata" / "checkpoint_key.json"
+UNORDERED_MLDSA = HERE / "mldsa-unordered-header.json"
+#: The largest statement every library reads.
+SIZE_LIMIT = 1 << 16
 CONTENT_TYPE = "application/cll-checkpoint+cbor"
 
 VERIFIED, UNCOVERED, BAD, MALFORMED = "verified", "no-covering-key", "signature-invalid", "malformed"
@@ -94,8 +102,48 @@ def break_proof(statement: bytes) -> bytes:
     return with_payload(statement, canonical(claims))
 
 
-def sign_minus_19(seed: bytes, log_id: str, payload: bytes, *, ordered: bool = True) -> bytes:
-    header = {1: -19, 3: CONTENT_TYPE, 4: raw_public(seed), 15: {1: log_id, 2: log_id}}
+def head(major: int, argument: int) -> bytes:
+    if argument < 24:
+        return bytes([major << 5 | argument])
+    for info, width in ((24, 1), (25, 2), (26, 4), (27, 8)):
+        if argument < 1 << (8 * width):
+            return bytes([major << 5 | info]) + argument.to_bytes(width, "big")
+    raise ValueError(argument)
+
+
+class Raw(bytes):
+    """An already encoded CBOR item."""
+
+
+def deterministic(value: object) -> bytes:
+    """RFC 8949 Section 4.2.1: map keys ascending by their encoded bytes (cbor2's
+    canonical mode orders them by length first, the older rule)."""
+    if isinstance(value, Raw):
+        return bytes(value)
+    if isinstance(value, dict):
+        entries = sorted((deterministic(k), deterministic(v)) for k, v in value.items())
+        return head(5, len(entries)) + b"".join(k + v for k, v in entries)
+    if isinstance(value, list):
+        return head(4, len(value)) + b"".join(map(deterministic, value))
+    return canonical(value)
+
+
+def raw_map(entries: list) -> bytes:
+    """A map holding the encoded keys and values in the order given."""
+    return head(5, len(entries)) + b"".join(k + v for k, v in entries)
+
+
+def sign_header_19(seed: bytes, protected: bytes, payload: bytes) -> bytes:
+    """``payload`` signed under exactly the header bytes given."""
+    to_sign = canonical(["Signature1", protected, b"", payload])
+    signature = Ed25519PrivateKey.from_private_bytes(seed).sign(to_sign)
+    return cbor2.dumps(cbor2.CBORTag(18, [protected, {}, payload, signature]), canonical=True)
+
+
+def sign_minus_19(
+    seed: bytes, log_id: str, payload: bytes, *, ordered: bool = True, extra: dict | None = None
+) -> bytes:
+    header = {1: -19, 3: CONTENT_TYPE, 4: raw_public(seed), 15: {1: log_id, 2: log_id}, **(extra or {})}
     protected = canonical(header) if ordered else cbor2.dumps(dict(reversed(list(header.items()))))
     to_sign = canonical(["Signature1", protected, b"", payload])
     signature = Ed25519PrivateKey.from_private_bytes(seed).sign(to_sign)
@@ -186,29 +234,187 @@ def build() -> dict:
             case(label, "empty key list", [], none)
             case(label, "covering key", [name], covered)
 
-    # A header out of deterministic order verifies under its own kid, and is
-    # refused once the caller gives a key list.
+    # Header order is not judged: a statement signed over an unordered header
+    # reads as any other. Reordering one after signing breaks its signature.
+    def three(label: str, bytes_: bytes, covering: str, *, self_keyed: bool, expected: str = VERIFIED) -> None:
+        statements[label] = bytes_.hex()
+        if expected == MALFORMED:
+            none = empty = covered = MALFORMED
+        else:
+            none = expected if self_keyed else UNCOVERED
+            empty, covered = UNCOVERED, expected
+        case(label, "no key list", None, none)
+        case(label, "empty key list", [], empty)
+        case(label, "covering key", [covering], covered)
+
     reference = json.loads((HERE / "cose-vectors.json").read_text())["cases"][0]
     unordered = bytes.fromhex(reference["cose_hex"])
     header = cbor2.loads(parts(unordered)[0])
     own = key("unordered header key", header[15][1], -8, header[4])
-    label_19 = "ed25519 header out of deterministic order"
-    statements[label_19] = sign_minus_19(seed_19, log_19, parts(eddsa_statement)[2], ordered=False).hex()
-    case(label_19, "no key list", None, VERIFIED)
-    case(label_19, "empty key list", [], MALFORMED)
-    case(label_19, "covering key", ["ed25519"], MALFORMED)
-    # The same for ML-DSA, which only a key list can verify: malformed with one
-    # or without one.
-    label_mldsa = "ml-dsa-65 header out of deterministic order"
-    statements[label_mldsa] = reverse_header(mldsa_statement).hex()
-    case(label_mldsa, "no key list", None, MALFORMED)
-    case(label_mldsa, "empty key list", [], MALFORMED)
-    case(label_mldsa, "covering key", ["ml-dsa-65"], MALFORMED)
-    label = "eddsa header out of deterministic order"
-    statements[label] = unordered.hex()
-    case(label, "no key list", None, VERIFIED)
-    case(label, "empty key list", [], MALFORMED)
-    case(label, "covering key", [own], MALFORMED)
+    three("eddsa header out of deterministic order", unordered, own, self_keyed=True)
+    three(
+        "ed25519 header out of deterministic order",
+        sign_minus_19(seed_19, log_19, parts(eddsa_statement)[2], ordered=False),
+        "ed25519",
+        self_keyed=True,
+    )
+    mldsa_unordered = json.loads(UNORDERED_MLDSA.read_text())
+    unordered_key = key(
+        "ml-dsa-65 unordered", mldsa["log_id"], -49, bytes.fromhex(mldsa_unordered["public_key_hex"])
+    )
+    three(
+        "ml-dsa-65 signed over an unordered header",
+        bytes.fromhex(mldsa_unordered["statement_hex"]),
+        unordered_key,
+        self_keyed=False,
+    )
+    three(
+        "ml-dsa-65 header reordered after signing",
+        reverse_header(mldsa_statement),
+        "ml-dsa-65",
+        self_keyed=False,
+        expected=BAD,
+    )
+
+    # Every statement below is signed with the -19 key, so only the property its
+    # name gives can fail it.
+    base = cbor2.loads(parts(statement_19)[2])
+
+    def signed_claims(label: str, expected: str = VERIFIED, **changes: object) -> bytes:
+        payload = deterministic({**base, **changes})
+        statement = sign_minus_19(seed_19, log_19, payload)
+        three(f"ed25519 {label}", statement, "ed25519", self_keyed=True, expected=expected)
+        return statement
+
+    def signed_payload(label: str, payload: bytes, expected: str = MALFORMED) -> None:
+        three(
+            f"ed25519 {label}",
+            sign_minus_19(seed_19, log_19, payload),
+            "ed25519",
+            self_keyed=True,
+            expected=expected,
+        )
+
+    def with_entry(name: str, encoded: bytes) -> bytes:
+        return deterministic({**base, name: Raw(encoded)})
+
+    # Claims the reader does not know are ignored; the whole map must still be
+    # deterministically encoded.
+    signed_claims("unknown claim", zz_extension="ignored")
+    signed_claims("unknown claim named like a known one", Kind="other")
+    # Bytewise order puts 24 (18 18) before -1 (20); length-first order would not.
+    signed_claims("unknown nested map", zz_extension={24: [True, None, b"x", {"a": 1}], -1: 0})
+    signed_payload(
+        "unknown nested map in length-first order",
+        with_entry("zz", raw_map([(canonical(-1), canonical(0)), (canonical(24), canonical(0))])),
+    )
+    signed_payload(
+        "unknown nested map with a repeated key",
+        with_entry("zz", raw_map([(canonical("a"), canonical(0)), (canonical("a"), canonical(1))])),
+    )
+    ordered_entries = sorted((deterministic(k), deterministic(v)) for k, v in base.items())
+    signed_payload("claims out of order", raw_map(ordered_entries[::-1]))
+    signed_payload(
+        "claim name that is not text",
+        raw_map([(canonical(1), canonical(0))] + ordered_entries),
+    )
+    signed_payload("unknown float in its shortest form", with_entry("zz", bytes.fromhex("f93e00")), VERIFIED)
+    signed_payload("unknown float that fits fewer bytes", with_entry("zz", bytes.fromhex("fb3ff8000000000000")))
+    signed_payload("unknown tagged value", with_entry("zz", bytes.fromhex("c100")))
+    signed_payload("unknown integer not in its shortest form", with_entry("zz", bytes.fromhex("1801")))
+    signed_payload("unknown indefinite-length array", with_entry("zz", bytes.fromhex("9fff")))
+    signed_payload("unknown text that is not UTF-8", with_entry("zz", bytes.fromhex("61ff")))
+    signed_payload("log_size written as a float", with_entry("log_size", bytes.fromhex("f93c00")))
+
+    # issued_at: RFC 3339 with upper-case T and Z, no leap second, an offset up
+    # to 23:59, and a UTC year of 0000 to 9999.
+    for text in (
+        "2026-10-02T02:40:00.000Z",
+        "2026-10-02T02:40:00.1234567891Z",
+        "2026-10-02T02:40:00+23:59",
+        "2026-10-02T02:40:00-00:00",
+        "0000-02-29T00:00:00Z",
+        "9999-12-31T23:59:59Z",
+    ):
+        signed_claims(f"issued_at {text}", issued_at=text)
+    for text in (
+        "yesterday",
+        "",
+        "2026-10-02 02:40:00Z",
+        "2026-10-02t02:40:00z",
+        "2026-12-31T23:59:60Z",
+        "2026-02-30T00:00:00Z",
+        "2026-10-02T24:00:00Z",
+        "2026-10-02T2:40:00Z",
+        "2026-10-02T02:40:00,5Z",
+        "2026-10-02T02:40:00.Z",
+        "2026-10-02T02:40:00+24:00",
+        "2026-10-02T02:40:00+00:60",
+        "2026-10-02T02:40:00Z\n",
+        "0000-01-01T00:00:00+00:01",
+        "9999-12-31T23:59:59-00:01",
+    ):
+        signed_claims(f"issued_at {text!r} refused", MALFORMED, issued_at=text)
+
+    # cadence never fails a checkpoint; a value that is not an unsigned integer
+    # up to 2^53-1 is reported as present and invalid.
+    cadence: dict = {"ed25519 valid": {}}
+    for label, encoded, read in (
+        ("cadence 0", canonical(0), {"value": 0}),
+        ("cadence 600", canonical(600), {"value": 600}),
+        ("cadence 2^53-1", canonical(2**53 - 1), {"value": 2**53 - 1}),
+        ("cadence 2^53", canonical(2**53), {"invalid": True}),
+        ("cadence 2^64-1", canonical(2**64 - 1), {"invalid": True}),
+        ("cadence -1", canonical(-1), {"invalid": True}),
+        ("cadence 1.0", bytes.fromhex("f93c00"), {"invalid": True}),
+        ("cadence null", canonical(None), {"invalid": True}),
+        ("cadence text", canonical("600"), {"invalid": True}),
+    ):
+        signed_payload(label, with_entry("cadence", encoded), VERIFIED)
+        cadence[f"ed25519 {label}"] = read
+
+    # The size limit is on the whole statement.
+    def padded(size: int) -> bytes:
+        length = size - 400
+        while True:
+            statement = sign_minus_19(seed_19, log_19, deterministic({**base, "zz": bytes(length)}))
+            if len(statement) == size:
+                return statement
+            length += size - len(statement)
+
+    three("ed25519 statement of 65536 bytes", padded(SIZE_LIMIT), "ed25519", self_keyed=True)
+    three(
+        "ed25519 statement of 65537 bytes",
+        padded(SIZE_LIMIT + 1),
+        "ed25519",
+        self_keyed=True,
+        expected=MALFORMED,
+    )
+
+    # crit (RFC 9052 Section 3.1) may name only headers a checkpoint verifier
+    # reads, each of them present.
+    for label, crit, expected in (
+        ("crit naming alg", [1], VERIFIED),
+        ("crit naming every header it reads", [1, 2, 3, 4, 15], VERIFIED),
+        ("crit that is empty", [], MALFORMED),
+        ("crit that is not an array", 1, MALFORMED),
+        ("crit naming an absent header", [5], MALFORMED),
+        ("crit naming text", ["alg"], MALFORMED),
+    ):
+        statement = sign_minus_19(seed_19, log_19, parts(statement_19)[2], extra={2: crit})
+        three(f"ed25519 {label}", statement, "ed25519", self_keyed=True, expected=expected)
+
+    # A header that is not one well-formed map is malformed before any key is
+    # looked for.
+    header_19 = parts(statement_19)[0]
+    entries_19 = cbor2.loads(header_19)
+    pairs = [(canonical(label), canonical(value)) for label, value in entries_19.items()]
+    for label, protected in (
+        ("header with a repeated label", raw_map(pairs + [pairs[0]])),
+        ("header of indefinite length", b"\xbf" + header_19[1:] + b"\xff"),
+    ):
+        statement = sign_header_19(seed_19, protected, parts(statement_19)[2])
+        three(f"ed25519 {label}", statement, "ed25519", self_keyed=True, expected=MALFORMED)
 
     # What each library's reader returns for a verified statement, with no key
     # list: -19 reads exactly as -8 does.
@@ -231,6 +437,7 @@ def build() -> dict:
         "statements": statements,
         "cases": cases,
         "signed_fields": signed_fields,
+        "cadence": cadence,
     }
 
 

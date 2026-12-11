@@ -42,7 +42,13 @@ export interface CheckpointMetadata {
   readonly previousRoot: string;
   readonly keyId: string;
   readonly timestamp: string;
+  /** The declared maximum checkpoint interval in seconds, 0 included. */
   readonly cadence?: number;
+  /**
+   * The statement has a `cadence` claim that is not an unsigned integer up to
+   * 2^53-1. It still verifies; a verifier counting Receipts counts none for it.
+   */
+  readonly cadenceInvalid?: true;
 }
 
 export const encodeCanonical = (value: unknown): Uint8Array =>
@@ -90,16 +96,13 @@ export const formatTime = (value: Date | string): string => {
   return `${parsed.toISOString().slice(0, 19)}${trimmed === "" ? "" : `.${trimmed}`}Z`;
 };
 
-// The draft requires issued_at "per RFC3339" and nothing more, and the Go,
-// Rust and Python readers accept RFC 3339 text, so a checkpoint whose zero
-// fraction was written out (":00.000Z") stays valid. The check follows the
-// RFC 3339 grammar, so Go's extra leniencies (a comma before the fraction,
-// offsets such as +24:00) stay rejected. The calendar check rejects dates such
-// as February 30 that Date would roll over; a fraction longer than formatTime's
-// nine digits is cut to nine, since only the shape matters here.
+// The rule every library applies to issued_at: an RFC 3339 date-time with a
+// real calendar date, upper-case T and Z, no leap second and an offset of at
+// most 23:59, whose UTC year is 0000 to 9999. The calendar check rejects dates
+// such as February 30 that Date would roll over.
 const isRfc3339 = (value: string): boolean => {
   const match =
-    /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)(?:\.(\d+))?(Z|[+-]\d\d:\d\d)$/u.exec(
+    /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)(?:\.\d+)?(Z|[+-](\d\d):(\d\d))$/u.exec(
       value,
     );
   if (match === null) return false;
@@ -114,17 +117,14 @@ const isRfc3339 = (value: string): boolean => {
     date.getUTCDate() !== day ||
     hour > 23 ||
     minute > 59 ||
-    second > 59
+    second > 59 ||
+    Number(match[8] ?? 0) > 23 ||
+    Number(match[9] ?? 0) > 59
   )
     return false;
-  try {
-    formatTime(
-      `${value.slice(0, 19)}${match[7] === undefined ? "" : `.${match[7].slice(0, 9)}`}${match[8]}`,
-    );
-    return true;
-  } catch {
-    return false;
-  }
+  // A fraction never moves an instant across a year, so it is left out.
+  const utcYear = new Date(`${value.slice(0, 19)}${match[7]}`).getUTCFullYear();
+  return utcYear >= 0 && utcYear <= 9999;
 };
 
 // Only an omitted list means "no list": null, from an untyped caller, trusts
@@ -139,11 +139,213 @@ const keysAtCall = (
 const ED25519_ALGORITHMS: readonly number[] = [-8, -19];
 const ALGORITHMS: readonly number[] = [...ED25519_ALGORITHMS, -49, -50];
 
+const MAX_DEPTH = 16;
+const MAX_ITEMS = 10_000;
+const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+const compareBytes = (a: Uint8Array, b: Uint8Array): number => {
+  for (let i = 0; i < a.length && i < b.length; i += 1)
+    if (a[i] !== b[i]) return a[i]! - b[i]!;
+  return a.length - b.length;
+};
+
+// Whether no narrower float holds the same value, with 0x7e00 the one NaN
+// (RFC 8949 Section 4.2.2).
+const shortestFloat = (bytes: Uint8Array): boolean => {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+  if (bytes.length === 2) {
+    const bits = view.getUint16(0);
+    return (
+      (bits & 0x7c00) !== 0x7c00 || (bits & 0x3ff) === 0 || bits === 0x7e00
+    );
+  }
+  const value = bytes.length === 4 ? view.getFloat32(0) : view.getFloat64(0);
+  if (Number.isNaN(value)) return false;
+  return bytes.length === 4 ? !fitsHalf(value) : Math.fround(value) !== value;
+};
+
+const fitsHalf = (value: number): boolean => {
+  if (value === 0 || !Number.isFinite(value)) return true;
+  const size = Math.abs(value);
+  if (size < 2 ** -14) return Number.isInteger(size * 2 ** 24);
+  if (size > 65504) return false;
+  // A half keeps 10 fraction bits of the 52.
+  const view = new DataView(new ArrayBuffer(8));
+  view.setFloat64(0, value);
+  return view.getUint32(4) === 0 && (view.getUint32(0) & 0x3ff) === 0;
+};
+
+/**
+ * The encoding rule every library applies to a checkpoint's claims map and,
+ * except for map order, to its protected header under trusted keys: one CBOR
+ * item with definite lengths, every argument and float in its shortest form,
+ * no tag, no simple value but false, true and null, valid UTF-8, integer or
+ * text map keys with none repeated, at most 16 levels and 10000 array elements
+ * and map entries. `ordered` also requires the map keys of RFC 8949 Section
+ * 4.2.1: ascending by their encoded bytes. Returns the encoded key and value of
+ * each entry when the item is a map; throws when the rule is broken.
+ */
+function readStrictCbor(
+  data: Uint8Array,
+  ordered: boolean,
+): [key: Uint8Array, value: Uint8Array][] {
+  let offset = 0;
+  let left = MAX_ITEMS;
+  const top: [Uint8Array, Uint8Array][] = [];
+  const bad = (): never => {
+    throw new SyntaxError("CBOR is not strictly encoded");
+  };
+  const take = (length: number): Uint8Array => {
+    if (length > data.length - offset) bad();
+    offset += length;
+    return data.subarray(offset - length, offset);
+  };
+  const item = (depth: number): void => {
+    if (depth > MAX_DEPTH) bad();
+    const first = take(1)[0]!;
+    const major = first >>> 5;
+    const info = first & 31;
+    if (info > 27) bad();
+    let argument = info;
+    if (info >= 24) {
+      const bytes = take(1 << (info - 24));
+      if (major === 7) {
+        if (info === 24 || !shortestFloat(bytes)) bad();
+        return;
+      }
+      let wide = 0n;
+      for (const byte of bytes) wide = (wide << 8n) | BigInt(byte);
+      if (wide < [24n, 1n << 8n, 1n << 16n, 1n << 32n][info - 24]!) bad();
+      // Rounding a huge value keeps it huge, and so out of range below.
+      argument = Number(wide);
+    }
+    if (major === 7) {
+      if (info < 20 || info === 23) bad();
+    } else if (major === 2) {
+      take(argument);
+    } else if (major === 3) {
+      utf8.decode(take(argument));
+    } else if (major === 6) {
+      bad();
+    } else if (major === 4 || major === 5) {
+      if (argument > left) bad();
+      left -= argument;
+      let previous: Uint8Array | undefined;
+      const seen = new Set<string>();
+      for (let i = 0; i < argument; i += 1) {
+        if (major === 4) {
+          item(depth + 1);
+          continue;
+        }
+        const start = offset;
+        const keyType = (data[offset] ?? 0xff) >>> 5;
+        if (keyType !== 0 && keyType !== 1 && keyType !== 3) bad();
+        item(depth + 1);
+        const key = data.subarray(start, offset);
+        if (ordered && previous && compareBytes(previous, key) >= 0) bad();
+        // Every argument is in its shortest form: equal keys are equal bytes.
+        const identity = toHex(key);
+        if (seen.has(identity)) bad();
+        seen.add(identity);
+        previous = key;
+        const valueStart = offset;
+        item(depth + 1);
+        if (depth === 0) top.push([key, data.subarray(valueStart, offset)]);
+      }
+    }
+  };
+  item(0);
+  if (offset !== data.length) bad();
+  return top;
+}
+
+// The claims this library reads. -04 says a verifier ignores any other.
+const KNOWN_CLAIMS = [
+  "kind",
+  "log_size",
+  "commitment",
+  "prev_size",
+  "prev_commitment",
+  "issued_at",
+  "consistency_proof",
+] as const;
+
+const decodeItem = (data: Uint8Array): unknown =>
+  decode(data, {
+    allowIndefinite: false,
+    coerceUndefinedToNull: false,
+    useMaps: true,
+  }) as unknown;
+
+/**
+ * The claims of a deterministically encoded claims map with text keys. A claim
+ * this library knows must have exactly its own encoding; the others are
+ * ignored. A `cadence` that is not an unsigned integer up to 2^53-1 is reported,
+ * never refused.
+ */
+function decodeClaims(payload: Uint8Array):
+  | {
+      claims: Map<string, unknown>;
+      cadence: Pick<CheckpointMetadata, "cadence" | "cadenceInvalid">;
+    }
+  | undefined {
+  if ((payload[0] ?? 0) >>> 5 !== 5) return undefined;
+  const entries = readStrictCbor(payload, true);
+  if (entries.some(([key]) => key[0]! >>> 5 !== 3)) return undefined;
+  const raw = (name: string): Uint8Array | undefined => {
+    const encoded = encodeCanonical(name);
+    return entries.find(([key]) => bytesEqual(key, encoded))?.[1];
+  };
+  const claims = new Map<string, unknown>();
+  for (const name of KNOWN_CLAIMS) {
+    const encoded = raw(name);
+    if (encoded === undefined) continue;
+    const value = decodeItem(encoded);
+    if (!bytesEqual(encodeCanonical(value), encoded)) return undefined;
+    claims.set(name, value);
+  }
+  const encoded = raw("cadence");
+  if (encoded === undefined) return { claims, cadence: {} };
+  // Major type 0 is an unsigned integer; a float, null or negative one is not.
+  const value = encoded[0]! >>> 5 === 0 ? decodeItem(encoded) : undefined;
+  return {
+    claims,
+    cadence: Number.isSafeInteger(value)
+      ? { cadence: value as number }
+      : { cadenceInvalid: true },
+  };
+}
+
+// RFC 9052 Section 3.1: crit, when present, lists at least one label, each
+// present in the header and one this verifier reads (alg, crit, content type,
+// kid, CWT claims).
+const understandsCritical = (headers: Map<unknown, unknown>): boolean => {
+  if (!headers.has(2)) return true;
+  const labels = headers.get(2);
+  return (
+    Array.isArray(labels) &&
+    labels.length > 0 &&
+    labels.every(
+      (label) =>
+        [1, 2, 3, 4, 15].includes(label as number) && headers.has(label),
+    )
+  );
+};
+
+// Strict CBOR in any map order. cborg reads a float that holds an integer as
+// that integer, so the re-encoded length also has to match.
+const isStrictHeader = (
+  encoded: Uint8Array,
+  headers: Map<unknown, unknown>,
+): boolean => {
+  readStrictCbor(encoded, false);
+  return encodeCanonical(headers).length === encoded.length;
+};
+
 /**
  * The part of verification every checkpoint check shares: the COSE shape, the
- * protected header, the content type and the canonical claims map with its
- * allowed members and `kind`. It checks no signature and none of the claims'
- * values. `verifyCheckpointWith` and `checkpointRejectionFieldWith` both start
+ * protected header, the content type and the deterministic claims map with its
+ * `kind`. It checks no signature and none of the other claims' values. `verifyCheckpointWith` and `checkpointRejectionFieldWith` both start
  * here, so the second can name a field only for a statement the first would
  * have carried that far. Throws on malformed CBOR or identifiers.
  */
@@ -157,7 +359,8 @@ function decodeCheckpointStatement(
       kid: Uint8Array;
       logId: string;
       subject: string;
-      claims: Map<unknown, unknown>;
+      claims: Map<string, unknown>;
+      cadence: Pick<CheckpointMetadata, "cadence" | "cadenceInvalid">;
       alg: number;
     }
   | undefined {
@@ -184,19 +387,21 @@ function decodeCheckpointStatement(
     return undefined;
   const headers = decode(items[0], {
     allowIndefinite: false,
+    rejectDuplicateMapKeys: true,
     useMaps: true,
   }) as unknown;
   if (!(headers instanceof Map)) return undefined;
   const kid = headers.get(4);
   const cwt = headers.get(15);
   const alg = headers.get(1) as unknown;
-  // Only a caller with trusted keys reads the other algorithms, and for it the
-  // protected header must be deterministically encoded, as in the other
-  // libraries.
+  // Only a caller with trusted keys reads the other algorithms, and for it, as
+  // for a header with crit, the header must be strictly encoded. Its map order
+  // is not judged: the signature covers the bytes as sent.
   if (
-    headers.size !== 4 ||
+    headers.size !== (headers.has(2) ? 5 : 4) ||
+    !understandsCritical(headers) ||
     !algorithms.includes(alg as number) ||
-    (trusted && !bytesEqual(encodeCanonical(headers), items[0])) ||
+    ((trusted || headers.has(2)) && !isStrictHeader(items[0], headers)) ||
     // A wrong length is bad whatever keys the caller holds.
     (trusted && items[3].length !== signatureLength(alg as number)) ||
     headers.get(3) !== CHECKPOINT_CONTENT_TYPE ||
@@ -212,41 +417,15 @@ function decodeCheckpointStatement(
     return undefined;
   validateIdentifier(logId);
 
-  const claims = decode(items[2], {
-    allowIndefinite: false,
-    coerceUndefinedToNull: false,
-    useMaps: true,
-  }) as unknown;
-  if (
-    !(claims instanceof Map) ||
-    !bytesEqual(encodeCanonical(claims), items[2])
-  )
-    return undefined;
-  const allowedClaims = new Set([
-    "kind",
-    "log_size",
-    "commitment",
-    "prev_size",
-    "prev_commitment",
-    "issued_at",
-    "cadence",
-    "consistency_proof",
-  ]);
-  if (
-    claims.size < 6 ||
-    claims.size > 8 ||
-    [...claims.keys()].some(
-      (key) => typeof key !== "string" || !allowedClaims.has(key),
-    ) ||
-    claims.get("kind") !== "cll-checkpoint"
-  )
-    return undefined;
+  const decoded = decodeClaims(items[2]);
+  if (decoded?.claims.get("kind") !== "cll-checkpoint") return undefined;
   return {
     items: items as [Uint8Array, Map<unknown, unknown>, Uint8Array, Uint8Array],
     kid,
     logId,
     subject,
-    claims,
+    claims: decoded.claims,
+    cadence: decoded.cadence,
     alg: alg as number,
   };
 }
@@ -340,7 +519,7 @@ export async function checkpointRejectionFieldWith(
 
 /**
  * The checks on a decoded statement's claims, which need no key: sizes, the
- * subject, `issued_at`, the commitments, the consistency proof and `cadence`.
+ * subject, `issued_at`, the commitments and the consistency proof.
  */
 async function checkpointClaimsHold(
   crypto: CheckpointCrypto,
@@ -444,10 +623,6 @@ async function checkpointClaimsHold(
       ))
     )
       return false;
-  }
-  if (claims.has("cadence")) {
-    const cadence = claims.get("cadence");
-    if (!Number.isSafeInteger(cadence) || (cadence as number) < 1) return false;
   }
   return true;
 }
@@ -569,33 +744,21 @@ export async function checkpointMetadataWith(
   const cose = Uint8Array.from(statement);
   if (!(await verifyCheckpointWith(crypto, cose, trustedKeys)))
     return undefined;
-  const items = decode(cose.subarray(1), {
-    allowIndefinite: false,
-    coerceUndefinedToNull: false,
-    useMaps: true,
-  }) as unknown[];
-  const headers = decode(items[0] as Uint8Array, {
-    allowIndefinite: false,
-    useMaps: true,
-  }) as Map<number, unknown>;
-  const claims = decode(items[2] as Uint8Array, {
-    allowIndefinite: false,
-    coerceUndefinedToNull: false,
-    useMaps: true,
-  }) as Map<string, unknown>;
+  // It verified, so it decodes.
+  const decoded = decodeCheckpointStatement(cose, trustedKeys !== undefined)!;
+  const { claims, kid, logId } = decoded;
   const decodeCommittedPeaks = (value: Uint8Array): Uint8Array[] =>
     decode(value, {
       allowIndefinite: false,
       coerceUndefinedToNull: false,
     }) as Uint8Array[];
-  const cwt = headers.get(15) as Map<number, unknown>;
   const previousSize = BigInt(claims.get("prev_size") as number);
   const previousCommitment = claims.get("prev_commitment") as Uint8Array;
   const peaks = decodeCommittedPeaks(claims.get("commitment") as Uint8Array);
   const previousPeaks =
     previousSize === 0n ? [] : decodeCommittedPeaks(previousCommitment);
   return {
-    logId: cwt.get(1) as string,
+    logId,
     size: BigInt(claims.get("log_size") as number),
     peaks,
     previousSize,
@@ -605,10 +768,8 @@ export async function checkpointMetadataWith(
       previousSize === 0n
         ? ""
         : toHex(await rootFromPeaks(crypto.hash, previousPeaks)),
-    keyId: toHex(headers.get(4) as Uint8Array),
+    keyId: toHex(kid),
     timestamp: claims.get("issued_at") as string,
-    ...(claims.has("cadence")
-      ? { cadence: claims.get("cadence") as number }
-      : {}),
+    ...decoded.cadence,
   };
 }

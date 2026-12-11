@@ -106,11 +106,26 @@ encoding, and the signed checkpoint record that wraps a root.
   `[]` when the list is empty, so nothing is trusted. Each library's verifier
   accepts a statement exactly when its outcome is `verified`, and
   `signed_fields` holds what its reader returns for an `alg` -19 statement
-  with no key list. The TypeScript browser
+  with no key list. `cadence` holds what the reader returns for that claim:
+  its value, that it is present but invalid, or neither. The TypeScript browser
   entry takes Ed25519 keys only and reports a readable ML-DSA statement as
-  `no-covering-key`. `generate_outcome.py` writes the file from statements
-  that `go/witness/testdata/checkpoint_key.json` and `cose-vectors.json`
-  already hold; `--check` fails when the file is out of date.
+  `no-covering-key`. `generate_outcome.py` writes the file, signing most
+  statements with a fixed seed and taking the others from
+  `go/witness/testdata/checkpoint_key.json`, `cose-vectors.json` and
+  `mldsa-unordered-header.json`; `--check` fails when the file is out of date.
+
+  The cases pin one rule in all four libraries for what draft -04 leaves open
+  or what they used to read differently:
+
+  | Input | Rule |
+  |---|---|
+  | A claim the verifier does not know | Ignored. The whole claims map must still be deterministic CBOR (RFC 8949 Section 4.2.1): text claim names, integer or text keys at every level in bytewise order, none repeated, definite lengths, shortest integers and floats, no tags, no simple value but false, true and null, at most 16 levels and 10,000 array elements and map entries |
+  | `issued_at` | An RFC 3339 `date-time` with a real calendar date, upper-case `T` and `Z`, seconds 00-59 and an offset of at most 23:59, whose UTC year is 0000-9999. This narrows RFC 3339: it is these libraries' restriction |
+  | `cadence` | Never fails a checkpoint. An unsigned integer up to 2^53-1, 0 included, is returned; anything else is reported as present and invalid |
+  | Statement size | At most 65,536 bytes for the whole COSE statement, a limit of these implementations rather than of the draft |
+  | `crit` | Accepted when it is a non-empty array of labels that are all present and among 1, 2, 3, 4 and 15 |
+  | `alg` -19 with no key list | Verified under the key in `kid`, exactly as -8 |
+  | Protected header map order | Not judged: the signature covers the bytes as sent |
 - `reference_verifier.py` regenerates every case from `CheckpointRecord`
   plus the pinned seed and checks exact digest/signature match, and also
   checks the witness-receipt boundary: each case's `digest_hex` round-trips

@@ -20,7 +20,9 @@ import (
 	"github.com/veraison/go-cose"
 )
 
-// MaxEncodedBytes bounds canonical checkpoint signing bodies and signed records.
+// MaxEncodedBytes bounds canonical checkpoint signing bodies and signed
+// records. For a signed statement it is this implementation's limit, the same
+// in every library, not a rule of the draft.
 const MaxEncodedBytes = 64 << 10
 
 // Payload is the canonical checkpoint signing body.
@@ -154,8 +156,10 @@ const ContentType = "application/cll-checkpoint+cbor"
 const wireKind = "cll-checkpoint"
 
 // Record is a verified-shape CLL checkpoint decoded from its COSE_Sign1 wire
-// statement. Cadence is the optional positive maximum checkpoint interval in
-// seconds. NewPeaks and PrevPeaks are the ordered commitment accumulators.
+// statement. Cadence is the optional declared maximum checkpoint interval in
+// seconds. CadenceInvalid reports a cadence claim that is present but is not an
+// unsigned integer up to 2^53-1: the checkpoint still reads, and a verifier
+// counting Receipts counts none for it. NewPeaks and PrevPeaks are the ordered commitment accumulators.
 type Record struct {
 	Version  uint64
 	Kind     string
@@ -169,6 +173,7 @@ type Record struct {
 	Alg              int64
 	Timestamp        time.Time
 	Cadence          *uint64
+	CadenceInvalid   bool
 	NewPeaks         [][]byte
 	PrevPeaks        [][]byte
 	ConsistencyProof *mmr.ConsistencyProof
@@ -198,7 +203,13 @@ func ParseRecord(data []byte) (Record, error) {
 	if err != nil || !bytes.Equal(reencoded, data) {
 		return Record{}, fmt.Errorf("signed checkpoint COSE is not canonical")
 	}
-	if len(message.Headers.Unprotected) != 0 || len(message.Headers.Protected) != 4 {
+	// alg, content type, kid and CWT claims, and optionally a crit that names
+	// only those.
+	expected := 4
+	if _, critical := message.Headers.Protected[cose.HeaderLabelCritical]; critical {
+		expected = 5
+	}
+	if len(message.Headers.Unprotected) != 0 || len(message.Headers.Protected) != expected || !understandsCritical(message.Headers.Protected) {
 		return Record{}, fmt.Errorf("checkpoint COSE headers are invalid")
 	}
 	algorithm, err := message.Headers.Protected.Algorithm()
@@ -245,9 +256,9 @@ func ParseRecord(data []byte) (Record, error) {
 			return Record{}, err
 		}
 	}
-	timestamp, err := time.Parse(time.RFC3339Nano, wire.IssuedAt)
-	if err != nil {
-		return Record{}, fmt.Errorf("checkpoint timestamp is invalid: %w", err)
+	timestamp, ok := parseIssuedAt(wire.IssuedAt)
+	if !ok {
+		return Record{}, fmt.Errorf("checkpoint timestamp is not an RFC 3339 date-time")
 	}
 	record := Record{
 		Version: 1, Kind: "mmr_checkpoint", LogID: issuer, MMRSize: wire.LogSize,
@@ -256,10 +267,7 @@ func ParseRecord(data []byte) (Record, error) {
 		Timestamp: timestamp, NewPeaks: clonePeaks(newPeaks), PrevPeaks: clonePeaks(prevPeaks),
 		statement: append([]byte(nil), data...), signedLog: issuer,
 	}
-	if wire.Cadence != nil {
-		cadence := *wire.Cadence
-		record.Cadence = &cadence
-	}
+	record.Cadence, record.CadenceInvalid = wire.Cadence, wire.cadenceInvalid
 	if wire.ConsistencyProof != nil {
 		record.ConsistencyProof = &mmr.ConsistencyProof{
 			V:       1,
@@ -470,13 +478,14 @@ func (s *Ed25519Signer) VerifyCheckpoint(payload, statement []byte) error {
 }
 
 type wireClaims struct {
-	Kind             string                `cbor:"kind"`
-	LogSize          uint64                `cbor:"log_size"`
-	Commitment       []byte                `cbor:"commitment"`
-	PrevSize         uint64                `cbor:"prev_size"`
-	PrevCommitment   []byte                `cbor:"prev_commitment"`
-	IssuedAt         string                `cbor:"issued_at"`
-	Cadence          *uint64               `cbor:"cadence,omitempty"`
+	Kind             string  `cbor:"kind"`
+	LogSize          uint64  `cbor:"log_size"`
+	Commitment       []byte  `cbor:"commitment"`
+	PrevSize         uint64  `cbor:"prev_size"`
+	PrevCommitment   []byte  `cbor:"prev_commitment"`
+	IssuedAt         string  `cbor:"issued_at"`
+	Cadence          *uint64 `cbor:"cadence,omitempty"`
+	cadenceInvalid   bool
 	ConsistencyProof *wireConsistencyProof `cbor:"consistency_proof,omitempty"`
 }
 
@@ -552,25 +561,52 @@ func encodeWireClaims(payload Payload, newPeaks, prevPeaks [][]byte, proof *mmr.
 	return canonicalCBOR.Marshal(claims)
 }
 
+// knownClaims are the claims this library reads. -04 says a verifier ignores
+// any other.
+var knownClaims = []string{"kind", "log_size", "commitment", "prev_size", "prev_commitment", "issued_at", "consistency_proof"}
+
+// decodeWireClaims reads a deterministically encoded claims map. The claims it
+// knows must have exactly their own encoding; the others are ignored.
 func decodeWireClaims(data []byte) (wireClaims, error) {
 	var claims wireClaims
+	entries, err := claimEntries(data)
+	if err != nil {
+		return wireClaims{}, fmt.Errorf("decode checkpoint claims: %w", err)
+	}
+	known := map[string]cbor.RawMessage{}
+	for _, name := range knownClaims {
+		if value, ok := entries[name]; ok {
+			known[name] = value
+		}
+	}
+	encodedKnown, err := canonicalCBOR.Marshal(known)
+	if err != nil {
+		return wireClaims{}, fmt.Errorf("decode checkpoint claims: %w", err)
+	}
 	options := cbor.DecOptions{DupMapKey: cbor.DupMapKeyEnforcedAPF, IndefLength: cbor.IndefLengthForbidden}
 	mode, err := options.DecMode()
 	if err != nil {
 		return wireClaims{}, err
 	}
-	if err := mode.Unmarshal(data, &claims); err != nil {
+	if err := mode.Unmarshal(encodedKnown, &claims); err != nil {
 		return wireClaims{}, fmt.Errorf("decode checkpoint claims: %w", err)
 	}
 	encoded, err := canonicalCBOR.Marshal(claims)
-	if err != nil || !bytes.Equal(encoded, data) {
+	if err != nil || !bytes.Equal(encoded, encodedKnown) {
 		return wireClaims{}, fmt.Errorf("checkpoint claims are not canonical")
 	}
 	if claims.Kind != wireKind || claims.LogSize == 0 || len(claims.Commitment) == 0 || claims.IssuedAt == "" {
 		return wireClaims{}, fmt.Errorf("checkpoint claims are invalid")
 	}
-	if claims.Cadence != nil && (*claims.Cadence == 0 || *claims.Cadence > cll.MaxPortableInteger) {
-		return wireClaims{}, fmt.Errorf("checkpoint cadence must be a positive portable integer")
+	if value, ok := entries["cadence"]; ok {
+		var cadence uint64
+		// Major type 0 is an unsigned integer; a float, null or negative
+		// integer is not one.
+		if value[0]>>5 == 0 && mode.Unmarshal(value, &cadence) == nil && cadence <= cll.MaxPortableInteger {
+			claims.Cadence = &cadence
+		} else {
+			claims.cadenceInvalid = true
+		}
 	}
 	return claims, nil
 }
@@ -654,6 +690,35 @@ func cloneWitness(witness [][][]byte) [][][]byte {
 		cloned[index] = clonePeaks(witness[index])
 	}
 	return cloned
+}
+
+// understandsCritical applies RFC 9052 Section 3.1: crit, when present, lists
+// at least one label, each present in the header and one this verifier reads.
+func understandsCritical(header cose.ProtectedHeader) bool {
+	raw, present := header[cose.HeaderLabelCritical]
+	if !present {
+		return true
+	}
+	labels, ok := raw.([]any)
+	if !ok || len(labels) == 0 {
+		return false
+	}
+	for _, label := range labels {
+		value, ok := label.(int64)
+		if !ok || !understoodLabel(value) {
+			return false
+		}
+		if _, listed := header[value]; !listed {
+			return false
+		}
+	}
+	return true
+}
+
+// understoodLabel reports whether label is alg, crit, content type, kid or CWT
+// claims.
+func understoodLabel(label int64) bool {
+	return (label >= 1 && label <= 4) || label == 15
 }
 
 func protectedCWTClaims(value any) (cose.CWTClaims, error) {

@@ -150,7 +150,7 @@ def test_a_shared_value_in_a_header_is_refused(statement: bytes) -> None:
 
 
 def test_a_shared_value_in_the_claims_is_refused(cose_signer) -> None:
-    _refused(_signed(cose_signer, payload=b"\xa1\x61x" + SHARED), "CBOR tag 28 is not allowed")
+    _refused(_signed(cose_signer, payload=b"\xa1\x61x" + SHARED), "CBOR tag is not allowed")
 
 
 @pytest.mark.parametrize("name", ["commitment", "prev_commitment"])

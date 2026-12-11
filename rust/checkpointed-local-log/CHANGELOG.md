@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- **`checkpoint::checkpoint_outcome` and `CheckpointOutcome`** (agent-action-capsule#907): why a checkpoint statement does or does not verify: `Verified`, `NoCoveringKey`, `SignatureInvalid` or `Malformed`. `None` for the keys checks an Ed25519 statement under its own `kid`; an empty slice trusts nothing. Existing functions are unchanged. The Go and TypeScript outcome functions verify `alg` -19 with no key list, as this crate's verifier already does, although their existing verifiers refuse it (checkpointed-local-log#284).
+- **`checkpoint::checkpoint_outcome` and `CheckpointOutcome`** (agent-action-capsule#907): why a checkpoint statement does or does not verify: `Verified`, `NoCoveringKey`, `SignatureInvalid` or `Malformed`. `None` for the keys checks an Ed25519 statement under its own `kid`; an empty slice trusts nothing. 
+- **Checkpoint verification follows the same rules as the Python, Go and TypeScript libraries** (checkpointed-local-log#284). A statement over 65,536 bytes (an implementation limit), a claims map that is not deterministic CBOR, an `issued_at` outside RFC 3339 with upper-case `T` and `Z`, no leap second, an offset of at most 23:59 and a UTC year of 0000-9999 (these libraries' restriction), or a `crit` naming a header the verifier does not read is now refused. Under trusted keys the protected header's map order is no longer judged. A `cadence` that is not an unsigned integer up to 2^53-1 gives `cadence_seconds: None` and the new field `cadence_invalid: true`.
+  - **Breaking for code that builds `DecodedCheckpointCose` itself:** the struct has the new public field `cadence_invalid`.
 
 ## 0.7.0 — 2026-12-10
 
