@@ -32,8 +32,8 @@ cargo add checkpointed-local-log                                       # Rust, l
 
 Run `go get` and `cargo add` inside the project that will use the library
 (start one with `go mod init` or `cargo init` if you have none). `npm install`
-builds no native code; a TypeScript project that uses one of the stores also
-installs that store's driver
+builds no native code; a project that imports one of the stores (`/jsonl`,
+`/sqlite`, `/mysql`, `/postgres`) also installs that store's driver
 ([ts/README.md](ts/README.md#install)).
 
 ## Quickstart (Python)
