@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`checkpoint::checkpoint_outcome` and `CheckpointOutcome`** (agent-action-capsule#907): why a checkpoint statement does or does not verify: `Verified`, `NoCoveringKey`, `SignatureInvalid` or `Malformed`. `None` for the keys checks an Ed25519 statement under its own `kid`; an empty slice trusts nothing. Existing functions are unchanged.
+
 ## 0.7.0 — 2026-12-10
 
 - **Witness delivery of ML-DSA checkpoints** (checkpointed-local-log#277, #275): `checkpoint::TrustedKey`, `checkpoint::verify_checkpoint_cose_with_keys`, and `with_trusted_keys` on `witness_delivery::HttpWitnessClient` and `DeliveryRunner`. For an ML-DSA statement the client sends its public key in the optional `Checkpoint-Key` header. `SubmitError` has a new retryable variant, `Untrusted`: an ML-DSA checkpoint with no covering key is now retried instead of marked permanent.

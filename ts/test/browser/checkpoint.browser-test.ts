@@ -6,9 +6,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import coseVectors from "../../../checkpoint-conformance-vectors/cose-vectors.json" with { type: "json" };
 import checkpointVectors from "../../../checkpoint-conformance-vectors/vectors.json" with { type: "json" };
+import outcomeVectors from "../../../checkpoint-conformance-vectors/outcome-vectors.json" with { type: "json" };
 import mldsa from "../testdata/mldsa_continuity.json" with { type: "json" };
 import {
   checkpointMetadata,
+  checkpointOutcome,
   verifyCheckpoint,
   verifyWire02Checkpoint,
 } from "../../src/browser.js";
@@ -20,6 +22,7 @@ import {
   smallOrderKeyStatement,
 } from "../browser-checkpoint-cases.js";
 import { flip, mldsaDocument, unhex } from "../mldsa-cases.js";
+import { outcomeCases } from "../outcome-cases.js";
 
 const vectors = expectedMetadata(coseVectors, checkpointVectors);
 const realSubtle = globalThis.crypto.subtle;
@@ -111,4 +114,31 @@ it("verifies ML-DSA checkpoints", async () => {
     ).rejects.toThrow(/signature/u);
   }
   expect(Object.keys(doc.producers)).toHaveLength(2);
+});
+
+// This entry takes Ed25519 keys only, so a readable ML-DSA statement is never
+// covered, whatever the key list.
+for (const [mode, setUp] of Object.entries(modes)) {
+  it(`gives every checkpoint outcome, ${mode}`, async () => {
+    const check = setUp();
+    for (const { name, cose, keys, expected, alg } of outcomeCases(
+      outcomeVectors,
+    )) {
+      expect(await checkpointOutcome(cose, keys), name).toBe(
+        alg === -49 && expected !== "malformed" ? "no-covering-key" : expected,
+      );
+    }
+    check();
+  });
+}
+
+it("returns the signed fields of a -19 checkpoint under its trusted key", async () => {
+  const signed = outcomeCases(outcomeVectors).find(
+    ({ name }) => name === "ed25519 valid, covering key",
+  )!;
+  await expect(
+    checkpointMetadata(signed.cose, signed.keys),
+  ).resolves.toMatchObject({ logId: signed.keys![0]!.logId });
+  await expect(checkpointMetadata(signed.cose, [])).resolves.toBeUndefined();
+  await expect(verifyCheckpoint(signed.cose, signed.keys)).resolves.toBe(true);
 });

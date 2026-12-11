@@ -7,6 +7,18 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+### Added
+
+- **A caller can tell a checkpoint it could not check from one that failed**
+  (agent-action-capsule#907). Python `checkpoint_outcome`, TypeScript
+  `checkpointOutcome`, Rust `checkpoint::checkpoint_outcome` and Go
+  `checkpoint.StatementOutcome` return `verified`, `no-covering-key`,
+  `signature-invalid` or `malformed`. With no key list an Ed25519 checkpoint is
+  checked under its own `kid`; an empty list trusts nothing. Existing
+  verification functions return what they returned before.
+- The TypeScript browser entry's `verifyCheckpoint` and `checkpointMetadata`
+  take an optional list of trusted Ed25519 keys.
+
 ## Python 0.11.0, TypeScript 0.5.0, Rust crate 0.7.0 and Go module 0.5.0 — 2026-12-10
 
 Tags `python/v0.11.0`, `ts/v0.5.0`, `crates/checkpointed-local-log-v0.7.0` and

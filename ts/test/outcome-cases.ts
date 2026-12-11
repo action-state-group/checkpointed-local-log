@@ -1,0 +1,38 @@
+// The cases of checkpoint-conformance-vectors/outcome-vectors.json, shared by
+// the Node and browser tests.
+import type { CheckpointOutcome } from "../src/checkpoint-verify.js";
+import type { TrustedKey } from "../src/signature.js";
+import { unhex } from "./mldsa-cases.js";
+
+interface OutcomeVectors {
+  readonly keys: Record<
+    string,
+    { log_id: string; alg: number; public_key_hex: string }
+  >;
+  readonly statements: Record<string, string>;
+  readonly cases: readonly {
+    name: string;
+    statement: string;
+    keys: string[] | null;
+    expected: string;
+  }[];
+}
+
+export function outcomeCases(document: unknown) {
+  const vectors = document as OutcomeVectors;
+  return vectors.cases.map(({ name, statement, keys, expected }) => ({
+    name,
+    statement,
+    cose: unhex(vectors.statements[statement]!),
+    keys: keys?.map((key): TrustedKey => {
+      const { log_id, public_key_hex } = vectors.keys[key]!;
+      return { logId: log_id, publicKey: unhex(public_key_hex) };
+    }),
+    expected: expected as CheckpointOutcome,
+    alg: statement.startsWith("ed25519 ")
+      ? -19
+      : statement.startsWith("ml-dsa")
+        ? -49
+        : -8,
+  }));
+}

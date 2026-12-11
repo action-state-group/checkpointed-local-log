@@ -126,6 +126,8 @@ const isRfc3339 = (value: string): boolean => {
   }
 };
 
+const ALGORITHMS: readonly number[] = [-8, -19, -49, -50];
+
 /**
  * The part of verification every checkpoint check shares: the COSE shape, the
  * protected header, the content type and the canonical claims map with its
@@ -137,6 +139,7 @@ const isRfc3339 = (value: string): boolean => {
 function decodeCheckpointStatement(
   cose: Uint8Array,
   trusted = false,
+  algorithms: readonly number[] = trusted ? ALGORITHMS : [-8],
 ):
   | {
       items: [Uint8Array, Map<unknown, unknown>, Uint8Array, Uint8Array];
@@ -181,7 +184,7 @@ function decodeCheckpointStatement(
   // libraries.
   if (
     headers.size !== 4 ||
-    !(trusted ? [-8, -19, -49, -50] : [-8]).includes(alg as number) ||
+    !algorithms.includes(alg as number) ||
     (trusted && !bytesEqual(encodeCanonical(headers), items[0])) ||
     // A wrong length is bad whatever keys the caller holds.
     (trusted && items[3].length !== signatureLength(alg as number)) ||
@@ -325,6 +328,120 @@ export async function checkpointRejectionFieldWith(
 }
 
 /**
+ * The checks on a decoded statement's claims, which need no key: sizes, the
+ * subject, `issued_at`, the commitments, the consistency proof and `cadence`.
+ */
+async function checkpointClaimsHold(
+  crypto: CheckpointCrypto,
+  statement: NonNullable<ReturnType<typeof decodeCheckpointStatement>>,
+): Promise<boolean> {
+  const { logId, subject, claims } = statement;
+  const logSize = claims.get("log_size");
+  const previousSize = claims.get("prev_size");
+  const issuedAt = claims.get("issued_at");
+  if (
+    !Number.isSafeInteger(logSize) ||
+    (logSize as number) < 1 ||
+    !Number.isSafeInteger(previousSize) ||
+    (previousSize as number) < 0 ||
+    (previousSize as number) > (logSize as number) ||
+    typeof issuedAt !== "string" ||
+    !isRfc3339(issuedAt) ||
+    (subject !== logId && subject !== `${logId}#${logSize as number}`)
+  )
+    return false;
+  const decodePeaks = (value: unknown): Uint8Array[] | undefined => {
+    if (!(value instanceof Uint8Array)) return undefined;
+    const decoded = decode(value, {
+      allowIndefinite: false,
+      coerceUndefinedToNull: false,
+    }) as unknown;
+    if (
+      !Array.isArray(decoded) ||
+      decoded.some(
+        (peak) => !(peak instanceof Uint8Array) || peak.length !== 32,
+      ) ||
+      !bytesEqual(encodeCanonical(decoded), value)
+    )
+      return undefined;
+    return decoded as Uint8Array[];
+  };
+  const peaks = decodePeaks(claims.get("commitment"));
+  if (peaks === undefined) return false;
+  if (peaks.length !== peakCount(BigInt(logSize as number))) return false;
+
+  const previousCommitment = claims.get("prev_commitment");
+  if (!(previousCommitment instanceof Uint8Array)) return false;
+  if ((previousSize as number) === 0) {
+    if (previousCommitment.length !== 0 || claims.has("consistency_proof"))
+      return false;
+  } else if ((previousSize as number) === (logSize as number)) {
+    // CLL -02 check 7: a log that did not grow carries no proof and
+    // repeats its previous commitment.
+    if (
+      claims.has("consistency_proof") ||
+      !bytesEqual(previousCommitment, claims.get("commitment") as Uint8Array)
+    )
+      return false;
+  } else {
+    const previousPeaks = decodePeaks(previousCommitment);
+    if (
+      previousPeaks === undefined ||
+      previousPeaks.length !== peakCount(BigInt(previousSize as number))
+    )
+      return false;
+    const proof = claims.get("consistency_proof");
+    if (previousPeaks === undefined || !(proof instanceof Map)) return false;
+    const sizeA = proof.get("size_a");
+    const sizeB = proof.get("size_b");
+    const oldPeaks = proof.get("old_peaks");
+    const witness = proof.get("witness");
+    const newPeaks = proof.get("new_peaks");
+    if (
+      proof.size !== 5 ||
+      sizeA !== previousSize ||
+      sizeB !== logSize ||
+      !Array.isArray(oldPeaks) ||
+      !Array.isArray(newPeaks) ||
+      !Array.isArray(witness) ||
+      oldPeaks.some(
+        (peak) => !(peak instanceof Uint8Array) || peak.length !== 32,
+      ) ||
+      newPeaks.some(
+        (peak) => !(peak instanceof Uint8Array) || peak.length !== 32,
+      ) ||
+      witness.some(
+        (path) =>
+          !Array.isArray(path) ||
+          path.some(
+            (hash) => !(hash instanceof Uint8Array) || hash.length !== 32,
+          ),
+      ) ||
+      !bytesEqual(encodeCanonical(oldPeaks), encodeCanonical(previousPeaks)) ||
+      !bytesEqual(encodeCanonical(newPeaks), encodeCanonical(peaks)) ||
+      !(await verifyConsistency(
+        crypto.hash,
+        await rootFromPeaks(crypto.hash, previousPeaks),
+        await rootFromPeaks(crypto.hash, peaks),
+        {
+          oldSize: BigInt(previousSize as number),
+          newSize: BigInt(logSize as number),
+          oldPeaks: oldPeaks as Uint8Array[],
+          witness: witness as Uint8Array[][],
+          newPeaks: newPeaks as Uint8Array[],
+        },
+      ))
+    )
+      return false;
+  }
+  if (claims.has("cadence")) {
+    const cadence = claims.get("cadence");
+    if (!Number.isSafeInteger(cadence) || (cadence as number) < 1) return false;
+  }
+  return true;
+}
+
+/**
  * Without `trustedKeys`, an Ed25519 statement verifies under the key its
  * `kid` carries. With them it verifies only under a key trusted for its log,
  * Ed25519 or ML-DSA-65/-87, and an empty list trusts nothing.
@@ -339,114 +456,12 @@ export async function verifyCheckpointWith(
       Uint8Array.from(cose),
       trustedKeys !== undefined,
     );
-    if (statement === undefined) return false;
-    const { items, kid, logId, subject, claims } = statement;
-    const logSize = claims.get("log_size");
-    const previousSize = claims.get("prev_size");
-    const issuedAt = claims.get("issued_at");
     if (
-      !Number.isSafeInteger(logSize) ||
-      (logSize as number) < 1 ||
-      !Number.isSafeInteger(previousSize) ||
-      (previousSize as number) < 0 ||
-      (previousSize as number) > (logSize as number) ||
-      typeof issuedAt !== "string" ||
-      !isRfc3339(issuedAt) ||
-      (subject !== logId && subject !== `${logId}#${logSize as number}`)
+      statement === undefined ||
+      !(await checkpointClaimsHold(crypto, statement))
     )
       return false;
-    const decodePeaks = (value: unknown): Uint8Array[] | undefined => {
-      if (!(value instanceof Uint8Array)) return undefined;
-      const decoded = decode(value, {
-        allowIndefinite: false,
-        coerceUndefinedToNull: false,
-      }) as unknown;
-      if (
-        !Array.isArray(decoded) ||
-        decoded.some(
-          (peak) => !(peak instanceof Uint8Array) || peak.length !== 32,
-        ) ||
-        !bytesEqual(encodeCanonical(decoded), value)
-      )
-        return undefined;
-      return decoded as Uint8Array[];
-    };
-    const peaks = decodePeaks(claims.get("commitment"));
-    if (peaks === undefined) return false;
-    if (peaks.length !== peakCount(BigInt(logSize as number))) return false;
-
-    const previousCommitment = claims.get("prev_commitment");
-    if (!(previousCommitment instanceof Uint8Array)) return false;
-    if ((previousSize as number) === 0) {
-      if (previousCommitment.length !== 0 || claims.has("consistency_proof"))
-        return false;
-    } else if ((previousSize as number) === (logSize as number)) {
-      // CLL -02 check 7: a log that did not grow carries no proof and
-      // repeats its previous commitment.
-      if (
-        claims.has("consistency_proof") ||
-        !bytesEqual(previousCommitment, claims.get("commitment") as Uint8Array)
-      )
-        return false;
-    } else {
-      const previousPeaks = decodePeaks(previousCommitment);
-      if (
-        previousPeaks === undefined ||
-        previousPeaks.length !== peakCount(BigInt(previousSize as number))
-      )
-        return false;
-      const proof = claims.get("consistency_proof");
-      if (previousPeaks === undefined || !(proof instanceof Map)) return false;
-      const sizeA = proof.get("size_a");
-      const sizeB = proof.get("size_b");
-      const oldPeaks = proof.get("old_peaks");
-      const witness = proof.get("witness");
-      const newPeaks = proof.get("new_peaks");
-      if (
-        proof.size !== 5 ||
-        sizeA !== previousSize ||
-        sizeB !== logSize ||
-        !Array.isArray(oldPeaks) ||
-        !Array.isArray(newPeaks) ||
-        !Array.isArray(witness) ||
-        oldPeaks.some(
-          (peak) => !(peak instanceof Uint8Array) || peak.length !== 32,
-        ) ||
-        newPeaks.some(
-          (peak) => !(peak instanceof Uint8Array) || peak.length !== 32,
-        ) ||
-        witness.some(
-          (path) =>
-            !Array.isArray(path) ||
-            path.some(
-              (hash) => !(hash instanceof Uint8Array) || hash.length !== 32,
-            ),
-        ) ||
-        !bytesEqual(
-          encodeCanonical(oldPeaks),
-          encodeCanonical(previousPeaks),
-        ) ||
-        !bytesEqual(encodeCanonical(newPeaks), encodeCanonical(peaks)) ||
-        !(await verifyConsistency(
-          crypto.hash,
-          await rootFromPeaks(crypto.hash, previousPeaks),
-          await rootFromPeaks(crypto.hash, peaks),
-          {
-            oldSize: BigInt(previousSize as number),
-            newSize: BigInt(logSize as number),
-            oldPeaks: oldPeaks as Uint8Array[],
-            witness: witness as Uint8Array[][],
-            newPeaks: newPeaks as Uint8Array[],
-          },
-        ))
-      )
-        return false;
-    }
-    if (claims.has("cadence")) {
-      const cadence = claims.get("cadence");
-      if (!Number.isSafeInteger(cadence) || (cadence as number) < 1)
-        return false;
-    }
+    const { items, kid } = statement;
     // Only an exact `true` passes, so a primitive that returns anything else
     // cannot make a statement verify.
     if (trustedKeys === undefined)
@@ -466,6 +481,61 @@ export async function verifyCheckpointWith(
     );
   } catch {
     return false;
+  }
+}
+
+/**
+ * Why a checkpoint does or does not verify. `no-covering-key`: it reads as a
+ * checkpoint, but no key given here covers it, so its signature was not
+ * checked. `signature-invalid`: a covering key's signature does not verify.
+ * `malformed`: it fails a check that needs no key (the COSE shape, the
+ * protected header, the claims), whatever keys are given.
+ */
+export type CheckpointOutcome =
+  | "verified"
+  | "no-covering-key"
+  | "signature-invalid"
+  | "malformed";
+
+/**
+ * A covering key is one trusted for the statement's log, for its algorithm,
+ * with its `kid` as identifier. Without `trustedKeys`, an Ed25519 statement
+ * (-8 or -19) is checked under the key its `kid` carries and an ML-DSA
+ * statement has no covering key. Once a list is given, even an empty one, the
+ * `kid` is never a key by itself.
+ */
+export async function checkpointOutcomeWith(
+  crypto: CheckpointCrypto,
+  cose: Uint8Array,
+  trustedKeys?: readonly TrustedKey[],
+): Promise<CheckpointOutcome> {
+  try {
+    const statement = decodeCheckpointStatement(
+      Uint8Array.from(cose),
+      trustedKeys !== undefined,
+      ALGORITHMS,
+    );
+    if (
+      statement === undefined ||
+      statement.items[3].length !== signatureLength(statement.alg) ||
+      !(await checkpointClaimsHold(crypto, statement))
+    )
+      return "malformed";
+    const { items, kid, alg } = statement;
+    const message = signatureMessage(items);
+    if (trustedKeys === undefined) {
+      if (alg !== -8 && alg !== -19) return "no-covering-key";
+      return (await crypto.verifyEd25519(kid, message, items[3])) === true
+        ? "verified"
+        : "signature-invalid";
+    }
+    const key = selectKey(statement, trustedKeys);
+    if (key === undefined) return "no-covering-key";
+    return verifySignature(key.publicKey, BigInt(alg), message, items[3])
+      ? "verified"
+      : "signature-invalid";
+  } catch {
+    return "malformed";
   }
 }
 

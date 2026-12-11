@@ -137,7 +137,14 @@ from ..cbor import check_structure
 from .core import MAX_MMR_SIZE, ConsistencyProof, commitment_object, root_from_peaks, verify_consistency
 from .core import peaks as mmr_peaks
 from .emit import CheckpointRecord
-from .sigprofile import ALG_ML_DSA_65, ALG_ML_DSA_87, TrustedKey, signature_length, verify_signature_profile
+from .sigprofile import (
+    ALG_ML_DSA_65,
+    ALG_ML_DSA_87,
+    TrustedKey,
+    key_fits_alg,
+    signature_length,
+    verify_signature_profile,
+)
 
 __all__ = [
     "CLL_CHECKPOINT_CONTENT_TYPE",
@@ -147,6 +154,7 @@ __all__ = [
     "encode_checkpoint_claims",
     "checkpoint_to_cose",
     "verify_checkpoint_cose_offline",
+    "checkpoint_outcome",
     "CHECKPOINT_KEY_HEADER",
     "checkpoint_key_header",
 ]
@@ -771,6 +779,90 @@ def verify_checkpoint_cose_offline(
         return result
 
     return _check_parsed(parsed, kid, result)
+
+
+def checkpoint_outcome(cose_bytes: bytes, *, trusted_keys: Sequence[TrustedKey] | None = None) -> str:
+    """Why :func:`verify_checkpoint_cose_offline` would or would not accept a
+    statement, as one of:
+
+    - ``"verified"``: it verifies;
+    - ``"no-covering-key"``: it reads as a checkpoint, but no key given here
+      covers it, so its signature was not checked;
+    - ``"signature-invalid"``: a covering key's signature does not verify;
+    - ``"malformed"``: it fails a check that needs no key (the COSE shape, the
+      protected header, the claims), whatever keys are given.
+
+    A covering key is a :class:`~cll.checkpoint.sigprofile.TrustedKey` trusted
+    for the statement's log, for its algorithm, with its ``kid`` as identifier.
+
+    With ``trusted_keys`` left as ``None``, an Ed25519 statement is checked
+    under the key its own ``kid`` carries and an ML-DSA statement has no
+    covering key. Once a sequence is given, even an empty one, the ``kid`` is
+    never a key by itself.
+
+    Raises ``cryptography.exceptions.UnsupportedAlgorithm`` when a covering key
+    exists but this runtime cannot verify its algorithm: that says nothing about
+    the statement. Never raises otherwise.
+    """
+    try:
+        cose = _snapshot(cose_bytes)
+        kid = _extract_kid(cose)
+        protected_bstr, _, payload, _ = cbor_loads(cose).value
+        header = cbor2.loads(protected_bstr)
+        alg = header.get(1)
+        if kid is None or len(kid) != 32 or type(alg) is not int or _wrong_signature_shape(cose):
+            return "malformed"
+        if not _understands_critical(header):
+            return "malformed"
+        # Under a key list the protected header must be the one deterministic
+        # encoding of its map, as verify_signature_profile requires.
+        if trusted_keys is not None and (
+            any(type(label) is not int for label in header)
+            or cbor2.dumps(header, canonical=True) != protected_bstr
+        ):
+            return "malformed"
+        claims = _check_parsed(_verified_fields(cose, payload), kid, CoseCheckpointVerification())
+        if not claims.ok:
+            return "malformed"
+    except Exception:  # noqa: BLE001 -- a statement that cannot be read
+        return "malformed"
+
+    if trusted_keys is None:
+        if alg in (ALG_ML_DSA_65, ALG_ML_DSA_87):
+            return "no-covering-key"
+        return "verified" if verify_checkpoint_cose_offline(cose).ok else "signature-invalid"
+
+    codes = [
+        verify_signature_profile(cose, key)[1]
+        for key in trusted_keys
+        if isinstance(key, TrustedKey)
+        and key.fits()
+        and key.log_id == claims.decoded.log_id
+        and key_fits_alg(key, alg)
+        and key.key_id() == kid
+    ]
+    if not codes:
+        return "no-covering-key"
+    if None in codes:
+        return "verified"
+    if "backend-unavailable" in codes:
+        from cryptography.exceptions import UnsupportedAlgorithm
+
+        raise UnsupportedAlgorithm(f"this runtime cannot verify COSE algorithm {alg}")
+    return "signature-invalid"
+
+
+def _understands_critical(header: dict) -> bool:
+    """RFC 9052 Section 3.1: ``crit``, when present, lists at least one label,
+    each present in the header and one the checkpoint verifier processes."""
+    if 2 not in header:
+        return True
+    crit = header[2]
+    return (
+        isinstance(crit, (list, tuple))
+        and len(crit) > 0
+        and all(type(label) is int and label in header and label in (1, 2, 3, 4, 15) for label in crit)
+    )
 
 
 def checkpoint_key_header(statement: bytes, trusted_keys: Sequence[TrustedKey] | None) -> dict[str, str]:

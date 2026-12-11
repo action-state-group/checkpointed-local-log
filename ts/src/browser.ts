@@ -20,11 +20,14 @@ import {
 } from "./mmr.js";
 import {
   checkpointMetadataWith,
+  checkpointOutcomeWith,
   checkpointRejectionFieldWith,
   verifyCheckpointWith,
   type CheckpointCrypto,
   type CheckpointMetadata,
+  type CheckpointOutcome,
 } from "./checkpoint-verify.js";
+import type { TrustedKey } from "./signature.js";
 import { verifyEd25519 } from "./ed25519.js";
 import { sha256 } from "./sha256.js";
 
@@ -114,7 +117,7 @@ export {
 export { CHECKPOINT_CONTENT_TYPE } from "./checkpoint-verify.js";
 export { verifyWire02Checkpoint } from "./wire02.js";
 export type { Wire02Checkpoint } from "./wire02.js";
-export type { CheckpointMetadata };
+export type { CheckpointMetadata, CheckpointOutcome, TrustedKey };
 const checkpointCrypto: CheckpointCrypto = {
   hash,
   verifyEd25519: async (publicKey, message, signature) =>
@@ -125,10 +128,34 @@ export const checkpointRejectionField = (
   cose: Uint8Array,
 ): Promise<"issued_at" | undefined> =>
   checkpointRejectionFieldWith(checkpointCrypto, cose);
-export const verifyCheckpoint = (cose: Uint8Array): Promise<boolean> =>
-  verifyCheckpointWith(checkpointCrypto, cose);
+// This entry verifies under Ed25519 keys only: any other key covers nothing.
+const ed25519Keys = (
+  trustedKeys: readonly TrustedKey[] | undefined,
+): readonly TrustedKey[] | undefined =>
+  trustedKeys?.filter(({ publicKey }) => publicKey.length === 32);
+/**
+ * Without `trustedKeys`, an Ed25519 statement verifies under its own `kid`.
+ * With them it verifies only under an Ed25519 key trusted for its log, and an
+ * empty list trusts nothing.
+ */
+export const verifyCheckpoint = (
+  cose: Uint8Array,
+  trustedKeys?: readonly TrustedKey[],
+): Promise<boolean> =>
+  verifyCheckpointWith(checkpointCrypto, cose, ed25519Keys(trustedKeys));
 /** Return linkage metadata only after the complete checkpoint validates. */
 export const checkpointMetadata = (
   cose: Uint8Array,
+  trustedKeys?: readonly TrustedKey[],
 ): Promise<CheckpointMetadata | undefined> =>
-  checkpointMetadataWith(checkpointCrypto, cose);
+  checkpointMetadataWith(checkpointCrypto, cose, ed25519Keys(trustedKeys));
+/**
+ * Why a checkpoint does or does not verify: `verified`, `no-covering-key`,
+ * `signature-invalid` or `malformed`. This entry takes Ed25519 keys only, so a
+ * readable ML-DSA statement is always `no-covering-key` here.
+ */
+export const checkpointOutcome = (
+  cose: Uint8Array,
+  trustedKeys?: readonly TrustedKey[],
+): Promise<CheckpointOutcome> =>
+  checkpointOutcomeWith(checkpointCrypto, cose, ed25519Keys(trustedKeys));

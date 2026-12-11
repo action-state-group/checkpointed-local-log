@@ -97,6 +97,17 @@ encoding, and the signed checkpoint record that wraps a root.
   `generate_receipts.py` assembles the receipts byte by byte, so it depends
   on none of the verifiers it tests; `--check` fails when the file is out of
   date. `go/witness/testdata/receipt-vectors.json` is a pinned copy.
+- `outcome-vectors.json` pins what each library's checkpoint-outcome function
+  (Python `checkpoint_outcome`, TypeScript `checkpointOutcome`, Rust
+  `checkpoint_outcome`, Go `checkpoint.StatementOutcome`) says about a
+  statement under a key list: `verified`, `no-covering-key`,
+  `signature-invalid` or `malformed`. A case's `keys` is `null` when no key
+  list is given, so an Ed25519 statement is checked under its own `kid`, and
+  `[]` when the list is empty, so nothing is trusted. The TypeScript browser
+  entry takes Ed25519 keys only and reports a readable ML-DSA statement as
+  `no-covering-key`. `generate_outcome.py` writes the file from statements
+  that `go/witness/testdata/checkpoint_key.json` and `cose-vectors.json`
+  already hold; `--check` fails when the file is out of date.
 - `reference_verifier.py` regenerates every case from `CheckpointRecord`
   plus the pinned seed and checks exact digest/signature match, and also
   checks the witness-receipt boundary: each case's `digest_hex` round-trips
