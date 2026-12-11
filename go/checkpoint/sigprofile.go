@@ -178,7 +178,7 @@ func VerifySignatureProfile(statement []byte, key TrustedKey, profile SignatureP
 	}
 	// The signature covers the header bytes as sent, so their map order is not
 	// judged: shipped signers write more than one.
-	if err := checkStrictCBOR(message.Protected, false); err != nil {
+	if err := checkProtectedHeader(message.Protected); err != nil {
 		return nil, sigErr("cose-malformed")
 	}
 	header, err := integerLabels(message.Protected)

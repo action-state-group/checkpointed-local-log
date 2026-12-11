@@ -11,6 +11,7 @@ from cryptography.hazmat.primitives.asymmetric import mldsa
 
 from cll.checkpoint import cose_wire
 from cll.checkpoint import TrustedKey, checkpoint_outcome, verify_checkpoint_cose_offline
+from cll.checkpoint.sigprofile import verify_signature_profile
 from cll.checkpoint.witness import _checkpoint_entry_hash
 
 VECTORS = json.loads(
@@ -56,6 +57,24 @@ def test_the_verifier_returns_the_signed_fields(name):
 @pytest.mark.parametrize("name", VECTORS["entry_hashes"])
 def test_the_entry_hash_covers_issued_at_as_signed(name):
     assert _checkpoint_entry_hash(_statement(name)) == VECTORS["entry_hashes"][name]
+
+
+@pytest.mark.parametrize(
+    "name, accepted",
+    [
+        ("unknown header value at the top of int64", True),
+        ("unknown header value at the bottom of int64", True),
+        ("unknown header value past int64", False),
+        ("unknown header value below int64", False),
+        ("header label past int64", False),
+    ],
+)
+def test_verify_signature_profile_holds_the_header_to_int64(name, accepted):
+    statement = _statement(f"ed25519 {name}")
+    kid = cose_wire._extract_kid(_statement("ed25519 valid"))
+    key = TrustedKey(VECTORS["keys"]["ed25519"]["log_id"], -19, kid)
+    code = verify_signature_profile(statement, key)[1]
+    assert code == (None if accepted else "cose-malformed")
 
 
 @pytest.mark.parametrize("name", VECTORS["cadence"])

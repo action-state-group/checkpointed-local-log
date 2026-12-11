@@ -66,7 +66,8 @@ TypeScript) and its drafts are documented here. The format follows
   ("all claims that are not understood by implementations MUST be ignored",
   RFC 8392 Section 3). None of these is reported to the caller: the time of a
   checkpoint is its `issued_at`. Python `verify_signature_profile` and Go
-  `VerifySignatureProfile` also accept a text header label.
+  `VerifySignatureProfile` also accept a text header label, and now refuse an
+  integer outside int64 anywhere in the protected header.
 - **Breaking (Go): an empty, non-nil list of trusted signers trusts nothing**
   (checkpointed-local-log#288), as in `checkpoint.StatementOutcome`.
   `witness.Client`, `SCRAPIClient`, `ReceiptVerifier` and

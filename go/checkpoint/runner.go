@@ -263,10 +263,12 @@ func (r *Runner) verifyCheckpoint(state cll.State, tree *mmr.Tree) (Record, erro
 	if err != nil || !bytes.Equal(root, mmr.RootFromPeaks(checkpoint.Peaks)) || record.Root != hex.EncodeToString(root) {
 		return Record{}, fmt.Errorf("%w: stored checkpoint root mismatch", cll.ErrCorrupt)
 	}
-	// A signer is given the UTC form it signed, unless that form would drop
-	// part of the signed time.
+	// A signer is given the canonical form, which ParsePayload reads. This
+	// package's own signers are given issued_at as signed, which they must
+	// have where the canonical form would drop part of it.
 	encode := record.Payload().CanonicalJSON
-	if finerThanNanoseconds(record.issuedAt) {
+	switch r.signer.(type) {
+	case *Ed25519Signer, *MLDSASigner:
 		encode = record.signedJSON
 	}
 	payload, err := encode()
