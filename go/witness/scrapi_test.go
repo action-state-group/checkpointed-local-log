@@ -3,7 +3,10 @@ package witness
 import (
 	"bytes"
 	"context"
+	"crypto"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -25,10 +28,14 @@ import (
 // of each registered statement to an RFC 9162 tree after two earlier entries,
 // and answers per mode: "created" returns the Receipt with 201, "accepted"
 // returns 202 then the Receipt from the Location, "found" does the same with
-// 302 while the registration runs, "see-other" returns 303.
+// 302 while the registration runs, "see-other" returns 303. "no-content"
+// answers 202, then 204 with no Location while the registration runs;
+// "no-content-forever" never stops answering 204, and "post-no-content"
+// answers the POST itself with 204. With es256 set, Receipts are signed with it.
 type scrapiService struct {
 	t        *testing.T
 	key      ed25519.PrivateKey
+	es256    *ecdsa.PrivateKey
 	mode     string
 	received [][]byte
 	polls    atomic.Int32
@@ -56,7 +63,7 @@ func newSCRAPIService(t *testing.T, mode string) *scrapiService {
 				w.Header().Set("Content-Type", SCRAPIContentType)
 				w.WriteHeader(http.StatusCreated)
 				_, _ = w.Write(receipt)
-			case "accepted", "found", "pending":
+			case "accepted", "found", "pending", "no-content", "no-content-forever":
 				w.Header().Set("Location", "/operations/1")
 				w.WriteHeader(http.StatusAccepted)
 			case "see-other":
@@ -68,6 +75,8 @@ func newSCRAPIService(t *testing.T, mode string) *scrapiService {
 			case "malformed":
 				w.WriteHeader(http.StatusCreated)
 				_, _ = w.Write([]byte("not a receipt"))
+			case "post-no-content":
+				w.WriteHeader(http.StatusNoContent)
 			case "unavailable":
 				w.WriteHeader(http.StatusServiceUnavailable)
 			case "refused":
@@ -75,6 +84,15 @@ func newSCRAPIService(t *testing.T, mode string) *scrapiService {
 				_, _ = w.Write([]byte("bad statement"))
 			}
 		case r.Method == http.MethodGet && r.URL.Path == "/operations/1":
+			if s.mode == "no-content-forever" || s.mode == "no-content" && s.polls.Add(1) < 3 {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			if s.mode == "no-content" {
+				w.Header().Set("Content-Type", SCRAPIContentType)
+				_, _ = w.Write(receipt)
+				return
+			}
 			if s.mode == "pending" || s.polls.Add(1) < 2 {
 				w.Header().Set("Location", "/operations/1")
 				if s.mode == "found" {
@@ -106,11 +124,15 @@ func (s *scrapiService) receipt(entry []byte) []byte {
 	proof, err := cbor.Marshal([]any{int64(len(entries)), int64(2), auditPath(2, entries)})
 	require.NoError(s.t, err)
 	message := cose.NewSign1Message()
-	message.Headers.Protected.SetAlgorithm(cose.AlgorithmEdDSA)
+	algorithm, key := cose.AlgorithmEdDSA, crypto.Signer(s.key)
+	if s.es256 != nil {
+		algorithm, key = cose.AlgorithmES256, s.es256
+	}
+	message.Headers.Protected.SetAlgorithm(algorithm)
 	message.Headers.Protected[headerVDS] = vdsRFC9162
 	message.Headers.Unprotected[headerVDP] = map[any]any{vdpInclusion: []any{proof}}
 	message.Payload = treeHash(entries)
-	signer, err := cose.NewSigner(cose.AlgorithmEdDSA, s.key)
+	signer, err := cose.NewSigner(algorithm, key)
 	require.NoError(s.t, err)
 	require.NoError(s.t, message.Sign(rand.Reader, nil, signer))
 	message.Payload = nil
@@ -326,7 +348,7 @@ func TestSCRAPIReceiptPositionRefusesMalformedReceipts(t *testing.T) {
 			require.NoError(t, err)
 			m.Headers.Unprotected[headerVDP] = map[any]any{vdpInclusion: []any{proof}}
 		},
-		"not EdDSA": func(m *cose.Sign1Message) { m.Headers.Protected.SetAlgorithm(cose.AlgorithmES256) },
+		"neither EdDSA nor ES256": func(m *cose.Sign1Message) { m.Headers.Protected.SetAlgorithm(cose.AlgorithmES384) },
 		"crit unknown label": func(m *cose.Sign1Message) {
 			m.Headers.Protected[int64(99)] = true
 			m.Headers.Protected[headerCrit] = []any{int64(99)}
@@ -347,4 +369,62 @@ func TestSCRAPIReceiptPositionRefusesMalformedReceipts(t *testing.T) {
 	}
 	_, _, err = scrapiReceiptPosition(nil)
 	require.Error(t, err)
+}
+
+// draft-ietf-scitt-scrapi-11 section 2.4.2: 204 on a read of the Location
+// means the registration is still running.
+func TestSCRAPIClientKeepsPollingOnNoContent(t *testing.T) {
+	statement := checkpointStatement(t)
+
+	service := newSCRAPIService(t, "no-content")
+	receipt, err := service.client(t).Submit(t.Context(), statement)
+	require.NoError(t, err)
+	require.Equal(t, int64(3), receipt.TreeSize)
+	require.Equal(t, int32(3), service.polls.Load(), "the same Location is read again")
+
+	_, err = newSCRAPIService(t, "no-content-forever").client(t).Submit(t.Context(), statement)
+	require.ErrorIs(t, err, ErrSCRAPIPending)
+	require.True(t, IsRetryable(err))
+
+	_, err = newSCRAPIService(t, "post-no-content").client(t).Submit(t.Context(), statement)
+	var status *HTTPError
+	require.ErrorAs(t, err, &status)
+	require.Equal(t, http.StatusNoContent, status.StatusCode)
+}
+
+// An ES256 Receipt passes the client's form check, for the host to verify.
+// The client checks no signature, and ReceiptVerifier, which holds an Ed25519
+// key, refuses it by naming its algorithm.
+func TestSCRAPIClientAcceptsAnES256ReceiptThatReceiptVerifierRefuses(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	service := newSCRAPIService(t, "created")
+	service.es256 = key
+	statement := checkpointStatement(t)
+	receipt, err := service.client(t).Submit(t.Context(), statement)
+	require.NoError(t, err)
+	require.Empty(t, receipt.EntryHashScheme)
+
+	// What the host does with it: verify the signature over the proof's root.
+	var message cose.Sign1Message
+	require.NoError(t, message.UnmarshalCBOR(receipt.Bytes))
+	decoded, err := decodeSCRAPIReceipt(receipt.Bytes)
+	require.NoError(t, err)
+	anchor := sha256.Sum256(statement)
+	proof := decoded.proofs[0]
+	root, ok := rootFromProof(anchor[:], proof.index, proof.size, proof.path)
+	require.True(t, ok)
+	message.Payload = root
+	verifier, err := cose.NewVerifier(cose.AlgorithmES256, key.Public())
+	require.NoError(t, err)
+	require.NoError(t, message.Verify(nil, verifier))
+
+	record, err := checkpoint.ParseRecord(statement)
+	require.NoError(t, err)
+	entry, err := record.EntryHash()
+	require.NoError(t, err)
+	receipt.EntryHashScheme, receipt.EntryHash = EntryHashSchemeCheckpointDigest, hex.EncodeToString(entry)
+	pinned, err := NewReceiptVerifier(service.key.Public().(ed25519.PublicKey))
+	require.NoError(t, err)
+	require.ErrorContains(t, pinned.Verify(statement, receipt), "receipt alg -7 is not accepted")
 }
