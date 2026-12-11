@@ -15,7 +15,10 @@ TypeScript) and its drafts are documented here. The format follows
   `checkpoint.StatementOutcome` return `verified`, `no-covering-key`,
   `signature-invalid` or `malformed`. With no key list an Ed25519 checkpoint is
   checked under its own `kid`; an empty list trusts nothing. Existing
-  verification functions return what they returned before.
+  verification functions return what they returned before. One difference: with
+  no key list, the new functions verify an `alg` -19 (Ed25519) checkpoint under
+  its own `kid` in all four languages, while the existing Go and TypeScript
+  verifiers still refuse it (checkpointed-local-log#284).
 - The TypeScript browser entry's `verifyCheckpoint` and `checkpointMetadata`
   take an optional list of trusted Ed25519 keys, as the Node entry's do. A
   TypeScript caller that passes either one straight to `Array.prototype.map`

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **`checkpoint::checkpoint_outcome` and `CheckpointOutcome`** (agent-action-capsule#907): why a checkpoint statement does or does not verify: `Verified`, `NoCoveringKey`, `SignatureInvalid` or `Malformed`. `None` for the keys checks an Ed25519 statement under its own `kid`; an empty slice trusts nothing. Existing functions are unchanged.
+- **`checkpoint::checkpoint_outcome` and `CheckpointOutcome`** (agent-action-capsule#907): why a checkpoint statement does or does not verify: `Verified`, `NoCoveringKey`, `SignatureInvalid` or `Malformed`. `None` for the keys checks an Ed25519 statement under its own `kid`; an empty slice trusts nothing. Existing functions are unchanged. The Go and TypeScript outcome functions verify `alg` -19 with no key list, as this crate's verifier already does, although their existing verifiers refuse it (checkpointed-local-log#284).
 
 ## 0.7.0 — 2026-12-10
 
