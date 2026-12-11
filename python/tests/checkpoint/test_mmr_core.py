@@ -80,6 +80,15 @@ def test_empty_mmr_root_is_32_zero_bytes():
     assert root == bytes(32)
 
 
+def test_mmr_sizes_stop_below_2_to_the_50():
+    # The bound docs/backend-contract.md states (Limits).
+    largest = 2**50 - 1
+    assert core.peaks(largest) == [largest - 1]
+    assert core.leaf_count(largest) == 2**49
+    with pytest.raises(core.InvalidArgumentError):
+        core.peaks(2**50)
+
+
 def test_invalid_mmr_sizes_rejected():
     # size=2 is never a valid node_count(f): would require two adjacent
     # same-height peaks, which is structurally impossible.

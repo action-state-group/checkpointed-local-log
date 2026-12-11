@@ -7,6 +7,20 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+### Added
+
+- **The TypeScript browser entry verifies ML-DSA checkpoints** (checkpointed-local-log#295). `verifyCheckpoint`, `checkpointMetadata` and `checkpointOutcome` use every trusted key the caller passes, ML-DSA-65 and ML-DSA-87 included, and answer as the Node entry does. Without a key list an ML-DSA checkpoint is still `no-covering-key`.
+- Go: the SCRAPI client accepts a Receipt signed with ES256 as well as EdDSA, as the Rust client does (checkpointed-local-log#179). It verifies no Receipt signature: such a Receipt is accepted for the host to verify, not verified. `ReceiptVerifier` still refuses ES256, and its error now names the refused `alg`.
+
+### Fixed
+
+- Go: the SCRAPI client reads the Location again after a 204 ("registration running") instead of failing the checkpoint for good (checkpointed-local-log#178).
+- A SQLite entry value stored as TEXT is `corrupt` in all four libraries, at open, on read and before an append could store the same bytes a second time (checkpointed-local-log#208, #198).
+- Go and TypeScript: a SQLite witness row with `attempts` above 4294967295 is `corrupt` (checkpointed-local-log#215).
+- Go and TypeScript SQLite and MySQL: `pendingWitnesses` reports bad arguments as `invalid` before it reads any row (checkpointed-local-log#214).
+- TypeScript SQLite and MySQL: lock contention outside `transaction()` is reported as `contention` (checkpointed-local-log#205).
+- TypeScript MySQL: works on a server whose `completion_type` is `CHAIN`, and drops a connection whose rollback fails (checkpointed-local-log#204).
+
 ## Python 0.12.0, TypeScript 0.6.0, Rust crate 0.8.0 and Go module 0.6.0 — 2026-12-11
 
 Tags `python/v0.12.0`, `ts/v0.6.0`, `crates/checkpointed-local-log-v0.8.0` and
