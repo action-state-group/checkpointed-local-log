@@ -360,6 +360,8 @@ describe("witness delivery with trusted keys", () => {
       statement(withKid(0), parts[2]!, parts[3]),
       // A CNSA 2.0 kid, which no trusted key here covers.
       statement(withKid(48), parts[2]!, parts[3]),
+      // The envelope's array head in two bytes.
+      Uint8Array.of(0xd2, 0x98, 0x04, ...statements(log)[0]!.subarray(2)),
     ];
     const { url, seen } = await witness([key(log)]);
     for (const cose of bad) {
@@ -375,6 +377,10 @@ describe("witness delivery with trusted keys", () => {
         expect(await run(state.store, client, keys)).toBe(0);
         expect(state.rows[0]).toMatchObject({ permanent: true });
       }
+      // The client alone, with no keys, refuses it too.
+      await expect(
+        new HttpWitnessClient("w-a", url).submit(cose),
+      ).rejects.toThrow("checkpoint failed verification");
     }
     expect(seen).toEqual([]);
   });

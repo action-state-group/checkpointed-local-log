@@ -184,6 +184,8 @@ WIRE_KIND = "cll-checkpoint"
 #: rather than imported, matching the existing convention in
 #: ``capsule_emit.signing.LocalKeypairSigner.sign_envelope``.
 _HDR_CRIT = 2
+_HDR_CONTENT_TYPE = 3
+_ML_DSA_ALGS = (-49, -50)
 _HDR_KID = 4
 
 #: COSE header label for CWT_Claims (RFC 9597), whose map holds iss and sub.
@@ -577,6 +579,7 @@ def _extract_kid(cose_bytes: bytes) -> bytes | None:
     _check_labels(protected, "protected header")
     if hasattr(protected, "get"):
         _check_labels(protected.get(_HDR_CWT_CLAIMS, {}), "CWT claims")
+        _check_text_fields(protected)
     # Strictly encoded in every library, with or without a key list; map order
     # is not judged, since the signature covers the bytes as sent.
     check_strict(protected_bstr, ordered=False, int64_only=True)
@@ -587,6 +590,17 @@ def _extract_kid(cose_bytes: bytes) -> bytes | None:
             raise ValueError("crit names a header the checkpoint verifier does not process")
     kid = protected.get(_HDR_KID) if hasattr(protected, "get") else None
     return kid if isinstance(kid, bytes) else None
+
+
+def _check_text_fields(protected) -> None:
+    """The content type, ``iss`` and ``sub`` are text strings where present: a
+    byte string holding the same characters is refused, not decoded."""
+    claims = protected.get(_HDR_CWT_CLAIMS)
+    values = [protected.get(_HDR_CONTENT_TYPE)]
+    if hasattr(claims, "get"):
+        values += [claims.get(1), claims.get(2)]
+    if any(isinstance(value, bytes) for value in values):
+        raise ValueError("content type, CWT issuer and CWT subject must be text strings")
 
 
 def _check_labels(header: object, what: str) -> None:
@@ -626,7 +640,10 @@ def _decode_commitment(raw: bytes, *, what: str) -> tuple:
         isinstance(p, (bytes, bytearray)) and len(p) == 32 for p in peaks
     ):
         raise ValueError(f"{what} is not a CBOR array of 32-byte peak hashes")
-    return tuple(bytes(p) for p in peaks)
+    decoded = tuple(bytes(p) for p in peaks)
+    if commitment_object(list(decoded)) != bytes(raw):
+        raise ValueError(f"{what} is not in its shortest CBOR form")
+    return decoded
 
 
 def _check_sizes_and_peaks(log_size: int, prev_size: int, new_peaks, prev_peaks) -> None:
@@ -674,7 +691,9 @@ def _is_issued_at(text: str) -> bool:
     return not ((year, month, day) == (9999, 12, 31) and utc_minute >= 24 * 60)
 
 
-def _decode_claims(payload: bytes, *, issuer: str | None, subject: str | None, key_id: str) -> DecodedCheckpointCose:
+def _decode_claims(
+    payload: bytes, *, issuer: str | None, subject: str | None, key_id: str, ml_dsa: bool
+) -> DecodedCheckpointCose:
     # A claim this library does not know is ignored, but the whole map must be
     # deterministically encoded.
     entries = claim_entries(payload)
@@ -702,6 +721,9 @@ def _decode_claims(payload: bytes, *, issuer: str | None, subject: str | None, k
         raise ValueError("prev_commitment must be present, a CBOR byte string (empty for the first checkpoint)")
     if prev_commitment:
         prev_peak_hashes = _decode_commitment(prev_commitment, what="prev_commitment")
+        # "Zero-length for the first" checkpoint: an encoded empty array is not.
+        if not prev_peak_hashes:
+            raise ValueError("prev_commitment of a first checkpoint must be empty, not an empty array")
         prev_root = root_from_peaks(list(prev_peak_hashes)).hex()
     else:
         prev_peak_hashes = ()
@@ -710,8 +732,8 @@ def _decode_claims(payload: bytes, *, issuer: str | None, subject: str | None, k
         raise ValueError("issued_at must be an RFC 3339 date-time")
 
     # The log's own id is what -02 requires; "<log>#<size>" is the pre-02 form, still accepted
-    # so stored checkpoints keep verifying.
-    if subject not in (issuer, f"{issuer}#{mmr_size}"):
+    # so stored checkpoints keep verifying. ML-DSA checkpoints are newer than that form.
+    if subject != issuer and (ml_dsa or subject != f"{issuer}#{mmr_size}"):
         raise ValueError("CWT subject must be the log id (or the pre-02 '<log>#<size>' with this checkpoint's size)")
 
     # A cadence never fails a checkpoint. Major type 0 is an unsigned integer;
@@ -1045,6 +1067,7 @@ def _verified_fields(cose_bytes: bytes, payload: bytes) -> dict:
     claims = protected.get(_HDR_CWT_CLAIMS)
     claims = claims if isinstance(claims, dict) else {}
     return {
+        "checkpoint_alg": protected.get(1),
         "content_type": _text(protected.get(3)),
         "issuer": _text(claims.get(1)),
         "subject": _text(claims.get(2)),
@@ -1053,13 +1076,7 @@ def _verified_fields(cose_bytes: bytes, payload: bytes) -> dict:
 
 
 def _text(value: object) -> str | None:
-    """A header text value as scitt-cose's statement parser reads it: a text
-    string, or a byte string that is UTF-8."""
-    if isinstance(value, bytes):
-        try:
-            return value.decode("utf-8")
-        except UnicodeDecodeError:
-            return None
+    """A header value that is a text string, else ``None``."""
     return value if isinstance(value, str) else None
 
 
@@ -1072,7 +1089,9 @@ def _check_parsed(parsed: dict, kid: bytes, result: CoseCheckpointVerification) 
 
     try:
         decoded = _decode_claims(
-            parsed["payload"], issuer=parsed["issuer"], subject=parsed["subject"], key_id=kid.hex()
+            parsed["payload"], issuer=parsed["issuer"], subject=parsed["subject"], key_id=kid.hex(),
+            # Absent on the keyless path, which reads Ed25519 only.
+            ml_dsa=parsed.get("checkpoint_alg") in _ML_DSA_ALGS,
         )
     except Exception as exc:  # noqa: BLE001
         result.errors.append(f"claims map is malformed: {exc}")

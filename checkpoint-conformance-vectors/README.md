@@ -130,7 +130,11 @@ encoding, and the signed checkpoint record that wraps a root.
   | Labels 5, 6, 7, 9, 11, 12 (IV, Partial IV, countersignatures); `typ` (16) that is not an unsigned integer or a `type/subtype` text (RFC 9596); any integer, label or value, outside int64 | `malformed`. Refusing those labels and integers is a restriction of these libraries |
   | A CWT claim besides `iss` and `sub`, `iat` included | Ignored (RFC 8392 Section 3), unless it holds an integer outside int64 |
   | A member of `consistency_proof` besides `size_a`, `size_b`, `old_peaks`, `witness` and `new_peaks` | Ignored |
-  | `prev_commitment` | Required, a byte string, empty for the first checkpoint |
+  | `prev_commitment` | Required, a byte string, empty for the first checkpoint: zero bytes, not an encoded empty array |
+  | `consistency_proof` sizes and paths | `size_a` equals `prev_size` and `size_b` equals `log_size`; each path is an array, empty or not, never `null` |
+  | `iss`, `sub`, content type | Text strings |
+  | COSE_Sign1 and commitment encoding | The tag, the array, each of its four items and the array a commitment holds have shortest-form heads |
+  | `log_size`, `prev_size` | Below 2^50, the limit of these libraries' MMR code |
   | Protected header encoding, with or without a key list | Shortest integers, lengths and floats, definite lengths, no repeated label. A restriction of these libraries |
   | `alg` -19 with no key list | Verified under the key in `kid`, exactly as -8 |
   | Protected header map order | Not judged: the signature covers the bytes as sent |

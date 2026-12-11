@@ -7,6 +7,35 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+## Python 0.12.0, TypeScript 0.6.0, Rust crate 0.8.0 and Go module 0.6.0 — 2026-12-11
+
+Tags `python/v0.12.0`, `ts/v0.6.0`, `crates/checkpointed-local-log-v0.8.0` and
+`go/v0.6.0`.
+
+### Checkpoint statements now refused
+
+**Breaking:** the checkpoint verifiers of all four libraries now refuse each of
+these, and the outcome functions return `malformed`. The last column names the
+libraries that had a function that accepted it before.
+
+| Statement | Newly refused by |
+|---|---|
+| A consistency proof whose `size_a` is not `prev_size`, or whose `size_b` is not `log_size` | Go; Rust, where a negative size wrapped to a matching one |
+| `null` where a consistency path array is required | Go |
+| `iss`, `sub` or content type written as a byte string | Python |
+| A COSE_Sign1 tag not in its shortest form | Rust |
+| A COSE_Sign1 head after the tag not in its shortest form | Go (header lengths), TypeScript, Rust |
+| A peak commitment array not in its shortest form | Python, Rust |
+| A first checkpoint whose `prev_commitment` is an encoded empty array | Go, Python, Rust |
+| `log_size` of 2^50 or more (the Go signers no longer write one) | Go, TypeScript |
+| A content type, `iss` or `sub` that matched only because a leading byte order mark was dropped | TypeScript |
+| With no key list, an Ed25519 signature under an `alg` that is missing or not Ed25519 | Rust (the offline verifier; `checkpoint_outcome` did not return `verified` for it) |
+| The old `<log>#<size>` subject on an ML-DSA checkpoint | Python, TypeScript, Rust |
+
+Python `checkpoint_key_header` now returns `{}` for a statement whose `iss`,
+`sub` or content type is a byte string, so no `Checkpoint-Key` header is built
+for it.
+
 ### Added
 
 - Python `verify_bundle_log_integrity_detailed` (checkpointed-local-log#286)
