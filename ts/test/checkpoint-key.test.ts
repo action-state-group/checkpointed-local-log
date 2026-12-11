@@ -200,7 +200,7 @@ describe("trusted checkpoint keys", () => {
     }
   });
 
-  it("refuse a validly signed header that is reordered or has crit", async () => {
+  it("accept a validly signed header in any order, and refuse an unknown crit", async () => {
     const log = logs.find((each) => each.alg === -8)!;
     const { secret: signer, publicKey } = ed25519(9);
     const trusted = [{ logId: log.log_id, publicKey }];
@@ -249,10 +249,12 @@ describe("trusted checkpoint keys", () => {
       ...entries.slice(1),
       [99, 1],
     ];
-    for (const list of [reordered, critical])
-      expect(await verifyCheckpoint(signed(ordered(list)), trusted)).toBe(
-        false,
-      );
+    expect(await verifyCheckpoint(signed(ordered(reordered)), trusted)).toBe(
+      true,
+    );
+    expect(await verifyCheckpoint(signed(ordered(critical)), trusted)).toBe(
+      false,
+    );
   });
 
   it("are copied, so the caller cannot change what is trusted", async () => {

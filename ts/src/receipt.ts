@@ -225,8 +225,10 @@ export class ReceiptVerifier {
     checkpoint: Uint8Array,
     receipt: WitnessReceipt,
   ): Promise<boolean> {
+    // Every check below reads the bytes as they were at the call.
+    const statement = Uint8Array.from(checkpoint);
     // A statement no key covers is a configuration gap, not a bad receipt.
-    requireCoveringKey(checkpoint, this.trustedKeys);
+    await requireCoveringKey(statement, this.trustedKeys);
     try {
       if (
         receipt.bytes.length === 0 ||
@@ -238,7 +240,7 @@ export class ReceiptVerifier {
         !Number.isSafeInteger(receipt.leafIndex)
       )
         return false;
-      const entry = await checkpointEntryHash(checkpoint, this.trustedKeys);
+      const entry = await checkpointEntryHash(statement, this.trustedKeys);
       if (
         entry === undefined ||
         Buffer.from(entry).toString("hex") !== receipt.entryHash

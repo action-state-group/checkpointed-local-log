@@ -175,11 +175,13 @@ func VerifySignatureProfile(statement []byte, key TrustedKey, profile SignatureP
 	if err := strictDecode.Unmarshal(tag.Content, &message); err != nil || message.Protected == nil || message.Payload == nil || message.Signature == nil {
 		return nil, sigErr("cose-malformed")
 	}
+	// The signature covers the header bytes as sent, so their map order is not
+	// judged: shipped signers write more than one.
 	var header map[int64]any
-	if err := strictDecode.Unmarshal(message.Protected, &header); err != nil {
+	if err := checkStrictCBOR(message.Protected, false); err != nil {
 		return nil, sigErr("cose-malformed")
 	}
-	if encoded, err := canonicalCBOR.Marshal(header); err != nil || !bytes.Equal(encoded, message.Protected) {
+	if err := strictDecode.Unmarshal(message.Protected, &header); err != nil || !criticalLabelsUnderstood(header) {
 		return nil, sigErr("cose-malformed")
 	}
 	alg, ok := header[1].(int64)
@@ -207,6 +209,34 @@ func VerifySignatureProfile(statement []byte, key TrustedKey, profile SignatureP
 		return nil, sigErr("signature-invalid")
 	}
 	return message.Payload, nil
+}
+
+// criticalLabelsUnderstood is understandsCritical for a header decoded here,
+// whose crit labels may decode as signed or unsigned integers.
+func criticalLabelsUnderstood(header map[int64]any) bool {
+	raw, present := header[2]
+	if !present {
+		return true
+	}
+	labels, ok := raw.([]any)
+	if !ok || len(labels) == 0 {
+		return false
+	}
+	for _, label := range labels {
+		var value int64
+		switch l := label.(type) {
+		case uint64:
+			value = int64(l)
+		case int64:
+			value = l
+		default:
+			return false
+		}
+		if _, listed := header[value]; !listed || !understoodLabel(value) {
+			return false
+		}
+	}
+	return true
 }
 
 func acceptedAlg(alg int64, profile SignatureProfile) bool {

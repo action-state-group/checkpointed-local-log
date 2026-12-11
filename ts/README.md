@@ -22,13 +22,38 @@ Node.js 22 or newer is required.
 npm install @action-state-group/cll
 ```
 
-The `fs-ext` dependency is a native addon that npm always compiles during
-install with [node-gyp](https://github.com/nodejs/node-gyp#installation), so
-installing needs Python 3, `make` and a C++ compiler, whichever backend you
-use; a slim container image such as `node:22-slim` has none of them.
+That is all that verifying, MMR proofs, signing checkpoints, witnesses and the
+in-memory store need. It builds no native code, so it works in a slim container
+image such as `node:22-slim`.
 
-Install only the database driver path you use. The root import does not load
-SQLite native modules or the MySQL and PostgreSQL drivers.
+The Node entry's type declarations use Node's own types, which come with this
+package. A TypeScript project on Node loads them with `"types": ["node"]` in its
+`compilerOptions`, which TypeScript 6 and later no longer do by default.
+
+The other stores use a driver that you install yourself, an optional peer
+dependency of this package:
+
+| Import                                | Also install                                 | A TypeScript project also installs       |
+| ------------------------------------- | -------------------------------------------- | ---------------------------------------- |
+| `@action-state-group/cll`             | nothing                                      | nothing                                  |
+| `@action-state-group/cll/conformance` | nothing                                      | nothing                                  |
+| `@action-state-group/cll/jsonl`       | `npm install fs-ext@2` (compiles; see below) | nothing                                  |
+| `@action-state-group/cll/sqlite`      | `npm install better-sqlite3@13`              | `npm install -D @types/better-sqlite3@7` |
+| `@action-state-group/cll/mysql`       | `npm install mysql2@3`                       | nothing                                  |
+| `@action-state-group/cll/postgres`    | `npm install pg@8`                           | `npm install -D @types/pg@8`             |
+
+`fs-ext` is a native addon that npm compiles with
+[node-gyp](https://github.com/nodejs/node-gyp#installation), so installing it
+needs Python 3, `make` and a C++ compiler, which a slim image does not have.
+`better-sqlite3` is native too but ships prebuilt binaries for Linux, macOS and
+Windows on x64 and arm64.
+
+Importing a store whose driver is missing fails with a message naming the
+command above. The drivers are loaded from `node_modules` at run time, so an
+application that you bundle must still ship them there.
+
+Up to 0.5, installing this package installed all four drivers. If you import one
+of these stores, add its driver to your own dependencies when you upgrade.
 
 ## Append and checkpoint
 
@@ -169,7 +194,8 @@ using its current `attempts` value as the compare-and-swap token.
 
 All included backends implement `CllBackend`, the full backend of the
 [CLL backend contract](../docs/backend-contract.md), and run its shared
-conformance vectors.
+conformance vectors. Each store but the in-memory one needs its driver
+installed first ([Install](#install)).
 
 ```ts
 import { MemoryStore } from "@action-state-group/cll";
@@ -337,7 +363,8 @@ await cll.append({
 ```
 
 Neither package imports the other at runtime. A project that needs both installs
-both explicitly.
+both explicitly, here with the MySQL driver:
+`npm install @action-state-group/capsule-emit @action-state-group/cll mysql2@3`.
 
 ## Implement another backend
 

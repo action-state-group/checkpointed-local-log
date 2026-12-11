@@ -1,23 +1,79 @@
 // checkpointOutcome says why a statement does or does not verify.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import vectors from "../../checkpoint-conformance-vectors/outcome-vectors.json" with { type: "json" };
-import { checkpointOutcome, verifyCheckpoint } from "../src/index.js";
+import {
+  checkpointMetadata,
+  checkpointOutcome,
+  HttpWitnessClient,
+  verifyCheckpoint,
+  UntrustedCheckpointError,
+} from "../src/index.js";
+import { requireCoveringKey } from "../src/trusted.js";
 import { outcomeCases } from "./outcome-cases.js";
 
 describe("checkpointOutcome", () => {
-  for (const { name, cose, keys, expected, alg } of outcomeCases(vectors)) {
+  for (const { name, cose, keys, expected } of outcomeCases(vectors)) {
     it(`${name}: ${expected}`, async () => {
       expect(await checkpointOutcome(cose, keys)).toBe(expected);
       // The outcome only names the reason: it is "verified" exactly when the
-      // verifier accepts. The one exception is -19 with no key list, which
-      // verifyCheckpoint refuses and this function checks under its own kid.
-      if (!(alg === -19 && keys === undefined))
-        expect(await verifyCheckpoint(cose, keys)).toBe(
-          expected === "verified",
-        );
+      // verifier accepts.
+      expect(await verifyCheckpoint(cose, keys)).toBe(expected === "verified");
     });
   }
+
+  // Delivery retries a statement only when a key could still make it verify.
+  it("asks for a covering key only for a statement that is otherwise sound", async () => {
+    for (const { name, cose, keys, expected } of outcomeCases(vectors)) {
+      const waits = await requireCoveringKey(cose, keys).then(
+        () => false,
+        (error: unknown) => error instanceof UntrustedCheckpointError,
+      );
+      expect(waits, name).toBe(expected === "no-covering-key");
+    }
+  });
+
+  it("never sends an ML-DSA statement without keys, sound or not", async () => {
+    const sent = vi.spyOn(globalThis, "fetch");
+    const client = new HttpWitnessClient("w", new URL("https://w.example"));
+    for (const name of ["valid", "grown, broken proof"]) {
+      const { cose } = outcomeCases(vectors).find(
+        (c) => c.statement === `ml-dsa-65 ${name}`,
+      )!;
+      await expect(client.submit(cose), name).rejects.toThrow(
+        /key|verification/,
+      );
+    }
+    expect(sent).not.toHaveBeenCalled();
+    sent.mockRestore();
+  });
+
+  it("returns the cadence, or says it is invalid", async () => {
+    const cases = outcomeCases(vectors);
+    for (const [statement, want] of Object.entries(vectors.cadence)) {
+      const { cose } = cases.find((c) => c.statement === statement)!;
+      const metadata = (await checkpointMetadata(cose))!;
+      expect([metadata.cadence, metadata.cadenceInvalid], statement).toEqual([
+        (want as { value?: number }).value,
+        (want as { invalid?: true }).invalid,
+      ]);
+    }
+  });
+
+  it("returns the signed fields of a -19 checkpoint with no key list", async () => {
+    for (const [statement, fields] of Object.entries(vectors.signed_fields)) {
+      const { cose } = outcomeCases(vectors).find(
+        (c) => c.statement === statement,
+      )!;
+      expect(await checkpointMetadata(cose)).toMatchObject({
+        logId: fields.log_id,
+        keyId: fields.key_id,
+        size: BigInt(fields.log_size),
+        previousSize: BigInt(fields.prev_size),
+        timestamp: fields.issued_at,
+      });
+    }
+  });
 
   it("reads the key list as it stands at the call", async () => {
     const covered = outcomeCases(vectors).find(

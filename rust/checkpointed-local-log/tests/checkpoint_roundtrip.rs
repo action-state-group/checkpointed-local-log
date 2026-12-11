@@ -95,6 +95,22 @@ fn cose_wire_first_checkpoint_round_trip() {
     assert!(decoded.consistency_proof.is_none());
     assert_eq!(decoded.key_id, cp.key_id);
 
+    // The signer refuses what the verifier would not read.
+    for (timestamp, why) in [
+        ("yesterday".to_string(), "RFC 3339"),
+        (
+            format!("2026-01-01T00:00:00.{}Z", "1".repeat(1 << 16)),
+            "larger than",
+        ),
+    ] {
+        let bad = CheckpointRecord {
+            timestamp,
+            ..cp.clone()
+        };
+        let error = checkpoint_to_cose(&bad, &key, &peak_hashes, None, None, None).unwrap_err();
+        assert!(error.to_string().contains(why), "{error}");
+    }
+
     // Tamper: flip the last byte (part of the signature) -> must fail closed.
     let mut tampered = cose.clone();
     *tampered.last_mut().unwrap() ^= 0xff;

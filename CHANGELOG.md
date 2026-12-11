@@ -9,16 +9,16 @@ TypeScript) and its drafts are documented here. The format follows
 
 ### Added
 
+- Python `verify_bundle_log_integrity_detailed` (checkpointed-local-log#286)
+  returns a bundle's fatal errors and non-fatal notices apart, as
+  `(ok, errors, notices)`. `verify_bundle_log_integrity` is unchanged by this:
+  it takes the same arguments and returns `(ok, errors + notices)`.
 - **A caller can tell a checkpoint it could not check from one that failed**
   (agent-action-capsule#907). Python `checkpoint_outcome`, TypeScript
   `checkpointOutcome`, Rust `checkpoint::checkpoint_outcome` and Go
   `checkpoint.StatementOutcome` return `verified`, `no-covering-key`,
   `signature-invalid` or `malformed`. With no key list an Ed25519 checkpoint is
-  checked under its own `kid`; an empty list trusts nothing. Existing
-  verification functions return what they returned before. One difference: with
-  no key list, the new functions verify an `alg` -19 (Ed25519) checkpoint under
-  its own `kid` in all four languages, while the existing Go and TypeScript
-  verifiers still refuse it (checkpointed-local-log#284).
+  checked under its own `kid`; an empty list trusts nothing.
 - The TypeScript browser entry's `verifyCheckpoint` and `checkpointMetadata`
   take an optional list of trusted Ed25519 keys, as the Node entry's do. A
   TypeScript caller that passes either one straight to `Array.prototype.map`
@@ -30,6 +30,48 @@ TypeScript) and its drafts are documented here. The format follows
   -04 and its Receipt Requirements and Counting Receipts sections as the text
   they follow, in place of the pull request that proposed it. No case changes
   (checkpointed-local-log#253).
+- **Breaking (TypeScript): `@action-state-group/cll` no longer installs the storage drivers.** Installing it builds no native code. A project that imports a store installs its driver: `/jsonl` needs `npm install fs-ext@2` (`fs-ext` still compiles; it needs Python 3, `make` and a C++ compiler), `/sqlite` `npm install better-sqlite3@13` (TypeScript also `npm install -D @types/better-sqlite3@7`), `/mysql` `npm install mysql2@3`, `/postgres` `npm install pg@8` (TypeScript also `npm install -D @types/pg@8`). The root import, the browser entry and `/conformance` need nothing more. The drivers are now loaded from `node_modules` at run time, so a bundled application must ship them there. (#256, #216)
+- **Breaking:** the four libraries now accept the same checkpoints
+  (checkpointed-local-log#284). The verifiers and outcome functions of Python,
+  TypeScript, Rust and Go follow one rule for each of these; some now accept a
+  statement they refused, and some refuse one they accepted. Python
+  `checkpoint_to_cose` and Rust `checkpoint_to_cose` now refuse a timestamp
+  that is not such an `issued_at`, and a statement over the size limit, instead
+  of signing a checkpoint that would not verify.
+  - A header with a float `alg`, a repeated label or an indefinite length is
+    refused with or without a key list.
+  - Witness delivery in Python, TypeScript and Rust retries a statement for
+    want of a trusted key only when it is otherwise sound; a malformed one is
+    refused for good, as Go already did.
+  - A claim the verifier does not know is ignored, as draft -04 requires (Go and
+    TypeScript refused it). The whole claims map must be deterministic CBOR,
+    with text claim names and integer or text keys in nested maps (Python and
+    Rust did not require it).
+  - `issued_at` must be an RFC 3339 `date-time` with upper-case `T` and `Z`, no
+    leap second, an offset of at most 23:59 and a UTC year of 0000-9999. This is
+    narrower than RFC 3339 and is these libraries' restriction. Python and Rust
+    accepted any text; Go accepted a comma fraction, a one-digit hour and
+    offsets such as `+24:00`.
+  - `cadence` no longer fails a checkpoint. 0 is returned (Go and TypeScript
+    refused it); a value that is not an unsigned integer up to 2^53-1 is
+    reported by `Record.CadenceInvalid` (Go), `cadenceInvalid` (TypeScript),
+    `cadence_invalid` (Python and Rust) with no cadence value. A verifier that
+    counts Receipts should count none for such a checkpoint.
+  - A statement over 65,536 bytes is refused. This is an implementation limit,
+    not a rule of the draft; Go and TypeScript already applied it, Python read
+    up to 10 MiB and Rust had no limit.
+  - A `crit` header that is a non-empty array of labels present in the header and
+    among 1, 2, 3, 4 and 15 is accepted (Go and TypeScript refused it); any other
+    `crit` is refused with or without a key list.
+  - The map order of the protected header is not judged, under trusted keys too
+    (all four required deterministic order there). The signature covers the
+    header bytes as sent, and a shipped producer writes them in another order.
+- **With no key list, an `alg` -19 (Ed25519) checkpoint verifies exactly as an
+  `alg` -8 one does** (checkpointed-local-log#284). The Go and TypeScript
+  verifiers refused it: Go `ParseRecord` and `Record.VerifySignature` now
+  accept it, the Go witness client with no trusted signers checks it under the
+  key it carries, and TypeScript `verifyCheckpoint`, `checkpointMetadata` and
+  `checkpointRejectionField` read it. Python and Rust already did.
 
 ## Python 0.11.0, TypeScript 0.5.0, Rust crate 0.7.0 and Go module 0.5.0 — 2026-12-10
 

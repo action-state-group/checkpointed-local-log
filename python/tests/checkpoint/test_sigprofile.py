@@ -83,18 +83,19 @@ def test_ecdsa_is_not_accepted():
     assert verify_signature_profile(statement, _key(c["key"])) == (None, "alg-not-accepted")
 
 
-def test_a_noncanonical_protected_header_is_malformed():
+def test_a_header_reordered_after_signing_does_not_verify():
     c = _valid(-19)
     import cbor2
 
     item = list(cbor2.loads(bytes.fromhex(c["cose_hex"])).value)
     header = cbor2.loads(item[0])
-    # The same map with its labels in another order: a different signed byte string.
+    # The same map with its labels in another order is a different signed byte
+    # string: order is not judged, but the signature is over the other one.
     swapped = cbor2.dumps({k: header[k] for k in sorted(header, reverse=True)})
     assert swapped != item[0]
     item[0] = swapped
     statement = cbor2.dumps(cbor2.CBORTag(18, item), canonical=True)
-    assert verify_signature_profile(statement, _key(c["key"])) == (None, "cose-malformed")
+    assert verify_signature_profile(statement, _key(c["key"])) == (None, "signature-invalid")
 
 
 @pytest.mark.parametrize("garbage", [b"", b"\x00", b"\xd2\x80", None, 7])

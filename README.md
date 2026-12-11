@@ -32,9 +32,9 @@ cargo add checkpointed-local-log                                       # Rust, l
 
 Run `go get` and `cargo add` inside the project that will use the library
 (start one with `go mod init` or `cargo init` if you have none). `npm install`
-always compiles the native `fs-ext` addon, a direct dependency, with
-[node-gyp](https://github.com/nodejs/node-gyp#installation), so it needs
-Python 3, `make` and a C++ compiler.
+builds no native code; a project that imports one of the stores (`/jsonl`,
+`/sqlite`, `/mysql`, `/postgres`) also installs that store's driver
+([ts/README.md](ts/README.md#install)).
 
 ## Quickstart (Python)
 

@@ -357,7 +357,7 @@ func TestPayloadKeyIDLengths(t *testing.T) {
 	}
 }
 
-// -8 keeps its 32-byte raw-key kid and -49 its SHA-256 thumbprint: a 48-byte
+// -8 and -19 keep their 32-byte raw-key kid and -49 its SHA-256 thumbprint: a 48-byte
 // kid is the CNSA 2.0 ML-DSA-87 identifier only.
 func TestParseRecordKidLengthFollowsTheAlgorithm(t *testing.T) {
 	require.True(t, validKeyIDLength(-8, 32))
@@ -367,7 +367,8 @@ func TestParseRecordKidLengthFollowsTheAlgorithm(t *testing.T) {
 	require.True(t, validKeyIDLength(AlgMLDSA87, 32))
 	require.True(t, validKeyIDLength(AlgMLDSA87, 48))
 	require.False(t, validKeyIDLength(-48, 32))
-	require.False(t, validKeyIDLength(-19, 32))
+	require.True(t, validKeyIDLength(-19, 32))
+	require.False(t, validKeyIDLength(-19, 48))
 }
 
 // A zero mldsa.PrivateKey is not a key; the constructor refuses it rather than panic.
