@@ -323,6 +323,121 @@ describe("MySQL backend", () => {
     }
   }, 60_000);
 
+  /** A root connection to the server. */
+  const asRoot = () =>
+    mysql.createConnection(
+      `mysql://root:${container.getRootPassword()}@${container.getHost()}:${container.getPort()}`,
+    );
+
+  const oneConnection = (): string => {
+    const uri = new URL(container.getConnectionUri());
+    uri.searchParams.set("connectionLimit", "1");
+    return uri.toString();
+  };
+
+  const entryOf = (byte: number) => ({
+    value: new Uint8Array(32).fill(byte),
+    appendedAt: new Date("2026-09-01T12:00:00.000Z"),
+  });
+
+  it("works when the server's completion_type is CHAIN", async () => {
+    const root = await asRoot();
+    try {
+      await root.query("SET GLOBAL completion_type='CHAIN'");
+      const store = await MysqlStore.open(oneConnection(), "chained");
+      open.push(store);
+      await store.loadCll();
+      await store.append(entryOf(1));
+      await store.loadCll();
+    } finally {
+      await root.query("SET GLOBAL completion_type='NO_CHAIN'");
+      await root.end();
+    }
+  }, 60_000);
+
+  it("reports a row lock held elsewhere as contention", async () => {
+    const root = await asRoot();
+    try {
+      await root.query("SET GLOBAL innodb_lock_wait_timeout=1");
+      const store = await MysqlStore.open(oneConnection(), "locked");
+      open.push(store);
+      await root.query("BEGIN");
+      await root.query(
+        "SELECT state FROM cll.cll_meta WHERE log_id='locked' FOR UPDATE",
+      );
+      await expect(store.append(entryOf(1))).rejects.toMatchObject({
+        code: "contention",
+      });
+      await expect(
+        store.commitCll(0n, undefined, {
+          size: 0n,
+          nodes: [],
+          indexedSeq: 0n,
+          witnesses: [],
+        }),
+      ).rejects.toMatchObject({ code: "contention" });
+      await root.query("ROLLBACK");
+      await store.append(entryOf(1));
+    } finally {
+      await root.query("SET GLOBAL innodb_lock_wait_timeout=50");
+      await root.end();
+    }
+  }, 60_000);
+
+  it("drops a connection whose rollback fails and keeps the first error", async () => {
+    const store = await MysqlStore.open(oneConnection(), "rollback-fails");
+    open.push(store);
+    const { pool } = store as unknown as { pool: mysql.Pool };
+    const connection = await pool.getConnection();
+    connection.release();
+    const rollback = connection.rollback.bind(connection);
+    let calls = 0;
+    // The first rollback clears a chained transaction; the second is the
+    // cleanup of the failed operation.
+    const failing = vi
+      .spyOn(connection, "rollback")
+      .mockImplementation(async () => {
+        calls += 1;
+        if (calls > 1) throw new Error("rollback failed");
+        await rollback();
+      });
+    const destroy = vi.spyOn(connection, "destroy");
+    const release = vi.spyOn(connection, "release");
+    const get = vi
+      .spyOn(pool, "getConnection")
+      .mockResolvedValueOnce(connection);
+    await expect(
+      store.commitCll(5n, undefined, {
+        size: 0n,
+        nodes: [],
+        indexedSeq: 0n,
+        witnesses: [],
+      }),
+    ).rejects.toMatchObject({ name: "CllError" });
+    expect(calls).toBe(2);
+    expect(destroy).toHaveBeenCalledOnce();
+    expect(release).not.toHaveBeenCalled();
+    for (const spy of [failing, destroy, release, get]) spy.mockRestore();
+    await store.loadCll();
+  }, 60_000);
+
+  it("checks pending witness arguments before it reads rows", async () => {
+    const store = await MysqlStore.open(oneConnection(), "arguments");
+    open.push(store);
+    const { pool } = store as unknown as { pool: mysql.Pool };
+    await pool.query(
+      "INSERT INTO cll_witnesses(log_id,witness_id,checkpoint_size,attempts,witness) VALUES('arguments','w','1',0,'not json')",
+    );
+    for (const call of [
+      store.pendingWitnesses(new Date(), 0),
+      store.pendingWitnessesFor("w", new Date(), 0),
+    ])
+      await expect(call).rejects.toMatchObject({ code: "invalid" });
+    await expect(store.pendingWitnesses(new Date(), 10)).rejects.toMatchObject({
+      code: "corrupt",
+    });
+  }, 60_000);
+
   /** A new, empty database, reached as root. */
   async function scratch(name: string) {
     const uri = new URL(container.getConnectionUri());

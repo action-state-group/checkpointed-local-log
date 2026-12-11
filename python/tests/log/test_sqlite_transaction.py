@@ -369,3 +369,28 @@ def test_database_identity_needs_an_open_handle_outside_its_transaction(store):
 def test_an_in_memory_database_has_no_identity():
     with closing(sqlite.sqlite3.connect(":memory:")) as connection, pytest.raises(InvalidError):
         sqlite.database_identity(connection)
+
+
+@pytest.mark.parametrize("blob_twin", [False, True])
+def test_an_entry_value_stored_as_text_is_corrupt(path, blob_twin):
+    identity = b"a" * 32
+    at = "2026-09-01T12:00:00.000Z"
+    with closing(connect(path)) as connection:
+        connection.execute("INSERT INTO cll_entries VALUES(?,1,CAST(? AS TEXT),?)", (LOG, identity, at))
+        if blob_twin:
+            connection.execute("INSERT INTO cll_entries VALUES(?,2,?,?)", (LOG, identity, at))
+        before = counts(connection)
+    with pytest.raises(CorruptError):
+        sqlite.open(path, LOG)
+    with closing(sqlite.open(path, LOG, validate=False)) as store:
+        with pytest.raises(CorruptError):
+            store.scan_entries(0, 10)
+        with pytest.raises(CorruptError):
+            store.get_entry(identity)
+        with pytest.raises(CorruptError):
+            store.append(AppendInput(identity, NOW))
+        with pytest.raises(CorruptError):
+            with store.transaction() as transaction:
+                transaction.append(AppendInput(identity, NOW))
+    with closing(connect(path)) as connection:
+        assert counts(connection) == before

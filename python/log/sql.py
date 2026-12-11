@@ -9,6 +9,7 @@ whose ``execute`` takes ``?`` placeholders (MySQL's adapter rewrites them).
 from __future__ import annotations
 
 import json
+import sqlite3
 from contextlib import contextmanager
 from typing import Any, Callable, Iterator
 
@@ -113,8 +114,12 @@ def witness_from_row(witness_id: Any, checkpoint_size: Any, attempts: Any, encod
 
 def validate_entries(cursor: Any, log_id: str, width_function: str) -> None:
     """Dense entries from 1 with valid widths and times."""
+    width = f"{width_function}(value)"
+    if isinstance(cursor, sqlite3.Cursor):
+        # SQLite stores TEXT in a BLOB column, and its length() counts characters.
+        width = f"CASE typeof(value) WHEN 'blob' THEN {width} ELSE -1 END"
     cursor.execute(
-        f"SELECT seq,{width_function}(value),appended_at FROM cll_entries WHERE log_id=? ORDER BY seq",
+        f"SELECT seq,{width},appended_at FROM cll_entries WHERE log_id=? ORDER BY seq",
         (log_id,),
     )
     expected = 1
@@ -201,6 +206,13 @@ def append(cursor: Any, log_id: str, input: AppendInput, lock: bool = False) -> 
 
 
 def _find_entry(cursor: Any, log_id: str, value: bytes) -> Entry | None:
+    if isinstance(cursor, sqlite3.Cursor):
+        # A lookup by BLOB does not match the same bytes stored as TEXT, so an
+        # append would store the identity a second time. The unique index
+        # serves this query.
+        cursor.execute("SELECT 1 FROM cll_entries WHERE log_id=? AND value=CAST(? AS TEXT)", (log_id, value))
+        if cursor.fetchone() is not None:
+            raise CorruptError("stored entry value is not binary")
     cursor.execute("SELECT seq,value,appended_at FROM cll_entries WHERE log_id=? AND value=?", (log_id, value))
     row = cursor.fetchone()
     return None if row is None else entry_from_row(*row)

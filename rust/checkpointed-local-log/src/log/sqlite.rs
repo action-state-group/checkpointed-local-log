@@ -92,6 +92,18 @@ fn classify(error: rusqlite::Error) -> Error {
     Error::with_source(code, "SQLite", error)
 }
 
+/// Reads an entry value, which must be a BLOB.
+fn entry_value(value: ValueRef<'_>) -> rusqlite::Result<Vec<u8>> {
+    match value {
+        ValueRef::Blob(b) => Ok(b.to_vec()),
+        other => Err(rusqlite::Error::InvalidColumnType(
+            1,
+            "value".into(),
+            other.data_type(),
+        )),
+    }
+}
+
 /// Reads a BLOB or TEXT column as bytes: Go writes JSON as BLOB, TypeScript
 /// as TEXT.
 fn bytes(value: ValueRef<'_>) -> rusqlite::Result<Vec<u8>> {
@@ -219,7 +231,7 @@ fn check_schema(tx: &Connection) -> Result<()> {
 fn validate_entries(tx: &Connection, log_id: &str) -> Result<()> {
     let mut statement = tx
         .prepare(
-            "SELECT seq,length(value),appended_at FROM cll_entries WHERE log_id=? ORDER BY seq",
+            "SELECT seq,CASE typeof(value) WHEN 'blob' THEN length(value) ELSE -1 END,appended_at FROM cll_entries WHERE log_id=? ORDER BY seq",
         )
         .map_err(classify)?;
     let mut rows = statement.query([log_id]).map_err(classify)?;
@@ -309,7 +321,26 @@ fn load_state(tx: &Connection, log_id: &str) -> Result<State> {
     sql::state_from_rows(&metadata, nodes, &witness_rows(tx, log_id)?)
 }
 
+/// `corrupt` when a row holds `value`'s bytes as TEXT. A lookup by BLOB does
+/// not match it, so an append would store the identity a second time. The
+/// unique index serves the query.
+fn refuse_text_value(tx: &Connection, log_id: &str, value: &[u8]) -> Result<()> {
+    let found = tx
+        .query_row(
+            "SELECT 1 FROM cll_entries WHERE log_id=? AND value=CAST(? AS TEXT)",
+            params![log_id, value],
+            |_| Ok(()),
+        )
+        .optional()
+        .map_err(classify)?;
+    match found {
+        Some(()) => Err(Error::corrupt("stored entry value is not binary")),
+        None => Ok(()),
+    }
+}
+
 fn find_entry(tx: &Connection, log_id: &str, value: &[u8]) -> Result<Option<Entry>> {
+    refuse_text_value(tx, log_id, value)?;
     let row = tx
         .query_row(
             "SELECT seq,value,appended_at FROM cll_entries WHERE log_id=? AND value=?",
@@ -317,7 +348,7 @@ fn find_entry(tx: &Connection, log_id: &str, value: &[u8]) -> Result<Option<Entr
             |row| {
                 Ok((
                     row.get::<_, i64>(0)?,
-                    bytes(row.get_ref(1)?)?,
+                    entry_value(row.get_ref(1)?)?,
                     row.get::<_, String>(2)?,
                 ))
             },
@@ -460,7 +491,7 @@ impl EntrySource for SqliteStore {
                 .query_map(params![log_id, after_seq as i64, limit as i64], |row| {
                     Ok((
                         row.get::<_, i64>(0)?,
-                        bytes(row.get_ref(1)?)?,
+                        entry_value(row.get_ref(1)?)?,
                         row.get::<_, String>(2)?,
                     ))
                 })
@@ -752,8 +783,11 @@ impl Backend for SqliteStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::log::CheckpointState;
     use rusqlite::ffi;
     use std::ffi::{c_char, c_int, c_void, CStr};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::Arc;
 
     /// An authorizer that refuses `ROLLBACK`.
     unsafe extern "C" fn deny_rollback(
@@ -773,6 +807,85 @@ mod tests {
         } else {
             ffi::SQLITE_OK
         }
+    }
+
+    /// One cut: a leaf, a checkpoint at the new size and two witness rows.
+    fn cut(store: &SqliteStore, leaves: u64) {
+        let size = crate::mmr::node_count(leaves);
+        let before = crate::mmr::node_count(leaves - 1);
+        let checkpoint = |size: u64, indexed_seq: u64| CheckpointState {
+            bytes: vec![size as u8; 8],
+            size,
+            indexed_seq,
+            peaks: vec![vec![9; 32]],
+        };
+        let held = (leaves > 1).then(|| checkpoint(before, leaves - 1).bytes);
+        let update = StateAppend {
+            nodes: (before..size).map(|i| vec![i as u8; 32]).collect(),
+            indexed_seq: leaves,
+            checkpoint: Some(checkpoint(size, leaves)),
+            witnesses: ["a", "b"]
+                .map(|id| WitnessState {
+                    witness_id: id.into(),
+                    checkpoint_size: size,
+                    checkpoint: b"checkpoint".to_vec(),
+                    attempts: 0,
+                    next_attempt_at: Timestamp::from_unix_millis(0),
+                    receipt: None,
+                    permanent: false,
+                    last_error: None,
+                })
+                .to_vec(),
+            ..StateAppend::default()
+        };
+        store.append_cll(before, held.as_deref(), &update).unwrap();
+    }
+
+    /// The cost of a commit does not grow with history: the last cuts of a
+    /// log many times longer run about as many SQLite instructions as those of
+    /// a short one. The full-state read this replaced grew linearly. Counting
+    /// instructions does not depend on how busy the machine is.
+    #[test]
+    fn append_cll_cost_does_not_grow_with_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("db.sqlite");
+        SqliteStore::init(&path, "cuts").unwrap();
+        let store = SqliteStore::open(&path, "cuts").unwrap();
+        let instructions = Arc::new(AtomicU64::new(0));
+        let counter = Arc::clone(&instructions);
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .progress_handler(
+                1,
+                Some(move || {
+                    counter.fetch_add(1, Ordering::Relaxed);
+                    false
+                }),
+            )
+            .unwrap();
+        let mut leaves = 0;
+        // Extends the log by `cuts` and returns the instructions run.
+        let mut run = |cuts: u64| {
+            let started = instructions.load(Ordering::Relaxed);
+            for _ in 0..cuts {
+                leaves += 1;
+                cut(&store, leaves);
+            }
+            instructions.load(Ordering::Relaxed) - started
+        };
+        run(100);
+        let short = run(20);
+        run(1_000);
+        let long = run(20);
+        assert!(short > 0);
+        assert!(
+            long < short * 2,
+            "20 cuts ran {short} instructions early in the log and {long} after 1,000 more"
+        );
     }
 
     #[test]

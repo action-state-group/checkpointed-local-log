@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -378,8 +379,50 @@ func (c *seqColumn) Scan(source any) error {
 	return nil
 }
 
+// valueColumn reads a stored entry value, which must be a BLOB: database/sql
+// would convert TEXT into bytes.
+type valueColumn []byte
+
+// Scan implements sql.Scanner.
+func (c *valueColumn) Scan(source any) error {
+	value, ok := source.([]byte)
+	if !ok {
+		return fmt.Errorf("%w: stored entry value is not binary", cll.ErrCorrupt)
+	}
+	*c = append((*c)[:0], value...)
+	return nil
+}
+
+// attemptsColumn reads a witness row's attempts, which SQLite does not bound.
+type attemptsColumn uint32
+
+// Scan implements sql.Scanner.
+func (c *attemptsColumn) Scan(source any) error {
+	value, ok := source.(int64)
+	if !ok || value < 0 || value > math.MaxUint32 {
+		return fmt.Errorf("%w: stored witness attempts is invalid", cll.ErrCorrupt)
+	}
+	*c = attemptsColumn(value)
+	return nil
+}
+
+// refuseTextValue reports a row holding identity's bytes as TEXT. A lookup by
+// BLOB does not match it, so an append would store the identity a second time.
+// The unique index serves the query.
+func refuseTextValue(ctx context.Context, q queryer, logID string, identity []byte) error {
+	var found int
+	err := q.QueryRowContext(ctx, "SELECT 1 FROM cll_entries WHERE log_id=? AND value=CAST(? AS TEXT)", logID, identity).Scan(&found)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf("%w: stored entry value is not binary", cll.ErrCorrupt)
+}
+
 func validateEntries(ctx context.Context, q queryer, logID string) (resultErr error) {
-	rows, err := q.QueryContext(ctx, "SELECT seq,length(value),appended_at FROM cll_entries WHERE log_id=? ORDER BY seq", logID)
+	rows, err := q.QueryContext(ctx, "SELECT seq,CASE typeof(value) WHEN 'blob' THEN length(value) ELSE -1 END,appended_at FROM cll_entries WHERE log_id=? ORDER BY seq", logID)
 	if err != nil {
 		return classify(err)
 	}
@@ -460,7 +503,7 @@ func loadWireWitnesses(ctx context.Context, q queryer, logID, witnessID string) 
 	witnesses := []backend.WireWitness{}
 	for rows.Next() {
 		var id, size string
-		var attempts uint32
+		var attempts attemptsColumn
 		var encoded []byte
 		if err := rows.Scan(&id, &size, &attempts, &encoded); err != nil {
 			return nil, closeRows(rows, err)
@@ -469,7 +512,7 @@ func loadWireWitnesses(ctx context.Context, q queryer, logID, witnessID string) 
 		if err := json.Unmarshal(encoded, &witness); err != nil {
 			return nil, closeRows(rows, fmt.Errorf("%w: decode witness row: %v", cll.ErrCorrupt, err))
 		}
-		if witness.WitnessID != id || witness.CheckpointSize != size || witness.Attempts != attempts {
+		if witness.WitnessID != id || witness.CheckpointSize != size || witness.Attempts != uint32(attempts) {
 			return nil, closeRows(rows, fmt.Errorf("%w: witness index disagrees with JSON", cll.ErrCorrupt))
 		}
 		witnesses = append(witnesses, witness)
@@ -501,8 +544,11 @@ func appendEntry(ctx context.Context, conn queryer, logID string, input cll.Appe
 	if len(input.Value) != cll.EntryBytes || portable.ValidateTime(input.AppendedAt) != nil {
 		return none, fmt.Errorf("%w: invalid append input", cll.ErrInvalid)
 	}
+	if err := refuseTextValue(ctx, conn, logID, input.Value); err != nil {
+		return none, err
+	}
 	var found seqColumn
-	var value []byte
+	var value valueColumn
 	var timestamp string
 	err := conn.QueryRowContext(ctx, "SELECT seq,value,appended_at FROM cll_entries WHERE log_id=? AND value=?", logID, input.Value).Scan(&found, &value, &timestamp)
 	if err == nil {
@@ -559,8 +605,11 @@ func (s *Store) GetEntry(ctx context.Context, identity []byte) (result cll.Entry
 		if len(identity) != cll.EntryBytes {
 			return fmt.Errorf("%w: entry value has wrong width", cll.ErrInvalid)
 		}
+		if err := refuseTextValue(ctx, q, s.logID, identity); err != nil {
+			return err
+		}
 		var seq seqColumn
-		var value []byte
+		var value valueColumn
 		var timestamp string
 		err := q.QueryRowContext(ctx, "SELECT seq,value,appended_at FROM cll_entries WHERE log_id=? AND value=?", s.logID, identity).Scan(&seq, &value, &timestamp)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -587,7 +636,7 @@ func (s *Store) ScanEntries(ctx context.Context, afterSeq uint64, limit int) (re
 		defer func() { scanErr = errors.Join(scanErr, rows.Close()) }()
 		for rows.Next() {
 			var seq seqColumn
-			var value []byte
+			var value valueColumn
 			var timestamp string
 			if err := rows.Scan(&seq, &value, &timestamp); err != nil {
 				return err
@@ -670,6 +719,10 @@ func commitState(ctx context.Context, conn queryer, logID string, expectedSize u
 
 func (s *Store) PendingWitnesses(ctx context.Context, now time.Time, limit int) (result []cll.WitnessState, err error) {
 	err = s.withRead(ctx, func(q queryer) error {
+		// The arguments are checked before the stored rows are read.
+		if _, err := backend.New().PendingWitnesses(now, limit); err != nil {
+			return err
+		}
 		witnesses, err := loadWireWitnesses(ctx, q, s.logID, "")
 		if err != nil {
 			return err
@@ -690,6 +743,10 @@ func (s *Store) PendingWitnesses(ctx context.Context, now time.Time, limit int) 
 
 func (s *Store) PendingWitnessesFor(ctx context.Context, witnessID string, now time.Time, limit int) (result []cll.WitnessState, err error) {
 	err = s.withRead(ctx, func(q queryer) error {
+		// The arguments are checked before the stored rows are read.
+		if _, err := backend.New().PendingWitnessesFor(witnessID, now, limit); err != nil {
+			return err
+		}
 		witnesses, err := loadWireWitnesses(ctx, q, s.logID, witnessID)
 		if err != nil {
 			return err
@@ -713,7 +770,7 @@ func (s *Store) GetWitness(ctx context.Context, witnessID string, checkpointSize
 		if cll.ValidateIdentifier(witnessID) != nil || checkpointSize == 0 {
 			return fmt.Errorf("%w: invalid witness key", cll.ErrInvalid)
 		}
-		var attempts uint32
+		var attempts attemptsColumn
 		var encoded []byte
 		err := q.QueryRowContext(ctx, "SELECT attempts,witness FROM cll_witnesses WHERE log_id=? AND witness_id=? AND checkpoint_size=?", s.logID, witnessID, fmt.Sprintf("%d", checkpointSize)).Scan(&attempts, &encoded)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -723,7 +780,7 @@ func (s *Store) GetWitness(ctx context.Context, witnessID string, checkpointSize
 			return err
 		}
 		result, err = backend.UnmarshalWitness(encoded)
-		if err == nil && (result.Attempts != attempts || result.WitnessID != witnessID || result.CheckpointSize != checkpointSize) {
+		if err == nil && (result.Attempts != uint32(attempts) || result.WitnessID != witnessID || result.CheckpointSize != checkpointSize) {
 			return fmt.Errorf("%w: witness index disagrees with JSON", cll.ErrCorrupt)
 		}
 		return err
@@ -737,7 +794,7 @@ func (s *Store) CommitWitness(ctx context.Context, expectedAttempts uint32, next
 			return err
 		}
 		var id, size string
-		var attempts uint32
+		var attempts attemptsColumn
 		var encodedCurrent []byte
 		err := conn.QueryRowContext(ctx, "SELECT witness_id,checkpoint_size,attempts,witness FROM cll_witnesses WHERE log_id=? AND witness_id=? AND checkpoint_size=?", s.logID, next.WitnessID, fmt.Sprintf("%d", next.CheckpointSize)).Scan(&id, &size, &attempts, &encodedCurrent)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -750,7 +807,7 @@ func (s *Store) CommitWitness(ctx context.Context, expectedAttempts uint32, next
 		if err != nil {
 			return err
 		}
-		if current.Attempts != attempts || current.WitnessID != id || fmt.Sprintf("%d", current.CheckpointSize) != size {
+		if current.Attempts != uint32(attempts) || current.WitnessID != id || fmt.Sprintf("%d", current.CheckpointSize) != size {
 			return fmt.Errorf("%w: witness index disagrees with JSON", cll.ErrCorrupt)
 		}
 		updated, err := backend.ApplyWitness(cll.State{Witnesses: []cll.WitnessState{current}}, expectedAttempts, next)

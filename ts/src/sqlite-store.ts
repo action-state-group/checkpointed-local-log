@@ -274,15 +274,19 @@ export class SqliteStore
   }
 
   private read<T>(operation: () => T): Promise<T> {
-    return this.exclusive(false, () => this.runTransaction("BEGIN", operation));
+    return this.exclusive(false, () =>
+      classified(() => this.runTransaction("BEGIN", operation)),
+    );
   }
 
   private write<T>(operation: () => T): Promise<T> {
     return this.exclusive(true, () =>
-      this.runTransaction("BEGIN IMMEDIATE", () => {
-        SqliteStore.requireLog(this.db, this.logId);
-        return operation();
-      }),
+      classified(() =>
+        this.runTransaction("BEGIN IMMEDIATE", () => {
+          SqliteStore.requireLog(this.db, this.logId);
+          return operation();
+        }),
+      ),
     );
   }
 
@@ -407,12 +411,28 @@ export class SqliteStore
     return rows as SqlWitnessRow[];
   }
 
+  /**
+   * Reports a row holding `value`'s bytes as TEXT. A lookup by BLOB does not
+   * match it, so an append would store the identity a second time. The unique
+   * index serves the query.
+   */
+  private refuseTextValue(value: Uint8Array): void {
+    const found = this.db
+      .prepare(
+        "SELECT 1 FROM cll_entries WHERE log_id=? AND value=CAST(? AS TEXT)",
+      )
+      .get(this.logId, value);
+    if (found !== undefined)
+      throw new CllError("corrupt", "stored entry value is not binary");
+  }
+
   public append(input: AppendInput): Promise<AppendResult> {
     return this.write(() => this.appendDirect(input));
   }
 
   private appendDirect(input: AppendInput): AppendResult {
     validateAppendInput(input);
+    this.refuseTextValue(input.value);
     const current = this.db
       .prepare(
         "SELECT seq,value,appended_at FROM cll_entries WHERE log_id=? AND value=?",
@@ -450,6 +470,7 @@ export class SqliteStore
   public getEntry(value: Uint8Array): Promise<CllEntry> {
     return this.read(() => {
       validateEntryValue(value);
+      this.refuseTextValue(value);
       const row = this.db
         .prepare(
           "SELECT seq,value,appended_at FROM cll_entries WHERE log_id=? AND value=?",
@@ -546,13 +567,15 @@ export class SqliteStore
     now: Date,
     limit: number,
   ): Promise<readonly WitnessState[]> {
-    return this.read(() =>
-      selectPendingWitnesses(
+    return this.read(() => {
+      // The arguments are checked before the stored rows are read.
+      selectPendingWitnesses([], now, limit);
+      return selectPendingWitnesses(
         this.witnessRows().map(witnessFromSqlRow),
         now,
         limit,
-      ),
-    );
+      );
+    });
   }
 
   public pendingWitnessesFor(

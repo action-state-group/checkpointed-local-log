@@ -219,22 +219,31 @@ export class MysqlStore
     readOnly: boolean,
     operation: (connection: PoolConnection) => Promise<T>,
   ): Promise<T> {
-    const connection = await this.pool.getConnection();
-    try {
-      if (readOnly)
-        await connection.query(
-          "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ",
-        );
-      await connection.beginTransaction();
-      const result = await operation(connection);
-      await connection.commit();
-      return result;
-    } catch (error) {
-      await connection.rollback();
-      throw error;
-    } finally {
-      connection.release();
-    }
+    return classified(async () => {
+      const connection = await this.pool.getConnection();
+      let reusable = true;
+      try {
+        await endChaining(connection);
+        if (readOnly)
+          await connection.query(
+            "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ",
+          );
+        await connection.beginTransaction();
+        const result = await operation(connection);
+        await connection.commit();
+        return result;
+      } catch (error) {
+        // A rollback that fails must not hide the cause; dropping the
+        // connection makes the server roll back.
+        await connection.rollback().catch(() => {
+          reusable = false;
+        });
+        throw error;
+      } finally {
+        if (reusable) connection.release();
+        else connection.destroy();
+      }
+    });
   }
 
   /**
@@ -269,7 +278,7 @@ export class MysqlStore
   }
 
   private read<T>(operation: (query: Pool) => Promise<T>): Promise<T> {
-    return this.track(() => operation(this.pool));
+    return this.track(() => classified(() => operation(this.pool)));
   }
 
   private readSnapshot<T>(
@@ -319,10 +328,7 @@ export class MysqlStore
     let committed = false;
     try {
       await classified(async () => {
-        // A server default of CHAIN would open a transaction after COMMIT.
-        await connection.query("SET SESSION completion_type='NO_CHAIN'");
-        // Under CHAIN an earlier COMMIT left this connection in a transaction.
-        await connection.rollback();
+        await endChaining(connection);
         // Applies to the next transaction only.
         await connection.query(
           "SET TRANSACTION ISOLATION LEVEL READ COMMITTED",
@@ -586,13 +592,15 @@ export class MysqlStore
     now: Date,
     limit: number,
   ): Promise<readonly WitnessState[]> {
-    return this.read(async (query) =>
-      selectPendingWitnesses(
+    return this.read(async (query) => {
+      // The arguments are checked before the stored rows are read.
+      selectPendingWitnesses([], now, limit);
+      return selectPendingWitnesses(
         (await this.witnessRows(query)).map(witnessFromSqlRow),
         now,
         limit,
-      ),
-    );
+      );
+    });
   }
 
   public pendingWitnessesFor(
@@ -687,6 +695,16 @@ export class MysqlStore
     }
     return this.closing;
   }
+}
+
+/**
+ * Leaves `connection` outside a transaction and keeps it there after a COMMIT:
+ * a server default of `completion_type=CHAIN` would open the next one, in
+ * which `SET TRANSACTION` is refused.
+ */
+async function endChaining(connection: PoolConnection): Promise<void> {
+  await connection.query("SET SESSION completion_type='NO_CHAIN'");
+  await connection.rollback();
 }
 
 /** Reports MySQL lock conflicts as `contention`. */
