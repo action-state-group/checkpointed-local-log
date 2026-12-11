@@ -102,7 +102,7 @@ export class HttpWitnessClient implements WitnessClient {
     };
     // Without keys an ML-DSA checkpoint is refused, since the witness needs its
     // key; any other bytes are sent as they are.
-    requireCoveringKey(checkpoint, this.trustedKeys);
+    await requireCoveringKey(checkpoint, this.trustedKeys);
     if (this.trustedKeys !== undefined) {
       if (!(await verifyCheckpoint(checkpoint, this.trustedKeys)))
         throw new CllError("rejected", "checkpoint failed verification");
@@ -309,7 +309,7 @@ export class WitnessDeliveryRunner {
     let next: WitnessState;
     let completed = 0;
     try {
-      requireCoveringKey(item.checkpoint, this.trustedKeys);
+      await requireCoveringKey(item.checkpoint, this.trustedKeys);
       const metadata = await checkpointMetadata(
         item.checkpoint,
         this.trustedKeys,

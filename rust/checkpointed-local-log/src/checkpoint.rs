@@ -919,6 +919,8 @@ pub(crate) fn verify_cose(cose_bytes: &[u8], keys: Option<&[TrustedKey]>) -> Cos
     let mut uncovered = false;
     let mut ml_dsa_key = None;
     let result = verify_claims(cose_bytes, keys, &mut uncovered, &mut ml_dsa_key);
+    // A malformed statement waits for no key: none would make it verify.
+    uncovered = uncovered && checkpoint_outcome(cose_bytes, keys) != CheckpointOutcome::Malformed;
     CoseOutcome {
         result,
         uncovered,
@@ -1757,6 +1759,44 @@ mod ed25519_tests {
                     &bytes(case, "signature_hex")
                 ),
                 case["valid"].as_bool().unwrap(),
+                "{}",
+                case["name"]
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod delivery_tests {
+    use super::*;
+
+    // Delivery retries a statement only when a key could still make it verify.
+    #[test]
+    fn only_a_sound_statement_waits_for_a_key() {
+        let path = format!(
+            "{}/../../checkpoint-conformance-vectors/outcome-vectors.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let doc: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let unhex = |value: &serde_json::Value| hex::decode(value.as_str().unwrap()).unwrap();
+        for case in doc["cases"].as_array().unwrap() {
+            let statement = unhex(&doc["statements"][case["statement"].as_str().unwrap()]);
+            let keys: Option<Vec<TrustedKey>> = case["keys"].as_array().map(|names| {
+                names
+                    .iter()
+                    .map(|name| {
+                        let key = &doc["keys"][name.as_str().unwrap()];
+                        TrustedKey {
+                            log_id: key["log_id"].as_str().unwrap().to_string(),
+                            public_key: unhex(&key["public_key_hex"]),
+                        }
+                    })
+                    .collect()
+            });
+            assert_eq!(
+                verify_cose(&statement, keys.as_deref()).uncovered,
+                case["expected"] == "no-covering-key",
                 "{}",
                 case["name"]
             );

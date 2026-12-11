@@ -34,7 +34,10 @@ def test_outcome_vectors(case):
     statement, keys = _statement(case["statement"]), _keys(case["keys"])
     assert checkpoint_outcome(statement, trusted_keys=keys) == case["expected"]
     # The outcome only names the reason: it is "verified" exactly when the verifier accepts.
-    assert verify_checkpoint_cose_offline(statement, trusted_keys=keys).ok == (case["expected"] == "verified")
+    result = verify_checkpoint_cose_offline(statement, trusted_keys=keys)
+    assert result.ok == (case["expected"] == "verified")
+    # Delivery retries a statement only when a key could still make it verify.
+    assert result.unverifiable == (case["expected"] == "no-covering-key")
 
 
 @pytest.mark.parametrize("name", VECTORS["signed_fields"])

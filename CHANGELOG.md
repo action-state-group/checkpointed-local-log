@@ -36,6 +36,9 @@ TypeScript) and its drafts are documented here. The format follows
   of signing a checkpoint that would not verify.
   - A header with a float `alg`, a repeated label or an indefinite length is
     refused with or without a key list.
+  - Witness delivery in Python, TypeScript and Rust retries a statement for
+    want of a trusted key only when it is otherwise sound; a malformed one is
+    refused for good, as Go already did.
   - A claim the verifier does not know is ignored, as draft -04 requires (Go and
     TypeScript refused it). The whole claims map must be deterministic CBOR,
     with integer or text map keys at every level (Python and Rust did not

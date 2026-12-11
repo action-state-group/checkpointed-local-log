@@ -226,7 +226,7 @@ export class ReceiptVerifier {
     receipt: WitnessReceipt,
   ): Promise<boolean> {
     // A statement no key covers is a configuration gap, not a bad receipt.
-    requireCoveringKey(checkpoint, this.trustedKeys);
+    await requireCoveringKey(checkpoint, this.trustedKeys);
     try {
       if (
         receipt.bytes.length === 0 ||

@@ -816,7 +816,8 @@ def verify_checkpoint_cose_offline(
         if _wrong_signature_shape(cose_bytes):
             result.errors.append("COSE checkpoint statement has a wrong signature length")
             return result
-        result.unverifiable = True
+        # A malformed statement waits for no key: none would make it verify.
+        result.unverifiable = checkpoint_outcome(cose_bytes) != "malformed"
         result.errors.append("an ML-DSA checkpoint statement needs trusted_keys to verify")
         return result
 
@@ -984,7 +985,8 @@ def _verify_trusted(
         if _wrong_signature_shape(cose_bytes):
             result.errors.append("COSE checkpoint statement has an unaccepted algorithm or a wrong signature length")
             return result
-        result.unverifiable = True
+        # A malformed statement waits for no key: none would make it verify.
+        result.unverifiable = checkpoint_outcome(cose_bytes, trusted_keys=trusted_keys) != "malformed"
         result.errors.append("no trusted key has the statement's kid")
         return result
     errors: list = []
@@ -1003,9 +1005,17 @@ def _verify_trusted(
         if checked.ok:
             return checked
         errors.extend(checked.errors)
+    # A key listed for another log covers nothing, whatever its check said.
+    if not any(key.log_id == _statement_log(cose_bytes) for key in candidates):
+        unverifiable = checkpoint_outcome(cose_bytes, trusted_keys=trusted_keys) != "malformed"
     result.unverifiable = unverifiable
     result.errors.extend(errors)
     return result
+
+
+def _statement_log(cose_bytes: bytes) -> str | None:
+    """The log (CWT ``iss``) of a statement ``_extract_kid`` accepted."""
+    return _verified_fields(cose_bytes, b"")["issuer"]
 
 
 def _verified_fields(cose_bytes: bytes, payload: bytes) -> dict:

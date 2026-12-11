@@ -6,7 +6,9 @@ import {
   checkpointMetadata,
   checkpointOutcome,
   verifyCheckpoint,
+  UntrustedCheckpointError,
 } from "../src/index.js";
+import { requireCoveringKey } from "../src/trusted.js";
 import { outcomeCases } from "./outcome-cases.js";
 
 describe("checkpointOutcome", () => {
@@ -18,6 +20,17 @@ describe("checkpointOutcome", () => {
       expect(await verifyCheckpoint(cose, keys)).toBe(expected === "verified");
     });
   }
+
+  // Delivery retries a statement only when a key could still make it verify.
+  it("asks for a covering key only for a statement that is otherwise sound", async () => {
+    for (const { name, cose, keys, expected } of outcomeCases(vectors)) {
+      const waits = await requireCoveringKey(cose, keys).then(
+        () => false,
+        (error: unknown) => error instanceof UntrustedCheckpointError,
+      );
+      expect(waits, name).toBe(expected === "no-covering-key");
+    }
+  });
 
   it("returns the cadence, or says it is invalid", async () => {
     const cases = outcomeCases(vectors);
