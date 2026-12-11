@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from cryptography.exceptions import UnsupportedAlgorithm
+from cryptography.hazmat.primitives.asymmetric import mldsa
 
 from cll.checkpoint import TrustedKey, checkpoint_outcome, verify_checkpoint_cose_offline
 
@@ -42,11 +43,11 @@ def test_input_that_is_not_a_statement_is_malformed(value):
     assert checkpoint_outcome(value, trusted_keys=[]) == "malformed"
 
 
-def test_a_runtime_that_cannot_verify_a_covered_algorithm_raises(monkeypatch):
-    monkeypatch.setattr(
-        "cll.checkpoint.cose_wire.verify_signature_profile",
-        lambda statement, key: (None, "backend-unavailable"),
-    )
+def test_a_runtime_without_mldsa_raises_for_a_covered_statement(monkeypatch):
+    def unsupported(data):
+        raise UnsupportedAlgorithm("no ML-DSA")
+
+    monkeypatch.setattr(mldsa.MLDSA65PublicKey, "from_public_bytes", staticmethod(unsupported))
     with pytest.raises(UnsupportedAlgorithm):
         checkpoint_outcome(_statement("ml-dsa-65 valid"), trusted_keys=_keys(["ml-dsa-65"]))
     # Without a covering key there is nothing to run, so nothing to raise.

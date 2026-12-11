@@ -800,8 +800,8 @@ def checkpoint_outcome(cose_bytes: bytes, *, trusted_keys: Sequence[TrustedKey] 
     covering key. Once a sequence is given, even an empty one, the ``kid`` is
     never a key by itself.
 
-    Raises ``cryptography.exceptions.UnsupportedAlgorithm`` when a covering key
-    exists but this runtime cannot verify its algorithm: that says nothing about
+    Raises ``cryptography.exceptions.UnsupportedAlgorithm`` when a covering
+    ML-DSA key exists but this runtime has no ML-DSA: that says nothing about
     the statement. Never raises otherwise.
     """
     try:
@@ -815,8 +815,9 @@ def checkpoint_outcome(cose_bytes: bytes, *, trusted_keys: Sequence[TrustedKey] 
         if not _understands_critical(header):
             return "malformed"
         # Under a key list the protected header must be the one deterministic
-        # encoding of its map, as verify_signature_profile requires.
-        if trusted_keys is not None and (
+        # encoding of its map, as verify_signature_profile requires. Only a key
+        # list can verify ML-DSA, so that holds for it even without one.
+        if (trusted_keys is not None or alg in (ALG_ML_DSA_65, ALG_ML_DSA_87)) and (
             any(type(label) is not int for label in header)
             or cbor2.dumps(header, canonical=True) != protected_bstr
         ):

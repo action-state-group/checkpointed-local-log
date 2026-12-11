@@ -75,10 +75,28 @@ def with_alg(statement: bytes, alg: int) -> bytes:
     return sign1([canonical(header), unprotected, payload, signature])
 
 
-def sign_minus_19(seed: bytes, log_id: str, payload: bytes) -> bytes:
-    protected = canonical(
-        {1: -19, 3: CONTENT_TYPE, 4: raw_public(seed), 15: {1: log_id, 2: log_id}}
-    )
+def reverse_header(statement: bytes) -> bytes:
+    """The statement with its protected header's entries in reverse order."""
+    protected, unprotected, payload, signature = parts(statement)
+    header = dict(reversed(list(cbor2.loads(protected).items())))
+    return sign1([cbor2.dumps(header), unprotected, payload, signature])
+
+
+def break_proof(statement: bytes) -> bytes:
+    """The statement with one byte of its consistency proof's witness changed."""
+    claims = dict(cbor2.loads(parts(statement)[2]))
+    proof = dict(claims["consistency_proof"])
+    witness = [list(path) for path in proof["witness"]]
+    first = next(path for path in witness if path)
+    first[0] = bytes([first[0][0] ^ 1]) + first[0][1:]
+    proof["witness"] = witness
+    claims["consistency_proof"] = proof
+    return with_payload(statement, canonical(claims))
+
+
+def sign_minus_19(seed: bytes, log_id: str, payload: bytes, *, ordered: bool = True) -> bytes:
+    header = {1: -19, 3: CONTENT_TYPE, 4: raw_public(seed), 15: {1: log_id, 2: log_id}}
+    protected = canonical(header) if ordered else cbor2.dumps(dict(reversed(list(header.items()))))
     to_sign = canonical(["Signature1", protected, b"", payload])
     signature = Ed25519PrivateKey.from_private_bytes(seed).sign(to_sign)
     return sign1([protected, {}, payload, signature])
@@ -151,12 +169,41 @@ def build() -> dict:
         case(label, "empty key list", [], MALFORMED)
         case(label, "covering key", [covering], MALFORMED)
 
+    # A grown log's checkpoint carries a consistency proof, which is checked
+    # before any key.
+    for name, log, log_id, alg, public, self_keyed in (
+        ("eddsa", eddsa, eddsa["log_id"], -8, eddsa_public, True),
+        ("ml-dsa-65", mldsa, mldsa["log_id"], -49, mldsa_public, False),
+    ):
+        grown = bytes.fromhex(log["statements_hex"][1])
+        for suffix, bytes_, own, none, covered in (
+            ("grown", grown, VERIFIED if self_keyed else UNCOVERED, UNCOVERED, VERIFIED),
+            ("grown, broken proof", break_proof(grown), MALFORMED, MALFORMED, MALFORMED),
+        ):
+            label = f"{name} {suffix}"
+            statements[label] = bytes_.hex()
+            case(label, "no key list", None, own)
+            case(label, "empty key list", [], none)
+            case(label, "covering key", [name], covered)
+
     # A header out of deterministic order verifies under its own kid, and is
     # refused once the caller gives a key list.
     reference = json.loads((HERE / "cose-vectors.json").read_text())["cases"][0]
     unordered = bytes.fromhex(reference["cose_hex"])
     header = cbor2.loads(parts(unordered)[0])
     own = key("unordered header key", header[15][1], -8, header[4])
+    label_19 = "ed25519 header out of deterministic order"
+    statements[label_19] = sign_minus_19(seed_19, log_19, parts(eddsa_statement)[2], ordered=False).hex()
+    case(label_19, "no key list", None, VERIFIED)
+    case(label_19, "empty key list", [], MALFORMED)
+    case(label_19, "covering key", ["ed25519"], MALFORMED)
+    # The same for ML-DSA, which only a key list can verify: malformed with one
+    # or without one.
+    label_mldsa = "ml-dsa-65 header out of deterministic order"
+    statements[label_mldsa] = reverse_header(mldsa_statement).hex()
+    case(label_mldsa, "no key list", None, MALFORMED)
+    case(label_mldsa, "empty key list", [], MALFORMED)
+    case(label_mldsa, "covering key", ["ml-dsa-65"], MALFORMED)
     label = "eddsa header out of deterministic order"
     statements[label] = unordered.hex()
     case(label, "no key list", None, VERIFIED)

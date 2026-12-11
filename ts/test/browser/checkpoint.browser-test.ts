@@ -142,3 +142,22 @@ it("returns the signed fields of a -19 checkpoint under its trusted key", async 
   await expect(checkpointMetadata(signed.cose, [])).resolves.toBeUndefined();
   await expect(verifyCheckpoint(signed.cose, signed.keys)).resolves.toBe(true);
 });
+
+// A JavaScript caller's map(verifyCheckpoint) passes the index as the second
+// argument.
+it("still works as an Array.prototype.map callback", async () => {
+  const cases = vectors.map(({ cose }) => cose);
+  const unary = <T>(verify: unknown) =>
+    cases.map(verify as (cose: Uint8Array) => Promise<T>);
+  expect(await Promise.all(unary<boolean>(verifyCheckpoint))).toEqual(
+    cases.map(() => true),
+  );
+  const metadata = await Promise.all(unary<unknown>(checkpointMetadata));
+  expect(metadata.every((value) => value !== undefined)).toBe(true);
+});
+
+it("trusts nothing when the key list is not a list", async () => {
+  await expect(
+    verifyCheckpoint(vectors[0]!.cose, null as unknown as []),
+  ).resolves.toBe(false);
+});

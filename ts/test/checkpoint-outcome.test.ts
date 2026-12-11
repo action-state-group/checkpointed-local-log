@@ -19,6 +19,18 @@ describe("checkpointOutcome", () => {
     });
   }
 
+  it("reads the key list as it stands at the call", async () => {
+    const covered = outcomeCases(vectors).find(
+      ({ name }) => name === "eddsa valid, covering key",
+    )!;
+    const keys: NonNullable<typeof covered.keys> = [];
+    const verified = verifyCheckpoint(covered.cose, keys);
+    const outcome = checkpointOutcome(covered.cose, keys);
+    keys.push(...covered.keys!);
+    expect(await verified).toBe(false);
+    expect(await outcome).toBe("no-covering-key");
+  });
+
   it("reads input that is not a statement as malformed", async () => {
     expect(await checkpointOutcome(new Uint8Array())).toBe("malformed");
     expect(await checkpointOutcome(new Uint8Array(), [])).toBe("malformed");

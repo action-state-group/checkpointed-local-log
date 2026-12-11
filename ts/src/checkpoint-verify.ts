@@ -452,9 +452,12 @@ export async function verifyCheckpointWith(
   trustedKeys?: readonly TrustedKey[],
 ): Promise<boolean> {
   try {
+    // The list as it stands at the call: a caller changing it during an await
+    // changes nothing.
+    const keys = trustedKeys?.slice();
     const statement = decodeCheckpointStatement(
       Uint8Array.from(cose),
-      trustedKeys !== undefined,
+      keys !== undefined,
     );
     if (
       statement === undefined ||
@@ -464,12 +467,12 @@ export async function verifyCheckpointWith(
     const { items, kid } = statement;
     // Only an exact `true` passes, so a primitive that returns anything else
     // cannot make a statement verify.
-    if (trustedKeys === undefined)
+    if (keys === undefined)
       return (
         (await crypto.verifyEd25519(kid, signatureMessage(items), items[3])) ===
         true
       );
-    const key = selectKey(statement, trustedKeys);
+    const key = selectKey(statement, keys);
     return (
       key !== undefined &&
       verifySignature(
@@ -510,11 +513,17 @@ export async function checkpointOutcomeWith(
   trustedKeys?: readonly TrustedKey[],
 ): Promise<CheckpointOutcome> {
   try {
-    const statement = decodeCheckpointStatement(
-      Uint8Array.from(cose),
-      trustedKeys !== undefined,
+    const keys = trustedKeys?.slice();
+    const bytes = Uint8Array.from(cose);
+    let statement = decodeCheckpointStatement(
+      bytes,
+      keys !== undefined,
       ALGORITHMS,
     );
+    // Only a key list can verify ML-DSA, so its rules apply to such a
+    // statement even when the caller gave none.
+    if (statement?.alg === -49 || statement?.alg === -50)
+      statement = decodeCheckpointStatement(bytes, true);
     if (
       statement === undefined ||
       statement.items[3].length !== signatureLength(statement.alg) ||
@@ -523,13 +532,13 @@ export async function checkpointOutcomeWith(
       return "malformed";
     const { items, kid, alg } = statement;
     const message = signatureMessage(items);
-    if (trustedKeys === undefined) {
+    if (keys === undefined) {
       if (alg !== -8 && alg !== -19) return "no-covering-key";
       return (await crypto.verifyEd25519(kid, message, items[3])) === true
         ? "verified"
         : "signature-invalid";
     }
-    const key = selectKey(statement, trustedKeys);
+    const key = selectKey(statement, keys);
     if (key === undefined) return "no-covering-key";
     return verifySignature(key.publicKey, BigInt(alg), message, items[3])
       ? "verified"

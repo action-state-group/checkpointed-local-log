@@ -842,27 +842,28 @@ pub fn checkpoint_outcome(cose_bytes: &[u8], keys: Option<&[TrustedKey]>) -> Che
     let Ok(sign1) = CoseSign1::from_tagged_slice(cose_bytes) else {
         return Malformed;
     };
-    let headers = sign1
-        .protected
-        .original_data
-        .as_deref()
-        .and_then(|protected| checkpoint_item(protected, false));
-    let Some(Item::Int(alg)) = headers.as_ref().and_then(|h| h.get(&Item::Int(1))) else {
-        return Malformed;
+    // The algorithm as the offline verifier reads it.
+    let alg = match &sign1.protected.header.alg {
+        Some(coset::RegisteredLabelWithPrivate::Assigned(alg)) => {
+            i128::from(coset::iana::EnumI64::to_i64(alg))
+        }
+        Some(coset::RegisteredLabelWithPrivate::PrivateUse(alg)) => i128::from(*alg),
+        _ => return Malformed,
     };
     let kid = &sign1.protected.header.key_id;
-    if signature_len(*alg) != Some(sign1.signature.len())
+    if signature_len(alg) != Some(sign1.signature.len())
         || kid.len() != DIGEST_LEN
         || !check_claims(&sign1, kid).ok
     {
         return Malformed;
     }
-    let Some(keys) = keys else {
-        return match *alg {
-            -49 | -50 => NoCoveringKey,
-            _ if verify_checkpoint_cose_offline(cose_bytes).ok => Verified,
-            _ => SignatureInvalid,
-        };
+    // Only a key list can verify ML-DSA, so its rules apply to such a statement
+    // even when the caller gave none.
+    let keys = match keys {
+        Some(keys) => keys,
+        None if matches!(alg, -49 | -50) => &[],
+        None if verify_checkpoint_cose_offline(cose_bytes).ok => return Verified,
+        None => return SignatureInvalid,
     };
     // With no keys at all, a statement that passes every check not about a key
     // ends uncovered; one that does not is malformed.
@@ -1278,7 +1279,7 @@ fn check_claims(sign1: &CoseSign1, kid: &[u8]) -> CoseCheckpointVerification {
         prev_root,
         prev_peak_hashes,
         timestamp: issued_at,
-        key_id: hex::encode(&kid),
+        key_id: hex::encode(kid),
         cadence_seconds,
         consistency_proof,
     };

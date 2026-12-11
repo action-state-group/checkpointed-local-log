@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/action-state-group/checkpointed-local-log/go/checkpoint"
@@ -84,7 +85,7 @@ func TestStatementOutcomeVectors(t *testing.T) {
 			// The outcome only names the reason: it is "verified" exactly when
 			// the existing verifier accepts. The one exception is -19, which
 			// ParseRecord refuses and StatementOutcome reads.
-			if c.Statement == "ed25519 valid" || c.Statement == "ed25519 bad signature" {
+			if strings.HasPrefix(c.Statement, "ed25519 ") {
 				_, err := checkpoint.ParseRecord(statement)
 				assert.Error(t, err, "ParseRecord still refuses -19")
 				return

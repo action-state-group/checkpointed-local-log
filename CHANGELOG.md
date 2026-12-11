@@ -17,7 +17,9 @@ TypeScript) and its drafts are documented here. The format follows
   checked under its own `kid`; an empty list trusts nothing. Existing
   verification functions return what they returned before.
 - The TypeScript browser entry's `verifyCheckpoint` and `checkpointMetadata`
-  take an optional list of trusted Ed25519 keys.
+  take an optional list of trusted Ed25519 keys, as the Node entry's do. A
+  TypeScript caller that passes either one straight to `Array.prototype.map`
+  must now wrap it (`cose => verifyCheckpoint(cose)`) to type-check.
 
 ## Python 0.11.0, TypeScript 0.5.0, Rust crate 0.7.0 and Go module 0.5.0 — 2026-12-10
 

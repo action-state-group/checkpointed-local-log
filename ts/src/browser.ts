@@ -129,10 +129,20 @@ export const checkpointRejectionField = (
 ): Promise<"issued_at" | undefined> =>
   checkpointRejectionFieldWith(checkpointCrypto, cose);
 // This entry verifies under Ed25519 keys only: any other key covers nothing.
+// A number is the index `Array.prototype.map` passes when one of these
+// functions is its callback, so it means no list; anything else that is not a
+// list trusts nothing.
 const ed25519Keys = (
   trustedKeys: readonly TrustedKey[] | undefined,
-): readonly TrustedKey[] | undefined =>
-  trustedKeys?.filter(({ publicKey }) => publicKey.length === 32);
+): readonly TrustedKey[] | undefined => {
+  if (trustedKeys === undefined || typeof trustedKeys === "number")
+    return undefined;
+  return Array.isArray(trustedKeys)
+    ? (trustedKeys as readonly TrustedKey[]).filter(
+        ({ publicKey }) => publicKey.length === 32,
+      )
+    : [];
+};
 /**
  * Without `trustedKeys`, an Ed25519 statement verifies under its own `kid`.
  * With them it verifies only under an Ed25519 key trusted for its log, and an
