@@ -1,8 +1,4 @@
-import mysql, {
-  type Pool,
-  type PoolConnection,
-  type PoolOptions,
-} from "mysql2/promise";
+import type { Pool, PoolConnection, PoolOptions } from "mysql2/promise";
 import {
   addedWitnesses,
   applyCll,
@@ -16,6 +12,7 @@ import {
   validateEntryScan,
   validateEntryValue,
 } from "./backend-state.js";
+import { requireBackend } from "./optional-backend.js";
 import { cllToWire, entryToWire, witnessToWire } from "./serde.js";
 import {
   cllFromSqlRows,
@@ -46,6 +43,12 @@ import {
   type TransactionStore,
   type WitnessState,
 } from "./types.js";
+
+const mysql = requireBackend<typeof import("mysql2/promise")>(
+  "mysql",
+  "mysql2/promise",
+  "mysql2@3",
+);
 
 /** `SERVER_STATUS_IN_TRANS` in an OK packet. */
 const inTransaction = 0x0001;

@@ -77,6 +77,7 @@ STUB_SCRIPTS = [
     ".github/scripts/test_crate_availability.sh",
     ".github/scripts/check_checkpoint_interop.sh",
     "go/scripts/check-storage-interop.sh",
+    "ts/scripts/check-package.sh",
 ]
 
 ALL_STEPS = [

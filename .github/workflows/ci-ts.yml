@@ -65,19 +65,9 @@ jobs:
       - name: MySQL tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npx vitest run test/mysql.test.ts
-      - name: Install packed artifact and import every entry point
+      - name: Check the packed package as a consumer gets it
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        shell: bash
-        run: |
-          package_dir=$(mktemp -d)
-          consumer_dir=$(mktemp -d)
-          trap 'rm -rf "$package_dir" "$consumer_dir"' EXIT
-          npm pack --pack-destination "$package_dir"
-          cd "$consumer_dir"
-          npm init -y
-          npm install "$package_dir"/*.tgz
-          node -e 'await import("@action-state-group/cll"); await import("@action-state-group/cll/jsonl"); await import("@action-state-group/cll/sqlite"); await import("@action-state-group/cll/mysql"); await import("@action-state-group/cll/postgres"); const { conformanceCases } = await import("@action-state-group/cll/conformance"); if (conformanceCases({ open: () => ({}) }).length === 0) throw new Error("no conformance cases")'
-          node --conditions=browser -e 'const { checkpointMetadata } = await import("@action-state-group/cll"); const { readFileSync } = await import("node:fs"); const { cases } = JSON.parse(readFileSync(`${process.env.GITHUB_WORKSPACE}/checkpoint-conformance-vectors/cose-vectors.json`, "utf8")); for (const vector of cases) if ((await checkpointMetadata(Buffer.from(vector.cose_hex, "hex"))) === undefined) throw new Error(`browser entry refused ${vector.name}`)'
+        run: bash scripts/check-package.sh
 
   browser:
     runs-on: ubuntu-latest

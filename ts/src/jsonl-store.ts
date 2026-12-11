@@ -7,8 +7,8 @@ import {
   readFileSync,
   writeSync,
 } from "node:fs";
-import { flockSync } from "fs-ext";
 import { addedWitnesses, BackendState } from "./backend-state.js";
+import { requireBackend } from "./optional-backend.js";
 import {
   cllFromWire,
   cllToWire,
@@ -29,6 +29,12 @@ import {
   type CllState,
   type WitnessState,
 } from "./types.js";
+
+const { flockSync } = requireBackend<typeof import("fs-ext")>(
+  "jsonl",
+  "fs-ext",
+  "fs-ext@2",
+);
 
 type JournalEvent =
   | { version: 4; type: "cll.init" }
