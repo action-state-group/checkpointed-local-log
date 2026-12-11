@@ -19,6 +19,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import * as browser from "../src/browser.js";
 import {
   checkpointEntryHash,
+  checkpointMetadata,
+  checkpointOutcome,
   HttpWitnessClient,
   ReceiptVerifier,
   verifyCheckpoint,
@@ -196,6 +198,25 @@ describe("trusted checkpoint keys", () => {
         // Without keys only Ed25519 verifies, as before, in both entries.
         expect(await verifyCheckpoint(statement)).toBe(log.alg === -8);
         expect(await browser.verifyCheckpoint(statement)).toBe(log.alg === -8);
+        // The browser entry answers as the Node entry does.
+        for (const keys of [
+          undefined,
+          [key(log)],
+          [],
+          [key(log, "another-log")],
+          others,
+        ])
+          for (const input of [statement, flip(statement)]) {
+            expect(await browser.verifyCheckpoint(input, keys)).toBe(
+              await verifyCheckpoint(input, keys),
+            );
+            expect(await browser.checkpointMetadata(input, keys)).toEqual(
+              await checkpointMetadata(input, keys),
+            );
+            expect(await browser.checkpointOutcome(input, keys)).toBe(
+              await checkpointOutcome(input, keys),
+            );
+          }
       }
     }
   });
