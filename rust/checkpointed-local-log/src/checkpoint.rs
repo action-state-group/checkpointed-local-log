@@ -502,8 +502,11 @@ fn consistency_proof_from_cbor(v: &CborValue) -> Result<ConsistencyProof, Checkp
     Ok(ConsistencyProof {
         v: 1,
         kind: "consistency".to_string(),
-        size_a: i128::from(size_a) as u64,
-        size_b: i128::from(size_b) as u64,
+        // A cast would wrap a negative integer onto a real size.
+        size_a: u64::try_from(size_a)
+            .map_err(|_| invalid("consistency_proof size_a is not an unsigned integer"))?,
+        size_b: u64::try_from(size_b)
+            .map_err(|_| invalid("consistency_proof size_b is not an unsigned integer"))?,
         old_peaks,
         witness,
         new_peaks,
@@ -775,21 +778,45 @@ pub struct CoseCheckpointVerification {
 }
 
 fn decode_commitment(raw: &[u8], what: &str) -> Result<Vec<Hash>, CheckpointError> {
-    let value: CborValue = coset::cbor::de::from_reader(raw)
-        .map_err(|e| invalid(format!("{what} is not valid CBOR: {e:?}")))?;
-    let arr = value
-        .as_array()
-        .ok_or_else(|| invalid(format!("{what} is not a CBOR array of peak hashes")))?;
-    arr.iter()
-        .map(|v| {
-            v.as_bytes()
-                .filter(|b| b.len() == DIGEST_LEN)
-                .and_then(|b| <[u8; DIGEST_LEN]>::try_from(b.as_slice()).ok())
-                .ok_or_else(|| {
-                    invalid(format!("{what} is not a CBOR array of 32-byte peak hashes"))
-                })
-        })
-        .collect()
+    crate::mmr::decode_commitment_object(raw).map_err(|e| invalid(format!("{what}: {e}")))
+}
+
+/// The statement as a tagged COSE_Sign1 whose envelope heads are all in their
+/// shortest form, as every library requires. The unprotected header's contents
+/// are not judged here.
+fn read_statement(cose_bytes: &[u8]) -> Option<CoseSign1> {
+    let sign1 = CoseSign1::from_tagged_slice(cose_bytes).ok()?;
+    let byte_string = |value: &[u8]| {
+        let mut out = Vec::new();
+        coset::cbor::ser::into_writer(&CborValue::Bytes(value.to_vec()), &mut out).ok()?;
+        Some(out)
+    };
+    // Tag 18, then an array of four.
+    let mut front = vec![0xd2, 0x84];
+    front.extend(byte_string(sign1.protected.original_data.as_deref()?)?);
+    let mut back = byte_string(sign1.payload.as_deref()?)?;
+    back.extend(byte_string(&sign1.signature)?);
+    let unprotected = cose_bytes
+        .strip_prefix(front.as_slice())?
+        .strip_suffix(back.as_slice())?;
+    shortest_map_head(unprotected).then_some(sign1)
+}
+
+fn shortest_map_head(data: &[u8]) -> bool {
+    let Some((&initial, rest)) = data.split_first() else {
+        return false;
+    };
+    let info = initial & 31;
+    match info {
+        _ if initial >> 5 != 5 => false,
+        0..=23 => true,
+        24..=27 => rest.get(..1 << (info - 24)).is_some_and(|raw| {
+            raw.iter()
+                .fold(0u64, |sum, byte| (sum << 8) | u64::from(*byte))
+                >= [24, 1 << 8, 1 << 16, 1 << 32][usize::from(info - 24)]
+        }),
+        _ => false,
+    }
 }
 
 /// Verify a COSE-wire checkpoint statement using ONLY the bytes themselves
@@ -856,16 +883,12 @@ pub fn checkpoint_outcome(cose_bytes: &[u8], keys: Option<&[TrustedKey]>) -> Che
     if cose_bytes.len() > MAX_STATEMENT_BYTES || !is_well_formed(cose_bytes) {
         return Malformed;
     }
-    let Ok(sign1) = CoseSign1::from_tagged_slice(cose_bytes) else {
+    let Some(sign1) = read_statement(cose_bytes) else {
         return Malformed;
     };
     // The algorithm as the offline verifier reads it.
-    let alg = match &sign1.protected.header.alg {
-        Some(coset::RegisteredLabelWithPrivate::Assigned(alg)) => {
-            i128::from(coset::iana::EnumI64::to_i64(alg))
-        }
-        Some(coset::RegisteredLabelWithPrivate::PrivateUse(alg)) => i128::from(*alg),
-        _ => return Malformed,
+    let Some(alg) = header_alg(&sign1) else {
+        return Malformed;
     };
     let kid = &sign1.protected.header.key_id;
     if signature_len(alg) != Some(sign1.signature.len())
@@ -1054,6 +1077,22 @@ fn walk_well_formed<'a>(
     Some((major, argument, content))
 }
 
+/// The protected header's `alg`, when it is an integer.
+fn header_alg(sign1: &CoseSign1) -> Option<i128> {
+    match &sign1.protected.header.alg {
+        Some(coset::RegisteredLabelWithPrivate::Assigned(alg)) => {
+            Some(i128::from(coset::iana::EnumI64::to_i64(alg)))
+        }
+        Some(coset::RegisteredLabelWithPrivate::PrivateUse(alg)) => Some(i128::from(*alg)),
+        _ => None,
+    }
+}
+
+/// Ed25519 under either of its COSE identifiers, -8 or -19.
+fn is_ed25519(alg: Option<i128>) -> bool {
+    matches!(alg, Some(-8 | -19))
+}
+
 /// The signature length of an accepted COSE algorithm. Another length, or
 /// algorithm, makes a statement bad whatever keys the caller holds.
 fn signature_len(alg: i128) -> Option<usize> {
@@ -1133,14 +1172,11 @@ fn verify_claims(
             .push("statement has an indefinite length or a repeated map key".to_string());
         return result;
     }
-    let sign1 = match CoseSign1::from_tagged_slice(cose_bytes) {
-        Ok(s) => s,
-        Err(e) => {
-            result
-                .errors
-                .push(format!("malformed COSE checkpoint statement: {e:?}"));
-            return result;
-        }
+    let Some(sign1) = read_statement(cose_bytes) else {
+        result
+            .errors
+            .push("malformed COSE checkpoint statement".to_string());
+        return result;
     };
 
     let kid = sign1.protected.header.key_id.clone();
@@ -1178,6 +1214,14 @@ fn verify_claims(
             result
                 .errors
                 .push("an ML-DSA checkpoint statement needs trusted keys to verify".to_string());
+            return result;
+        }
+        // The kid is an Ed25519 key, so no other algorithm can be checked
+        // under it, whatever its signature bytes would verify as.
+        if !is_ed25519(header_alg(&sign1)) {
+            result
+                .errors
+                .push("statement names an algorithm that is not Ed25519".to_string());
             return result;
         }
         if kid.len() != DIGEST_LEN {
@@ -1588,6 +1632,15 @@ fn check_claims(sign1: &CoseSign1, kid: &[u8]) -> CoseCheckpointVerification {
         (Vec::new(), String::new())
     } else {
         match decode_commitment(prev_commitment, "prev_commitment") {
+            // "Zero-length for the first" checkpoint: an encoded empty
+            // array is not.
+            Ok(v) if v.is_empty() => {
+                result.errors.push(
+                    "prev_commitment of a first checkpoint must be empty, not an empty array"
+                        .to_string(),
+                );
+                return result;
+            }
             Ok(v) => {
                 let r = hex::encode(root_from_peaks(&v));
                 (v, r)
@@ -1610,10 +1663,11 @@ fn check_claims(sign1: &CoseSign1, kid: &[u8]) -> CoseCheckpointVerification {
     };
 
     // The log's own id is what -02 requires; "<log>#<size>" is the pre-02 form, still accepted
-    // so stored checkpoints keep verifying.
-    let legacy_subject = format!("{issuer}#{mmr_size}");
+    // so stored checkpoints keep verifying. ML-DSA checkpoints are newer than
+    // that form.
+    let legacy_subject = is_ed25519(header_alg(sign1)).then(|| format!("{issuer}#{mmr_size}"));
     if subject.as_deref() != Some(issuer.as_str())
-        && subject.as_deref() != Some(legacy_subject.as_str())
+        && (legacy_subject.is_none() || subject != legacy_subject)
     {
         result.errors.push(format!(
             "CWT subject {subject:?} must be the log id {issuer:?} (or the pre-02 \"<log>#<size>\" with this checkpoint's size)"

@@ -148,7 +148,7 @@ def test_runner_refuses_to_write_a_stale_statement_the_log_has_moved_past(signer
     assert store.load_cll().checkpoint.bytes == stale
 
 
-def test_a_statement_whose_text_headers_are_byte_strings_verifies_as_before(signer):
+def test_a_statement_whose_text_headers_are_byte_strings_is_refused(signer):
     keys = [signer.trusted()]
     item = list(cbor2.loads(_cose(signer)).value)
     header = cbor2.loads(item[0])
@@ -158,10 +158,8 @@ def test_a_statement_whose_text_headers_are_byte_strings_verifies_as_before(sign
     signature = signer._private.sign(cbor2.dumps(["Signature1", protected, b"", item[2]], canonical=True))
     statement = cbor2.dumps(cbor2.CBORTag(18, [protected, {}, item[2], signature]), canonical=True)
     result = verify_checkpoint_cose_offline(statement, trusted_keys=keys)
-    assert result.ok, result.errors
-    assert result.decoded.log_id == LOG
-    other = verify_checkpoint_cose_offline(statement, trusted_keys=[signer.trusted("log-b")])
-    assert not other.ok and other.unverifiable
+    # Draft check 1: iss and sub are text strings. No key would change that.
+    assert not result.ok and not result.unverifiable
 
 
 def test_runner_refuses_to_write_a_statement_that_misstates_its_predecessor(signer, monkeypatch):

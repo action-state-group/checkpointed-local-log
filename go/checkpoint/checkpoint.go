@@ -216,6 +216,15 @@ func ParseRecord(data []byte) (Record, error) {
 	if err := checkProtectedHeader(protected); err != nil {
 		return Record{}, fmt.Errorf("checkpoint protected header: %w", err)
 	}
+	// The re-encoding above copies both header slots as they were sent, so
+	// their own heads are checked here: each is in its shortest form.
+	shortest, err := canonicalCBOR.Marshal(protected)
+	if err != nil || !bytes.Equal(shortest, message.Headers.RawProtected) {
+		return Record{}, fmt.Errorf("signed checkpoint COSE is not canonical")
+	}
+	if !bytes.Equal(message.Headers.RawUnprotected, []byte{0xa0}) {
+		return Record{}, fmt.Errorf("checkpoint COSE headers are invalid")
+	}
 	// alg, content type, kid and CWT claims are read, each checked below, and
 	// optionally a crit that names only those. A header this verifier does not
 	// read is ignored (RFC 9052 Section 3.1).
@@ -224,7 +233,7 @@ func ParseRecord(data []byte) (Record, error) {
 	// library does.
 	_, iv := message.Headers.Protected[cose.HeaderLabelIV]
 	_, partialIV := message.Headers.Protected[cose.HeaderLabelPartialIV]
-	if iv || partialIV || len(message.Headers.Unprotected) != 0 || !understandsCritical(message.Headers.Protected) {
+	if iv || partialIV || !understandsCritical(message.Headers.Protected) {
 		return Record{}, fmt.Errorf("checkpoint COSE headers are invalid")
 	}
 	algorithm, err := message.Headers.Protected.Algorithm()
@@ -285,6 +294,12 @@ func ParseRecord(data []byte) (Record, error) {
 	}
 	record.Cadence, record.CadenceInvalid = wire.Cadence, wire.cadenceInvalid
 	if wire.ConsistencyProof != nil {
+		// An empty path is an empty array; cloneWitness would read null as one.
+		for _, path := range wire.ConsistencyProof.Witness {
+			if path == nil {
+				return Record{}, fmt.Errorf("checkpoint consistency proof is invalid")
+			}
+		}
 		record.ConsistencyProof = &mmr.ConsistencyProof{
 			V:       1,
 			Kind:    "consistency",
@@ -295,7 +310,8 @@ func ParseRecord(data []byte) (Record, error) {
 		}
 	}
 	if record.PrevSize == 0 {
-		if len(record.PrevPeaks) != 0 {
+		// Zero bytes, not an encoded empty array.
+		if len(wire.PrevCommitment) != 0 {
 			return Record{}, fmt.Errorf("first checkpoint has a previous commitment")
 		}
 		record.PrevRoot = ""
@@ -317,9 +333,11 @@ func ParseRecord(data []byte) (Record, error) {
 		if !bytes.Equal(wire.Commitment, wire.PrevCommitment) {
 			return Record{}, fmt.Errorf("checkpoint whose log did not grow must repeat its previous commitment")
 		}
-	case record.ConsistencyProof == nil || !mmr.VerifyConsistency(
-		rootFromPeaks(record.PrevPeaks), rootFromPeaks(record.NewPeaks), *record.ConsistencyProof,
-	):
+	case record.ConsistencyProof == nil ||
+		record.ConsistencyProof.OldSize != record.PrevSize || record.ConsistencyProof.NewSize != record.MMRSize ||
+		!mmr.VerifyConsistency(
+			rootFromPeaks(record.PrevPeaks), rootFromPeaks(record.NewPeaks), *record.ConsistencyProof,
+		):
 		return Record{}, fmt.Errorf("checkpoint consistency proof is invalid")
 	}
 	if _, err := record.Payload().canonicalFields(); err != nil {
@@ -719,6 +737,9 @@ func validatePeakCommitments(payload Payload, newPeaks, prevPeaks [][]byte) erro
 // MMR sizes, prev_size does not exceed log_size, and each commitment holds
 // exactly one peak per peak of its size.
 func checkSizesAndPeaks(logSize, prevSize uint64, newPeaks, prevPeaks [][]byte) error {
+	if logSize >= wire02SizeBound || prevSize >= wire02SizeBound {
+		return fmt.Errorf("checkpoint size is not below 2^50")
+	}
 	leaves, logOK := mmr.LeafCount(logSize)
 	prevLeaves, prevOK := mmr.LeafCount(prevSize)
 	if !logOK || !prevOK || prevSize > logSize {

@@ -32,6 +32,9 @@ import cbor2
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from cll.checkpoint.core import add_leaf, commitment_object, consistency_proof, leaf_hash, peaks
+from cll.checkpoint.cose_wire import _consistency_proof_to_cbor
+from cll.checkpoint.store import MemoryNodeStore
 from cll.checkpoint.witness import _checkpoint_entry_hash
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -156,6 +159,21 @@ def sign_minus_19(
     to_sign = canonical(["Signature1", protected, b"", payload])
     signature = Ed25519PrivateKey.from_private_bytes(seed).sign(to_sign)
     return sign1([protected, {}, payload, signature])
+
+
+class Nodes(MemoryNodeStore):
+    """An in-memory MMR."""
+
+    def __init__(self, leaves: int) -> None:
+        super().__init__()
+        for index in range(leaves):
+            add_leaf(self, leaf_hash(bytes([index]) * 32))
+
+    def commitment(self, size: int) -> bytes:
+        return commitment_object([self.node(pos) for pos in peaks(size)])
+
+    def proof(self, size_a: int, size_b: int) -> dict:
+        return _consistency_proof_to_cbor(consistency_proof(self, size_a, size_b))
 
 
 def build() -> dict:
@@ -583,6 +601,138 @@ def build() -> dict:
     # prev_commitment is required; it is empty for the first checkpoint.
     signed_payload("no prev_commitment", deterministic({k: v for k, v in base.items() if k != "prev_commitment"}))
     signed_claims("prev_commitment null", MALFORMED, prev_commitment=None)
+
+    # The proof must cover exactly the checkpoint's own growth (draft check 8:
+    # tree-size-1 equals prev_size and tree-size-2 equals log_size). Sizes 1, 3
+    # and 7 each have one peak, so only that comparison can fail these.
+    tree = Nodes(4)
+
+    def growth(label: str, prev_size: int, log_size: int, proof: dict, expected: str) -> None:
+        # The commitments are the ones the proof itself bridges.
+        signed_claims(
+            label,
+            expected,
+            prev_size=prev_size,
+            prev_commitment=tree.commitment(proof["size_a"]),
+            log_size=log_size,
+            commitment=tree.commitment(proof["size_b"]),
+            consistency_proof=proof,
+        )
+
+    growth("growth from 1 to 7", 1, 7, tree.proof(1, 7), VERIFIED)
+    growth("proof ending before log_size", 1, 7, tree.proof(1, 3), MALFORMED)
+    growth("proof starting before prev_size", 3, 7, tree.proof(1, 7), MALFORMED)
+
+    # An old peak that is still a peak has an empty path, which is an array.
+    unchanged = tree.proof(3, 4)
+    assert unchanged["witness"] == [[]]
+    for label, witness, expected in (
+        ("an empty path", [[]], VERIFIED),
+        ("a null path", [None], MALFORMED),
+    ):
+        signed_claims(
+            f"consistency_proof with {label}",
+            expected,
+            prev_size=3,
+            prev_commitment=tree.commitment(3),
+            log_size=4,
+            commitment=tree.commitment(4),
+            consistency_proof={**unchanged, "witness": witness},
+        )
+
+    # iss, sub (draft check 1) and the content type are text strings.
+    signed_extra("iss that is bytes", {15: {1: log_19.encode(), 2: log_19}}, MALFORMED)
+    signed_extra("sub that is bytes", {15: {1: log_19, 2: log_19.encode()}}, MALFORMED)
+    signed_extra("content type that is bytes", {3: CONTENT_TYPE.encode()}, MALFORMED)
+
+    # Every head of the COSE_Sign1 itself is in its shortest form.
+    protected, _, payload, signature = parts(statement_19)
+
+    def long_string(value: bytes) -> bytes:
+        return b"\x5a" + len(value).to_bytes(4, "big") + value
+
+    items = [canonical(protected), b"\xa0", canonical(payload), canonical(signature)]
+    for label, envelope in (
+        ("tag", b"\xd8\x12\x84" + b"".join(items)),
+        ("array", b"\xd2\x98\x04" + b"".join(items)),
+        ("protected header length", b"\xd2\x84" + b"".join([long_string(protected), *items[1:]])),
+        ("unprotected header length", b"\xd2\x84" + b"".join([items[0], b"\xb8\x00", *items[2:]])),
+        ("payload length", b"\xd2\x84" + b"".join([*items[:2], long_string(payload), items[3]])),
+        ("signature length", b"\xd2\x84" + b"".join([*items[:3], long_string(signature)])),
+    ):
+        three(f"ed25519 {label} longer than its shortest form", envelope, "ed25519", self_keyed=True, expected=MALFORMED)
+    assert b"\xd2\x84" + b"".join(items) == statement_19
+
+    # So is every head of the CBOR array a commitment holds.
+    def long_commitments(encoded: bytes) -> tuple:
+        assert encoded[:3] == b"\x81\x58\x20"
+        return (
+            ("array", b"\x98\x01" + encoded[1:]),
+            ("peak length", b"\x81\x59\x00\x20" + encoded[3:]),
+        )
+
+    for label, encoded in long_commitments(base["commitment"]):
+        signed_claims(f"commitment {label} longer than its shortest form", MALFORMED, commitment=encoded)
+    for label, encoded in long_commitments(grown_claims["prev_commitment"]):
+        signed_payload(
+            f"prev_commitment {label} longer than its shortest form",
+            deterministic({**grown_claims, "prev_commitment": encoded}),
+        )
+
+    # prev_commitment is "zero-length for the first" checkpoint (draft claims
+    # table): an encoded empty array is one byte.
+    assert base["prev_size"] == 0
+    signed_claims("first prev_commitment that is an empty array", MALFORMED, prev_commitment=b"\x80")
+
+    # Sizes stop below 2^50, the limit of the MMR profile code in every library
+    # (MAX_MMR_SIZE). 2^50-1 and 2^51-1 have one peak, 2^50 has two.
+    one_peak = base["commitment"]
+    two_peaks = commitment_object([bytes(32), bytes([1]) * 32])
+    signed_claims("log_size 2^50-1", log_size=2**50 - 1)
+    signed_claims("log_size 2^50", MALFORMED, log_size=2**50, commitment=two_peaks)
+    signed_claims("log_size 2^51-1", MALFORMED, log_size=2**51 - 1)
+    signed_claims(
+        "log_size and prev_size 2^51-1",
+        MALFORMED,
+        log_size=2**51 - 1,
+        prev_size=2**51 - 1,
+        prev_commitment=one_peak,
+    )
+
+    # A proof size is the unsigned integer written: a negative one that would
+    # wrap to the checkpoint's size in 64 bits is not that size.
+    for member, size in (("size_a", 1), ("size_b", 7)):
+        signed_claims(
+            f"consistency_proof with a negative {member} that wraps to the size",
+            MALFORMED,
+            prev_size=1,
+            prev_commitment=tree.commitment(1),
+            log_size=7,
+            commitment=tree.commitment(7),
+            consistency_proof={**tree.proof(1, 7), member: size - 2**64},
+        )
+
+    # Text is compared as written: a byte order mark is part of it.
+    signed_extra("content type starting with a byte order mark", {3: "\ufeff" + CONTENT_TYPE}, MALFORMED)
+    signed_extra("sub starting with a byte order mark", {15: {1: log_19, 2: "\ufeff" + log_19}}, MALFORMED)
+
+    signed_extra("iss starting with a byte order mark", {15: {1: "\ufeff" + log_19, 2: log_19}}, MALFORMED)
+
+    # Validly signed, but naming an algorithm no checkpoint uses.
+    signed_extra("alg ES256", {1: -7}, MALFORMED)
+
+    # "<log>#<size>" is the pre-02 subject, which no ML-DSA checkpoint carries.
+    # The signature no longer matches, but the subject is judged before it.
+    protected, unprotected, payload, signature = parts(mldsa_statement)
+    header = cbor2.loads(protected)
+    header[15] = {**header[15], 2: f"{mldsa['log_id']}#{cbor2.loads(payload)['log_size']}"}
+    three(
+        "ml-dsa-65 pre-02 subject",
+        sign1([canonical(header), unprotected, payload, signature]),
+        "ml-dsa-65",
+        self_keyed=False,
+        expected=MALFORMED,
+    )
 
     # What each library's reader returns for a verified statement, with no key
     # list: -19 reads exactly as -8 does.

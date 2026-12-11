@@ -147,7 +147,7 @@ def test_the_go_signed_first_and_grown_statements_are_sent_with_the_same_header(
     assert [headers.get_all("Checkpoint-Key") for headers in httpd.seen] == [expected] * 4
 
 
-def test_a_byte_string_issuer_selects_the_key_as_the_trusted_verifier_reads_it():
+def test_a_byte_string_issuer_selects_no_key():
     log = next(log for log in FIXTURES if log["alg"] == -49)
     outer = cbor2.loads(bytes.fromhex(log["statements_hex"][0]))
     parts = list(outer.value)
@@ -158,4 +158,5 @@ def test_a_byte_string_issuer_selects_the_key_as_the_trusted_verifier_reads_it()
     parts[0] = cbor2.dumps(header, canonical=True)
     statement = cbor2.dumps(cbor2.CBORTag(18, parts))
     keys = [TrustedKey(log["log_id"], log["alg"], bytes.fromhex(log["public_key_hex"]))]
-    assert "Checkpoint-Key" in checkpoint_key_header(statement, keys)
+    # The trusted verifier refuses it, so no key is sent for it.
+    assert checkpoint_key_header(statement, keys) == {}

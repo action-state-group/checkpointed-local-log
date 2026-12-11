@@ -394,9 +394,13 @@ const isStrictHeader = (
     ]),
   );
   const alg = integer.get(1);
+  const contentType = integer.get(3);
   const crit = integer.get(2);
   const typ = integer.get(16);
   return (
+    // Compared as bytes: decoding drops a leading byte order mark.
+    contentType !== undefined &&
+    bytesEqual(contentType, encodeCanonical(CHECKPOINT_CONTENT_TYPE)) &&
     !REFUSED_LABELS.some((label) => integer.has(label)) &&
     (typ === undefined || isType(typ)) &&
     alg !== undefined &&
@@ -404,6 +408,22 @@ const isStrictHeader = (
     (crit === undefined ||
       encodeCanonical(headers.get(2)).length === crit.length)
   );
+};
+
+// `iss` and `sub` exactly as written in a header whose CWT claims hold both as
+// text: the CBOR decoder drops a leading byte order mark.
+const cwtIdentity = (header: Uint8Array): [string, string] => {
+  const entry = (map: Uint8Array, label: number): Uint8Array =>
+    readStrictCbor(map, false, true).find(([key]) =>
+      bytesEqual(key, encodeCanonical(label)),
+    )![1];
+  const claims = entry(header, 15);
+  const text = (label: number): string => {
+    const encoded = entry(claims, label);
+    const info = encoded[0]! & 31;
+    return utf8.decode(encoded.subarray(info < 24 ? 1 : 1 + 2 ** (info - 24)));
+  };
+  return [text(1), text(2)];
 };
 
 /**
@@ -446,7 +466,9 @@ function decodeCheckpointStatement(
     !(items[1] instanceof Map) ||
     items[1].size !== 0 ||
     !(items[2] instanceof Uint8Array) ||
-    !(items[3] instanceof Uint8Array)
+    !(items[3] instanceof Uint8Array) ||
+    // Every head of the envelope is in its shortest form; cose[0] is the tag.
+    !bytesEqual(encodeCanonical(items), cose.subarray(1))
   )
     return undefined;
   const headers = decode(items[0], {
@@ -467,17 +489,15 @@ function decodeCheckpointStatement(
     !isStrictHeader(items[0], headers) ||
     // A wrong length is bad whatever keys the caller holds.
     (trusted && items[3].length !== signatureLength(alg as number)) ||
-    headers.get(3) !== CHECKPOINT_CONTENT_TYPE ||
     !(kid instanceof Uint8Array) ||
     kid.length !== 32 ||
     // iss and sub are read below; any other CWT claim is ignored (RFC 8392).
     !(cwt instanceof Map)
   )
     return undefined;
-  const logId = cwt.get(1);
-  const subject = cwt.get(2);
-  if (typeof logId !== "string" || typeof subject !== "string")
+  if (typeof cwt.get(1) !== "string" || typeof cwt.get(2) !== "string")
     return undefined;
+  const [logId, subject] = cwtIdentity(items[0]);
   validateIdentifier(logId);
 
   const decoded = decodeClaims(items[2]);
@@ -516,14 +536,19 @@ export function coveringKey(
 }
 
 /**
- * Whether the statement reads as an ML-DSA checkpoint, which only a trusted key
- * can verify. It checks no signature, and not its length, so a statement with a
- * signature of the wrong length is one too.
+ * Whether the protected header names an ML-DSA algorithm, which only a trusted
+ * key can verify. It judges nothing else, so a statement that is malformed in
+ * any other way is one too.
  */
 export function isMlDsaStatement(cose: Uint8Array): boolean {
   try {
-    const alg = decodeCheckpointStatement(cose, false, ALGORITHMS)?.alg;
-    return alg === -49 || alg === -50;
+    const [header] = decode(cose.subarray(1), { useMaps: true }) as [
+      Uint8Array,
+    ];
+    const alg = (
+      decode(header, { useMaps: true }) as Map<unknown, unknown>
+    ).get(1);
+    return cose[0] === 0xd2 && (alg === -49 || alg === -50);
   } catch {
     return false;
   }
@@ -581,6 +606,10 @@ export async function checkpointRejectionFieldWith(
   }
 }
 
+// The first size the MMR profile code of every CLL library refuses
+// (MAX_MMR_SIZE). prev_size is at most log_size, so one bound covers both.
+const MAX_LOG_SIZE = 2 ** 50;
+
 /**
  * The checks on a decoded statement's claims, which need no key: sizes, the
  * subject, `issued_at`, the commitments and the consistency proof.
@@ -596,12 +625,18 @@ async function checkpointClaimsHold(
   if (
     !Number.isSafeInteger(logSize) ||
     (logSize as number) < 1 ||
+    (logSize as number) >= MAX_LOG_SIZE ||
     !Number.isSafeInteger(previousSize) ||
     (previousSize as number) < 0 ||
     (previousSize as number) > (logSize as number) ||
     typeof issuedAt !== "string" ||
     !isRfc3339(issuedAt) ||
-    (subject !== logId && subject !== `${logId}#${logSize as number}`)
+    // The pre-02 "<log>#<size>" form, which no ML-DSA checkpoint carries.
+    (subject !== logId &&
+      !(
+        ED25519_ALGORITHMS.includes(statement.alg) &&
+        subject === `${logId}#${logSize as number}`
+      ))
   )
     return false;
   const decodePeaks = (value: unknown): Uint8Array[] | undefined => {
