@@ -78,23 +78,51 @@ it("reports witness attempts above 4294967295 as corrupt", async () => {
   });
 });
 
-it("reports a witness field of the wrong type as corrupt", async () => {
-  for (const field of [
-    `"permanent":"false"`,
-    `"permanent":false,"lastError":7`,
-    `"permanent":false,"entryHash":"00"`,
-  ]) {
-    const { path, db } = rawLog();
-    db.prepare(witnessRow).run(
-      0,
-      `{"witnessId":"w","checkpointSize":"1","checkpoint":"AQ==","attempts":0,"nextAttemptAt":"${at}",${field}}`,
+it("reports every witness field of the wrong type as corrupt", async () => {
+  const { path, db } = rawLog();
+  const valid = {
+    witnessId: "w",
+    checkpointSize: "1",
+    checkpoint: "AQ==",
+    attempts: 0,
+    nextAttemptAt: at,
+    receipt: "AQ==",
+    entryHash: "00".repeat(32),
+    entryHashScheme: "legacy",
+    leafIndex: 0,
+    treeSize: 1,
+    permanent: false,
+    lastError: "no",
+  };
+  db.prepare(witnessRow).run(0, JSON.stringify(valid));
+  const store = unvalidated(path);
+  await expect(store.getWitness("w", 1n)).resolves.toBeDefined();
+  const update = db.prepare("UPDATE cll_witnesses SET witness=?");
+  const required = [
+    "witnessId",
+    "checkpointSize",
+    "checkpoint",
+    "attempts",
+    "nextAttemptAt",
+    "permanent",
+  ];
+  for (const [name, value] of Object.entries(valid)) {
+    const wrong = [null, true, 1, "x", [1], {}].filter(
+      (other) =>
+        typeof other !== typeof value ||
+        // Same type, wrong encoding.
+        ["checkpointSize", "checkpoint", "nextAttemptAt", "receipt"].includes(
+          name,
+        ),
     );
-    const store = unvalidated(path);
-    const corrupt = { code: "corrupt" };
-    await expect(store.getWitness("w", 1n)).rejects.toMatchObject(corrupt);
-    await expect(store.pendingWitnesses(new Date(), 10)).rejects.toMatchObject(
-      corrupt,
-    );
+    if (required.includes(name)) wrong.push(undefined as never);
+    for (const other of wrong) {
+      update.run(JSON.stringify({ ...valid, [name]: other }));
+      await expect(
+        store.getWitness("w", 1n),
+        `${name}: ${JSON.stringify(other)}`,
+      ).rejects.toMatchObject({ code: "corrupt" });
+    }
   }
 });
 
