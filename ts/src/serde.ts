@@ -52,18 +52,30 @@ export const entryFromWire = (entry: WireEntry): CllEntry => {
 };
 
 export const witnessToWire = (value: WitnessState): WireWitness => {
-  const { checkpointSize, checkpoint, nextAttemptAt, receipt, ...rest } = value;
-  const wire: WireWitness = {
-    ...rest,
-    checkpointSize: String(checkpointSize),
-    checkpoint: Buffer.from(checkpoint).toString("base64"),
-    nextAttemptAt: nextAttemptAt.toISOString(),
-    ...(receipt === undefined
-      ? {}
-      : { receipt: Buffer.from(receipt).toString("base64") }),
+  const { receipt } = value;
+  // A plain object of the persisted fields only, so what is checked is what
+  // gets written: nothing of the caller's, a `toJSON` included, is copied.
+  const fields: Record<string, unknown> = {
+    witnessId: value.witnessId,
+    checkpointSize: String(value.checkpointSize),
+    checkpoint: Buffer.from(value.checkpoint).toString("base64"),
+    attempts: value.attempts,
+    nextAttemptAt: value.nextAttemptAt.toISOString(),
+    receipt:
+      receipt === undefined
+        ? undefined
+        : Buffer.from(receipt).toString("base64"),
+    entryHash: value.entryHash,
+    entryHashScheme: value.entryHashScheme,
+    leafIndex: value.leafIndex,
+    treeSize: value.treeSize,
+    permanent: value.permanent,
+    lastError: value.lastError,
   };
-  checkWitnessWire(wire, "invalid");
-  return wire;
+  for (const [name, field] of Object.entries(fields))
+    if (field === undefined) delete fields[name];
+  checkWitnessWire(fields, "invalid");
+  return fields as unknown as WireWitness;
 };
 
 const isString = (value: unknown): boolean => typeof value === "string";

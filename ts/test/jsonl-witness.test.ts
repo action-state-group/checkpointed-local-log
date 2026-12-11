@@ -47,6 +47,25 @@ it("refuses to write a witness field it could not read back", async () => {
   await (await JsonlStore.open(path)).close();
 });
 
+it("writes the witness fields, whatever a toJSON on the value says", async () => {
+  const path = join(mkdtempSync(join(tmpdir(), "cll-journal-")), "cll.jsonl");
+  const store = await JsonlStore.open(path);
+  await store.commitCll(0n, undefined, {
+    size: 1n,
+    nodes: [new Uint8Array(32)],
+    indexedSeq: 1n,
+    witnesses: [witness],
+  });
+  const next = { ...witness, attempts: 1, toJSON: () => ({ entryHash: [1] }) };
+  await store.commitWitness(0, next);
+  await store.close();
+  const reopened = await JsonlStore.open(path);
+  await expect(reopened.getWitness("w", 1n)).resolves.toMatchObject({
+    attempts: 1,
+  });
+  await reopened.close();
+});
+
 it("reports a mistyped witness field in a journal as corrupt", async () => {
   const path = join(mkdtempSync(join(tmpdir(), "cll-journal-")), "cll.jsonl");
   const store = await JsonlStore.open(path);
