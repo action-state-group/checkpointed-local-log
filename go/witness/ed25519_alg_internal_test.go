@@ -25,6 +25,6 @@ func TestVerifyCheckpointSignatureWithNoSignersAcceptsBothEd25519Labels(t *testi
 		require.NoError(t, err)
 		record, err := checkpoint.ParseRecord(statement)
 		require.NoError(t, err, name)
-		assert.NoError(t, verifyCheckpointSignature(record, nil), name)
+		assert.NoError(t, verifyCheckpointSignature(statement, record, nil), name)
 	}
 }

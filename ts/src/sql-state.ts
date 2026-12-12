@@ -1,3 +1,4 @@
+import { validateWitness } from "./backend-state.js";
 import {
   cllFromWire,
   entryFromWire,
@@ -7,7 +8,6 @@ import {
 } from "./serde.js";
 import {
   CllError,
-  validateIdentifier,
   type CllEntry,
   type CllState,
   type WitnessState,
@@ -40,6 +40,9 @@ const corrupt = (message: string, cause?: unknown): CllError =>
 /** Decode and validate one relational entry row. */
 export function entryFromSqlRow(row: SqlEntryRow): CllEntry {
   try {
+    // SQLite stores TEXT in a BLOB column, and its bytes would read the same.
+    if (!(row.value instanceof Uint8Array))
+      throw new Error("entry value is not binary");
     const entry = entryFromWire({
       seq: String(row.seq),
       value: Buffer.from(row.value).toString("base64"),
@@ -75,15 +78,12 @@ function witnessWireFromSqlRow(row: SqlWitnessRow): WireWitness {
   try {
     const wire = JSON.parse(text(row.witness)) as WireWitness;
     const witness = witnessFromWire(wire);
-    validateIdentifier(witness.witnessId);
+    // The contract's witness rules, so a field of the wrong type is corrupt.
+    validateWitness(witness, "corrupt");
     if (
       witness.witnessId !== row.witnessId ||
       String(witness.checkpointSize) !== row.checkpointSize ||
-      witness.attempts !== row.attempts ||
-      witness.checkpointSize < 1n ||
-      !Number.isSafeInteger(witness.attempts) ||
-      witness.attempts < 0 ||
-      !Number.isFinite(witness.nextAttemptAt.valueOf())
+      witness.attempts !== row.attempts
     )
       throw new Error("witness index disagrees with payload");
     return wire;

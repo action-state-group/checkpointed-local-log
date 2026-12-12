@@ -13,6 +13,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"slices"
 
 	"github.com/action-state-group/checkpointed-local-log/go/checkpoint"
 	"github.com/action-state-group/checkpointed-local-log/go/internal/ed25519strict"
@@ -88,7 +89,7 @@ type ReceiptVerifier struct {
 // Client.WithTrustedSigners).
 func (v *ReceiptVerifier) WithTrustedSigners(signers ...checkpoint.TrustedSigner) *ReceiptVerifier {
 	next := *v
-	next.trusted = append([]checkpoint.TrustedSigner(nil), signers...)
+	next.trusted = slices.Clone(signers)
 	return &next
 }
 
@@ -111,7 +112,7 @@ func (v *ReceiptVerifier) Verify(statement []byte, receipt Receipt) error {
 	if err != nil {
 		return err
 	}
-	if err := verifyCheckpointSignature(record, v.trusted); err != nil {
+	if err := verifyCheckpointSignature(statement, record, v.trusted); err != nil {
 		return err
 	}
 	entry, err := record.EntryHash()
@@ -202,8 +203,12 @@ func decodeReceiptAlg(raw []byte, accepts func(int64) bool) (decodedReceipt, err
 	if vds, _ := protected[uint64(headerVDS)].(uint64); vds != vdsRFC9162 {
 		return decodedReceipt{}, fmt.Errorf("receipt protected header requires RFC9162 VDS")
 	}
-	if alg, ok := protected[uint64(headerAlg)].(int64); !ok || !accepts(alg) {
+	alg, ok := protected[uint64(headerAlg)].(int64)
+	if !ok {
 		return decodedReceipt{}, fmt.Errorf("receipt alg is not accepted")
+	}
+	if !accepts(alg) {
+		return decodedReceipt{}, fmt.Errorf("receipt alg %d is not accepted", alg)
 	}
 	if err := checkCritical(protected); err != nil {
 		return decodedReceipt{}, err
@@ -237,7 +242,6 @@ func decodeReceiptAlg(raw []byte, accepts func(int64) bool) (decodedReceipt, err
 		}
 		proofs = append(proofs, proof)
 	}
-	alg, _ := protected[uint64(headerAlg)].(int64)
 	return decodedReceipt{alg: alg, protected: protectedBytes, signature: signature, proofs: proofs}, nil
 }
 

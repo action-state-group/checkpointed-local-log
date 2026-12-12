@@ -11,6 +11,7 @@ from cryptography.hazmat.primitives.asymmetric import mldsa
 
 from cll.checkpoint import cose_wire
 from cll.checkpoint import TrustedKey, checkpoint_outcome, verify_checkpoint_cose_offline
+from cll.checkpoint.witness import _checkpoint_entry_hash
 
 VECTORS = json.loads(
     (Path(__file__).parents[3] / "checkpoint-conformance-vectors" / "outcome-vectors.json").read_text()
@@ -50,6 +51,11 @@ def test_the_verifier_returns_the_signed_fields(name):
     assert (decoded.log_id, decoded.key_id, decoded.mmr_size, decoded.prev_size, decoded.timestamp) == (
         fields["log_id"], fields["key_id"], fields["log_size"], fields["prev_size"], fields["issued_at"],
     )
+
+
+@pytest.mark.parametrize("name", VECTORS["entry_hashes"])
+def test_the_entry_hash_covers_issued_at_as_signed(name):
+    assert _checkpoint_entry_hash(_statement(name)) == VECTORS["entry_hashes"][name]
 
 
 @pytest.mark.parametrize("name", VECTORS["cadence"])

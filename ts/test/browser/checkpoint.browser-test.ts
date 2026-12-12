@@ -8,6 +8,7 @@ import coseVectors from "../../../checkpoint-conformance-vectors/cose-vectors.js
 import checkpointVectors from "../../../checkpoint-conformance-vectors/vectors.json" with { type: "json" };
 import outcomeVectors from "../../../checkpoint-conformance-vectors/outcome-vectors.json" with { type: "json" };
 import mldsa from "../testdata/mldsa_continuity.json" with { type: "json" };
+import checkpointKey from "../testdata/checkpoint_key.json" with { type: "json" };
 import {
   checkpointMetadata,
   checkpointOutcome,
@@ -101,6 +102,45 @@ it("refuses a statement signed for a small-order key, which Chrome's WebCrypto E
   ).toBe(true);
 });
 
+// ML-DSA checkpoints under the caller's keys: the statements the Go library
+// signed, for ML-DSA-65 (-49) and ML-DSA-87 (-50).
+for (const [mode, setUp] of Object.entries(modes)) {
+  it(`verifies ML-DSA checkpoints under a trusted key, ${mode}`, async () => {
+    const check = setUp();
+    const logs = checkpointKey.logs.filter((log) => log.alg !== -8);
+    expect(logs.map((log) => log.alg).sort()).toEqual([-49, -50].sort());
+    for (const log of logs) {
+      const key = { logId: log.log_id, publicKey: unhex(log.public_key_hex) };
+      const other = logs.find((each) => each.alg !== log.alg)!;
+      const wrong = [
+        [],
+        [{ ...key, logId: "another-log" }],
+        [{ logId: log.log_id, publicKey: unhex(other.public_key_hex) }],
+      ];
+      for (const hex of log.statements_hex) {
+        const cose = unhex(hex);
+        expect(await verifyCheckpoint(cose, [key])).toBe(true);
+        await expect(checkpointMetadata(cose, [key])).resolves.toMatchObject({
+          logId: log.log_id,
+        });
+        expect(await checkpointOutcome(cose, [key])).toBe("verified");
+        expect(await verifyCheckpoint(flip(cose), [key])).toBe(false);
+        expect(await checkpointOutcome(flip(cose), [key])).toBe(
+          "signature-invalid",
+        );
+        expect(await verifyCheckpoint(cose)).toBe(false);
+        expect(await checkpointOutcome(cose)).toBe("no-covering-key");
+        for (const keys of wrong) {
+          expect(await verifyCheckpoint(cose, keys)).toBe(false);
+          await expect(checkpointMetadata(cose, keys)).resolves.toBeUndefined();
+          expect(await checkpointOutcome(cose, keys)).toBe("no-covering-key");
+        }
+      }
+    }
+    check();
+  });
+}
+
 // The draft-form verifier in the browser entry, with ML-DSA producer keys.
 it("verifies ML-DSA checkpoints", async () => {
   const doc = mldsaDocument(mldsa);
@@ -116,18 +156,11 @@ it("verifies ML-DSA checkpoints", async () => {
   expect(Object.keys(doc.producers)).toHaveLength(2);
 });
 
-// This entry takes Ed25519 keys only, so a readable ML-DSA statement is never
-// covered, whatever the key list.
 for (const [mode, setUp] of Object.entries(modes)) {
   it(`gives every checkpoint outcome, ${mode}`, async () => {
     const check = setUp();
-    for (const { name, cose, keys, expected, alg } of outcomeCases(
-      outcomeVectors,
-    )) {
-      expect(await checkpointOutcome(cose, keys), name).toBe(
-        alg === -49 && expected !== "malformed" ? "no-covering-key" : expected,
-      );
-    }
+    for (const { name, cose, keys, expected } of outcomeCases(outcomeVectors))
+      expect(await checkpointOutcome(cose, keys), name).toBe(expected);
     check();
   });
 }
@@ -162,16 +195,18 @@ it("returns the signed fields of a -19 checkpoint with no key list", async () =>
 });
 
 // A JavaScript caller's map(verifyCheckpoint) passes the index as the second
-// argument.
-it("still works as an Array.prototype.map callback", async () => {
+// argument. An index is not a key list, so it trusts nothing, as in the Node
+// entry (test/browser-checkpoint.test.ts).
+it("trusts nothing as an Array.prototype.map callback", async () => {
   const cases = vectors.map(({ cose }) => cose);
   const unary = <T>(verify: unknown) =>
     cases.map(verify as (cose: Uint8Array) => Promise<T>);
   expect(await Promise.all(unary<boolean>(verifyCheckpoint))).toEqual(
-    cases.map(() => true),
+    cases.map(() => false),
   );
-  const metadata = await Promise.all(unary<unknown>(checkpointMetadata));
-  expect(metadata.every((value) => value !== undefined)).toBe(true);
+  expect(await Promise.all(unary<unknown>(checkpointMetadata))).toEqual(
+    cases.map(() => undefined),
+  );
 });
 
 it("trusts nothing when the key list is not a list", async () => {

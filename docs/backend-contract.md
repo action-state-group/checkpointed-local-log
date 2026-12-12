@@ -407,6 +407,12 @@ TypeScript reads SQLite sequences and receipt positions as JavaScript numbers.
 Times fall within the ECMAScript `Date` range: caller input outside it is
 `invalid`, durable data outside it is `corrupt`.
 
+MMR sizes have a smaller maximum than `MaxPortableInteger`: all four libraries
+refuse a checkpoint statement whose `log_size` is 2^50 (1125899906842624) or
+more. In the Python MMR core (`cll.checkpoint.core`), `peaks`, `leaf_count` and
+the proof functions refuse such a size too. The largest complete size they
+accept is 2^50 - 1.
+
 ## Portable encodings
 
 Persistent JSON is compact UTF-8 without insignificant whitespace. Readers

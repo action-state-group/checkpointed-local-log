@@ -1,20 +1,25 @@
 # SPDX-License-Identifier: Apache-2.0
 """Tests for scripts/check.sh's orchestration: parallel groups, failure
-propagation, the summary and the exit status, and cleanup on an interrupt.
+propagation, the summary and the exit status, cleanup on an interrupt, and the
+removal of a killed run's containers (scripts/check-reap.sh).
 
-Each test copies the script into a temporary tree and runs it against fake
+Each test copies the scripts into a temporary tree and runs them against fake
 tools on PATH (go, npm, cargo, python, docker and the rest), which log every
 call and exit 0 unless a test asks one call to fail, sleep or kill its group.
-The real suites are not run. One test runs the light selection against a real
+The fake docker also keeps the containers it was asked to start. The real
+suites are not run. One test runs the light selection against a real
 temporary git repository.
 """
 
 from __future__ import annotations
 
+import fcntl
+import json
 import os
 import shutil
 import signal
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -22,6 +27,9 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "check.sh"
+REAP = ROOT / "scripts" / "check-reap.sh"
+# Not the default, so that nothing here can match a real run's containers.
+PREFIX = "cll-reaptest"
 BASH = shutil.which("bash")
 
 # One script behind every fake tool name. FAKE_FAIL, FAKE_SLEEP,
@@ -29,6 +37,8 @@ BASH = shutil.which("bash")
 # "<tool> <args...>".
 FAKE = r"""#!/usr/bin/env bash
 name=$(basename "$0")
+# The endpoint check.sh pins each docker call to is not part of the call.
+if [[ $name == docker && ( $1 == --host || $1 == --context ) ]]; then shift 2; fi
 call="$name $*"
 echo "$$ $call" >> "$FAKE_LOG"
 if [[ -n ${FAKE_KILLGROUP:-} && $call =~ $FAKE_KILLGROUP ]]; then
@@ -48,13 +58,19 @@ fi
 if [[ -n ${FAKE_FAIL:-} && $call =~ $FAKE_FAIL ]]; then
   exit 1
 fi
+if [[ $name == docker ]]; then
+  exec "$FAKE_PYTHON" "$FAKE_BIN/fake_docker.py" "$@"
+fi
+if [[ $name == colima ]]; then
+  echo "${FAKE_COLIMA_ID:-daemon-1}"
+  exit 0
+fi
 if [[ $name == xml2rfc ]]; then
   while (($#)); do [[ $1 != -o ]] || echo 'version="3"' > "$2"; shift; done
   exit 0
 fi
 case "$name $1 $2" in
   "npx "*) echo "$FAKE_BIN" ;;
-  "docker port "*) echo "127.0.0.1:55555" ;;
   "uv python "*) echo "$FAKE_BIN/python" ;;
   "python -m venv"|"python3 -m venv"|"python3.12 -m venv")
     mkdir -p "$3/bin" && ln -sf "$FAKE_BIN/fake" "$3/bin/python" ;;
@@ -62,14 +78,99 @@ case "$name $1 $2" in
   "git ls-remote "*) printf '%040d\trefs/heads/main\n' 1 ;;
   "git merge-base "*) echo "0000000000000000000000000000000000000001" ;;
   "git diff -z") [[ -z ${FAKE_CHANGED:-} ]] || printf '%s\0' $FAKE_CHANGED ;;
-  "docker context inspect") echo "unix:///fake/.colima/default/docker.sock" ;;
 esac
 exit 0
 """
 
+# The docker behind the fake: containers live in $HOME/containers.json.
+# FAKE_RUN_CONFLICT is a regular expression; a `run` of a matching name finds
+# that name taken by someone else's container.
+FAKE_DOCKER = r'''
+import fcntl, json, os, re, sys
+
+args = sys.argv[1:]
+home = os.environ["HOME"]
+if args[:2] == ["context", "inspect"]:
+    host = os.environ.get("DOCKER_HOST") or f"unix://{home}/.colima/default/docker.sock"
+    print(f"default\n{host}" if "println" in args[3] else host)
+    sys.exit(0)
+if args[0] == "info":
+    print("daemon-1")
+    sys.exit(0)
+if args[0] == "port":
+    print("127.0.0.1:55555")
+    sys.exit(0)
+if args[0] not in ("run", "ps", "rm"):
+    sys.exit(0)
+
+state = open(f"{home}/containers.json", "a+")
+fcntl.flock(state, fcntl.LOCK_EX)
+state.seek(0)
+containers = json.loads(state.read() or "[]")
+
+
+def save():
+    state.seek(0)
+    state.truncate()
+    state.write(json.dumps(containers))
+
+
+def add(name, labels):
+    n = len(containers) + 1
+    while any(c["id"] == f"id{n}" for c in containers):
+        n += 1
+    containers.append({"id": f"id{n}", "name": name, "labels": labels})
+
+
+if args[0] == "run":
+    name, labels = "", {}
+    for flag, value in zip(args, args[1:]):
+        if flag == "--name":
+            name = value
+        if flag == "--label":
+            key, _, val = value.partition("=")
+            labels[key] = val
+    conflict = os.environ.get("FAKE_RUN_CONFLICT")
+    if conflict and re.search(conflict, name):
+        add(name, {})
+        save()
+        sys.exit(125)
+    add(name, labels)
+    save()
+elif args[0] == "ps":
+    filters = [args[i + 1] for i, a in enumerate(args) if a == "--filter"]
+    found = containers
+    for f in filters:
+        kind, _, value = f.partition("=")
+        if kind == "name":
+            found = [c for c in found if re.search(value, c["name"])]
+        else:
+            key, _, val = value.partition("=")
+            found = [c for c in found if c["labels"].get(key) == val]
+    def field(expr, c):
+        plain = {".ID": c["id"], ".Names": c["name"], ".CreatedAt": "today"}
+        if expr in plain:
+            return plain[expr]
+        label = re.fullmatch(r'json \(\.Label "([^"]+)"\)', expr)
+        if not label:
+            sys.exit(f"fake docker: unknown format field {expr}")
+        return json.dumps(c["labels"].get(label[1], ""))
+
+    for c in found:
+        if "-aq" in args:
+            print(c["id"])
+        else:
+            template = args[args.index("--format") + 1]
+            print(re.sub(r"\{\{(.*?)\}\}", lambda m: field(m[1], c), template))
+else:
+    gone = [a for a in args[1:] if not a.startswith("-")]
+    containers = [c for c in containers if c["id"] not in gone and c["name"] not in gone]
+    save()
+'''
+
 TOOLS = [
     "go", "gofmt", "git", "npx", "npm", "node", "uv", "python", "python3",
-    "cargo", "docker", "kramdown-rfc", "xml2rfc",
+    "cargo", "docker", "colima", "kramdown-rfc", "xml2rfc",
 ]
 
 STUB_SCRIPTS = [
@@ -103,6 +204,7 @@ def tree(tmp_path: Path) -> dict:
     root = tmp_path / "repo"
     (root / "scripts").mkdir(parents=True)
     shutil.copy(SCRIPT, root / "scripts" / "check.sh")
+    shutil.copy(REAP, root / "scripts" / "check-reap.sh")
     for d in ("go", "ts", "python", "rust", "spec"):
         (root / d).mkdir()
     for rel in STUB_SCRIPTS:
@@ -121,16 +223,36 @@ def tree(tmp_path: Path) -> dict:
     fake.chmod(0o755)
     for tool in TOOLS:
         (fake_bin / tool).symlink_to(fake)
+    (fake_bin / "fake_docker.py").write_text(FAKE_DOCKER)
+    home = tmp_path.resolve()
+    (home / ".colima" / "default").mkdir(parents=True)
     log = tmp_path / "calls.log"
     log.touch()
     env = {
         "PATH": f"{fake_bin}:{os.environ['PATH']}",
-        "HOME": str(tmp_path),
+        "HOME": str(home),
+        "CLL_CHECK_CONTAINER_PREFIX": PREFIX,
+        "FAKE_PYTHON": sys.executable,
         "FAKE_BIN": str(fake_bin),
         "FAKE_LOG": str(log),
         "TMPDIR": str(tmp_path),
     }
-    return {"root": root, "env": env, "log": log}
+    return {"root": root, "env": env, "log": log, "home": home}
+
+
+def containers(tree: dict) -> list[dict]:
+    state = tree["home"] / "containers.json"
+    return json.loads(state.read_text() or "[]") if state.exists() else []
+
+
+def locks(tree: dict) -> list[Path]:
+    return list((tree["home"] / ".cache" / "cll-check" / "locks").glob("*"))
+
+
+def docker_calls(calls: list[str], verb: str) -> list[str]:
+    """The logged `docker <verb> ...` calls, without the logger's PID."""
+    commands = [line.split(None, 1)[1] for line in calls]
+    return [c for c in commands if c.startswith(f"docker {verb} ")]
 
 
 def run(tree: dict, *args: str, **fake: str) -> subprocess.CompletedProcess:
@@ -152,20 +274,18 @@ def summary(out: str) -> dict[str, str]:
     return result
 
 
-def assert_containers_removed(calls: list[str]) -> None:
+def assert_containers_removed(tree: dict) -> None:
     """Every container the run started was removed with its anonymous volumes
     (mysql:8.4 declares /var/lib/mysql a volume; `docker rm -f` alone leaves it
-    behind and fills Docker's disk run after run)."""
-    started = {
-        line.split("--name ", 1)[1].split()[0]
-        for line in calls if line.split(None, 1)[1].startswith("docker run ")
-    }
-    assert started, calls
-    removals = [line.split(None, 1)[1] for line in calls if " docker rm " in f" {line} "]
+    behind and fills Docker's disk run after run), and so was its lock file."""
+    calls = tree["log"].read_text().splitlines()
+    assert docker_calls(calls, "run"), calls
     # A removal without -v orphans the volume for good: a later `rm -v` of
     # the same name finds no container.
+    removals = docker_calls(calls, "rm")
     assert all(r.startswith("docker rm -f -v ") for r in removals), removals
-    assert started <= {r.split()[-1] for r in removals}, calls
+    assert containers(tree) == []
+    assert locks(tree) == []
 
 
 def test_only_the_python_test_environment_gets_aac_main(tree):
@@ -190,7 +310,12 @@ def test_every_step_runs_and_passes(tree):
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert summary(proc.stdout) == {name: "ok" for name in ALL_STEPS}
     calls = tree["log"].read_text().splitlines()
-    assert_containers_removed(calls)
+    assert_containers_removed(tree)
+    # Every database container is capped in memory.
+    runs = docker_calls(calls, "run")
+    assert {r.split("--memory=")[1].split()[0] for r in runs if " mysql:8.4" in r} == {"600m"}
+    assert {r.split("--memory=")[1].split()[0] for r in runs if " postgres:17" in r} == {"300m"}
+    assert all(" --memory=" in r for r in runs), runs
     # The dependency check compares with the allowlist at the merge base.
     base = "0000000000000000000000000000000000000001:.github/neutrality-dependencies.json"
     assert any(c.split(None, 1)[1] == f"git show {base}" for c in calls), calls
@@ -272,7 +397,183 @@ def test_interrupt_stops_every_group_and_removes_containers(tree):
     for pid in sleepers:
         with pytest.raises(ProcessLookupError):
             os.kill(pid, 0)
-    assert_containers_removed(calls)
+    assert_containers_removed(tree)
+
+
+# --- A killed run's containers ------------------------------------------------
+
+
+def wait_until(condition, what: str) -> None:
+    deadline = time.monotonic() + 60
+    while not condition():
+        assert time.monotonic() < deadline, what
+        time.sleep(0.05)
+
+
+def is_free(lock: Path) -> bool:
+    with open(lock) as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return False
+    return True
+
+
+@pytest.fixture
+def killed_run(tree):
+    """A run SIGKILLed while its Python tests use their two databases. Its
+    group, in a process group of its own, lives on until end() kills it."""
+    env = {**tree["env"], "FAKE_CHANGED": "python/a.py", "FAKE_SLEEP": "^python -m pytest -q$"}
+    proc = subprocess.Popen(
+        [BASH, str(tree["root"] / "scripts" / "check.sh")],
+        env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        stdin=subprocess.DEVNULL, start_new_session=True,
+    )
+    groups = set()
+
+    def end() -> None:
+        for group in groups:
+            try:
+                os.killpg(group, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        groups.clear()
+        wait_until(lambda: all(is_free(lock) for lock in locks(tree)), "the lock stayed held")
+
+    try:
+        wait_until(lambda: " sleeping" in tree["log"].read_text(), "the run never got to its tests")
+        sleeper = next(
+            int(line.split()[0]) for line in tree["log"].read_text().splitlines()
+            if line.endswith(" sleeping")
+        )
+        groups.add(os.getpgid(sleeper))
+        proc.kill()
+        assert proc.wait(timeout=30) == -signal.SIGKILL
+        names = sorted(c["name"] for c in containers(tree))
+        assert len(names) == 2, names
+        assert all(n.startswith(f"{PREFIX}-") for n in names), names
+        yield {"names": names, "end": end}
+    finally:
+        if proc.poll() is None:
+            # The setup failed before the group was known: TERM lets the
+            # script stop its own groups.
+            proc.terminate()
+            proc.wait(timeout=30)
+        end()
+
+
+def tooling_run(tree: dict, **fake: str) -> subprocess.CompletedProcess:
+    """A light run that starts no container."""
+    return light(tree, FAKE_CHANGED="scripts/check.sh", **fake)
+
+
+def reap(tree: dict, **fake: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [BASH, str(tree["root"] / "scripts" / "check-reap.sh")],
+        env={**tree["env"], **fake}, capture_output=True, text=True, timeout=60,
+        stdin=subprocess.DEVNULL,
+    )
+
+
+def test_a_killed_runs_containers_are_kept_while_it_lives_and_then_removed(tree, killed_run):
+    # The script is dead, but its group still runs the tests.
+    proc = tooling_run(tree)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    for name in killed_run["names"]:
+        assert f"check-reap: kept {name}: its run is still going" in proc.stdout
+    assert sorted(c["name"] for c in containers(tree)) == killed_run["names"]
+
+    killed_run["end"]()
+    before = len(tree["log"].read_text().splitlines())
+    proc = light(tree, FAKE_CHANGED="python/a.py")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    for name in killed_run["names"]:
+        assert f"check-reap: removed {name}: its run's lock was free" in proc.stdout
+    commands = [line.split(None, 1)[1] for line in tree["log"].read_text().splitlines()[before:]]
+    docker = [c.split()[1] for c in commands if c.startswith(("docker run ", "docker rm "))]
+    assert docker[:3] == ["rm", "rm", "run"], docker
+    assert_containers_removed(tree)
+
+
+def test_an_unverified_daemon_has_its_containers_only_listed(tree, killed_run):
+    killed_run["end"]()
+    proc = reap(tree, FAKE_COLIMA_ID="another-daemon")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert proc.stdout.count("is not a local Colima socket") == 2, proc.stdout
+    assert len(containers(tree)) == 2
+    assert len(locks(tree)) == 1
+
+
+def test_a_failed_removal_keeps_the_lock_for_the_next_run(tree, killed_run):
+    killed_run["end"]()
+    proc = tooling_run(tree, FAKE_FAIL="^docker rm ")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert proc.stdout.count("removing it failed") == 2, proc.stdout
+    assert len(containers(tree)) == 2
+    assert len(locks(tree)) == 1
+    proc = reap(tree)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert containers(tree) == []
+    assert locks(tree) == []
+
+
+def test_only_labelled_containers_with_the_literal_prefix_are_removed(tree, killed_run):
+    killed_run["end"]()
+    left = containers(tree)
+    # The name filter is a regular expression, in which this prefix's "."
+    # matches the "X".
+    prefix = "cll-reap.test"
+    other = {"id": "other", "name": "cll-reapXtest-rust-1", "labels": left[0]["labels"]}
+    mine = {"id": "mine", "name": f"{prefix}-rust-1", "labels": left[0]["labels"]}
+    unlabelled = {"id": "old", "name": f"{prefix}-rust-2", "labels": {}}
+    (tree["home"] / "containers.json").write_text(json.dumps([other, mine, unlabelled]))
+    proc = reap(tree, CLL_CHECK_CONTAINER_PREFIX=prefix)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert f"removed {prefix}-rust-1:" in proc.stdout
+    assert f"kept {prefix}-rust-2: no labels (listed only)" in proc.stdout
+    assert [c["id"] for c in containers(tree)] == ["other", "old"]
+
+
+def test_a_container_that_already_has_the_name_is_not_removed(tree):
+    proc = light(tree, FAKE_CHANGED="python/a.py", FAKE_RUN_CONFLICT="-python3.12-")
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    left = [c["name"] for c in containers(tree)]
+    assert len(left) == 2 and all("-python3.12-" in n for n in left), left
+    assert all(c["labels"] == {} for c in containers(tree))
+
+
+@pytest.mark.parametrize(
+    "fail",
+    [
+        # No docker CLI or no usable context; a stopped daemon.
+        "^docker ",
+        "^docker (ps|info|run|rm) ",
+    ],
+)
+def test_a_run_that_needs_no_container_passes_without_docker(tree, fail):
+    proc = tooling_run(tree, FAKE_FAIL=fail)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert summary(proc.stdout) == {name: "ok" for name in ["tooling tests"] + LIGHT}
+    assert locks(tree) == []
+
+
+def test_a_run_that_cannot_take_its_lock_starts_no_container(tree):
+    # A file where the lock directory belongs, which not even root can use.
+    (tree["home"] / ".cache").write_text("")
+    proc = tooling_run(tree)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "cannot lock this run" in proc.stderr
+    proc = light(tree, FAKE_CHANGED="python/a.py")
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    assert summary(proc.stdout)["python 3.12: test"] == "FAIL"
+    assert docker_calls(tree["log"].read_text().splitlines(), "run") == []
+
+
+def test_without_a_docker_endpoint_no_container_is_started(tree):
+    proc = light(tree, FAKE_CHANGED="python/a.py", FAKE_FAIL="^docker context ")
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    assert summary(proc.stdout)["python 3.12: test"] == "FAIL"
+    assert docker_calls(tree["log"].read_text().splitlines(), "run") == []
 
 
 # --- Light run (no arguments) -------------------------------------------------
@@ -364,11 +665,9 @@ def test_light_reads_moves_deletions_and_untracked_files_from_git(tree):
     assert summary(proc.stdout) == {name: "ok" for name in GO + TS + PYTHON + RUST + LIGHT}
 
 
-@pytest.mark.parametrize(
-    ("host", "expected"),
-    [("", "unix:///fake/.colima/default/docker.sock"), ("unix:///mine.sock", "unix:///mine.sock")],
-)
-def test_docker_host_comes_from_the_context_when_unset(tree, host, expected):
+@pytest.mark.parametrize("host", ["", "unix:///mine.sock"])
+def test_docker_host_comes_from_the_context_when_unset(tree, host):
+    expected = host or f"unix://{tree['home']}/.colima/default/docker.sock"
     proc = light(tree, **({"DOCKER_HOST": host} if host else {}))
     assert f"docker host: {expected}\n" in proc.stdout, proc.stdout + proc.stderr
 

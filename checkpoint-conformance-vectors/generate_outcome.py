@@ -32,6 +32,11 @@ import cbor2
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from cll.checkpoint.core import add_leaf, commitment_object, consistency_proof, leaf_hash, peaks
+from cll.checkpoint.cose_wire import _consistency_proof_to_cbor
+from cll.checkpoint.store import MemoryNodeStore
+from cll.checkpoint.witness import _checkpoint_entry_hash
+
 HERE = pathlib.Path(__file__).resolve().parent
 OUTPUT = HERE / "outcome-vectors.json"
 SIGNED = HERE.parent / "go" / "witness" / "testdata" / "checkpoint_key.json"
@@ -154,6 +159,21 @@ def sign_minus_19(
     to_sign = canonical(["Signature1", protected, b"", payload])
     signature = Ed25519PrivateKey.from_private_bytes(seed).sign(to_sign)
     return sign1([protected, {}, payload, signature])
+
+
+class Nodes(MemoryNodeStore):
+    """An in-memory MMR."""
+
+    def __init__(self, leaves: int) -> None:
+        super().__init__()
+        for index in range(leaves):
+            add_leaf(self, leaf_hash(bytes([index]) * 32))
+
+    def commitment(self, size: int) -> bytes:
+        return commitment_object([self.node(pos) for pos in peaks(size)])
+
+    def proof(self, size_a: int, size_b: int) -> dict:
+        return _consistency_proof_to_cbor(consistency_proof(self, size_a, size_b))
 
 
 def build() -> dict:
@@ -334,15 +354,21 @@ def build() -> dict:
 
     # issued_at: RFC 3339 with upper-case T and Z, no leap second, an offset up
     # to 23:59, and a UTC year of 0000 to 9999.
+    # The witness entry hash covers issued_at as the signed text, so each of
+    # these, which a UTC re-formatting would change, has its own.
+    entry_hashes: dict[str, str] = {}
     for text in (
         "2026-10-02T02:40:00.000Z",
         "2026-10-02T02:40:00.1234567891Z",
+        "2026-10-02T02:40:00+01:00",
+        "2026-10-02T02:40:00+00:00",
         "2026-10-02T02:40:00+23:59",
         "2026-10-02T02:40:00-00:00",
         "0000-02-29T00:00:00Z",
         "9999-12-31T23:59:59Z",
     ):
-        signed_claims(f"issued_at {text}", issued_at=text)
+        statement = signed_claims(f"issued_at {text}", issued_at=text)
+        entry_hashes[f"ed25519 issued_at {text}"] = _checkpoint_entry_hash(statement)
     for text in (
         "yesterday",
         "",
@@ -484,6 +510,230 @@ def build() -> dict:
     split = b"\xd2\x84\x5f" + canonical(header_19) + b"\xff" + parts_after_header(statement_19)
     three("ed25519 protected header in an indefinite-length string", split, "ed25519", self_keyed=True, expected=MALFORMED)
 
+    # A protected header the verifier does not read is ignored (RFC 9052
+    # Section 3.1), unless crit names it.
+    payload_19 = parts(statement_19)[2]
+
+    def signed_extra(label: str, extra: dict, expected: str = VERIFIED) -> None:
+        three(
+            f"ed25519 {label}",
+            sign_minus_19(seed_19, log_19, payload_19, extra=extra),
+            "ed25519",
+            self_keyed=True,
+            expected=expected,
+        )
+
+    signed_extra("unknown header label", {99: "x"})
+    signed_extra("unknown header label that is text", {"x": 1})
+    signed_extra("unknown header label that is negative", {-70000: b"x"})
+    signed_extra("unknown header holding a float", {99: Raw(bytes.fromhex("f93c00"))})
+    signed_extra("unknown header label named by crit", {2: [99], 99: "x"}, MALFORMED)
+    signed_extra("unknown header label at the top of int64", {2**63 - 1: 1})
+    signed_extra("header label past int64", {2**63: 1}, MALFORMED)
+    # Every integer of the protected header is within int64.
+    signed_extra("unknown header value at the top of int64", {99: 2**63 - 1})
+    signed_extra("unknown header value at the bottom of int64", {99: -(2**63)})
+    signed_extra("unknown header value past int64", {99: 2**63}, MALFORMED)
+    signed_extra("unknown header value below int64", {99: -(2**63) - 1}, MALFORMED)
+    signed_extra("typ past int64", {16: 2**63}, MALFORMED)
+    signed_extra("CWT claim value past int64", {15: {1: log_19, 2: log_19, 99: 2**63}}, MALFORMED)
+    # IV, Partial IV and countersignature headers do not belong in a signed
+    # checkpoint's protected header.
+    for number, name in (
+        (5, "IV"),
+        (6, "Partial IV"),
+        (7, "counter signature"),
+        (9, "CounterSignature0"),
+        (11, "counter signature version 2"),
+        (12, "CounterSignature0 version 2"),
+    ):
+        signed_extra(f"{name} header", {number: b"x"}, MALFORMED)
+    signed_extra("typ that is a media type", {16: "application/cll-checkpoint+cose"})
+    signed_extra("typ that is an unsigned integer", {16: 1})
+    signed_extra("typ that is not a media type", {16: "x"}, MALFORMED)
+    signed_extra("typ with a leading space", {16: " a/b"}, MALFORMED)
+    signed_extra("typ that is a negative integer", {16: -1}, MALFORMED)
+    signed_extra("typ that is bytes", {16: b"a/b"}, MALFORMED)
+
+    # A CWT claim besides iss and sub is ignored (RFC 8392 Section 3). An iat
+    # here is not a time any library reports: see signed_fields.
+    def signed_cwt(label: str, claims: dict) -> None:
+        signed_extra(label, {15: {1: log_19, 2: log_19, **claims}})
+
+    signed_cwt("extra CWT claim iat", {6: 946684800})
+    signed_cwt("extra CWT claim with a text key", {"x": "y"})
+
+    # The protected header is strictly encoded, with or without a key list.
+    for label, protected in (
+        ("alg longer than its shortest form", header_with(1, bytes.fromhex("3812"))),
+        ("kid length longer than its shortest form", header_with(4, b"\x59\x00\x20" + raw_public(seed_19))),
+        (
+            "header label longer than its shortest form",
+            raw_map([(bytes.fromhex("1801") if k == canonical(1) else k, v) for k, v in pairs]),
+        ),
+        ("unknown header integer longer than its shortest form", raw_map(pairs + [(canonical(99), bytes.fromhex("1801"))])),
+        ("unknown header float that fits fewer bytes", raw_map(pairs + [(canonical(99), bytes.fromhex("fb3ff8000000000000"))])),
+    ):
+        statement = sign_header_19(seed_19, protected, payload_19)
+        three(f"ed25519 {label}", statement, "ed25519", self_keyed=True, expected=MALFORMED)
+
+    # A member of consistency_proof the verifier does not read is ignored; the
+    # ones it reads are still required.
+    grown_claims = cbor2.loads(parts(bytes.fromhex(eddsa["statements_hex"][1]))[2])
+    proof = grown_claims["consistency_proof"]
+    signed_payload("grown claims", deterministic(grown_claims), VERIFIED)
+    for label, members, expected in (
+        ("unknown member", {**proof, "zz": 1}, VERIFIED),
+        ("unknown member with an integer key", {**proof, 1: 0}, VERIFIED),
+        ("unknown member holding a float", {**proof, "zz": Raw(bytes.fromhex("f93c00"))}, VERIFIED),
+        ("unknown member holding a map", {**proof, "zz": {"a": [1]}}, VERIFIED),
+        ("no old_peaks", {k: v for k, v in proof.items() if k != "old_peaks"}, MALFORMED),
+        ("old_peaks null", {**proof, "old_peaks": None}, MALFORMED),
+        ("new_peaks null", {**proof, "new_peaks": None}, MALFORMED),
+        ("witness null", {**proof, "witness": None}, MALFORMED),
+    ):
+        signed_payload(
+            f"consistency_proof with {label}",
+            deterministic({**grown_claims, "consistency_proof": members}),
+            expected,
+        )
+
+    # prev_commitment is required; it is empty for the first checkpoint.
+    signed_payload("no prev_commitment", deterministic({k: v for k, v in base.items() if k != "prev_commitment"}))
+    signed_claims("prev_commitment null", MALFORMED, prev_commitment=None)
+
+    # The proof must cover exactly the checkpoint's own growth (draft check 8:
+    # tree-size-1 equals prev_size and tree-size-2 equals log_size). Sizes 1, 3
+    # and 7 each have one peak, so only that comparison can fail these.
+    tree = Nodes(4)
+
+    def growth(label: str, prev_size: int, log_size: int, proof: dict, expected: str) -> None:
+        # The commitments are the ones the proof itself bridges.
+        signed_claims(
+            label,
+            expected,
+            prev_size=prev_size,
+            prev_commitment=tree.commitment(proof["size_a"]),
+            log_size=log_size,
+            commitment=tree.commitment(proof["size_b"]),
+            consistency_proof=proof,
+        )
+
+    growth("growth from 1 to 7", 1, 7, tree.proof(1, 7), VERIFIED)
+    growth("proof ending before log_size", 1, 7, tree.proof(1, 3), MALFORMED)
+    growth("proof starting before prev_size", 3, 7, tree.proof(1, 7), MALFORMED)
+
+    # An old peak that is still a peak has an empty path, which is an array.
+    unchanged = tree.proof(3, 4)
+    assert unchanged["witness"] == [[]]
+    for label, witness, expected in (
+        ("an empty path", [[]], VERIFIED),
+        ("a null path", [None], MALFORMED),
+    ):
+        signed_claims(
+            f"consistency_proof with {label}",
+            expected,
+            prev_size=3,
+            prev_commitment=tree.commitment(3),
+            log_size=4,
+            commitment=tree.commitment(4),
+            consistency_proof={**unchanged, "witness": witness},
+        )
+
+    # iss, sub (draft check 1) and the content type are text strings.
+    signed_extra("iss that is bytes", {15: {1: log_19.encode(), 2: log_19}}, MALFORMED)
+    signed_extra("sub that is bytes", {15: {1: log_19, 2: log_19.encode()}}, MALFORMED)
+    signed_extra("content type that is bytes", {3: CONTENT_TYPE.encode()}, MALFORMED)
+
+    # Every head of the COSE_Sign1 itself is in its shortest form.
+    protected, _, payload, signature = parts(statement_19)
+
+    def long_string(value: bytes) -> bytes:
+        return b"\x5a" + len(value).to_bytes(4, "big") + value
+
+    items = [canonical(protected), b"\xa0", canonical(payload), canonical(signature)]
+    for label, envelope in (
+        ("tag", b"\xd8\x12\x84" + b"".join(items)),
+        ("array", b"\xd2\x98\x04" + b"".join(items)),
+        ("protected header length", b"\xd2\x84" + b"".join([long_string(protected), *items[1:]])),
+        ("unprotected header length", b"\xd2\x84" + b"".join([items[0], b"\xb8\x00", *items[2:]])),
+        ("payload length", b"\xd2\x84" + b"".join([*items[:2], long_string(payload), items[3]])),
+        ("signature length", b"\xd2\x84" + b"".join([*items[:3], long_string(signature)])),
+    ):
+        three(f"ed25519 {label} longer than its shortest form", envelope, "ed25519", self_keyed=True, expected=MALFORMED)
+    assert b"\xd2\x84" + b"".join(items) == statement_19
+
+    # So is every head of the CBOR array a commitment holds.
+    def long_commitments(encoded: bytes) -> tuple:
+        assert encoded[:3] == b"\x81\x58\x20"
+        return (
+            ("array", b"\x98\x01" + encoded[1:]),
+            ("peak length", b"\x81\x59\x00\x20" + encoded[3:]),
+        )
+
+    for label, encoded in long_commitments(base["commitment"]):
+        signed_claims(f"commitment {label} longer than its shortest form", MALFORMED, commitment=encoded)
+    for label, encoded in long_commitments(grown_claims["prev_commitment"]):
+        signed_payload(
+            f"prev_commitment {label} longer than its shortest form",
+            deterministic({**grown_claims, "prev_commitment": encoded}),
+        )
+
+    # prev_commitment is "zero-length for the first" checkpoint (draft claims
+    # table): an encoded empty array is one byte.
+    assert base["prev_size"] == 0
+    signed_claims("first prev_commitment that is an empty array", MALFORMED, prev_commitment=b"\x80")
+
+    # Sizes stop below 2^50, the limit of the MMR profile code in every library
+    # (MAX_MMR_SIZE). 2^50-1 and 2^51-1 have one peak, 2^50 has two.
+    one_peak = base["commitment"]
+    two_peaks = commitment_object([bytes(32), bytes([1]) * 32])
+    signed_claims("log_size 2^50-1", log_size=2**50 - 1)
+    signed_claims("log_size 2^50", MALFORMED, log_size=2**50, commitment=two_peaks)
+    signed_claims("log_size 2^51-1", MALFORMED, log_size=2**51 - 1)
+    signed_claims(
+        "log_size and prev_size 2^51-1",
+        MALFORMED,
+        log_size=2**51 - 1,
+        prev_size=2**51 - 1,
+        prev_commitment=one_peak,
+    )
+
+    # A proof size is the unsigned integer written: a negative one that would
+    # wrap to the checkpoint's size in 64 bits is not that size.
+    for member, size in (("size_a", 1), ("size_b", 7)):
+        signed_claims(
+            f"consistency_proof with a negative {member} that wraps to the size",
+            MALFORMED,
+            prev_size=1,
+            prev_commitment=tree.commitment(1),
+            log_size=7,
+            commitment=tree.commitment(7),
+            consistency_proof={**tree.proof(1, 7), member: size - 2**64},
+        )
+
+    # Text is compared as written: a byte order mark is part of it.
+    signed_extra("content type starting with a byte order mark", {3: "\ufeff" + CONTENT_TYPE}, MALFORMED)
+    signed_extra("sub starting with a byte order mark", {15: {1: log_19, 2: "\ufeff" + log_19}}, MALFORMED)
+
+    signed_extra("iss starting with a byte order mark", {15: {1: "\ufeff" + log_19, 2: log_19}}, MALFORMED)
+
+    # Validly signed, but naming an algorithm no checkpoint uses.
+    signed_extra("alg ES256", {1: -7}, MALFORMED)
+
+    # "<log>#<size>" is the pre-02 subject, which no ML-DSA checkpoint carries.
+    # The signature no longer matches, but the subject is judged before it.
+    protected, unprotected, payload, signature = parts(mldsa_statement)
+    header = cbor2.loads(protected)
+    header[15] = {**header[15], 2: f"{mldsa['log_id']}#{cbor2.loads(payload)['log_size']}"}
+    three(
+        "ml-dsa-65 pre-02 subject",
+        sign1([canonical(header), unprotected, payload, signature]),
+        "ml-dsa-65",
+        self_keyed=False,
+        expected=MALFORMED,
+    )
+
     # What each library's reader returns for a verified statement, with no key
     # list: -19 reads exactly as -8 does.
     claims_19 = cbor2.loads(parts(statement_19)[2])
@@ -498,6 +748,8 @@ def build() -> dict:
         }
     }
 
+    signed_fields["ed25519 extra CWT claim iat"] = signed_fields["ed25519 valid"]
+
     return {
         "format_version": "1",
         "note": "Generated by generate_outcome.py. keys: null is no key list, [] is an empty one.",
@@ -505,6 +757,7 @@ def build() -> dict:
         "statements": statements,
         "cases": cases,
         "signed_fields": signed_fields,
+        "entry_hashes": entry_hashes,
         "cadence": cadence,
     }
 

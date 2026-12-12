@@ -352,13 +352,13 @@ It is a convention of these libraries, not part of the CLL draft, and says
 nothing about whether the key should be trusted: that is the witness's
 decision. An Ed25519 checkpoint sends no header.
 
-Once any signer is configured, a checkpoint whose key is not listed for its log
+Once a signer list is given, a checkpoint whose key is not listed for its log
 is rejected, even an Ed25519 checkpoint that carries its own key, so keep each
 earlier key in the list while its checkpoints are still queued, and remove it
 afterwards: CLL -03 says a verifier SHOULD stop accepting Ed25519 for a log
-that has moved to ML-DSA. A missing signer leaves the row retryable. With no
-signers configured, only Ed25519 checkpoints verify, against the key they
-carry. `SCRAPIClient` takes the same `WithTrustedSigners`; `ReceiptVerifier`
+that has moved to ML-DSA. A missing signer leaves the row retryable. An empty,
+non-nil list trusts nothing. With no list (nil), only Ed25519 checkpoints
+verify, against the key they carry. `SCRAPIClient` takes the same `WithTrustedSigners`; `ReceiptVerifier`
 does not check its receipts (see below).
 
 `RunOnce` delivers a witness's checkpoints in chain order, reading at most
@@ -374,10 +374,13 @@ not read.
 statement octets exactly as signed, so its Receipt's leaf entry is SHA-256 of
 those octets, the anchor digest that agent-action-capsule interop profile v1
 §6.2.2 checks. It follows `202`, `302` and `303` answers only within the
-service's origin, and one registration, its polls included, takes at most the
-client's request timeout. Its Receipt carries no entry hash scheme and is not
-checked by `ReceiptVerifier`; pair it with a `Verifier` for that profile's
-`anchor_witnessed` check under the witness's key.
+service's origin, reads the Location again after a `204`, and one
+registration, its polls included, takes at most the client's request timeout.
+It accepts a Receipt signed with EdDSA or ES256 and checks no signature: the
+Receipt is for the host to verify. It carries no entry hash scheme and is not
+checked by `ReceiptVerifier`, which verifies EdDSA only; pair it with a
+`Verifier` for that profile's `anchor_witnessed` check under the witness's
+key.
 
 The host provisions checkpoint keys, witness endpoints, and pinned authority
 keys. Receipt verification proves registration and inclusion of the submitted

@@ -10,11 +10,13 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/action-state-group/checkpointed-local-log/go/checkpoint"
 	"github.com/action-state-group/checkpointed-local-log/go/cll"
+	"github.com/veraison/go-cose"
 )
 
 // SCRAPIContentType is the media type of a SCRAPI registration request and of
@@ -57,7 +59,7 @@ type SCRAPIClient struct {
 // checkpoints against signers the caller trusts (see Client.WithTrustedSigners).
 func (c *SCRAPIClient) WithTrustedSigners(signers ...checkpoint.TrustedSigner) *SCRAPIClient {
 	next := *c
-	next.trusted = append([]checkpoint.TrustedSigner(nil), signers...)
+	next.trusted = slices.Clone(signers)
 	return &next
 }
 
@@ -87,16 +89,21 @@ func NewSCRAPIClient(baseURL string, client *http.Client, maxResponseBytes int64
 // Submit registers signedCheckpoint and returns the service's COSE Receipt.
 // A 200 or 201 answer carries the Receipt. A 202, 302 or 303 answer names a
 // Location to read next; 202 and 302 mean the registration is still running
-// and are re-read after the poll interval. The Receipt is checked against the
-// receipt profile ReceiptVerifier applies, but not for the service's
-// signature, which needs the relying party's witness key; without it, nothing
-// binds the Receipt to this statement.
+// and are re-read after the poll interval, as is a 204 to a read of the
+// Location. A 204 to the POST is an error.
+//
+// The Receipt is checked against the receipt profile ReceiptVerifier applies,
+// except that its alg may be ES256 as well as EdDSA, and not for the
+// service's signature, which needs the relying party's witness key; without
+// it, nothing binds the Receipt to this statement. A returned Receipt is
+// accepted for the host to verify, not verified. ReceiptVerifier refuses
+// ES256.
 func (c *SCRAPIClient) Submit(ctx context.Context, signedCheckpoint []byte) (Receipt, error) {
 	record, err := checkpoint.ParseRecord(signedCheckpoint)
 	if err != nil {
 		return Receipt{}, err
 	}
-	if err := verifyCheckpointSignature(record, c.trusted); err != nil {
+	if err := verifyCheckpointSignature(signedCheckpoint, record, c.trusted); err != nil {
 		return Receipt{}, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
@@ -107,13 +114,17 @@ func (c *SCRAPIClient) Submit(ctx context.Context, signedCheckpoint []byte) (Rec
 	}
 	request.Header.Set("Content-Type", SCRAPIContentType)
 	status, location, raw, err := c.do(request)
-	for polls := 0; err == nil && (status == http.StatusAccepted || status == http.StatusFound || status == http.StatusSeeOther); polls++ {
+	// A 204 means "still running" only on a read of the Location.
+	for polls := 0; err == nil && (status == http.StatusAccepted || status == http.StatusFound || status == http.StatusSeeOther || status == http.StatusNoContent && polls > 0); polls++ {
 		if polls >= c.maxPolls {
 			return Receipt{}, fmt.Errorf("%w after %d polls (HTTP %d)", ErrSCRAPIPending, polls, status)
 		}
-		next, locErr := c.resolve(request.URL, location)
-		if locErr != nil {
-			return Receipt{}, locErr
+		next := request.URL
+		if status != http.StatusNoContent {
+			var locErr error
+			if next, locErr = c.resolve(request.URL, location); locErr != nil {
+				return Receipt{}, locErr
+			}
 		}
 		if status != http.StatusSeeOther {
 			if waitErr := sleep(ctx, c.pollInterval); waitErr != nil {
@@ -186,16 +197,24 @@ func sleep(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// scrapiReceiptPosition checks raw with decodeReceipt, the receipt profile
-// ReceiptVerifier and agent-action-capsule's VerifyCOSEReceipt apply, and returns
-// its first inclusion proof's position. decodeReceipt refuses a proof that
-// cannot fit its tree, so every proof folds to a root; which root the service
-// signed needs the relying party's witness key, which this client lacks.
+// decodeSCRAPIReceipt is decodeReceipt with ES256 accepted too:
+// draft-ietf-scitt-scrapi-11's Receipt examples use it, and the host's
+// verifier takes both. It checks the form only.
+func decodeSCRAPIReceipt(raw []byte) (decodedReceipt, error) {
+	return decodeReceiptAlg(raw, func(alg int64) bool {
+		return alg == int64(cose.AlgorithmEdDSA) || alg == int64(cose.AlgorithmES256)
+	})
+}
+
+// scrapiReceiptPosition checks raw with decodeSCRAPIReceipt and returns its
+// first inclusion proof's position. The decoder refuses a proof that cannot
+// fit its tree, so every proof folds to a root; which root the service signed
+// needs the relying party's witness key, which this client lacks.
 func scrapiReceiptPosition(raw []byte) (int64, int64, error) {
 	if len(raw) == 0 {
 		return 0, 0, fmt.Errorf("SCRAPI response has no receipt")
 	}
-	decoded, err := decodeReceipt(raw)
+	decoded, err := decodeSCRAPIReceipt(raw)
 	if err != nil {
 		return 0, 0, fmt.Errorf("decode SCRAPI receipt: %w", err)
 	}

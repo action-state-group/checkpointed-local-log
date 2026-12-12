@@ -111,10 +111,12 @@ def witness_from_row(witness_id: Any, checkpoint_size: Any, attempts: Any, encod
     return validate_witness(witness_from_wire(wire), CorruptError)
 
 
-def validate_entries(cursor: Any, log_id: str, width_function: str) -> None:
-    """Dense entries from 1 with valid widths and times."""
+def validate_entries(cursor: Any, log_id: str, width_function: str, width: str | None = None) -> None:
+    """Dense entries from 1 with valid widths and times. ``width`` replaces the
+    expression measuring ``value``, for a database where ``width_function``
+    alone would accept a value of the wrong type."""
     cursor.execute(
-        f"SELECT seq,{width_function}(value),appended_at FROM cll_entries WHERE log_id=? ORDER BY seq",
+        f"SELECT seq,{width or f'{width_function}(value)'},appended_at FROM cll_entries WHERE log_id=? ORDER BY seq",
         (log_id,),
     )
     expected = 1
@@ -179,7 +181,12 @@ def load_state(cursor: Any, log_id: str, for_update: bool = False) -> CllState:
     return validate_state(state, CorruptError)
 
 
-def append(cursor: Any, log_id: str, input: AppendInput, lock: bool = False) -> AppendResult:
+# A backend's own check of an identity's stored rows, run before the lookup.
+BeforeLookup = Callable[[Any, str, bytes], None]
+
+
+def append(cursor: Any, log_id: str, input: AppendInput, lock: bool = False,
+           before_lookup: BeforeLookup | None = None) -> AppendResult:
     """Append under the caller's write transaction. ``lock`` first takes the
     log's ``cll_meta`` row lock (MySQL), after validating ``input``."""
     value, appended_at = check_append(input)
@@ -187,7 +194,7 @@ def append(cursor: Any, log_id: str, input: AppendInput, lock: bool = False) -> 
         cursor.execute("SELECT state FROM cll_meta WHERE log_id=? FOR UPDATE", (log_id,))
         if cursor.fetchone() is None:
             raise CorruptError("missing CLL metadata")
-    found = _find_entry(cursor, log_id, value)
+    found = _find_entry(cursor, log_id, value, before_lookup)
     if found is not None:
         return AppendResult(found, IDEMPOTENT)
     seq = entry_count(cursor, log_id) + 1
@@ -200,14 +207,16 @@ def append(cursor: Any, log_id: str, input: AppendInput, lock: bool = False) -> 
     return AppendResult(Entry(seq, value, appended_at), INSERTED)
 
 
-def _find_entry(cursor: Any, log_id: str, value: bytes) -> Entry | None:
+def _find_entry(cursor: Any, log_id: str, value: bytes, before_lookup: BeforeLookup | None) -> Entry | None:
+    if before_lookup is not None:
+        before_lookup(cursor, log_id, value)
     cursor.execute("SELECT seq,value,appended_at FROM cll_entries WHERE log_id=? AND value=?", (log_id, value))
     row = cursor.fetchone()
     return None if row is None else entry_from_row(*row)
 
 
-def get_entry(cursor: Any, log_id: str, value: bytes) -> Entry:
-    found = _find_entry(cursor, log_id, check_value(value))
+def get_entry(cursor: Any, log_id: str, value: bytes, before_lookup: BeforeLookup | None = None) -> Entry:
+    found = _find_entry(cursor, log_id, check_value(value), before_lookup)
     if found is None:
         raise NotFoundError("entry not found")
     return found
@@ -301,8 +310,9 @@ class Transaction:
     After a failed operation the transaction can only roll back."""
 
     def __init__(self, connection: Any, log_id: str, cursor: Callable[[], Any], active: Callable[[], bool],
-                 for_update: bool) -> None:
+                 for_update: bool, before_lookup: BeforeLookup | None = None) -> None:
         self.connection = connection
+        self._before_lookup = before_lookup
         self._log_id = log_id
         self._cursor = cursor
         self._active = active
@@ -312,7 +322,7 @@ class Transaction:
 
     def append(self, input: AppendInput) -> AppendResult:
         with self._operation() as cursor:
-            return append(cursor, self._log_id, input)
+            return append(cursor, self._log_id, input, before_lookup=self._before_lookup)
 
     def commit_cll(self, expected_size: int, expected_checkpoint: bytes | None, next: CllState) -> None:
         with self._operation() as cursor:

@@ -9,6 +9,58 @@ TypeScript) and its drafts are documented here. The format follows
 
 ### Added
 
+- **The TypeScript browser entry verifies ML-DSA checkpoints** (checkpointed-local-log#295). `verifyCheckpoint`, `checkpointMetadata` and `checkpointOutcome` use every trusted key the caller passes, ML-DSA-65 and ML-DSA-87 included, and answer as the Node entry does. Without a key list an ML-DSA checkpoint is still `no-covering-key`.
+- Go: the SCRAPI client accepts a Receipt signed with ES256 as well as EdDSA, as the Rust client does (checkpointed-local-log#179). It verifies no Receipt signature: such a Receipt is accepted for the host to verify, not verified. `ReceiptVerifier` still refuses ES256, and its error now names the refused `alg`.
+
+### Fixed
+
+- **Breaking (TypeScript browser entry):** `statements.map(verifyCheckpoint)` and `.map(checkpointMetadata)` trust nothing, as in the Node entry: the index `map` passes is not a key list, so they return `false` and `undefined`. It was read as a call with no key list. Write `statements.map((statement) => verifyCheckpoint(statement))`.
+- Go: the SCRAPI client reads the Location again after a 204 ("registration running") instead of failing the checkpoint for good (checkpointed-local-log#178).
+- **Breaking:** a SQLite entry value stored as TEXT is `corrupt` in all four libraries: at an open with full validation, on read and before an append could store the same bytes a second time (checkpointed-local-log#208, #198). The libraries never wrote one; only something writing the table directly can have. To repair, restore from a backup, or, where the text is the entry's own bytes and no BLOB row holds them, run `UPDATE cll_entries SET value=CAST(value AS BLOB) WHERE typeof(value)='text'`.
+- Go and TypeScript: a SQLite witness row with `attempts` above 4294967295 is `corrupt` (checkpointed-local-log#215).
+- **Breaking (TypeScript):** in the SQL and JSONL backends, a stored witness with a field of the wrong type or encoding is `corrupt` (checkpointed-local-log#296). `"permanent": "false"` hid the row from `pendingWitnesses`, and a null `nextAttemptAt` read as 1970. Only something writing outside the library, or an untyped TypeScript caller, can have stored one; such a write is now `invalid`. A JSONL journal that already holds one no longer opens, as the other three libraries already refuse it: restore it from a backup, or correct that field in its line.
+- Go and TypeScript SQLite and MySQL: `pendingWitnesses` reports bad arguments as `invalid` before it reads any row (checkpointed-local-log#214).
+- TypeScript SQLite and MySQL: lock contention outside `transaction()` is reported as `contention` (checkpointed-local-log#205).
+- TypeScript MySQL: works on a server whose `completion_type` is `CHAIN`, and drops a connection whose rollback fails (checkpointed-local-log#204).
+
+### Changed
+
+- The Receipt continuity vectors (`receipt-continuity-vectors/`) name draft
+  -04 and its Receipt Requirements and Counting Receipts sections as the text
+  they follow, in place of the pull request that proposed it. No case changes
+  (checkpointed-local-log#253).
+
+## Python 0.12.0, TypeScript 0.6.0, Rust crate 0.8.0 and Go module 0.6.0 — 2026-12-11
+
+Tags `python/v0.12.0`, `ts/v0.6.0`, `crates/checkpointed-local-log-v0.8.0` and
+`go/v0.6.0`.
+
+### Checkpoint statements now refused
+
+**Breaking:** the checkpoint verifiers of all four libraries now refuse each of
+these, and the outcome functions return `malformed`. The last column names the
+libraries that had a function that accepted it before.
+
+| Statement | Newly refused by |
+|---|---|
+| A consistency proof whose `size_a` is not `prev_size`, or whose `size_b` is not `log_size` | Go; Rust, where a negative size wrapped to a matching one |
+| `null` where a consistency path array is required | Go |
+| `iss`, `sub` or content type written as a byte string | Python |
+| A COSE_Sign1 tag not in its shortest form | Rust |
+| A COSE_Sign1 head after the tag not in its shortest form | Go (header lengths), TypeScript, Rust |
+| A peak commitment array not in its shortest form | Python, Rust |
+| A first checkpoint whose `prev_commitment` is an encoded empty array | Go, Python, Rust |
+| `log_size` of 2^50 or more (the Go signers no longer write one) | Go, TypeScript |
+| A content type, `iss` or `sub` that matched only because a leading byte order mark was dropped | TypeScript |
+| With no key list, an Ed25519 signature under an `alg` that is missing or not Ed25519 | Rust (the offline verifier; `checkpoint_outcome` did not return `verified` for it) |
+| The old `<log>#<size>` subject on an ML-DSA checkpoint | Python, TypeScript, Rust |
+
+Python `checkpoint_key_header` now returns `{}` for a statement whose `iss`,
+`sub` or content type is a byte string, so no `Checkpoint-Key` header is built
+for it.
+
+### Added
+
 - Python `verify_bundle_log_integrity_detailed` (checkpointed-local-log#286)
   returns a bundle's fatal errors and non-fatal notices apart, as
   `(ok, errors, notices)`. `verify_bundle_log_integrity` is unchanged by this:
@@ -24,12 +76,67 @@ TypeScript) and its drafts are documented here. The format follows
   TypeScript caller that passes either one straight to `Array.prototype.map`
   must now wrap it (`cose => verifyCheckpoint(cose)`) to type-check.
 
+### Fixed
+
+- **Breaking for stored receipts (Go): `issued_at` is hashed as signed**
+  (checkpointed-local-log#288). `Record.EntryHash`
+  re-formatted it in UTC, so a checkpoint whose `issued_at` has an offset, a
+  `.000` fraction or more than nine fraction digits had one witness entry hash
+  in Go and another in Python and TypeScript. Go now computes theirs, and
+  `Ed25519Signer.VerifyCheckpoint` and `MLDSASigner.VerifyCheckpoint` accept
+  the payload with that text (they reported a mismatch for an offset). They
+  still accept the UTC form, which holds at most nanoseconds and so does not
+  tell apart fraction digits past the ninth. A receipt stored for such a checkpoint over the old Go hash no longer
+  verifies in Go. The delivery runner does not send a row that has a receipt
+  again: submit the stored checkpoint with a witness client and keep the new
+  receipt. Checkpoints signed by this repository's libraries from a UTC time as
+  they write it are unaffected.
+
 ### Changed
 
-- The Receipt continuity vectors (`receipt-continuity-vectors/`) name draft
-  -04 and its Receipt Requirements and Counting Receipts sections as the text
-  they follow, in place of the pull request that proposed it. No case changes
-  (checkpointed-local-log#253).
+- **Breaking:** more checkpoints that one library accepted and another refused
+  now get one verdict in all four (checkpointed-local-log#288), in the
+  checkpoint verifiers and outcome functions.
+  - A checkpoint with no `prev_commitment` claim, or a null one, is
+    `malformed`; the first checkpoint carries it empty, as every signer here
+    writes it. Python accepted a missing one, Rust a missing or null one, and Go
+    a null one.
+  - The protected header must be strictly encoded (shortest integers, lengths
+    and floats; any map order) with or without a key list. Go, TypeScript and
+    Rust accepted a longer form, such as `alg` -19 in two bytes, when given no
+    keys. This is a restriction of these libraries; RFC 9052 requires shortest
+    lengths only of the structure that is signed over.
+  - A protected header with IV, Partial IV or a countersignature header (labels
+    5, 6, 7, 9, 11, 12), a `typ` (16) that is not an unsigned integer or a
+    `type/subtype` text (the two forms of RFC 9596), or any integer, label or
+    value, outside int64 is `malformed`. Refusing those labels and integers is
+    a restriction of these libraries. Python accepted all of these and Rust
+    some; Go and TypeScript refused any extra header.
+- Go and TypeScript now accept what Python and Rust already did
+  (checkpointed-local-log#288): any other protected header label that `crit`
+  does not name (RFC 9052 Section 3.1), an unknown member of
+  `consistency_proof`, and a CWT claim besides `iss` and `sub`, such as `iat`,
+  unless it holds an integer outside int64
+  ("all claims that are not understood by implementations MUST be ignored",
+  RFC 8392 Section 3). None of these is reported to the caller: the time of a
+  checkpoint is its `issued_at`. Python `verify_signature_profile` and Go
+  `VerifySignatureProfile` also accept a text header label.
+- **Breaking (Go): an empty, non-nil list of trusted signers trusts nothing**
+  (checkpointed-local-log#288), as in `checkpoint.StatementOutcome`.
+  `witness.Client`, `SCRAPIClient`, `ReceiptVerifier` and
+  `DeliveryConfig.TrustedSigners` treated it as no list, and checked an Ed25519
+  checkpoint under its own key; they now return `ErrSignerNotTrusted`, and the
+  delivery runner keeps the row to retry. A nil list, which is what
+  `WithTrustedSigners()` with no argument gives, is unchanged. A caller that
+  builds an empty slice to mean "no list" must pass nil.
+- **Breaking (TypeScript):** with no trusted keys, `HttpWitnessClient` refuses,
+  without sending it, a statement over 65,536 bytes or an ML-DSA statement whose
+  signature has the wrong length (checkpointed-local-log#288). It sent both.
+  It also no longer sends an ML-DSA statement with an extra header label, CWT
+  claim or `consistency_proof` member, which its decoder used to refuse and so
+  did not see as ML-DSA: a sound one throws `UntrustedCheckpointError`, and one
+  that is otherwise malformed is refused. The verifier entry points and `ReceiptVerifier` check the length before they
+  copy the input.
 - **Breaking (TypeScript): `@action-state-group/cll` no longer installs the storage drivers.** Installing it builds no native code. A project that imports a store installs its driver: `/jsonl` needs `npm install fs-ext@2` (`fs-ext` still compiles; it needs Python 3, `make` and a C++ compiler), `/sqlite` `npm install better-sqlite3@13` (TypeScript also `npm install -D @types/better-sqlite3@7`), `/mysql` `npm install mysql2@3`, `/postgres` `npm install pg@8` (TypeScript also `npm install -D @types/pg@8`). The root import, the browser entry and `/conformance` need nothing more. The drivers are now loaded from `node_modules` at run time, so a bundled application must ship them there. (#256, #216)
 - **Breaking:** the four libraries now accept the same checkpoints
   (checkpointed-local-log#284). The verifiers and outcome functions of Python,
@@ -278,7 +385,9 @@ below, and crates 0.6.1 to 0.6.3 released some of the Rust changes (see
   does not support (checkpointed-local-log#221).
 - **MySQL backends** in every language refuse, as `corrupt`, a log in which
   one of the four CLL tables is not on InnoDB (a view included), when the log is
-  opened or initialized (checkpointed-local-log#212).
+  opened or initialized (checkpointed-local-log#212). Go and Python also
+  report a missing `cll_*` table as `corrupt` when they open an existing
+  database; they raised the driver's error before.
 - **SQLite backends** in every language set `synchronous=FULL`
   (checkpointed-local-log#196, #203, #206, #207).
 - **`append` on the SQLite and MySQL backends** in every language reports a
@@ -350,7 +459,9 @@ below, and crates 0.6.1 to 0.6.3 released some of the Rust changes (see
   (checkpointed-local-log#232).
 - The MySQL backend refuses, as `corrupt`, a log in which one of the four CLL
   tables is not on InnoDB (a view included), when the log is opened or
-  initialized (checkpointed-local-log#212).
+  initialized (checkpointed-local-log#212). Opening an existing database with a
+  missing `cll_*` table is reported as `corrupt` too; it raised the driver's
+  error before.
 - The SQLite backend sets `synchronous=FULL` (checkpointed-local-log#196).
 - `append` on the SQLite and MySQL backends reports a stored last sequence
   outside the portable range as `corrupt` (checkpointed-local-log#196).

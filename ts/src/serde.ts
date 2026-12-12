@@ -52,19 +52,85 @@ export const entryFromWire = (entry: WireEntry): CllEntry => {
 };
 
 export const witnessToWire = (value: WitnessState): WireWitness => {
-  const { checkpointSize, checkpoint, nextAttemptAt, receipt, ...rest } = value;
-  return {
-    ...rest,
-    checkpointSize: String(checkpointSize),
-    checkpoint: Buffer.from(checkpoint).toString("base64"),
-    nextAttemptAt: nextAttemptAt.toISOString(),
-    ...(receipt === undefined
-      ? {}
-      : { receipt: Buffer.from(receipt).toString("base64") }),
-  };
+  const { receipt } = value;
+  // A plain object of the persisted fields only, so what is checked is what
+  // gets written: nothing of the caller's, a `toJSON` included, is copied.
+  // `satisfies` makes a field added to the wire form a type error here.
+  const named = {
+    witnessId: value.witnessId,
+    checkpointSize: String(value.checkpointSize),
+    checkpoint: Buffer.from(value.checkpoint).toString("base64"),
+    attempts: value.attempts,
+    nextAttemptAt: value.nextAttemptAt.toISOString(),
+    receipt:
+      receipt === undefined
+        ? undefined
+        : Buffer.from(receipt).toString("base64"),
+    entryHash: value.entryHash,
+    entryHashScheme: value.entryHashScheme,
+    leafIndex: value.leafIndex,
+    treeSize: value.treeSize,
+    permanent: value.permanent,
+    lastError: value.lastError,
+  } satisfies Record<keyof WireWitness, unknown>;
+  const fields: Record<string, unknown> = Object.fromEntries(
+    Object.entries(named).filter(([, field]) => field !== undefined),
+  );
+  checkWitnessWire(fields, "invalid");
+  return fields as unknown as WireWitness;
 };
 
+const isString = (value: unknown): boolean => typeof value === "string";
+const isNumber = (value: unknown): boolean => typeof value === "number";
+const isBase64 = (value: unknown): boolean =>
+  typeof value === "string" &&
+  Buffer.from(value, "base64").toString("base64") === value;
+const isTime = (value: unknown): boolean => {
+  if (typeof value !== "string") return false;
+  const time = new Date(value);
+  return Number.isFinite(time.valueOf()) && time.toISOString() === value;
+};
+
+type FieldChecks = Readonly<Record<string, (value: unknown) => boolean>>;
+
+/** Each field of the witness JSON in its portable encoding. */
+const witnessFields: FieldChecks = {
+  witnessId: isString,
+  checkpointSize: (value) =>
+    typeof value === "string" && /^(?:0|[1-9][0-9]*)$/u.test(value),
+  checkpoint: isBase64,
+  attempts: isNumber,
+  nextAttemptAt: isTime,
+  permanent: (value) => typeof value === "boolean",
+};
+const optionalWitnessFields: FieldChecks = {
+  receipt: isBase64,
+  entryHash: isString,
+  entryHashScheme: isString,
+  leafIndex: isNumber,
+  treeSize: isNumber,
+  lastError: isString,
+};
+
+/**
+ * Checks each field of the JSON form. A reader runs it before any conversion,
+ * which would turn a null time into 1970 or a number into a counter; a writer
+ * runs it so that it stores nothing a reader refuses. Unknown fields are
+ * accepted.
+ */
+function checkWitnessWire(value: unknown, code: "invalid" | "corrupt"): void {
+  const wire = (value ?? {}) as Record<string, unknown>;
+  const invalid = (name: string): never => {
+    throw new CllError(code, `witness ${name} is invalid`);
+  };
+  for (const [name, valid] of Object.entries(witnessFields))
+    if (!valid(wire[name])) invalid(name);
+  for (const [name, valid] of Object.entries(optionalWitnessFields))
+    if (wire[name] !== undefined && !valid(wire[name])) invalid(name);
+}
+
 export const witnessFromWire = (value: WireWitness): WitnessState => {
+  checkWitnessWire(value, "corrupt");
   const { checkpointSize, checkpoint, nextAttemptAt, receipt, ...rest } = value;
   return {
     ...rest,

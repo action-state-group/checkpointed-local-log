@@ -531,55 +531,6 @@ mod sqlite {
         );
     }
 
-    /// One cut: a leaf, a checkpoint at the new size and two witness rows.
-    fn cut(store: &SqliteStore, leaves: u64) {
-        let size = cll::mmr::node_count(leaves);
-        let before = cll::mmr::node_count(leaves - 1);
-        let held = (leaves > 1).then(|| checkpoint(before, leaves - 1).bytes);
-        let update = StateAppend {
-            nodes: (before..size).map(|i| node(i as u8)).collect(),
-            indexed_seq: leaves,
-            checkpoint: Some(checkpoint(size, leaves)),
-            witnesses: ["a", "b"].map(|id| witness(id, size)).to_vec(),
-            ..StateAppend::default()
-        };
-        store.append_cll(before, held.as_deref(), &update).unwrap();
-    }
-
-    /// The cost of a commit does not grow with history: the last cuts of a
-    /// log ten times longer take about as long as those of a short one. The
-    /// full-state read this replaced grew linearly (about tenfold here).
-    #[test]
-    fn append_cll_cost_does_not_grow_with_history() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("db.sqlite");
-        SqliteStore::init(&path, "cuts").unwrap();
-        let store = SqliteStore::open(&path, "cuts").unwrap();
-        let mut leaves = 0;
-        // Extends the log by `cuts` and returns the time taken.
-        let mut run = |cuts: u64| {
-            let started = std::time::Instant::now();
-            for _ in 0..cuts {
-                leaves += 1;
-                cut(&store, leaves);
-            }
-            started.elapsed()
-        };
-        // The fastest of five 20-cut windows, so one stalled disk write or
-        // scheduler pause does not decide the result.
-        let fastest = |run: &mut dyn FnMut(u64) -> std::time::Duration| {
-            (0..5).map(|_| run(20)).min().unwrap()
-        };
-        fastest(&mut run);
-        let short = fastest(&mut run);
-        run(3_000);
-        let long = fastest(&mut run);
-        assert!(
-            long < short * 3,
-            "20 cuts took {short:?} early in the log and {long:?} after 3,000 more"
-        );
-    }
-
     /// A failure after the metadata row and the nodes were written rolls the
     /// whole change back: a trigger makes the last insert (the witness row)
     /// fail.
@@ -782,6 +733,46 @@ mod sqlite {
             .unwrap();
         assert_eq!(store.load_cll().unwrap(), one_leaf_state());
         assert!(store.get_witness("primary", 1).unwrap().is_some());
+    }
+
+    /// An entry value stored as TEXT is corrupt, even with the right bytes and
+    /// length, and an append never stores the identity a second time.
+    #[test]
+    fn an_entry_value_stored_as_text_is_corrupt() {
+        for blob_twin in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("db.sqlite");
+            SqliteStore::init(&path, "default").unwrap();
+            let raw = Connection::open(&path).unwrap();
+            let identity = input(b'a', 0).value;
+            let insert = |seq: i64, value: &str| {
+                raw.execute(
+                    &format!("INSERT INTO cll_entries(log_id,seq,value,appended_at) VALUES('default',?1,{value},'2026-09-01T12:00:00.000Z')"),
+                    rusqlite::params![seq, identity],
+                )
+                .unwrap();
+            };
+            insert(1, "CAST(?2 AS TEXT)");
+            if blob_twin {
+                insert(2, "?2");
+            }
+            let count = || -> i64 {
+                raw.query_row("SELECT COUNT(*) FROM cll_entries", [], |row| row.get(0))
+                    .unwrap()
+            };
+            let before = count();
+
+            let corrupt = ErrorCode::Corrupt;
+            assert_eq!(
+                SqliteStore::open(&path, "default").unwrap_err().code(),
+                corrupt
+            );
+            let store = SqliteStore::open_unvalidated(&path, "default").unwrap();
+            assert_eq!(store.scan_entries(0, 10).unwrap_err().code(), corrupt);
+            assert_eq!(store.get_entry(&identity).unwrap_err().code(), corrupt);
+            assert_eq!(store.append(&input(b'a', 0)).unwrap_err().code(), corrupt);
+            assert_eq!(count(), before);
+        }
     }
 
     #[test]

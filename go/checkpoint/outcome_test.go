@@ -38,6 +38,7 @@ type outcomeVectors struct {
 		Value   *uint64 `json:"value"`
 		Invalid bool    `json:"invalid"`
 	} `json:"cadence"`
+	EntryHashes map[string]string `json:"entry_hashes"`
 }
 
 func readOutcomeVectors(t *testing.T) outcomeVectors {
@@ -135,4 +136,23 @@ func TestParseRecordReturnsTheCadence(t *testing.T) {
 func TestStatementOutcomeOfNoStatement(t *testing.T) {
 	assert.Equal(t, checkpoint.OutcomeMalformed, checkpoint.StatementOutcome(nil, nil))
 	assert.Equal(t, checkpoint.OutcomeMalformed, checkpoint.StatementOutcome(nil, []checkpoint.TrustedSigner{}))
+}
+
+// The entry hash covers issued_at as the signed text, so a non-UTC offset or a
+// fraction past nanoseconds hashes as in the other libraries, and a record read
+// again from its stored bytes hashes the same.
+func TestEntryHashCoversIssuedAtAsSigned(t *testing.T) {
+	vectors := readOutcomeVectors(t)
+	require.NotEmpty(t, vectors.EntryHashes)
+	for name, want := range vectors.EntryHashes {
+		statement, err := hex.DecodeString(vectors.Statements[name])
+		require.NoError(t, err)
+		for range 2 {
+			record, err := checkpoint.ParseRecord(statement)
+			require.NoError(t, err, name)
+			entry, err := record.EntryHash()
+			require.NoError(t, err, name)
+			assert.Equal(t, want, hex.EncodeToString(entry), name)
+		}
+	}
 }
