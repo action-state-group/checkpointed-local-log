@@ -391,8 +391,8 @@ checkpoint. It does not independently prove application-record semantics.
 `witness.CountReceipts`, with the checkpoint verifier
 `checkpoint.VerifyWire02`.
 
-This implements "Counting Receipts" of draft-mih-scitt-checkpointed-local-log-04
-(in-tree, not yet posted). You pass the checkpoint, the Receipts, the services
+This implements "Counting Receipts" of draft-mih-scitt-checkpointed-local-log-04.
+You pass the checkpoint, the Receipts, the services
 you configured, your policy, the producer's key and the time, and get back the
 services counted. Configure only services you know apply a Consistency
 Registration Policy. The result is not a pass or fail: relying on continuity

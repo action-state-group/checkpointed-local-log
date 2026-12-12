@@ -4,14 +4,13 @@
     python3 receipt-continuity-vectors/generate.py            # rewrite vectors.json and SHA256SUMS
     python3 receipt-continuity-vectors/generate.py --check    # exit 1 if the committed bytes differ
 
-Vectors for the "Receipt Requirements" and "Counting Receipts" sections
-proposed for the CLL draft in pull request #194 (issue #142): what a
-Transparency Service applying a Consistency Registration Policy puts in a
-Receipt for a checkpoint, and which Receipts a verifier relying on continuity
-counts.
+Vectors for the "Receipt Requirements" and "Counting Receipts" sections of
+draft-mih-scitt-checkpointed-local-log-04: what a Transparency Service
+applying a Consistency Registration Policy puts in a Receipt for a
+checkpoint, and which Receipts a verifier relying on continuity counts.
 
-Written from that text: pull request #194 at ca8bfab, which adds it to draft
--04. The checkpoints and the CBOR and COSE code come from
+These vectors follow those two sections. The checkpoints and the CBOR and
+COSE code come from
 ``../cll-02-vectors`` (``cll02``, itself written from the draft); no
 checkpointed-local-log implementation code is imported. Keys are fixed seeds
 and Ed25519 is deterministic (RFC 8032), so every byte reproduces.
@@ -662,9 +661,8 @@ def manifest() -> dict:
     pub = {name: hx(c.raw_public(c.signing_key(seed))) for name, seed in SERVICES.items()}
     return {
         "version": 1,
-        "text": "Receipt Requirements and Counting Receipts as proposed for draft -04: pull request #194 "
-                "at ca8bfab (issue #142). To be replaced by the draft and its section names once -04 "
-                "carries the text.",
+        "text": "draft-mih-scitt-checkpointed-local-log-04, sections Receipt Requirements and "
+                "Counting Receipts",
         "conventions": {
             "label": f"cll-continuity is carried under private-use label {LABEL} until a label is assigned",
             "cll-continuity": "[status, SHA-256 of the checkpoint's Sig_structure]",

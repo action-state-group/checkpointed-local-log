@@ -23,6 +23,13 @@ TypeScript) and its drafts are documented here. The format follows
 - TypeScript SQLite and MySQL: lock contention outside `transaction()` is reported as `contention` (checkpointed-local-log#205).
 - TypeScript MySQL: works on a server whose `completion_type` is `CHAIN`, and drops a connection whose rollback fails (checkpointed-local-log#204).
 
+### Changed
+
+- The Receipt continuity vectors (`receipt-continuity-vectors/`) name draft
+  -04 and its Receipt Requirements and Counting Receipts sections as the text
+  they follow, in place of the pull request that proposed it. No case changes
+  (checkpointed-local-log#253).
+
 ## Python 0.12.0, TypeScript 0.6.0, Rust crate 0.8.0 and Go module 0.6.0 — 2026-12-11
 
 Tags `python/v0.12.0`, `ts/v0.6.0`, `crates/checkpointed-local-log-v0.8.0` and

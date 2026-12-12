@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "text": "Receipt Requirements and Counting Receipts as proposed for draft -04: pull request #194 at ca8bfab (issue #142). To be replaced by the draft and its section names once -04 carries the text.",
+  "text": "draft-mih-scitt-checkpointed-local-log-04, sections Receipt Requirements and Counting Receipts",
   "conventions": {
     "label": "cll-continuity is carried under private-use label -65538 until a label is assigned",
     "cll-continuity": "[status, SHA-256 of the checkpoint's Sig_structure]",

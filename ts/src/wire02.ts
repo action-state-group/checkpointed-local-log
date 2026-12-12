@@ -1,6 +1,6 @@
 // Verify-only support for the checkpoint wire form of
-// draft-mih-scitt-checkpointed-local-log-04 (in-tree, not yet posted),
-// "Checking a Checkpoint". This package still signs and reads the -01 form.
+// draft-mih-scitt-checkpointed-local-log-04, "Checking a Checkpoint". This
+// package still signs and reads the -01 form.
 import {
   CborMap,
   CborTag,
