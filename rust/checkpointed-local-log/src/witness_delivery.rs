@@ -1601,14 +1601,37 @@ mod tests {
 
     #[test]
     fn transport_failures_are_retryable() {
+        // The listener stays bound in this thread until the test ends, so no
+        // parallel test's server can be handed this port. The client runs on a
+        // worker; its own request timeout bounds the wait. The connection is
+        // closed without a response, which the client reports as a transport
+        // error.
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
-        drop(listener);
         let (_, checkpoint) = queued(&[]);
-        let error = HttpWitnessClient::new(&url)
-            .unwrap()
-            .submit(&checkpoint)
-            .unwrap_err();
+        let client = std::thread::spawn(move || {
+            HttpWitnessClient::new(&url)
+                .unwrap()
+                .submit(&checkpoint)
+                .unwrap_err()
+        });
+        let mut accepted = false;
+        while !client.is_finished() {
+            match listener.accept() {
+                Ok((stream, _)) => {
+                    drop(stream);
+                    accepted = true;
+                    break;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(e) => panic!("accept failed: {e}"),
+            }
+        }
+        let error = client.join().unwrap();
+        assert!(accepted, "the client never reached the server: {error:?}");
         assert!(matches!(error, SubmitError::Transport(_)), "{error:?}");
         assert!(error.is_retryable());
     }
