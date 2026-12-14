@@ -193,10 +193,13 @@ def build() -> dict:
 
     eddsa = signed[-8]
     mldsa = signed[-49]
+    mldsa87 = signed[-50]
     eddsa_statement = bytes.fromhex(eddsa["statements_hex"][0])
     mldsa_statement = bytes.fromhex(mldsa["statements_hex"][0])
     eddsa_public = bytes.fromhex(eddsa["public_key_hex"])
     mldsa_public = bytes.fromhex(mldsa["public_key_hex"])
+    mldsa87_statement = bytes.fromhex(mldsa87["statements_hex"][0])
+    mldsa87_public = bytes.fromhex(mldsa87["public_key_hex"])
     seed_19 = bytes([0x19]) * 32
     log_19 = "outcome-ed25519"
     statement_19 = sign_minus_19(seed_19, log_19, parts(eddsa_statement)[2])
@@ -207,6 +210,7 @@ def build() -> dict:
         ("eddsa", eddsa_statement, eddsa["log_id"], -8, eddsa_public, True),
         ("ed25519", statement_19, log_19, -19, raw_public(seed_19), True),
         ("ml-dsa-65", mldsa_statement, mldsa["log_id"], -49, mldsa_public, False),
+        ("ml-dsa-87", mldsa87_statement, mldsa87["log_id"], -50, mldsa87_public, False),
     ]
     for name, statement, log_id, alg, public, self_keyed in algorithms:
         covering = key(f"{name}", log_id, alg, public)
