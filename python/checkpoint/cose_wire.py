@@ -133,6 +133,7 @@ from typing import Sequence
 
 import cbor2
 
+from .errors import HashFailureError
 from ..cbor import loads as cbor_loads
 from ..cbor import check_structure
 from .core import MAX_MMR_SIZE, ConsistencyProof, commitment_object, root_from_peaks, verify_consistency
@@ -495,8 +496,8 @@ class DecodedCheckpointCose:
 
 @dataclass
 class CoseCheckpointVerification:
-    """Outcome of :func:`verify_checkpoint_cose_offline`. Never raises --
-    every failure is reported here, the same total-verifier convention as
+    """Outcome of :func:`verify_checkpoint_cose_offline`. Reports every
+    failure here (a failing platform hash raises HashFailureError instead), the same total-verifier convention as
     ``core.verify_consistency``/``bundle.verify_bundle``."""
 
     ok: bool = False
@@ -797,7 +798,8 @@ def verify_checkpoint_cose_offline(
     cose_bytes: bytes, *, trusted_keys: Sequence[TrustedKey] | None = None
 ) -> CoseCheckpointVerification:
     """Verify a COSE-wire checkpoint statement using ONLY the bytes
-    themselves -- no registry, no network, no live MMR reader. Never raises.
+    themselves -- no registry, no network, no live MMR reader. Raises only HashFailureError,
+    when the platform hash fails: that is not an invalid statement.
 
     The signing key is read straight from the envelope's own protected-
     header ``kid`` (raw 32-byte Ed25519 public key) -- this proves "the
@@ -928,7 +930,7 @@ def checkpoint_outcome(cose_bytes: bytes, *, trusted_keys: Sequence[TrustedKey] 
 
     Raises ``cryptography.exceptions.UnsupportedAlgorithm`` when a covering
     ML-DSA key exists but this runtime has no ML-DSA: that says nothing about
-    the statement. Never raises otherwise.
+    the statement. Raises HashFailureError when the platform hash fails.
     """
     try:
         cose = _snapshot(cose_bytes)
@@ -943,6 +945,8 @@ def checkpoint_outcome(cose_bytes: bytes, *, trusted_keys: Sequence[TrustedKey] 
         if not claims.ok and not order_only:
             return "malformed"
         log_id = claims.decoded.log_id if claims.ok else _statement_log(cose)
+    except HashFailureError:
+        raise
     except Exception:  # noqa: BLE001 -- a statement that cannot be read
         return "malformed"
 
@@ -985,7 +989,8 @@ def checkpoint_key_header(statement: bytes, trusted_keys: Sequence[TrustedKey] |
     ``trusted_keys`` for the statement's log (CWT ``iss``), algorithm and
     ``kid``, for ML-DSA (-49, -50) only. ``{}`` for any other statement, or when
     no key matches. This selects a key by what the statement says about itself
-    and checks no signature: the witness does that. Never raises."""
+    and checks no signature: the witness does that. Raises only
+    HashFailureError, when hashing a key identifier fails."""
     try:
         cose = _snapshot(statement)
         kid = _extract_kid(cose)
@@ -1136,6 +1141,8 @@ def _check_parsed_with(
             ml_dsa=parsed.get("checkpoint_alg") in _ML_DSA_ALGS,
             ordered=ordered,
         )
+    except HashFailureError:
+        raise
     except Exception as exc:  # noqa: BLE001
         result.errors.append(f"claims map is malformed: {exc}")
         return result

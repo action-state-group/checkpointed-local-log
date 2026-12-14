@@ -27,6 +27,8 @@ import hmac
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
+from .checkpoint.errors import HashFailureError, sha256
+
 __all__ = ["LocalSigner", "Signer", "SigningKeyUnavailable", "key_fingerprint"]
 
 
@@ -57,7 +59,11 @@ class LocalSigner:
     algorithm: str = "hmac-sha256"
 
     def sign(self, digest: str) -> str:
-        return hmac.new(self.secret, digest.encode("ascii"), hashlib.sha256).hexdigest()
+        message = digest.encode("ascii")  # a bad argument stays its own error
+        try:
+            return hmac.new(self.secret, message, hashlib.sha256).hexdigest()
+        except Exception as exc:
+            raise HashFailureError("platform SHA-256 failed") from exc
 
 
 def key_fingerprint(key_id: str, secret: bytes) -> str:
@@ -67,4 +73,4 @@ def key_fingerprint(key_id: str, secret: bytes) -> str:
     happens to reuse another key's secret bytes still fingerprints
     differently -- a rotation event records this, never the raw secret.
     """
-    return hashlib.sha256(key_id.encode("utf-8") + b":" + secret).hexdigest()
+    return sha256(key_id.encode("utf-8") + b":" + secret).hex()

@@ -70,13 +70,14 @@ covers all fields except itself and ``witnesses`` (deterministic JSON,
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Protocol, Sequence
+
+from .errors import HashFailureError, sha256
 
 if TYPE_CHECKING:
     from .index import MmrLedger
@@ -376,7 +377,7 @@ class CheckpointRecord:
 
         This is what gets registered with the Transparency Service.
         """
-        return hashlib.sha256(self.signing_body().encode()).hexdigest()
+        return sha256(self.signing_body().encode()).hex()
 
     def entry_digest(self) -> str:
         """64-char lowercase hex: sha256 of the FULL persisted entry --
@@ -394,7 +395,7 @@ class CheckpointRecord:
         unchanged for that purpose.
         """
         body = json.dumps(self.to_dict(), sort_keys=True, separators=(",", ":"))
-        return hashlib.sha256(body.encode()).hexdigest()
+        return sha256(body.encode()).hex()
 
     def grade(self, *, ts_pubkey_pem: bytes | str | None = None) -> Grade:
         """This checkpoint's ladder position: ``WITNESSED`` once any-of
@@ -564,10 +565,12 @@ def emit_checkpoint(
 
 
 def verify_checkpoint_signature(cp: CheckpointRecord, signer: Signer) -> bool:
-    """Recompute and compare the checkpoint's signature. Never raises."""
+    """Recompute and compare the checkpoint's signature. Raises only HashFailureError."""
     try:
         expected = signer.sign(cp.digest())
         return cp.signature == expected
+    except HashFailureError:
+        raise
     except Exception:
         return False
 
@@ -593,7 +596,8 @@ def verify_checkpoint_signature_offline(cp: CheckpointRecord, *, trusted_keys=No
     A checkpoint signed by a non-Ed25519 ``Signer`` (e.g. the retired
     in-process HMAC ``witness._AutoSigner``, whose ``key_id`` is an arbitrary
     label, not a public key) correctly fails here rather than false-passing.
-    Never raises -- any malformed input is a verification failure.
+    Raises only HashFailureError (the platform hash failed); any malformed
+    input is a verification failure.
 
     **``trusted_keys``** (default ``None``: everything above) are
     :class:`~cll.checkpoint.sigprofile.TrustedKey` values the caller trusts,
@@ -608,6 +612,8 @@ def verify_checkpoint_signature_offline(cp: CheckpointRecord, *, trusted_keys=No
         try:
             key = select_key(trusted_keys, cp.log_id, cp.key_id)
             return key is not None and verify_record_signature(cp, key)
+        except HashFailureError:
+            raise
         except Exception:
             return False
 
@@ -615,6 +621,8 @@ def verify_checkpoint_signature_offline(cp: CheckpointRecord, *, trusted_keys=No
 
     try:
         return verify(bytes.fromhex(cp.key_id), cp.digest().encode("ascii"), bytes.fromhex(cp.signature))
+    except HashFailureError:
+        raise
     except Exception:
         return False
 
@@ -642,6 +650,8 @@ def verify_checkpoint_consistency(
             return False
         actual = _root_hex(mmr, prev.mmr_size)
         return actual == current.prev_root
+    except HashFailureError:
+        raise
     except Exception:
         return False
 
@@ -794,7 +804,7 @@ def register_checkpoint_stub(cp: CheckpointRecord, ts_url: str | None = None) ->
     ``Grade.SELF_ATTESTED``: the grade never leaves self-attested.
     """
     digest = cp.digest()
-    entry_hash = hashlib.sha256(bytes.fromhex(digest)).hexdigest()
+    entry_hash = sha256(bytes.fromhex(digest)).hex()
     stub_receipt = json.dumps(
         {
             STUB_MARKER: True,
@@ -847,7 +857,7 @@ def verify_receipt_offline(
 
     Provide exactly one of ``ts_pubkey_pem`` (cached PEM bytes/str) or
     ``ts_base_url`` (fetches the key once; requires network and the
-    ``cryptography`` package). Returns ``(ok, errors)`` -- never raises.
+    ``cryptography`` package). Returns ``(ok, errors)`` -- raises only HashFailureError.
     """
     try:
         import scitt_cose  # noqa: F401
@@ -909,7 +919,7 @@ def verify_witness_stamp_tristate(
     ts_pubkey_pem: bytes | str | None = None,
 ) -> tuple[StampVerdict, list[str]]:
     """Verify one witness stamp against ``cp``, returning the THREE-STATE
-    verdict -- never raises. This is the
+    verdict -- raises only HashFailureError. This is the
     finer-grained sibling of :func:`verify_witness_stamp_offline` (which
     collapses to a ``bool`` for ``grade()``'s two-rung ladder, correctly --
     see ``CheckpointRecord.grade``'s docstring). Callers that must decide
@@ -963,7 +973,9 @@ def verify_witness_stamp_tristate(
     import base64
 
     try:
-        expected_entry_hash = hashlib.sha256(bytes.fromhex(cp.digest())).hexdigest()
+        expected_entry_hash = sha256(bytes.fromhex(cp.digest())).hex()
+    except HashFailureError:
+        raise
     except Exception as exc:
         return StampVerdict.INVALID, [f"checkpoint digest could not be computed: {exc}"]
     if witness.entry_hash != expected_entry_hash:
@@ -1027,7 +1039,7 @@ def verify_witness_stamp_offline(
     ts_pubkey_pem: bytes | str | None = None,
 ) -> tuple[bool, list[str]]:
     """Verify one witness stamp is a cryptographically authentic TS Receipt
-    bound to ``cp`` -- never raises. This is the read-side check that
+    bound to ``cp`` -- raises only HashFailureError. This is the read-side check that
     replaces the presence-only check: ``grade()`` calls this
     (not :func:`verify_witness_stamp_tristate`) because its two-rung ladder
     treats :attr:`StampVerdict.UNVERIFIED` and :attr:`StampVerdict.INVALID`
