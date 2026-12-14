@@ -15,6 +15,11 @@ every verifier failure, as permanent. The exceptions are failures to check at
 all, which are retried: no configured key or backend covers a statement, or the
 platform SHA-256 fails (``HashFailureError``). A retryable failure ends that
 witness's pass; a later row for it waits for the next pass.
+
+A SHA-256 failure is caught at the receipt entry hash, even a single one. The
+hashes inside the checkpoint and receipt verifiers and ML-DSA key identifiers
+cannot be caught there: when one of those checks fails, SHA-256 is probed, so
+only a failure that persists is retried, and ``__cause__`` is the probe's error.
 """
 from __future__ import annotations
 
@@ -88,8 +93,9 @@ class _UntrustedError(RejectedError):
 
 class HashFailureError(CllError):
     """The platform SHA-256 failed, so a checkpoint or receipt could not be
-    judged valid or invalid; ``__cause__`` is the platform error. The witness
-    runner retries it instead of rejecting the row."""
+    judged valid or invalid; ``__cause__`` is the platform error (see the module
+    docstring for which one). The witness runner retries it instead of
+    rejecting the row."""
 
 
 #: Failures to check at all, not failed checks: delivery retries them.
