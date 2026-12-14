@@ -46,6 +46,29 @@ const checks = {
         vector.name,
       );
     console.log(`verified ${cases.length} checkpoints`);
+    // The strict Ed25519 check, by name from the package entry: RFC 8032
+    // section 7.1 test 1 verifies, and a small-order key never does.
+    const { verifyEd25519 } = await import("@action-state-group/cll");
+    const hex = (text) => Uint8Array.from(Buffer.from(text, "hex"));
+    assert.equal(
+      verifyEd25519(
+        hex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"),
+        new Uint8Array(),
+        hex(
+          "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b",
+        ),
+      ),
+      true,
+    );
+    assert.equal(
+      verifyEd25519(
+        hex("0100000000000000000000000000000000000000000000000000000000000000"),
+        new Uint8Array(),
+        new Uint8Array(64),
+      ),
+      false,
+    );
+    console.log("verifyEd25519 is exported and strict");
   },
 
   async entries() {

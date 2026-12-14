@@ -21,18 +21,20 @@ node bare.mjs broken-driver
 npm install --no-audit --no-fund --loglevel=error "$@"
 tsc() { npx tsc --noEmit --strict --skipLibCheck false --module nodenext --target es2024 "$@"; }
 cat >node-entry.mts <<'EOF'
-import { MemoryStore, checkpointMetadata, type CllBackend } from "@action-state-group/cll";
+import { MemoryStore, checkpointMetadata, verifyEd25519, type CllBackend } from "@action-state-group/cll";
 import { conformanceCases } from "@action-state-group/cll/conformance";
 
 const backend: CllBackend = new MemoryStore();
 export const metadata = checkpointMetadata(new Uint8Array());
+export const strict: boolean = verifyEd25519(new Uint8Array(), new Uint8Array(), new Uint8Array());
 export const cases = conformanceCases({ open: () => backend });
 EOF
 cat >browser-entry.mts <<'EOF'
-import { checkpointMetadata, verifyWire02Checkpoint } from "@action-state-group/cll";
+import { checkpointMetadata, verifyEd25519, verifyWire02Checkpoint } from "@action-state-group/cll";
 
 export const metadata = checkpointMetadata(new Uint8Array());
 export const verify = verifyWire02Checkpoint;
+export const strict: boolean = verifyEd25519(new Uint8Array(), new Uint8Array(), new Uint8Array());
 EOF
 tsc --types node node-entry.mts
 tsc --customConditions browser --lib es2024,dom --listFiles browser-entry.mts >browser-files.txt ||
