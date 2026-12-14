@@ -319,6 +319,14 @@ imports. It exports the MMR functions above and checkpoint verification:
 the Node entry's signatures and results. Signing, storage, witnesses and
 runners need Node.
 
+When the platform cannot hash (a rejected `crypto.subtle.digest`, a throwing
+Node hash), `verifyRange`, `verifyConsistency`, `verifyInclusionValue`,
+`verifyHexInclusion`, `rootFromPeaks`, `verifyCheckpoint`, `checkpointOutcome`
+and `checkpointMetadata` reject with `HashFailureError` (`err.name ===
+"HashFailureError"`, `err.cause` the platform error) instead of returning a
+negative: the check could not run, and it says nothing about the proof or
+checkpoint.
+
 ```ts
 import { checkpointMetadata, checkpointOutcome } from "@action-state-group/cll";
 
