@@ -1,4 +1,5 @@
 export * from "./types.js";
+export { HashFailureError } from "./errors.js";
 export * from "./memory-store.js";
 export * from "./mmr-node.js";
 export * from "./profile01.js";

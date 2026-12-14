@@ -114,6 +114,7 @@ export {
   leafValue,
   type InclusionProofContent,
 } from "./profile01.js";
+export { HashFailureError } from "./errors.js";
 export { CHECKPOINT_CONTENT_TYPE } from "./checkpoint-verify.js";
 export { verifyEd25519 } from "./ed25519.js";
 export { verifyWire02Checkpoint } from "./wire02.js";

@@ -3,6 +3,7 @@
 // structural check below runs identically in both and the entries can differ
 // only inside those two primitives.
 import { decode, encode, rfc8949EncodeOptions } from "cborg";
+import { guardHash, HashFailureError } from "./errors.js";
 import {
   leafCount,
   rootFromPeaks,
@@ -31,6 +32,13 @@ export interface CheckpointCrypto {
   readonly hash: MmrHash;
   readonly verifyEd25519: Ed25519Verify;
 }
+
+// The verifiers reject with a HashFailureError when the platform hash fails,
+// so a failed hash never reads as an invalid checkpoint.
+const guardedCrypto = (crypto: CheckpointCrypto): CheckpointCrypto => ({
+  hash: guardHash(crypto.hash),
+  verifyEd25519: crypto.verifyEd25519,
+});
 
 export interface CheckpointMetadata {
   readonly logId: string;
@@ -735,10 +743,11 @@ async function checkpointClaimsHold(
  * Ed25519 or ML-DSA-65/-87, and an empty list trusts nothing.
  */
 export async function verifyCheckpointWith(
-  crypto: CheckpointCrypto,
+  platform: CheckpointCrypto,
   cose: Uint8Array,
   trustedKeys?: readonly TrustedKey[],
 ): Promise<boolean> {
+  const crypto = guardedCrypto(platform);
   try {
     // Before the copy, so a huge input costs nothing.
     if (cose.length > limits.checkpointPayload) return false;
@@ -772,7 +781,8 @@ export async function verifyCheckpointWith(
         items[3],
       )
     );
-  } catch {
+  } catch (error) {
+    if (error instanceof HashFailureError) throw error;
     return false;
   }
 }
@@ -804,10 +814,11 @@ export type CheckpointOutcome =
  * `kid` is never a key by itself.
  */
 export async function checkpointOutcomeWith(
-  crypto: CheckpointCrypto,
+  platform: CheckpointCrypto,
   cose: Uint8Array,
   trustedKeys?: readonly TrustedKey[],
 ): Promise<CheckpointOutcome> {
+  const crypto = guardedCrypto(platform);
   try {
     if (cose.length > limits.checkpointPayload) return "malformed";
     const keys = keysAtCall(trustedKeys);
@@ -867,17 +878,19 @@ export async function checkpointOutcomeWith(
         ? "verified"
         : "signature-invalid",
     );
-  } catch {
+  } catch (error) {
+    if (error instanceof HashFailureError) throw error;
     return "malformed";
   }
 }
 
 /** Return linkage metadata only after the complete checkpoint validates. */
 export async function checkpointMetadataWith(
-  crypto: CheckpointCrypto,
+  platform: CheckpointCrypto,
   statement: Uint8Array,
   trustedKeys?: readonly TrustedKey[],
 ): Promise<CheckpointMetadata | undefined> {
+  const crypto = guardedCrypto(platform);
   if (statement.length > limits.checkpointPayload) return undefined;
   // One copy, so a caller changing its buffer during the await changes nothing.
   const cose = Uint8Array.from(statement);
