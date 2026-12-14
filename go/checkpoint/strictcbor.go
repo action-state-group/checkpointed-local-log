@@ -53,15 +53,18 @@ func readStrictItem(reader strictReader) error {
 
 // claimEntries returns the encoded value of each claim of a deterministically
 // encoded claims map, whose keys are text strings.
-func claimEntries(data []byte) (map[string][]byte, error) {
-	return textEntries(data, true)
+//
+// With ordered false it drops only the map key order, which tells a claims map
+// out of order from any other that is not deterministically encoded.
+func claimEntries(data []byte, ordered bool) (map[string][]byte, error) {
+	return textEntries(data, true, ordered)
 }
 
 // textEntries returns the encoded value of each text-keyed entry of a
 // deterministically encoded map. An integer key is refused when onlyText is
 // set and left out otherwise.
-func textEntries(data []byte, onlyText bool) (map[string][]byte, error) {
-	reader := strictReader{data: data, ordered: true, left: strictMaxItems}
+func textEntries(data []byte, onlyText, ordered bool) (map[string][]byte, error) {
+	reader := strictReader{data: data, ordered: ordered, left: strictMaxItems}
 	major, count, err := reader.head()
 	if err != nil {
 		return nil, err

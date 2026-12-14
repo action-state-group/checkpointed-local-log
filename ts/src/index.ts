@@ -5,6 +5,7 @@ export * from "./profile01.js";
 export * from "./checkpoint.js";
 export * from "./witness.js";
 export type { TrustedKey } from "./signature.js";
+export { verifyEd25519 } from "./ed25519.js";
 export { UntrustedCheckpointError } from "./trusted.js";
 export * from "./receipt.js";
 export * from "./checkpoint-runner.js";

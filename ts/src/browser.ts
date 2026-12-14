@@ -115,6 +115,7 @@ export {
   type InclusionProofContent,
 } from "./profile01.js";
 export { CHECKPOINT_CONTENT_TYPE } from "./checkpoint-verify.js";
+export { verifyEd25519 } from "./ed25519.js";
 export { verifyWire02Checkpoint } from "./wire02.js";
 export type { Wire02Checkpoint } from "./wire02.js";
 export type { CheckpointMetadata, CheckpointOutcome, TrustedKey };
@@ -152,7 +153,8 @@ export const checkpointMetadata = (
   checkpointMetadataWith(checkpointCrypto, cose, keyList(trustedKeys));
 /**
  * Why a checkpoint does or does not verify: `verified`, `no-covering-key`,
- * `signature-invalid` or `malformed`, as in the Node entry. Without
+ * `signature-invalid`, `malformed` or `claims-not-deterministic`, as in the
+ * Node entry. Without
  * `trustedKeys` a readable ML-DSA statement is `no-covering-key`.
  */
 export const checkpointOutcome = (

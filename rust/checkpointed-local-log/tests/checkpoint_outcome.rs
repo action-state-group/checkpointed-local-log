@@ -48,6 +48,7 @@ fn every_vector_gives_its_outcome() {
             "no-covering-key" => CheckpointOutcome::NoCoveringKey,
             "signature-invalid" => CheckpointOutcome::SignatureInvalid,
             "malformed" => CheckpointOutcome::Malformed,
+            "claims-not-deterministic" => CheckpointOutcome::ClaimsNotDeterministic,
             other => panic!("unknown outcome {other}"),
         };
         assert_eq!(
@@ -164,4 +165,80 @@ fn input_that_is_not_a_statement_is_malformed() {
         checkpoint_outcome(&[], Some(&[])),
         CheckpointOutcome::Malformed
     );
+}
+
+fn listed(doc: &Value, names: &[&str]) -> Vec<TrustedKey> {
+    names
+        .iter()
+        .map(|name| {
+            let key = &doc["keys"][name];
+            TrustedKey {
+                log_id: key["log_id"].as_str().unwrap().to_string(),
+                public_key: unhex(&key["public_key_hex"]),
+            }
+        })
+        .collect()
+}
+
+// Key order alone, with a signature that holds under a covering key, gets the
+// shared reason code in the verifier's errors; nothing else does.
+#[test]
+fn a_signed_statement_out_of_key_order_names_the_reason() {
+    let doc = vectors();
+    let statement = unhex(&doc["statements"]["ed25519 claims out of order"]);
+    let own = verify_checkpoint_cose_offline(&statement);
+    let keyed = verify_checkpoint_cose_with_keys(&statement, &listed(&doc, &["ed25519"]));
+    for result in [own, keyed] {
+        assert!(!result.ok);
+        assert_eq!(
+            result.reason,
+            Some(cll::checkpoint::CLAIMS_NOT_DETERMINISTIC)
+        );
+        assert!(result
+            .errors
+            .iter()
+            .any(|error| error == cll::checkpoint::CLAIMS_NOT_DETERMINISTIC));
+    }
+}
+
+#[test]
+fn the_reason_is_named_only_for_key_order_under_a_covering_key() {
+    let doc = vectors();
+    for (name, keys) in [
+        ("ed25519 claims out of order", Some(vec![])),
+        (
+            "ed25519 claims out of order",
+            Some(vec!["ed25519 for another log"]),
+        ),
+        ("ed25519 claims out of order with a flipped signature", None),
+        (
+            "ed25519 claims out of order with a flipped signature",
+            Some(vec!["ed25519"]),
+        ),
+        (
+            "ed25519 claims out of order with a repeated claim",
+            Some(vec!["ed25519"]),
+        ),
+        (
+            "ed25519 grown claims out of order with a broken proof",
+            Some(vec!["ed25519"]),
+        ),
+        ("ed25519 unknown tagged value", Some(vec!["ed25519"])),
+    ] {
+        let statement = unhex(&doc["statements"][name]);
+        let result = match keys {
+            Some(names) => verify_checkpoint_cose_with_keys(&statement, &listed(&doc, &names)),
+            None => verify_checkpoint_cose_offline(&statement),
+        };
+        assert!(!result.ok, "{name}");
+        assert_eq!(result.reason, None, "{name}");
+        assert!(
+            !result
+                .errors
+                .iter()
+                .any(|e| e.contains("claims-not-deterministic")),
+            "{name}: {:?}",
+            result.errors
+        );
+    }
 }

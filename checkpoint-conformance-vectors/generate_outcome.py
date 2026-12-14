@@ -2,12 +2,13 @@
 """Generate ``outcome-vectors.json``: what the checkpoint-outcome function of
 each library says about a statement under a key list.
 
-An outcome is ``verified``, ``no-covering-key``, ``signature-invalid`` or
-``malformed``. A case's ``keys`` is ``null`` when the caller gives no key list
+An outcome is ``verified``, ``no-covering-key``, ``signature-invalid``,
+``malformed`` or ``claims-not-deterministic`` (the signature holds under a
+covering key, but the claims are out of key order and nothing else is wrong). A case's ``keys`` is ``null`` when the caller gives no key list
 (an Ed25519 statement then checks under its own ``kid``) and ``[]`` when the
 caller gives an empty one (nothing is trusted). The two are different.
 
-The Ed25519 (-8) and ML-DSA-65 statements and keys are the ones
+The Ed25519 (-8), ML-DSA-65 and ML-DSA-87 statements and keys are the ones
 ``go/witness/testdata/checkpoint_key.json`` already holds, because ML-DSA
 signing is hedged; one Ed25519 statement with an unordered header is
 ``cose-vectors.json``'s, and the ML-DSA one is
@@ -46,6 +47,8 @@ SIZE_LIMIT = 1 << 16
 CONTENT_TYPE = "application/cll-checkpoint+cbor"
 
 VERIFIED, UNCOVERED, BAD, MALFORMED = "verified", "no-covering-key", "signature-invalid", "malformed"
+#: A statement refused for the key order of its claims alone, whose signature holds.
+UNORDERED = "claims-not-deterministic"
 
 
 def raw_public(seed: bytes) -> bytes:
@@ -193,10 +196,13 @@ def build() -> dict:
 
     eddsa = signed[-8]
     mldsa = signed[-49]
+    mldsa87 = signed[-50]
     eddsa_statement = bytes.fromhex(eddsa["statements_hex"][0])
     mldsa_statement = bytes.fromhex(mldsa["statements_hex"][0])
     eddsa_public = bytes.fromhex(eddsa["public_key_hex"])
     mldsa_public = bytes.fromhex(mldsa["public_key_hex"])
+    mldsa87_statement = bytes.fromhex(mldsa87["statements_hex"][0])
+    mldsa87_public = bytes.fromhex(mldsa87["public_key_hex"])
     seed_19 = bytes([0x19]) * 32
     log_19 = "outcome-ed25519"
     statement_19 = sign_minus_19(seed_19, log_19, parts(eddsa_statement)[2])
@@ -207,6 +213,7 @@ def build() -> dict:
         ("eddsa", eddsa_statement, eddsa["log_id"], -8, eddsa_public, True),
         ("ed25519", statement_19, log_19, -19, raw_public(seed_19), True),
         ("ml-dsa-65", mldsa_statement, mldsa["log_id"], -49, mldsa_public, False),
+        ("ml-dsa-87", mldsa87_statement, mldsa87["log_id"], -50, mldsa87_public, False),
     ]
     for name, statement, log_id, alg, public, self_keyed in algorithms:
         covering = key(f"{name}", log_id, alg, public)
@@ -266,6 +273,11 @@ def build() -> dict:
         statements[label] = bytes_.hex()
         if expected == MALFORMED:
             none = empty = covered = MALFORMED
+        elif expected == UNORDERED:
+            # Named only when a key that covers the statement verifies it; the
+            # claims are checked before any key, so an empty list says malformed.
+            none = UNORDERED if self_keyed else MALFORMED
+            empty, covered = MALFORMED, UNORDERED
         else:
             none = expected if self_keyed else UNCOVERED
             empty, covered = UNCOVERED, expected
@@ -333,13 +345,54 @@ def build() -> dict:
     signed_payload(
         "unknown nested map in length-first order",
         with_entry("zz", raw_map([(canonical(-1), canonical(0)), (canonical(24), canonical(0))])),
+        UNORDERED,
     )
     signed_payload(
         "unknown nested map with a repeated key",
         with_entry("zz", raw_map([(canonical("a"), canonical(0)), (canonical("a"), canonical(1))])),
     )
     ordered_entries = sorted((deterministic(k), deterministic(v)) for k, v in base.items())
-    signed_payload("claims out of order", raw_map(ordered_entries[::-1]))
+    signed_payload("claims out of order", raw_map(ordered_entries[::-1]), UNORDERED)
+    # Named for the order alone: any other fault in the claims, or a signature
+    # that does not hold, keeps it malformed.
+    three(
+        "ed25519 claims out of order with a flipped signature",
+        flip_signature(sign_minus_19(seed_19, log_19, raw_map(ordered_entries[::-1]))),
+        "ed25519",
+        self_keyed=True,
+        expected=MALFORMED,
+    )
+    signed_payload(
+        "claims out of order with a repeated claim",
+        raw_map(ordered_entries[::-1] + ordered_entries[:1]),
+    )
+    signed_payload(
+        "claims out of order with a claim name that is not text",
+        raw_map(ordered_entries[::-1] + [(canonical(1), canonical(0))]),
+    )
+    signed_payload(
+        "claims out of order with an unknown tagged value",
+        raw_map(ordered_entries[::-1] + [(canonical("zz"), bytes.fromhex("c100"))]),
+    )
+    grown_claims = dict(cbor2.loads(parts(bytes.fromhex(eddsa["statements_hex"][1]))[2]))
+    # Only the consistency proof's own map is out of order; the claims are in order
+    # and the proof is the valid one.
+    unordered_proof = raw_map(
+        sorted((deterministic(k), deterministic(v)) for k, v in grown_claims["consistency_proof"].items())[::-1]
+    )
+    signed_payload(
+        "grown claims with the consistency proof's members out of order",
+        deterministic({**grown_claims, "consistency_proof": Raw(unordered_proof)}),
+        UNORDERED,
+    )
+    grown_proof = dict(grown_claims["consistency_proof"])
+    grown_witness = [list(path) for path in grown_proof["witness"]]
+    first_path = next(path for path in grown_witness if path)
+    first_path[0] = bytes([first_path[0][0] ^ 1]) + first_path[0][1:]
+    grown_proof["witness"] = grown_witness
+    grown_claims["consistency_proof"] = grown_proof
+    grown_entries = sorted((deterministic(k), deterministic(v)) for k, v in grown_claims.items())
+    signed_payload("grown claims out of order with a broken proof", raw_map(grown_entries[::-1]))
     signed_payload(
         "claim name that is not text",
         raw_map([(canonical(1), canonical(0))] + ordered_entries),

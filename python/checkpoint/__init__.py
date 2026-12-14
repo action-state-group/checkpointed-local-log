@@ -55,6 +55,7 @@ from .core import (
 from .sigprofile import TrustedKey
 from .cose_wire import (
     CLL_CHECKPOINT_CONTENT_TYPE,
+    CLAIMS_NOT_DETERMINISTIC,
     WIRE_KIND,
     CoseCheckpointVerification,
     DecodedCheckpointCose,
@@ -102,6 +103,7 @@ __all__ = [
     "verify_bundle_log_integrity",
     "verify_bundle_log_integrity_detailed",
     "CLL_CHECKPOINT_CONTENT_TYPE",
+    "CLAIMS_NOT_DETERMINISTIC",
     "WIRE_KIND",
     "CoseCheckpointVerification",
     "DecodedCheckpointCose",
