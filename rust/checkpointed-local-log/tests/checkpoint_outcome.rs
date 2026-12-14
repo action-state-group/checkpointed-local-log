@@ -197,7 +197,7 @@ fn a_signed_statement_out_of_key_order_names_the_reason() {
         assert!(result
             .errors
             .iter()
-            .any(|error| error.starts_with("claims-not-deterministic")));
+            .any(|error| error == cll::checkpoint::CLAIMS_NOT_DETERMINISTIC));
     }
 }
 
