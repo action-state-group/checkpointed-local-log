@@ -5,6 +5,7 @@ import {
   sign as edSign,
 } from "node:crypto";
 import { canonicalJson } from "./canonical-json.js";
+import { guardHash } from "./errors.js";
 import {
   checkpointMetadataWith,
   checkpointOutcomeWith,
@@ -312,7 +313,8 @@ export async function checkpointEntryHash(
     keyId: metadata.keyId,
     timestamp: metadata.timestamp,
   });
-  return createHash("sha256")
-    .update(createHash("sha256").update(canonicalJson(projection)).digest())
-    .digest();
+  // A failing platform hash rejects with HashFailureError, not a negative.
+  const hash = guardHash(nodeCrypto.hash);
+  const json = Buffer.from(canonicalJson(projection));
+  return hash(await hash(json));
 }

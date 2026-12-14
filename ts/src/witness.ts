@@ -12,6 +12,7 @@ import {
   requireCoveringKey,
   UntrustedCheckpointError,
 } from "./trusted.js";
+import { HashFailureError } from "./errors.js";
 import { WakeSignal } from "./run-loop.js";
 
 export interface WitnessClient {
@@ -352,8 +353,13 @@ export class WitnessDeliveryRunner {
       try {
         verified = await verifier.verify(item.checkpoint, receipt);
       } catch (error) {
-        // A verifier missing the checkpoint's key says so: retry the row.
-        if (error instanceof UntrustedCheckpointError) throw error;
+        // A verifier missing the checkpoint's key says so, and one whose
+        // platform hash failed could not judge the receipt: retry the row.
+        if (
+          error instanceof UntrustedCheckpointError ||
+          error instanceof HashFailureError
+        )
+          throw error;
         throw new CllError("rejected", "witness receipt verifier failed", {
           cause: error,
         });
