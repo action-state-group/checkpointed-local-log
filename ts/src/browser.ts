@@ -153,7 +153,8 @@ export const checkpointMetadata = (
   checkpointMetadataWith(checkpointCrypto, cose, keyList(trustedKeys));
 /**
  * Why a checkpoint does or does not verify: `verified`, `no-covering-key`,
- * `signature-invalid` or `malformed`, as in the Node entry. Without
+ * `signature-invalid`, `malformed` or `claims-not-deterministic`, as in the
+ * Node entry. Without
  * `trustedKeys` a readable ML-DSA statement is `no-covering-key`.
  */
 export const checkpointOutcome = (

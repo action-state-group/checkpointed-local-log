@@ -296,14 +296,17 @@ const decodeItem = (data: Uint8Array): unknown =>
  * ignored. A `cadence` that is not an unsigned integer up to 2^53-1 is reported,
  * never refused.
  */
-function decodeClaims(payload: Uint8Array):
+function decodeClaims(
+  payload: Uint8Array,
+  ordered = true,
+):
   | {
       claims: Map<string, unknown>;
       cadence: Pick<CheckpointMetadata, "cadence" | "cadenceInvalid">;
     }
   | undefined {
   if ((payload[0] ?? 0) >>> 5 !== 5) return undefined;
-  const entries = readStrictCbor(payload, true);
+  const entries = readStrictCbor(payload, ordered);
   if (entries.some(([key]) => key[0]! >>> 5 !== 3)) return undefined;
   const raw = (name: string): Uint8Array | undefined => {
     const encoded = encodeCanonical(name);
@@ -321,7 +324,7 @@ function decodeClaims(payload: Uint8Array):
     if (name === "consistency_proof" && encoded[0]! >>> 5 === 5) {
       // Only the members read here are held to that; any other is ignored.
       const proof = new Map<string, unknown>();
-      for (const [key, value] of readStrictCbor(encoded, true)) {
+      for (const [key, value] of readStrictCbor(encoded, ordered)) {
         const member = PROOF_MEMBERS.find((m) =>
           bytesEqual(key, encodeCanonical(m)),
         );
@@ -437,6 +440,7 @@ function decodeCheckpointStatement(
   cose: Uint8Array,
   trusted = false,
   algorithms: readonly number[] = trusted ? ALGORITHMS : ED25519_ALGORITHMS,
+  ordered = true,
 ):
   | {
       items: [Uint8Array, Map<unknown, unknown>, Uint8Array, Uint8Array];
@@ -500,7 +504,7 @@ function decodeCheckpointStatement(
   const [logId, subject] = cwtIdentity(items[0]);
   validateIdentifier(logId);
 
-  const decoded = decodeClaims(items[2]);
+  const decoded = decodeClaims(items[2], ordered);
   if (decoded?.claims.get("kind") !== "cll-checkpoint") return undefined;
   return {
     items: items as [Uint8Array, Map<unknown, unknown>, Uint8Array, Uint8Array],
@@ -779,12 +783,18 @@ export async function verifyCheckpointWith(
  * checked. `signature-invalid`: a covering key's signature does not verify.
  * `malformed`: it fails a check that needs no key (the COSE shape, the
  * protected header, the claims), whatever keys are given.
+ * `claims-not-deterministic`: the signature holds under a covering key (the
+ * statement's own `kid` for Ed25519 with no key list), but the claims map is
+ * not in the key order RFC 8949 Section 4.2.1 requires, and that is the only
+ * thing wrong with it. Without a covering key, or with a bad signature, such a
+ * statement is `malformed`.
  */
 export type CheckpointOutcome =
   | "verified"
   | "no-covering-key"
   | "signature-invalid"
-  | "malformed";
+  | "malformed"
+  | "claims-not-deterministic";
 
 /**
  * A covering key is one trusted for the statement's log, for its algorithm,
@@ -802,34 +812,61 @@ export async function checkpointOutcomeWith(
     if (cose.length > limits.checkpointPayload) return "malformed";
     const keys = keysAtCall(trustedKeys);
     const bytes = Uint8Array.from(cose);
-    let statement = decodeCheckpointStatement(
-      bytes,
-      keys !== undefined,
-      ALGORITHMS,
-    );
-    // Only a key list can verify ML-DSA, so its rules apply to such a
-    // statement even when the caller gave none.
-    if (statement?.alg === -49 || statement?.alg === -50)
-      statement = decodeCheckpointStatement(bytes, true);
+    const read = (ordered: boolean) => {
+      const statement = decodeCheckpointStatement(
+        bytes,
+        keys !== undefined,
+        ALGORITHMS,
+        ordered,
+      );
+      // Only a key list can verify ML-DSA, so its rules apply to such a
+      // statement even when the caller gave none.
+      return statement?.alg === -49 || statement?.alg === -50
+        ? decodeCheckpointStatement(bytes, true, undefined, ordered)
+        : statement;
+    };
+    // Reading throws when the claims break the encoding rule. Without the key
+    // order it reads only a statement whose claims are out of order and
+    // nothing else.
+    let orderOnly = false;
+    let statement: ReturnType<typeof read>;
+    try {
+      statement = read(true);
+    } catch {
+      statement = read(false);
+      orderOnly = true;
+    }
     if (
       statement === undefined ||
       statement.items[3].length !== signatureLength(statement.alg) ||
       !(await checkpointClaimsHold(crypto, statement))
     )
       return "malformed";
+    // Out of key order, only a statement whose signature holds is named for
+    // it; every other outcome is what any statement refused on its claims is.
+    const named = (outcome: CheckpointOutcome): CheckpointOutcome =>
+      !orderOnly
+        ? outcome
+        : outcome === "verified"
+          ? "claims-not-deterministic"
+          : "malformed";
     const { items, kid, alg } = statement;
     const message = signatureMessage(items);
     if (keys === undefined) {
-      if (!ED25519_ALGORITHMS.includes(alg)) return "no-covering-key";
-      return (await crypto.verifyEd25519(kid, message, items[3])) === true
-        ? "verified"
-        : "signature-invalid";
+      if (!ED25519_ALGORITHMS.includes(alg)) return named("no-covering-key");
+      return named(
+        (await crypto.verifyEd25519(kid, message, items[3])) === true
+          ? "verified"
+          : "signature-invalid",
+      );
     }
     const key = selectKey(statement, keys);
-    if (key === undefined) return "no-covering-key";
-    return verifySignature(key.publicKey, BigInt(alg), message, items[3])
-      ? "verified"
-      : "signature-invalid";
+    if (key === undefined) return named("no-covering-key");
+    return named(
+      verifySignature(key.publicKey, BigInt(alg), message, items[3])
+        ? "verified"
+        : "signature-invalid",
+    );
   } catch {
     return "malformed";
   }

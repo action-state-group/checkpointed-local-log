@@ -101,7 +101,10 @@ encoding, and the signed checkpoint record that wraps a root.
   (Python `checkpoint_outcome`, TypeScript `checkpointOutcome`, Rust
   `checkpoint_outcome`, Go `checkpoint.StatementOutcome`) says about a
   statement under a key list: `verified`, `no-covering-key`,
-  `signature-invalid` or `malformed`. A case's `keys` is `null` when no key
+  `signature-invalid`, `malformed` or `claims-not-deterministic` (the signature
+  holds under a covering key, but the claims map is out of key order and that is
+  the only fault; without a covering key, or with a bad signature, it is
+  `malformed`). A case's `keys` is `null` when no key
   list is given, so an Ed25519 statement is checked under its own `kid`, and
   `[]` when the list is empty, so nothing is trusted. Each library's verifier
   accepts a statement exactly when its outcome is `verified`, and

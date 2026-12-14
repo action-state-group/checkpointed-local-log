@@ -278,7 +278,9 @@ export const verifyCheckpoint = (
 
 /**
  * Why a checkpoint does or does not verify: `verified`, `no-covering-key`,
- * `signature-invalid` or `malformed`. Without `trustedKeys` an Ed25519
+ * `signature-invalid`, `malformed` or `claims-not-deterministic` (the
+ * signature holds, but the claims are not in deterministic CBOR key order and
+ * that is the only fault). Without `trustedKeys` an Ed25519
  * statement is checked under its own `kid`; an empty list trusts nothing.
  */
 export const checkpointOutcome = (

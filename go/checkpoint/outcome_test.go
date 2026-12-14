@@ -156,3 +156,34 @@ func TestEntryHashCoversIssuedAtAsSigned(t *testing.T) {
 		}
 	}
 }
+
+// Key order alone, with a signature that holds under a covering key, is named;
+// nothing else is, and the existing verifier still refuses it.
+func TestStatementOutcomeNamesClaimsOutOfKeyOrder(t *testing.T) {
+	vectors := readOutcomeVectors(t)
+	decode := func(name string) []byte {
+		statement, err := hex.DecodeString(vectors.Statements[name])
+		require.NoError(t, err, name)
+		return statement
+	}
+	unordered := decode("ed25519 claims out of order")
+	keyed := vectors.signers(t, &[]string{"ed25519"})
+	assert.Equal(t, checkpoint.OutcomeClaimsNotDeterministic, checkpoint.StatementOutcome(unordered, nil))
+	assert.Equal(t, checkpoint.OutcomeClaimsNotDeterministic, checkpoint.StatementOutcome(unordered, keyed))
+	assert.False(t, accepts(unordered, nil))
+	assert.False(t, accepts(unordered, keyed))
+	_, err := checkpoint.ParseRecord(unordered)
+	assert.Error(t, err)
+
+	for name, signers := range map[string][]checkpoint.TrustedSigner{
+		"ed25519 claims out of order":                           {},
+		"ed25519 claims out of order with a flipped signature":  nil,
+		"ed25519 claims out of order with a repeated claim":     keyed,
+		"ed25519 grown claims out of order with a broken proof": keyed,
+		"ed25519 unknown tagged value":                          keyed,
+	} {
+		assert.Equal(t, checkpoint.OutcomeMalformed, checkpoint.StatementOutcome(decode(name), signers), name)
+	}
+	other := vectors.signers(t, &[]string{"ed25519 for another log"})
+	assert.Equal(t, checkpoint.OutcomeMalformed, checkpoint.StatementOutcome(unordered, other))
+}

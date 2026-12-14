@@ -14,6 +14,7 @@ import {
   UntrustedCheckpointError,
 } from "../src/index.js";
 import { requireCoveringKey } from "../src/trusted.js";
+import { unhex } from "./mldsa-cases.js";
 import { outcomeCases } from "./outcome-cases.js";
 
 describe("checkpointOutcome", () => {
@@ -25,6 +26,35 @@ describe("checkpointOutcome", () => {
       expect(await verifyCheckpoint(cose, keys)).toBe(expected === "verified");
     });
   }
+
+  // Key order alone, with a signature that holds under a covering key, is named
+  // by the shared code; nothing else is, and verifyCheckpoint still refuses it.
+  it("names claims out of key order only under a covering key", async () => {
+    const cases = outcomeCases(vectors);
+    const cose = (name: string) =>
+      cases.find((c) => c.statement === name)!.cose;
+    const own = cose("ed25519 claims out of order");
+    const key = vectors.keys["ed25519"]!;
+    const covering = [
+      { logId: key.log_id, publicKey: unhex(key.public_key_hex) },
+    ];
+    expect(await checkpointOutcome(own)).toBe("claims-not-deterministic");
+    expect(await checkpointOutcome(own, covering)).toBe(
+      "claims-not-deterministic",
+    );
+    expect(await verifyCheckpoint(own)).toBe(false);
+    expect(await verifyCheckpoint(own, covering)).toBe(false);
+    for (const [name, keys] of [
+      ["ed25519 claims out of order", []],
+      ["ed25519 claims out of order", [{ ...covering[0]!, logId: "other" }]],
+      ["ed25519 claims out of order with a flipped signature", undefined],
+      ["ed25519 claims out of order with a flipped signature", covering],
+      ["ed25519 claims out of order with a repeated claim", covering],
+      ["ed25519 grown claims out of order with a broken proof", covering],
+      ["ed25519 unknown tagged value", covering],
+    ] as const)
+      expect(await checkpointOutcome(cose(name), keys), name).toBe("malformed");
+  });
 
   // Delivery retries a statement only when a key could still make it verify.
   it("asks for a covering key only for a statement that is otherwise sound", async () => {

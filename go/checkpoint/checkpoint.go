@@ -195,6 +195,12 @@ func (r Record) Payload() Payload {
 // ParseRecord accepts only the canonical raw COSE_Sign1 checkpoint profile
 // consumed by POST /checkpoints.
 func ParseRecord(data []byte) (Record, error) {
+	return parseRecord(data, true)
+}
+
+// parseRecord is ParseRecord; ordered false drops only the key order of the
+// claims map (StatementOutcome uses it to name that fault).
+func parseRecord(data []byte, ordered bool) (Record, error) {
 	if len(data) == 0 || len(data) > MaxEncodedBytes {
 		return Record{}, fmt.Errorf("signed checkpoint size is invalid")
 	}
@@ -259,7 +265,7 @@ func ParseRecord(data []byte) (Record, error) {
 	if !issuerOK || !subjectOK {
 		return Record{}, fmt.Errorf("checkpoint CWT identity is invalid")
 	}
-	wire, err := decodeWireClaims(message.Payload)
+	wire, err := decodeWireClaims(message.Payload, ordered)
 	if err != nil {
 		return Record{}, err
 	}
@@ -632,9 +638,9 @@ var knownClaims = []string{"kind", "log_size", "commitment", "prev_size", "prev_
 
 // decodeWireClaims reads a deterministically encoded claims map. The claims it
 // knows must have exactly their own encoding; the others are ignored.
-func decodeWireClaims(data []byte) (wireClaims, error) {
+func decodeWireClaims(data []byte, ordered bool) (wireClaims, error) {
 	var claims wireClaims
-	entries, err := claimEntries(data)
+	entries, err := claimEntries(data, ordered)
 	if err != nil {
 		return wireClaims{}, fmt.Errorf("decode checkpoint claims: %w", err)
 	}
@@ -645,7 +651,7 @@ func decodeWireClaims(data []byte) (wireClaims, error) {
 		}
 	}
 	if proof, ok := known["consistency_proof"]; ok && proof[0]>>5 == 5 {
-		if known["consistency_proof"], err = knownProofMembers(proof); err != nil {
+		if known["consistency_proof"], err = knownProofMembers(proof, ordered); err != nil {
 			return wireClaims{}, fmt.Errorf("decode checkpoint claims: %w", err)
 		}
 	}
@@ -685,8 +691,8 @@ func decodeWireClaims(data []byte) (wireClaims, error) {
 
 // knownProofMembers re-encodes a consistency_proof map with only the members
 // this library reads, each in its own bytes; any other member is ignored.
-func knownProofMembers(proof []byte) (cbor.RawMessage, error) {
-	members, err := textEntries(proof, false)
+func knownProofMembers(proof []byte, ordered bool) (cbor.RawMessage, error) {
+	members, err := textEntries(proof, false, ordered)
 	if err != nil {
 		return nil, err
 	}

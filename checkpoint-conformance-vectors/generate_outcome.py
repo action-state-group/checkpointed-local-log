@@ -46,6 +46,8 @@ SIZE_LIMIT = 1 << 16
 CONTENT_TYPE = "application/cll-checkpoint+cbor"
 
 VERIFIED, UNCOVERED, BAD, MALFORMED = "verified", "no-covering-key", "signature-invalid", "malformed"
+#: A statement refused for the key order of its claims alone, whose signature holds.
+UNORDERED = "claims-not-deterministic"
 
 
 def raw_public(seed: bytes) -> bytes:
@@ -270,6 +272,11 @@ def build() -> dict:
         statements[label] = bytes_.hex()
         if expected == MALFORMED:
             none = empty = covered = MALFORMED
+        elif expected == UNORDERED:
+            # Named only when a key that covers the statement verifies it; the
+            # claims are checked before any key, so an empty list says malformed.
+            none = UNORDERED if self_keyed else MALFORMED
+            empty, covered = MALFORMED, UNORDERED
         else:
             none = expected if self_keyed else UNCOVERED
             empty, covered = UNCOVERED, expected
@@ -337,13 +344,44 @@ def build() -> dict:
     signed_payload(
         "unknown nested map in length-first order",
         with_entry("zz", raw_map([(canonical(-1), canonical(0)), (canonical(24), canonical(0))])),
+        UNORDERED,
     )
     signed_payload(
         "unknown nested map with a repeated key",
         with_entry("zz", raw_map([(canonical("a"), canonical(0)), (canonical("a"), canonical(1))])),
     )
     ordered_entries = sorted((deterministic(k), deterministic(v)) for k, v in base.items())
-    signed_payload("claims out of order", raw_map(ordered_entries[::-1]))
+    signed_payload("claims out of order", raw_map(ordered_entries[::-1]), UNORDERED)
+    # Named for the order alone: any other fault in the claims, or a signature
+    # that does not hold, keeps it malformed.
+    three(
+        "ed25519 claims out of order with a flipped signature",
+        flip_signature(sign_minus_19(seed_19, log_19, raw_map(ordered_entries[::-1]))),
+        "ed25519",
+        self_keyed=True,
+        expected=MALFORMED,
+    )
+    signed_payload(
+        "claims out of order with a repeated claim",
+        raw_map(ordered_entries[::-1] + ordered_entries[:1]),
+    )
+    signed_payload(
+        "claims out of order with a claim name that is not text",
+        raw_map(ordered_entries[::-1] + [(canonical(1), canonical(0))]),
+    )
+    signed_payload(
+        "claims out of order with an unknown tagged value",
+        raw_map(ordered_entries[::-1] + [(canonical("zz"), bytes.fromhex("c100"))]),
+    )
+    grown_claims = dict(cbor2.loads(parts(bytes.fromhex(eddsa["statements_hex"][1]))[2]))
+    grown_proof = dict(grown_claims["consistency_proof"])
+    grown_witness = [list(path) for path in grown_proof["witness"]]
+    first_path = next(path for path in grown_witness if path)
+    first_path[0] = bytes([first_path[0][0] ^ 1]) + first_path[0][1:]
+    grown_proof["witness"] = grown_witness
+    grown_claims["consistency_proof"] = grown_proof
+    grown_entries = sorted((deterministic(k), deterministic(v)) for k, v in grown_claims.items())
+    signed_payload("grown claims out of order with a broken proof", raw_map(grown_entries[::-1]))
     signed_payload(
         "claim name that is not text",
         raw_map([(canonical(1), canonical(0))] + ordered_entries),

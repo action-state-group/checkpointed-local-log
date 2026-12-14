@@ -94,3 +94,34 @@ def test_a_runtime_without_mldsa_raises_for_a_covered_statement(monkeypatch):
         checkpoint_outcome(_statement("ml-dsa-65 valid"), trusted_keys=_keys(["ml-dsa-65"]))
     # Without a covering key there is nothing to run, so nothing to raise.
     assert checkpoint_outcome(_statement("ml-dsa-65 valid"), trusted_keys=[]) == "no-covering-key"
+
+
+UNORDERED = "claims-not-deterministic"
+
+
+@pytest.mark.parametrize("keys", [None, ["ed25519"]])
+def test_a_signed_statement_out_of_key_order_names_the_reason(keys):
+    statement = _statement("ed25519 claims out of order")
+    result = verify_checkpoint_cose_offline(statement, trusted_keys=_keys(keys))
+    assert not result.ok
+    assert result.reason == cose_wire.CLAIMS_NOT_DETERMINISTIC == UNORDERED
+    assert any(error.startswith(UNORDERED) for error in result.errors)
+
+
+@pytest.mark.parametrize(
+    "name,keys",
+    [
+        ("ed25519 claims out of order", []),
+        ("ed25519 claims out of order", ["ed25519 for another log"]),
+        ("ed25519 claims out of order with a flipped signature", None),
+        ("ed25519 claims out of order with a flipped signature", ["ed25519"]),
+        ("ed25519 claims out of order with a repeated claim", ["ed25519"]),
+        ("ed25519 grown claims out of order with a broken proof", ["ed25519"]),
+        ("ed25519 unknown tagged value", ["ed25519"]),
+    ],
+)
+def test_the_reason_is_named_only_for_key_order_under_a_covering_key(name, keys):
+    result = verify_checkpoint_cose_offline(_statement(name), trusted_keys=_keys(keys))
+    assert not result.ok
+    assert result.reason is None
+    assert not any(UNORDERED in error for error in result.errors)
