@@ -11,7 +11,9 @@ A client raises ``cll.log.ContentionError`` for a failure worth retrying (a
 timeout, a network error, HTTP 408, 429 or 5xx) and ``cll.log.RejectedError``
 for a permanent one. The runner also retries ``OSError``, which is how
 ``urllib`` reports network failures, and treats any other exception, and
-every verifier failure, as permanent. A retryable failure ends that
+every verifier failure, as permanent. The exceptions are failures to check at
+all, which are retried: no configured key or backend covers a statement, or the
+platform SHA-256 fails (``HashFailureError``). A retryable failure ends that
 witness's pass; a later row for it waits for the next pass.
 """
 from __future__ import annotations
@@ -37,6 +39,7 @@ from ..log import (
     MAX_REASON_BYTES,
     MAX_WITNESS_RESPONSE_BYTES,
     MAX_WITNESSES,
+    CllError,
     ContentionError,
     InvalidError,
     RejectedError,
@@ -49,6 +52,7 @@ from .cose_wire import CLL_CHECKPOINT_CONTENT_TYPE, checkpoint_key_header, verif
 
 __all__ = [
     "ENTRY_HASH_SCHEME_CHECKPOINT_DIGEST",
+    "HashFailureError",
     "HttpWitnessClient",
     "ReceiptVerifier",
     "Submitter",
@@ -82,12 +86,35 @@ class _UntrustedError(RejectedError):
     that, so delivery retries it rather than making it permanent."""
 
 
+class HashFailureError(CllError):
+    """The platform SHA-256 failed, so a checkpoint or receipt could not be
+    judged valid or invalid; ``__cause__`` is the platform error. The witness
+    runner retries it instead of rejecting the row."""
+
+
+#: Failures to check at all, not failed checks: delivery retries them.
+_UNCHECKED = (_UntrustedError, HashFailureError)
+
+
+def _sha256(data: bytes) -> bytes:
+    try:
+        return hashlib.sha256(data).digest()
+    except Exception as exc:
+        raise HashFailureError("platform SHA-256 failed") from exc
+
+
 def _verified_checkpoint(checkpoint: bytes, keys=None):
     """The decoded checkpoint of a statement that verifies, under ``keys``
     (:class:`~cll.checkpoint.sigprofile.TrustedKey` values) when given, else
     under its own Ed25519 ``kid``. Raises ``RejectedError`` if it does not."""
-    verified = verify_checkpoint_cose_offline(checkpoint, trusted_keys=keys)
+    try:
+        verified = verify_checkpoint_cose_offline(checkpoint, trusted_keys=keys)
+    except Exception:
+        _sha256(b"")  # an ML-DSA key identifier is a hash taken outside its catch
+        raise
     if not verified.ok or verified.decoded is None:
+        # A failing hash inside the verifier reads as a negative.
+        _sha256(b"")
         error = _UntrustedError if verified.unverifiable else RejectedError
         raise error(f"signed checkpoint failed verification: {verified.errors}")
     return verified.decoded
@@ -97,8 +124,10 @@ def _checkpoint_entry_hash(checkpoint: bytes, keys=None) -> str:
     """The witness log's entry hash for a verified checkpoint statement:
     SHA-256 of the checkpoint digest's bytes. Raises ``RejectedError`` if
     the statement does not verify."""
-    digest = _verified_checkpoint(checkpoint, keys).to_checkpoint_record().digest()
-    return hashlib.sha256(bytes.fromhex(digest)).hexdigest()
+    record = _verified_checkpoint(checkpoint, keys).to_checkpoint_record()
+    # The body is built outside _sha256: only the hash may become a HashFailureError.
+    body = record.signing_body().encode()
+    return _sha256(_sha256(body)).hex()
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -251,6 +280,8 @@ class ReceiptVerifier:
             raise RejectedError("entry hash does not bind signed checkpoint")
         result = verify_receipt(receipt.bytes, leaf_entry_hex=entry_hash, log_public_key_pem=self._pem)
         if not result.ok:
+            # scitt-cose never raises, so a failing hash reads as a negative.
+            _sha256(b"")
             raise RejectedError(f"receipt failed verification: {result.errors}")
         # The runner stores the response's position, so it must be the one the
         # signed proof carries.
@@ -428,8 +459,9 @@ class WitnessDeliveryRunner:
             raise InvalidError(f"no configured client and verifier for witness {item.witness_id!r}")
         try:
             prev_size = _verified_checkpoint(item.checkpoint, self._checkpoint_keys).prev_size
-        except _UntrustedError as exc:
-            # No configured key covers it: correcting the keys and restarting delivers it.
+        except _UNCHECKED as exc:
+            # No configured key covers it, or SHA-256 failed: correcting that and
+            # restarting delivers it.
             self._fail(now, item, False, f"stored checkpoint cannot be verified here: {exc}")
             return False, True
         except RejectedError:
@@ -443,15 +475,15 @@ class WitnessDeliveryRunner:
             receipt = client.submit(item.checkpoint)
         except Exception as exc:  # noqa: BLE001 -- every failure is recorded on the row
             # A client without the keys for this checkpoint is configuration too.
-            retryable = isinstance(exc, (ContentionError, OSError, _UntrustedError))
+            retryable = isinstance(exc, (ContentionError, OSError, *_UNCHECKED))
             self._fail(now, item, not retryable, str(exc))
             return False, retryable
         try:
             verifier.verify(item.checkpoint, receipt)
         except Exception as exc:  # noqa: BLE001 -- a verifier failure is permanent
-            unconfigured = isinstance(exc, _UntrustedError)  # unless it lacks the keys
-            self._fail(now, item, not unconfigured, str(exc))
-            return False, unconfigured
+            unchecked = isinstance(exc, _UNCHECKED)  # unless it could not be checked
+            self._fail(now, item, not unchecked, str(exc))
+            return False, unchecked
         next_row = replace(
             item,
             attempts=item.attempts + 1,
