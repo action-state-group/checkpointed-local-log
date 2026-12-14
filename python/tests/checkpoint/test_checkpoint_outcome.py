@@ -99,13 +99,17 @@ def test_a_runtime_without_mldsa_raises_for_a_covered_statement(monkeypatch):
 UNORDERED = "claims-not-deterministic"
 
 
+@pytest.mark.parametrize(
+    "name",
+    ["ed25519 claims out of order", "ed25519 grown claims with the consistency proof's members out of order"],
+)
 @pytest.mark.parametrize("keys", [None, ["ed25519"]])
-def test_a_signed_statement_out_of_key_order_names_the_reason(keys):
-    statement = _statement("ed25519 claims out of order")
+def test_a_signed_statement_out_of_key_order_names_the_reason(name, keys):
+    statement = _statement(name)
     result = verify_checkpoint_cose_offline(statement, trusted_keys=_keys(keys))
     assert not result.ok
     assert result.reason == cose_wire.CLAIMS_NOT_DETERMINISTIC == UNORDERED
-    assert any(error.startswith(UNORDERED) for error in result.errors)
+    assert UNORDERED in result.errors
 
 
 @pytest.mark.parametrize(
@@ -125,3 +129,11 @@ def test_the_reason_is_named_only_for_key_order_under_a_covering_key(name, keys)
     assert not result.ok
     assert result.reason is None
     assert not any(UNORDERED in error for error in result.errors)
+
+
+def test_without_a_backend_an_unordered_statement_stays_malformed(monkeypatch):
+    # Whether the signature holds is unknown, so the statement keeps the outcome
+    # it had before the code existed (and the outcome raises nothing).
+    monkeypatch.setattr(cose_wire, "verify_signature_profile", lambda *_: (None, "backend-unavailable"))
+    statement = _statement("ed25519 claims out of order")
+    assert checkpoint_outcome(statement, trusted_keys=_keys(["ed25519"])) == "malformed"

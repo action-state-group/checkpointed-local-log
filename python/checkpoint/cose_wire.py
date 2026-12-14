@@ -973,7 +973,7 @@ def checkpoint_outcome(cose_bytes: bytes, *, trusted_keys: Sequence[TrustedKey] 
         return named("no-covering-key")
     if None in codes:
         return named("verified")
-    if "backend-unavailable" in codes:
+    if "backend-unavailable" in codes and not order_only:
         from cryptography.exceptions import UnsupportedAlgorithm
 
         raise UnsupportedAlgorithm(f"this runtime cannot verify COSE algorithm {alg}")
@@ -1118,9 +1118,7 @@ def _check_parsed(parsed: dict, kid: bytes, result: CoseCheckpointVerification) 
     _check_parsed_with(parsed, kid, result, ordered=True)
     if not result.ok and _check_parsed_with(parsed, kid, CoseCheckpointVerification(), ordered=False).ok:
         result.reason = CLAIMS_NOT_DETERMINISTIC
-        result.errors.append(
-            f"{CLAIMS_NOT_DETERMINISTIC}: the signature holds, but the claims are not in deterministic CBOR order"
-        )
+        result.errors.append(CLAIMS_NOT_DETERMINISTIC)
     return result
 
 

@@ -2,12 +2,13 @@
 """Generate ``outcome-vectors.json``: what the checkpoint-outcome function of
 each library says about a statement under a key list.
 
-An outcome is ``verified``, ``no-covering-key``, ``signature-invalid`` or
-``malformed``. A case's ``keys`` is ``null`` when the caller gives no key list
+An outcome is ``verified``, ``no-covering-key``, ``signature-invalid``,
+``malformed`` or ``claims-not-deterministic`` (the signature holds under a
+covering key, but the claims are out of key order and nothing else is wrong). A case's ``keys`` is ``null`` when the caller gives no key list
 (an Ed25519 statement then checks under its own ``kid``) and ``[]`` when the
 caller gives an empty one (nothing is trusted). The two are different.
 
-The Ed25519 (-8) and ML-DSA-65 statements and keys are the ones
+The Ed25519 (-8), ML-DSA-65 and ML-DSA-87 statements and keys are the ones
 ``go/witness/testdata/checkpoint_key.json`` already holds, because ML-DSA
 signing is hedged; one Ed25519 statement with an unordered header is
 ``cose-vectors.json``'s, and the ML-DSA one is
@@ -374,6 +375,16 @@ def build() -> dict:
         raw_map(ordered_entries[::-1] + [(canonical("zz"), bytes.fromhex("c100"))]),
     )
     grown_claims = dict(cbor2.loads(parts(bytes.fromhex(eddsa["statements_hex"][1]))[2]))
+    # Only the consistency proof's own map is out of order; the claims are in order
+    # and the proof is the valid one.
+    unordered_proof = raw_map(
+        sorted((deterministic(k), deterministic(v)) for k, v in grown_claims["consistency_proof"].items())[::-1]
+    )
+    signed_payload(
+        "grown claims with the consistency proof's members out of order",
+        deterministic({**grown_claims, "consistency_proof": Raw(unordered_proof)}),
+        UNORDERED,
+    )
     grown_proof = dict(grown_claims["consistency_proof"])
     grown_witness = [list(path) for path in grown_proof["witness"]]
     first_path = next(path for path in grown_witness if path)

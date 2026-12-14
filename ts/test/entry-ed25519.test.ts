@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from "vitest";
 import * as browser from "../src/browser.js";
 import { verifyEd25519 as strict } from "../src/ed25519.js";

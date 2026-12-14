@@ -1524,9 +1524,7 @@ fn check_claims(sign1: &CoseSign1, kid: &[u8]) -> CoseCheckpointVerification {
     let mut result = check_claims_with(sign1, kid, true);
     if !result.ok && check_claims_with(sign1, kid, false).ok {
         result.reason = Some(CLAIMS_NOT_DETERMINISTIC);
-        result.errors.push(format!(
-            "{CLAIMS_NOT_DETERMINISTIC}: the signature holds, but the claims are not in deterministic CBOR order"
-        ));
+        result.errors.push(CLAIMS_NOT_DETERMINISTIC.to_string());
     }
     result
 }
