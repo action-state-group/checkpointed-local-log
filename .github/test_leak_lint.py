@@ -612,6 +612,9 @@ MALFORMED_URLS = [
     "https://registry.npmjs.org:notaport/pkg.tgz",  # non-numeric port
     "https://registry.npmjs.org:99999/pkg.tgz",  # out-of-range port
     "https://[registry.npmjs.org/pkg.tgz",  # unmatched IPv6 bracket
+    "https://private.example.invalid:99999/pkg.tgz",  # bad port on a non-registry host
+    "http://registry.npmjs.org:99999/pkg.tgz",  # bad port, not https
+    "https://user@registry.npmjs.org:99999/pkg.tgz",  # bad port with credentials
 ]
 
 
@@ -622,6 +625,7 @@ def test_public_registry_url_raises_valueerror_on_a_malformed_url(url):
         import leak_lint
     finally:
         sys.path.remove(str(LINT.parent))
+        sys.modules.pop("leak_lint", None)
     with pytest.raises(ValueError):
         leak_lint.public_registry_url(url)
 
@@ -683,3 +687,21 @@ def test_a_valid_public_registry_url_stays_exempt(tmp_path):
     _write(repo, "package-lock.json", _lock("https://registry.npmjs.org/pkg/-/pkg-1.0.0.tgz"))
     _commit_all(repo)
     assert _run(repo, reveal=True).returncode == 0
+
+
+@pytest.mark.parametrize("name, text", [
+    ("yarn.lock", 'pkg@^1.0.0:\n  resolved "https://registry.yarnpkg.com:notaport/pkg.tgz"\n'),
+    ("yarn.lock", 'pkg@^1.0.0:\n  resolution: "pkg@https://[registry.yarnpkg.com/pkg.tgz"\n'),
+    ("pnpm-lock.yaml", "packages:\n  pkg:\n    resolution: {tarball: https://crates.io:99999/pkg.tgz}\n"),
+    ("pnpm-lock.yaml", "packages:\n  pkg:\n    tarball: https://[crates.io/pkg.tgz\n"),
+])
+def test_malformed_url_in_other_lockfiles_is_a_text_free_finding(tmp_path, name, text):
+    repo = _init_repo(tmp_path)
+    _write(repo, name, text)
+    _commit_all(repo)
+    result = _run(repo, reveal=True)
+    assert result.returncode == 1
+    assert f"{name}:" in result.stdout and ":malformed-url" in result.stdout
+    assert "Traceback" not in result.stderr + result.stdout
+    assert "crates.io" not in result.stdout + result.stderr
+    assert "yarnpkg" not in result.stdout + result.stderr

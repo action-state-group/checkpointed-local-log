@@ -151,9 +151,12 @@ def public_registry_url(value: str) -> bool:
     no credentials or port. Raises ValueError for a URL that cannot be parsed (an invalid port,
     an unmatched IPv6 bracket); `scan` reports that as a `malformed-url` finding."""
     url = urllib.parse.urlsplit(value.split("#", 1)[0])
+    # Read the port first, whatever the scheme or host, so an invalid port raises even where
+    # the checks below would short-circuit.
+    port = url.port
     return (
         url.scheme == "https" and url.hostname in PUBLIC_REGISTRY_HOSTS and url.username is None
-        and url.port is None
+        and port is None
     )
 
 
@@ -342,7 +345,8 @@ def classify(
 
 
 def scan(root: Path, terms: dict[str, tuple[str, ...]]) -> tuple[list[str], list[str]]:
-    """(bracket-only hits, hits on lines where a term matched), each `path:line:classes: text`."""
+    """(bracket-only hits, hits on lines where a term matched), each `path:line:classes: text`,
+    except a malformed-URL finding, which is `path:line:labels` with no text."""
     allow = _load_allowlist(Path(__file__).resolve().parent.parent)
     bracket_only: list[str] = []
     term_hits: list[str] = []
