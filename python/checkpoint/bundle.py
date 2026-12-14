@@ -51,6 +51,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Sequence
 
+from .errors import HashFailureError
 from .sigprofile import TrustedKey
 
 __all__ = [
@@ -325,7 +326,8 @@ def verify_bundle_log_integrity_detailed(
     checkpoint_keys: Sequence[TrustedKey] | None = None,
 ) -> tuple[bool, list[str], list[str]]:
     """Pure, offline verification of everything the LOG itself proves about
-    a standalone :class:`Bundle` — no reader, no network, never raises.
+    a standalone :class:`Bundle` — no reader, no network, and raises only HashFailureError
+    (the platform hash failed, so the bundle was not judged).
     Deliberately does NOT check the leaf record's own content authenticity
     (e.g. a capsule's producer signature) — that is the caller's concern
     (see the module docstring); a caller with such a property should check
@@ -512,6 +514,8 @@ def verify_bundle_log_integrity_detailed(
                     f"checkpoint claims {len(b.checkpoint.witnesses)} witness stamp(s) but none "
                     "verify as authentic TS Receipts for this checkpoint"
                 )
+    except HashFailureError:
+        raise
     except Exception as exc:  # noqa: BLE001 — pure verifier, never raises
         errors.append(f"unexpected error: {exc}")
         return False, errors, notices

@@ -19,9 +19,10 @@ vectors and is not wired into them.
 """
 from __future__ import annotations
 
-import hashlib
 from dataclasses import dataclass
 from typing import Sequence
+
+from .errors import HashFailureError, sha256, sha384
 
 __all__ = [
     "ALG_ED25519",
@@ -99,7 +100,7 @@ def key_id(key: TrustedKey, profile: str = "default") -> bytes:
     import cbor2
 
     encoded = cbor2.dumps({1: 7, 3: key.alg, -1: bytes(key.public_key)}, canonical=True)
-    return (hashlib.sha384 if profile == "cnsa2" else hashlib.sha256)(encoded).digest()
+    return (sha384 if profile == "cnsa2" else sha256)(encoded)
 
 
 def raw_trusted_key(public_key: object) -> TrustedKey | None:
@@ -188,13 +189,15 @@ def verify_signature_profile(
     ``alg-key-mismatch``, ``kid-mismatch``, ``signature-length``,
     ``signature-invalid``, or ``backend-unavailable`` (this runtime's
     cryptography cannot verify the algorithm: not a verdict on the signature).
-    Never raises.
+    Raises only HashFailureError, when the platform hash fails.
 
     The caller still owns the checks that are not about the signature: the
     log identity, the content type and the claims.
     """
     try:
         return _verify(statement, key, profile)
+    except HashFailureError:
+        raise
     except Exception:
         return None, "cose-malformed"
 
@@ -285,7 +288,8 @@ def verify_record_signature(record: object, key: TrustedKey) -> bool:
     ``key``: the record is of the log ``key`` is trusted for, its ``key_id`` is
     the key's identifier (hex), and ``signature`` (hex) is the key's
     algorithm's signature over the ASCII checkpoint digest -- the bytes a
-    producer's signer signs (``record.digest()``). Never raises."""
+    producer's signer signs (``record.digest()``). Raises only HashFailureError, when the
+    platform hash fails."""
     try:
         if not key.fits() or getattr(record, "log_id", None) != key.log_id:
             return False
@@ -301,5 +305,7 @@ def verify_record_signature(record: object, key: TrustedKey) -> bool:
 
             return verify(bytes(key.public_key), message, signature)
         return _mldsa_verify(alg, bytes(key.public_key), message, signature)
+    except HashFailureError:
+        raise
     except Exception:
         return False

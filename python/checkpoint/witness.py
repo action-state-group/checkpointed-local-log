@@ -16,16 +16,17 @@ all, which are retried: no configured key or backend covers a statement, or the
 platform SHA-256 fails (``HashFailureError``). A retryable failure ends that
 witness's pass; a later row for it waits for the next pass.
 
-A SHA-256 failure is caught at the receipt entry hash, even a single one. The
-hashes inside the checkpoint and receipt verifiers and ML-DSA key identifiers
-cannot be caught there: when one of those checks fails, SHA-256 is probed, so
-only a failure that persists is retried, and ``__cause__`` is the probe's error.
+A SHA-256 failure, even a single one, reaches the runner as
+``HashFailureError`` (``cll.checkpoint.errors``) from the checkpoint verifier,
+the key identifiers and the receipt entry hash. Only the hashes inside
+scitt-cose's receipt verifier and statement parser read as a negative there:
+when one of those checks fails, SHA-256 is probed, so only a failure that
+persists is retried, and ``__cause__`` is the probe's error.
 """
 from __future__ import annotations
 
 import base64
 import binascii
-import hashlib
 import http.client
 import json
 import random
@@ -35,7 +36,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import Mapping, Protocol
@@ -45,7 +45,6 @@ from ..log import (
     MAX_REASON_BYTES,
     MAX_WITNESS_RESPONSE_BYTES,
     MAX_WITNESSES,
-    CllError,
     ContentionError,
     InvalidError,
     RejectedError,
@@ -54,6 +53,7 @@ from ..log import (
     validate_identifier,
 )
 from ..log.wire import normalize_time
+from .errors import HashFailureError, sha256
 from .cose_wire import CLL_CHECKPOINT_CONTENT_TYPE, checkpoint_key_header, verify_checkpoint_cose_offline
 
 __all__ = [
@@ -92,44 +92,18 @@ class _UntrustedError(RejectedError):
     that, so delivery retries it rather than making it permanent."""
 
 
-class HashFailureError(CllError):
-    """The platform SHA-256 failed, so a checkpoint or receipt could not be
-    judged valid or invalid; ``__cause__`` is the platform error (see the module
-    docstring for which one). The witness runner retries it instead of
-    rejecting the row."""
-
-
 #: Failures to check at all, not failed checks: delivery retries them.
 _UNCHECKED = (_UntrustedError, HashFailureError)
-
-
-def _sha256(data: bytes) -> bytes:
-    try:
-        return hashlib.sha256(data).digest()
-    except Exception as exc:
-        raise HashFailureError("platform SHA-256 failed") from exc
-
-
-@contextmanager
-def _probing_sha256():
-    """For a call that hashes where ``_sha256`` cannot wrap it: if it raises
-    while SHA-256 is down, raise ``HashFailureError`` instead."""
-    try:
-        yield
-    except Exception:
-        _sha256(b"")
-        raise
 
 
 def _verified_checkpoint(checkpoint: bytes, keys=None):
     """The decoded checkpoint of a statement that verifies, under ``keys``
     (:class:`~cll.checkpoint.sigprofile.TrustedKey` values) when given, else
     under its own Ed25519 ``kid``. Raises ``RejectedError`` if it does not."""
-    with _probing_sha256():  # an ML-DSA key identifier is hashed outside its catch
-        verified = verify_checkpoint_cose_offline(checkpoint, trusted_keys=keys)
+    verified = verify_checkpoint_cose_offline(checkpoint, trusted_keys=keys)
     if not verified.ok or verified.decoded is None:
-        # A failing hash inside the verifier reads as a negative.
-        _sha256(b"")
+        # scitt-cose, inside the verifier, reads a failing hash as a negative.
+        sha256(b"")
         error = _UntrustedError if verified.unverifiable else RejectedError
         raise error(f"signed checkpoint failed verification: {verified.errors}")
     return verified.decoded
@@ -140,9 +114,9 @@ def _checkpoint_entry_hash(checkpoint: bytes, keys=None) -> str:
     SHA-256 of the checkpoint digest's bytes. Raises ``RejectedError`` if
     the statement does not verify."""
     record = _verified_checkpoint(checkpoint, keys).to_checkpoint_record()
-    # The body is built outside _sha256: only the hash may become a HashFailureError.
+    # The body is built outside sha256: only the hash may become a HashFailureError.
     body = record.signing_body().encode()
-    return _sha256(_sha256(body)).hex()
+    return sha256(sha256(body)).hex()
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -188,8 +162,7 @@ class HttpWitnessClient:
 
     def submit(self, checkpoint: bytes) -> WitnessReceipt:
         _checkpoint_entry_hash(checkpoint, self._checkpoint_keys)
-        with _probing_sha256():  # it picks the ML-DSA key by its hashed identifier
-            key_header = checkpoint_key_header(checkpoint, self._checkpoint_keys)
+        key_header = checkpoint_key_header(checkpoint, self._checkpoint_keys)
         request = urllib.request.Request(
             self._endpoint,
             data=checkpoint,
@@ -298,7 +271,7 @@ class ReceiptVerifier:
         result = verify_receipt(receipt.bytes, leaf_entry_hex=entry_hash, log_public_key_pem=self._pem)
         if not result.ok:
             # scitt-cose never raises, so a failing hash reads as a negative.
-            _sha256(b"")
+            sha256(b"")
             raise RejectedError(f"receipt failed verification: {result.errors}")
         # The runner stores the response's position, so it must be the one the
         # signed proof carries.
