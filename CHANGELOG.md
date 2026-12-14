@@ -14,13 +14,13 @@ changes since 0.9.0 and 0.7.0.
 
 ### Changed
 
-- **Breaking for callers that never catch (TypeScript)** (checkpointed-local-log#313, #311): the verifiers `verifyRange`, `verifyConsistency`, `verifyInclusionValue`, `verifyHexInclusion`, `rootFromPeaks`, `verifyCheckpoint`, `checkpointOutcome` and `checkpointMetadata` now reject with the new exported `HashFailureError` when the platform cannot hash (a rejected `crypto.subtle.digest`, a throwing Node hash), instead of returning a negative. A parse failure or a signature that does not verify still returns the negative.
-- **Breaking (Python)** (checkpointed-local-log#318, #316): the documented never-raise verifiers (`verify_inclusion`, `verify_consistency`, `verify_range`, `verify_checkpoint_cose_offline`, `checkpoint_outcome`, `verify_bundle_log_integrity`, the checkpoint signature and witness stamp checks, `verify_segment`) and `key_id` now raise `cll.checkpoint.errors.HashFailureError` (cause kept) when the platform SHA-256 fails, instead of returning a negative result. Invalid input still returns the negative. Matches TypeScript.
+- **Breaking for callers that never catch (TypeScript)** (checkpointed-local-log#313, #311): `verifyRange`, `verifyCheckpoint`, `checkpointOutcome` and `checkpointMetadata` now reject with the new exported `HashFailureError` when the platform cannot hash (a rejected `crypto.subtle.digest`, a throwing Node hash), instead of returning a negative. `verifyConsistency`, `verifyInclusionValue`, `verifyHexInclusion` and `rootFromPeaks` already let the raw platform error through and now throw the same `HashFailureError`. A parse failure or a signature that does not verify still returns the negative.
+- **Breaking (Python)** (checkpointed-local-log#318, #316): the documented never-raise verifiers (`verify_inclusion`, `verify_consistency`, `verify_range`, `verify_checkpoint_cose_offline`, `checkpoint_outcome`, `verify_bundle_log_integrity`, the checkpoint signature and witness stamp checks, `verify_segment`) now raise `cll.checkpoint.errors.HashFailureError` (cause kept) when the platform SHA-256 fails, instead of returning a negative result; `key_id`, which let the raw platform error through (SHA-256, or SHA-384 under the `cnsa2` profile), now raises the same `HashFailureError`. Invalid input still returns the negative. Matches TypeScript.
 
 ### Fixed
 
 - TypeScript: receipt verification rejects with `HashFailureError` when the platform hash fails, instead of reading the receipt as invalid, and the witness runner keeps such a row retryable instead of rejecting it permanently (checkpointed-local-log#315).
-- Python: the witness runner keeps a row retryable, instead of rejecting it permanently, when the platform SHA-256 fails; receipt verification raises `HashFailureError` (checkpointed-local-log#317).
+- Python: `ReceiptVerifier` and the witness runner keep a row retryable, instead of rejecting it permanently, when the platform SHA-256 fails, and receipt verification raises `HashFailureError`. A failure inside scitt-cose's own receipt verifier reads as a negative there, so SHA-256 is probed and only a failure that persists is retried (checkpointed-local-log#317).
 
 ## Python 0.13.0, TypeScript 0.7.0, Rust crate 0.9.0 and Go module 0.7.0 — 2026-12-14
 
