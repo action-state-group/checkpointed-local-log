@@ -7,6 +7,11 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+## Python 0.13.0, TypeScript 0.7.0, Rust crate 0.9.0 and Go module 0.7.0 — 2026-12-14
+
+Tags `python/v0.13.0`, `ts/v0.7.0`, `crates/checkpointed-local-log-v0.9.0` and
+`go/v0.7.0`.
+
 ### Added
 
 - **`claims-not-deterministic`, a fifth checkpoint outcome in all four libraries** (checkpointed-local-log#299). When a checkpoint's signature holds under a covering key (its own `kid` for Ed25519 with no key list), but its claims map is not in the deterministic CBOR key order the format requires and that is the only fault, `checkpoint_outcome` (Python), `checkpointOutcome` (TypeScript), `checkpoint_outcome` (Rust) and `StatementOutcome` (Go) return `claims-not-deterministic` instead of `malformed`, so a reader can tell an encoding problem from a damaged file. The checkpoint is still refused. Without a covering key, or with a bad signature or any other fault, the outcome is what it was. The Python and Rust offline verifiers also name the code in their errors and in the new `reason` (Python `CoseCheckpointVerification.reason`, Rust `CoseCheckpointVerification::reason`). **Breaking for a Rust `match` on `CheckpointOutcome` without a wildcard arm, for a TypeScript `switch` over `CheckpointOutcome` that must be exhaustive, and for Rust code that builds `CoseCheckpointVerification` itself (the new public field `reason`).** The Rust crate 0.2.0 and earlier wrote claims in insertion order, so their checkpoints get this outcome.
