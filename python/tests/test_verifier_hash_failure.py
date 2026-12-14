@@ -254,6 +254,10 @@ def test_a_bad_argument_is_not_a_hash_failure():
 
     with pytest.raises(TypeError):
         sha256(None)  # type: ignore[arg-type]
+    # A buffer that is not contiguous is read, not a platform failure.
+    assert sha256(memoryview(b"abcdef")[::2]) == hashlib.sha256(b"ace").digest()
+    assert sha256(memoryview(b"abc")) == hashlib.sha256(b"abc").digest()
+    assert LocalSigner(key_id="k", secret=memoryview(b"s" * 32)).sign("ab")
     with pytest.raises(TypeError):
         LocalSigner(key_id="k", secret=None).sign("ab")  # type: ignore[arg-type]
     cp = emit.CheckpointRecord(
@@ -401,7 +405,7 @@ _RAW_HASH_ALLOWED = {
     "checkpoint/continuity.py": {"entry = hashlib.sha256(checkpoint).hexdigest()"},
     "checkpoint/wire02.py": {"return _check_claims(claims, iss, sub, hashlib.sha256(sig_structure).digest())"},
     "ledger/store.py": {"sha256_of_segment=hashlib.sha256(segment_bytes).hexdigest(),"},
-    "signing.py": {"return hmac.new(self.secret, message, hashlib.sha256).hexdigest()"},
+    "signing.py": {"return hmac.new(secret, message, hashlib.sha256).hexdigest()"},
 }
 
 
@@ -420,3 +424,41 @@ def test_no_verifier_path_hashes_outside_the_shared_helper():
             if pattern.search(code) and not code.startswith(('"', "`")):
                 found.setdefault(rel.as_posix(), set()).add(code)
     assert found == _RAW_HASH_ALLOWED
+
+
+# -- the witness runner -------------------------------------------------------------
+
+
+def _second_checkpoint_delivery():
+    """A runner whose next row is a checkpoint with a consistency proof."""
+    from cll.checkpoint.runner import CheckpointRunner
+    from cll.log import AppendInput
+    from tests.checkpoint.test_runner import RECEIPT, T0, _delivery, _Fixed, _signer, _store
+
+    store = _store(2)
+    checkpoints = CheckpointRunner(store, _signer(), "log", witness_ids=("w-a",), cadence_entries=2)
+    assert checkpoints.run_once(T0)
+    runner = _delivery(store, _Fixed(RECEIPT))
+    assert runner.run_once(T0) == 1
+    for byte in (9, 10):
+        store.append(AppendInput(bytes([byte]) * 32, T0))
+    assert checkpoints.run_once(T0)
+    return store, runner
+
+
+def test_one_transient_hash_failure_in_the_stored_checkpoint_check_stays_retryable(monkeypatch):
+    from datetime import timedelta
+
+    from tests.checkpoint.test_runner import T0
+
+    store, runner = _second_checkpoint_delivery()
+    with monkeypatch.context() as patched:
+        # The only hash this row's check makes is its consistency proof's.
+        failing = _Sha256(patched, 1)
+        assert runner.run_once(T0 + timedelta(days=1)) == 0
+        assert failing.calls == 1
+    row = store.load_cll().witnesses[-1]
+    assert not row.permanent and row.receipt is None and row.attempts == 1
+    assert "SHA-256 failed" in row.last_error
+    assert runner.run_once(T0 + timedelta(days=1, minutes=5)) == 1
+    assert store.load_cll().witnesses[-1].receipt is not None

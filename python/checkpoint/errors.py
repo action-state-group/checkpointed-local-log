@@ -13,7 +13,7 @@ import hashlib
 
 from ..log import CllError
 
-__all__ = ["HashFailureError", "sha256", "sha384"]
+__all__ = ["HashFailureError", "as_bytes", "sha256", "sha384"]
 
 
 class HashFailureError(CllError):
@@ -22,16 +22,20 @@ class HashFailureError(CllError):
     The witness runner retries it instead of rejecting the row."""
 
 
-def _require_bytes(data: object) -> None:
+def as_bytes(data: object) -> bytes:
+    """``data`` as ``bytes``, so what is hashed afterwards cannot be a bad
+    argument. ``TypeError`` for anything that is not bytes-like."""
     if not isinstance(data, (bytes, bytearray, memoryview)):
         raise TypeError(f"a bytes-like object is required, not {type(data).__name__!r}")
+    return bytes(data)
 
 
 def sha256(data: bytes) -> bytes:
     """``hashlib.sha256(data).digest()``, a failure raised as
-    :class:`HashFailureError`. Only the hash itself is wrapped: a bad argument
-    (not bytes-like) still raises its own ``TypeError``."""
-    _require_bytes(data)
+    :class:`HashFailureError`. Only the hash itself is wrapped: the argument is
+    made ``bytes`` first, so one that is not bytes-like raises its own
+    ``TypeError``."""
+    data = as_bytes(data)
     try:
         return hashlib.sha256(data).digest()
     except Exception as exc:
@@ -40,7 +44,7 @@ def sha256(data: bytes) -> bytes:
 
 def sha384(data: bytes) -> bytes:
     """As :func:`sha256`, for SHA-384."""
-    _require_bytes(data)
+    data = as_bytes(data)
     try:
         return hashlib.sha384(data).digest()
     except Exception as exc:

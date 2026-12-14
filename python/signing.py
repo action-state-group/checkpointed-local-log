@@ -27,7 +27,7 @@ import hmac
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
-from .checkpoint.errors import HashFailureError, sha256
+from .checkpoint.errors import HashFailureError, as_bytes, sha256
 
 __all__ = ["LocalSigner", "Signer", "SigningKeyUnavailable", "key_fingerprint"]
 
@@ -61,10 +61,9 @@ class LocalSigner:
     def sign(self, digest: str) -> str:
         # A bad argument stays its own error: only the hash may become a HashFailureError.
         message = digest.encode("ascii")
-        if not isinstance(self.secret, (bytes, bytearray, memoryview)):
-            raise TypeError(f"secret must be bytes-like, not {type(self.secret).__name__!r}")
+        secret = as_bytes(self.secret)
         try:
-            return hmac.new(self.secret, message, hashlib.sha256).hexdigest()
+            return hmac.new(secret, message, hashlib.sha256).hexdigest()
         except Exception as exc:
             raise HashFailureError("platform SHA-256 failed") from exc
 
