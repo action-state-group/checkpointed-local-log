@@ -35,6 +35,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import Mapping, Protocol
@@ -109,15 +110,23 @@ def _sha256(data: bytes) -> bytes:
         raise HashFailureError("platform SHA-256 failed") from exc
 
 
+@contextmanager
+def _probing_sha256():
+    """For a call that hashes where ``_sha256`` cannot wrap it: if it raises
+    while SHA-256 is down, raise ``HashFailureError`` instead."""
+    try:
+        yield
+    except Exception:
+        _sha256(b"")
+        raise
+
+
 def _verified_checkpoint(checkpoint: bytes, keys=None):
     """The decoded checkpoint of a statement that verifies, under ``keys``
     (:class:`~cll.checkpoint.sigprofile.TrustedKey` values) when given, else
     under its own Ed25519 ``kid``. Raises ``RejectedError`` if it does not."""
-    try:
+    with _probing_sha256():  # an ML-DSA key identifier is hashed outside its catch
         verified = verify_checkpoint_cose_offline(checkpoint, trusted_keys=keys)
-    except Exception:
-        _sha256(b"")  # an ML-DSA key identifier is a hash taken outside its catch
-        raise
     if not verified.ok or verified.decoded is None:
         # A failing hash inside the verifier reads as a negative.
         _sha256(b"")
@@ -179,6 +188,8 @@ class HttpWitnessClient:
 
     def submit(self, checkpoint: bytes) -> WitnessReceipt:
         _checkpoint_entry_hash(checkpoint, self._checkpoint_keys)
+        with _probing_sha256():  # it picks the ML-DSA key by its hashed identifier
+            key_header = checkpoint_key_header(checkpoint, self._checkpoint_keys)
         request = urllib.request.Request(
             self._endpoint,
             data=checkpoint,
@@ -186,7 +197,7 @@ class HttpWitnessClient:
             headers={
                 "Content-Type": CLL_CHECKPOINT_CONTENT_TYPE,
                 "Accept": "application/json",
-                **checkpoint_key_header(checkpoint, self._checkpoint_keys),
+                **key_header,
             },
         )
         try:

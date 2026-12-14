@@ -148,6 +148,39 @@ def test_a_failing_ml_dsa_key_identifier_is_retryable(monkeypatch):
     _assert_retryable_then_delivered(store, runner, monkeypatch)
 
 
+def test_sha256_failing_from_any_call_of_an_ml_dsa_delivery_is_retryable(monkeypatch):
+    pytest.importorskip("cryptography.hazmat.primitives.asymmetric.mldsa")
+    from tests.checkpoint.test_mldsa_checkpoint_verification import (
+        MlDsaSigner,
+        _log_store_and_runner,
+        _witness_server,
+    )
+
+    signer = MlDsaSigner()
+    keys = [signer.trusted()]
+    key, public = _authority()
+    store = _log_store_and_runner(signer, keys)
+    server, _ = _witness_server(store.load_cll().witnesses[0].checkpoint, keys, key)
+    client = HttpWitnessClient(f"http://127.0.0.1:{server.server_port}", checkpoint_keys=keys)
+    runner = _delivery(store, client, ReceiptVerifier(public, checkpoint_keys=keys), checkpoint_keys=keys)
+    calls = 0
+    try:
+        # Each failure starts one SHA-256 call later, until a delivery makes no
+        # further call and succeeds. A day apart, the row is always due.
+        while True:
+            calls += 1
+            with monkeypatch.context() as patched:
+                sha256 = _Sha256(patched, calls, persistent=True)
+                delivered = runner.run_once(T0 + timedelta(days=calls))
+            if delivered:
+                assert not sha256.errors
+                return
+            row = store.load_cll().witnesses[0]
+            assert not row.permanent and row.receipt is None, calls
+    finally:
+        server.shutdown()
+
+
 def test_a_serialization_error_is_not_a_hash_failure(delivery, monkeypatch):
     _, statement, receipt, _, verifier = delivery
 
