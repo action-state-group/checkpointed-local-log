@@ -18,8 +18,11 @@ const encodeCanonical = (value: unknown): Uint8Array =>
   encode(value, rfc8949EncodeOptions);
 // A throwing platform hash is a HashFailureError, never a negative result.
 const sha = (...parts: readonly Uint8Array[]): Uint8Array => {
+  // Only the hash itself is wrapped: a part that is not bytes is a caller's
+  // bug and throws as a TypeError.
+  const input = Buffer.concat(parts);
   try {
-    return createHash("sha256").update(Buffer.concat(parts)).digest();
+    return createHash("sha256").update(input).digest();
   } catch (error) {
     throw new HashFailureError(error);
   }

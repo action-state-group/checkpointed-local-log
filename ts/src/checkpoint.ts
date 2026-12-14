@@ -266,6 +266,8 @@ const nodeCrypto: CheckpointCrypto = {
   verifyEd25519: async (publicKey, message, signature) =>
     verifyEd25519(publicKey, message, signature),
 };
+// A failing platform hash rejects with HashFailureError, not a negative.
+const guardedNodeHash = guardHash(nodeCrypto.hash);
 
 /** Name `issued_at` when it alone failed its format and the signature verifies. */
 export const checkpointRejectionField = (
@@ -313,8 +315,7 @@ export async function checkpointEntryHash(
     keyId: metadata.keyId,
     timestamp: metadata.timestamp,
   });
-  // A failing platform hash rejects with HashFailureError, not a negative.
-  const hash = guardHash(nodeCrypto.hash);
+  const hash = guardedNodeHash;
   const json = Buffer.from(canonicalJson(projection));
   return hash(await hash(json));
 }
