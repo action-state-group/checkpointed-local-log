@@ -857,7 +857,7 @@ def verify_receipt_offline(
 
     Provide exactly one of ``ts_pubkey_pem`` (cached PEM bytes/str) or
     ``ts_base_url`` (fetches the key once; requires network and the
-    ``cryptography`` package). Returns ``(ok, errors)`` -- raises only HashFailureError.
+    ``cryptography`` package). Returns ``(ok, errors)`` -- never raises.
     """
     try:
         import scitt_cose  # noqa: F401

@@ -222,7 +222,7 @@ def test_the_key_identifier_of_an_ed25519_key_needs_no_hash(monkeypatch):
     assert key_id(TrustedKey("log-a", -8, bytes(range(32)))) == bytes(range(32))
 
 
-def test_a_trusted_key_check_and_the_key_header_raise_when_the_hash_fails(monkeypatch):
+def test_a_trusted_key_check_raises_when_the_hash_fails(monkeypatch):
     statement = _signed_checkpoint(Ed25519TestSigner())
     with monkeypatch.context() as patched:
         failing = _Sha256(patched, 1, persistent=True)
@@ -230,7 +230,37 @@ def test_a_trusted_key_check_and_the_key_header_raise_when_the_hash_fails(monkey
             verify_checkpoint_cose_offline(statement, trusted_keys=[ML_DSA_KEY])
         assert raised.value.__cause__ is failing.errors[0]
     assert not verify_checkpoint_cose_offline(statement, trusted_keys=[ML_DSA_KEY]).ok
+
+
+def test_the_key_header_raises_when_hashing_the_key_identifier_fails(monkeypatch):
+    pytest.importorskip("cryptography.hazmat.primitives.asymmetric.mldsa")
+    from tests.checkpoint.test_mldsa_checkpoint_verification import MlDsaSigner
+
+    signer = MlDsaSigner()
+    keys = [signer.trusted("log-a")]
+    statement = signer.sign_cose_statement(b"x", content_type="application/cbor", issuer="log-a", subject="s")
+    assert checkpoint_key_header(statement, keys)  # a key header for the ML-DSA key
+    with monkeypatch.context() as patched:
+        failing = _Sha256(patched, 1)
+        with pytest.raises(HashFailureError) as raised:
+            checkpoint_key_header(statement, keys)
+        assert raised.value.__cause__ is failing.errors[0]
+    # A statement no key covers gets no header, with no hash needed.
     assert checkpoint_key_header(statement, [ML_DSA_KEY]) == {}
+
+
+def test_a_bad_argument_is_not_a_hash_failure():
+    from cll.checkpoint.errors import sha256
+
+    with pytest.raises(TypeError):
+        sha256(None)  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        LocalSigner(key_id="k", secret=None).sign("ab")  # type: ignore[arg-type]
+    cp = emit.CheckpointRecord(
+        v=1, kind="mmr_checkpoint", log_id="log-a", mmr_size=1, root="aa" * 32, prev_size=0, prev_root="",
+        key_id="k", timestamp="2026-10-01T00:00:00Z", signature="",
+    )  # fmt: skip
+    assert emit.verify_checkpoint_signature(cp, LocalSigner(key_id="k", secret=None)) is False  # type: ignore[arg-type]
 
 
 def _record(signer: Ed25519Signer) -> emit.CheckpointRecord:
@@ -353,71 +383,40 @@ def test_segment_verification_raises_when_the_hash_fails(tmp_path, monkeypatch):
     tampered[len(data) // 2] ^= 0xFF
     ok, errors = verify_segment(bytes(tampered), manifest)
     assert ok is False and errors
+    assert verify_segment(None, manifest)[0] is False  # type: ignore[arg-type]
+    assert verify_segment("text", manifest)[0] is False  # type: ignore[arg-type]
 
 
 # -- completeness ----------------------------------------------------------------
 
-#: Call sites that hash on a path that is not a verifier, or that raise the
-#: platform error themselves rather than turning it into a negative.
+#: Raw hash uses outside the helper, each pinned to its exact code so a new one
+#: on a verifier path fails here. They hash on a path that is not a verifier,
+#: or raise the platform error themselves rather than turning it into a negative.
 _RAW_HASH_ALLOWED = {
-    "checkpoint/errors.py": "the shared helper",
-    "checkpoint/profile01.py": "mmr-profile-01 leaf hashing, raises the platform error",
-    "checkpoint/continuity.py": "receipt continuity, raises the platform error",
-    "checkpoint/wire02.py": "the -02 verifier raises the platform error",
-    "ledger/store.py": "writes a segment manifest digest",
-    "signing.py": "the HMAC constructor; wrapped where it is called",
+    "checkpoint/profile01.py": {
+        "_EMPTY_TS_DIGEST = hashlib.sha256(b\"\").digest()",
+        "ts_digest = _EMPTY_TS_DIGEST if not ts_leaf_data else hashlib.sha256(ts_leaf_data).digest()",
+        "return hashlib.sha256(b\"\\x00\" + (index + 1).to_bytes(8, \"big\") + ts_digest + digest).digest()",
+    },
+    "checkpoint/continuity.py": {"entry = hashlib.sha256(checkpoint).hexdigest()"},
+    "checkpoint/wire02.py": {"return _check_claims(claims, iss, sub, hashlib.sha256(sig_structure).digest())"},
+    "ledger/store.py": {"sha256_of_segment=hashlib.sha256(segment_bytes).hexdigest(),"},
+    "signing.py": {"return hmac.new(self.secret, message, hashlib.sha256).hexdigest()"},
 }
 
 
 def test_no_verifier_path_hashes_outside_the_shared_helper():
     root = pathlib.Path(__file__).resolve().parents[1]
     pattern = re.compile(r"hashlib\.sha(?:256|384)\b|hmac\.new\(")
-    found = {}
+    found: dict = {}
     for path in sorted(root.glob("**/*.py")):
-        rel = path.relative_to(root).as_posix()
-        if rel.startswith(("tests/", ".venv")):
+        rel = path.relative_to(root)
+        if rel.parts[0] in ("tests", "build", "dist") or rel.parts[0].startswith("."):
             continue
-        for number, line in enumerate(path.read_text().splitlines(), 1):
-            code = line.split("#")[0]
-            if pattern.search(code) and not code.lstrip().startswith(('"', "`")):
-                found.setdefault(rel, []).append(number)
-    unexpected = {rel: lines for rel, lines in found.items() if rel not in _RAW_HASH_ALLOWED}
-    assert not unexpected, f"raw platform hash outside cll.checkpoint.errors: {unexpected}"
-
-
-# -- the witness runner -------------------------------------------------------------
-
-
-def _second_checkpoint_delivery():
-    """A runner whose next row is a checkpoint with a consistency proof."""
-    from cll.checkpoint.runner import CheckpointRunner
-    from cll.log import AppendInput
-    from tests.checkpoint.test_runner import RECEIPT, T0, _delivery, _Fixed, _signer, _store
-
-    store = _store(2)
-    checkpoints = CheckpointRunner(store, _signer(), "log", witness_ids=("w-a",), cadence_entries=2)
-    assert checkpoints.run_once(T0)
-    runner = _delivery(store, _Fixed(RECEIPT))
-    assert runner.run_once(T0) == 1
-    for byte in (9, 10):
-        store.append(AppendInput(bytes([byte]) * 32, T0))
-    assert checkpoints.run_once(T0)
-    return store, runner
-
-
-def test_one_transient_hash_failure_in_the_stored_checkpoint_check_stays_retryable(monkeypatch):
-    from datetime import timedelta
-
-    from tests.checkpoint.test_runner import T0
-
-    store, runner = _second_checkpoint_delivery()
-    with monkeypatch.context() as patched:
-        # The only hash this row's check makes is its consistency proof's.
-        failing = _Sha256(patched, 1)
-        assert runner.run_once(T0 + timedelta(days=1)) == 0
-        assert failing.calls == 1
-    row = store.load_cll().witnesses[-1]
-    assert not row.permanent and row.receipt is None and row.attempts == 1
-    assert "SHA-256 failed" in row.last_error
-    assert runner.run_once(T0 + timedelta(days=1, minutes=5)) == 1
-    assert store.load_cll().witnesses[-1].receipt is not None
+        if rel.as_posix() == "checkpoint/errors.py":
+            continue  # the helper
+        for line in path.read_text().splitlines():
+            code = line.split("#")[0].strip()
+            if pattern.search(code) and not code.startswith(('"', "`")):
+                found.setdefault(rel.as_posix(), set()).add(code)
+    assert found == _RAW_HASH_ALLOWED

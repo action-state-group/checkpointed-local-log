@@ -22,10 +22,16 @@ class HashFailureError(CllError):
     The witness runner retries it instead of rejecting the row."""
 
 
+def _require_bytes(data: object) -> None:
+    if not isinstance(data, (bytes, bytearray, memoryview)):
+        raise TypeError(f"a bytes-like object is required, not {type(data).__name__!r}")
+
+
 def sha256(data: bytes) -> bytes:
     """``hashlib.sha256(data).digest()``, a failure raised as
-    :class:`HashFailureError`. Only the hash itself is wrapped, so a bad
-    argument still raises its own error."""
+    :class:`HashFailureError`. Only the hash itself is wrapped: a bad argument
+    (not bytes-like) still raises its own ``TypeError``."""
+    _require_bytes(data)
     try:
         return hashlib.sha256(data).digest()
     except Exception as exc:
@@ -34,6 +40,7 @@ def sha256(data: bytes) -> bytes:
 
 def sha384(data: bytes) -> bytes:
     """As :func:`sha256`, for SHA-384."""
+    _require_bytes(data)
     try:
         return hashlib.sha384(data).digest()
     except Exception as exc:

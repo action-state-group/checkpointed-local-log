@@ -59,7 +59,10 @@ class LocalSigner:
     algorithm: str = "hmac-sha256"
 
     def sign(self, digest: str) -> str:
-        message = digest.encode("ascii")  # a bad argument stays its own error
+        # A bad argument stays its own error: only the hash may become a HashFailureError.
+        message = digest.encode("ascii")
+        if not isinstance(self.secret, (bytes, bytearray, memoryview)):
+            raise TypeError(f"secret must be bytes-like, not {type(self.secret).__name__!r}")
         try:
             return hmac.new(self.secret, message, hashlib.sha256).hexdigest()
         except Exception as exc:
