@@ -4411,98 +4411,140 @@
    "key_id": "31f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f",
    "log_size": 1,
    "prev_size": 0,
-   "issued_at": "2026-12-09T00:00:00Z"
+   "issued_at": "2026-12-09T00:00:00Z",
+   "root": "1b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a",
+   "prev_root": "",
+   "cadence": null
   },
   "ed25519 claims out of order": {
    "log_id": "outcome-ed25519",
    "key_id": "31f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f",
    "log_size": 1,
    "prev_size": 0,
-   "issued_at": "2026-12-09T00:00:00Z"
+   "issued_at": "2026-12-09T00:00:00Z",
+   "root": "1b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a",
+   "prev_root": "",
+   "cadence": null
   },
   "ed25519 grown claims with the consistency proof's members out of order": {
    "log_id": "outcome-ed25519",
    "key_id": "31f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f",
    "log_size": 3,
    "prev_size": 1,
-   "issued_at": "2026-12-09T00:01:00Z"
+   "issued_at": "2026-12-09T00:01:00Z",
+   "root": "5b8de0e40006a6631509961cf3d385a2f0f6f79758f49c3cba5a95acc40bcb71",
+   "prev_root": "1b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a",
+   "cadence": null
   },
   "ed25519 rust 0.2.0 order, first checkpoint": {
    "log_id": "outcome-ed25519",
    "key_id": "31f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f",
    "log_size": 1,
    "prev_size": 0,
-   "issued_at": "2026-12-09T00:00:00Z"
+   "issued_at": "2026-12-09T00:00:00Z",
+   "root": "1b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a",
+   "prev_root": "",
+   "cadence": null
   },
   "ed25519 rust 0.2.0 order, first checkpoint with cadence": {
    "log_id": "outcome-ed25519",
    "key_id": "31f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f",
    "log_size": 1,
    "prev_size": 0,
-   "issued_at": "2026-12-09T00:00:00Z"
+   "issued_at": "2026-12-09T00:00:00Z",
+   "root": "1b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a",
+   "prev_root": "",
+   "cadence": 600
   },
   "ed25519 rust 0.2.0 order, with proof": {
    "log_id": "outcome-ed25519",
    "key_id": "31f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f",
    "log_size": 3,
    "prev_size": 1,
-   "issued_at": "2026-12-09T00:01:00Z"
+   "issued_at": "2026-12-09T00:01:00Z",
+   "root": "5b8de0e40006a6631509961cf3d385a2f0f6f79758f49c3cba5a95acc40bcb71",
+   "prev_root": "1b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a",
+   "cadence": null
   },
   "ed25519 rust 0.2.0 order, with cadence and proof": {
    "log_id": "outcome-ed25519",
    "key_id": "31f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f",
    "log_size": 3,
    "prev_size": 1,
-   "issued_at": "2026-12-09T00:01:00Z"
+   "issued_at": "2026-12-09T00:01:00Z",
+   "root": "5b8de0e40006a6631509961cf3d385a2f0f6f79758f49c3cba5a95acc40bcb71",
+   "prev_root": "1b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a",
+   "cadence": 600
   },
   "ed25519 claims in the Rust 0.2.0 order with an unknown claim appended": {
    "log_id": "outcome-ed25519",
    "key_id": "31f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f",
    "log_size": 1,
    "prev_size": 0,
-   "issued_at": "2026-12-09T00:00:00Z"
+   "issued_at": "2026-12-09T00:00:00Z",
+   "root": "1b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a",
+   "prev_root": "",
+   "cadence": null
   },
   "ed25519 claims with the proof before cadence": {
    "log_id": "outcome-ed25519",
    "key_id": "31f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f",
    "log_size": 3,
    "prev_size": 1,
-   "issued_at": "2026-12-09T00:01:00Z"
+   "issued_at": "2026-12-09T00:01:00Z",
+   "root": "5b8de0e40006a6631509961cf3d385a2f0f6f79758f49c3cba5a95acc40bcb71",
+   "prev_root": "1b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a",
+   "cadence": 600
   },
   "ed25519 claims with cadence first": {
    "log_id": "outcome-ed25519",
    "key_id": "31f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f",
    "log_size": 1,
    "prev_size": 0,
-   "issued_at": "2026-12-09T00:00:00Z"
+   "issued_at": "2026-12-09T00:00:00Z",
+   "root": "1b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a",
+   "prev_root": "",
+   "cadence": 600
   },
   "ed25519 claims with two of the six swapped": {
    "log_id": "outcome-ed25519",
    "key_id": "31f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f",
    "log_size": 1,
    "prev_size": 0,
-   "issued_at": "2026-12-09T00:00:00Z"
+   "issued_at": "2026-12-09T00:00:00Z",
+   "root": "1b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a",
+   "prev_root": "",
+   "cadence": null
   },
   "ed25519 rust 0.2.0 order with issued_at 2026-10-02T02:40:00+01:00": {
    "log_id": "outcome-ed25519",
    "key_id": "31f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f",
    "log_size": 1,
    "prev_size": 0,
-   "issued_at": "2026-10-02T02:40:00+01:00"
+   "issued_at": "2026-10-02T02:40:00+01:00",
+   "root": "1b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a",
+   "prev_root": "",
+   "cadence": null
   },
   "ed25519 rust 0.2.0 order with issued_at 2026-10-02T02:40:00.100Z": {
    "log_id": "outcome-ed25519",
    "key_id": "31f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f",
    "log_size": 1,
    "prev_size": 0,
-   "issued_at": "2026-10-02T02:40:00.100Z"
+   "issued_at": "2026-10-02T02:40:00.100Z",
+   "root": "1b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a",
+   "prev_root": "",
+   "cadence": null
   },
   "ed25519 rust 0.2.0 order with issued_at 2026-10-02T02:40:00.1234567891Z": {
    "log_id": "outcome-ed25519",
    "key_id": "31f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f",
    "log_size": 1,
    "prev_size": 0,
-   "issued_at": "2026-10-02T02:40:00.1234567891Z"
+   "issued_at": "2026-10-02T02:40:00.1234567891Z",
+   "root": "1b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a",
+   "prev_root": "",
+   "cadence": null
   }
  },
  "entry_hashes": {

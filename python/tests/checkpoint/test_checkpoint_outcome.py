@@ -43,9 +43,13 @@ def test_outcome_vectors(case):
         assert detail.claims is None
     else:
         claims = detail.claims
-        assert (claims.log_id, claims.key_id, claims.mmr_size, claims.prev_size, claims.timestamp) == (
+        assert (
+            claims.log_id, claims.key_id, claims.mmr_size, claims.prev_size, claims.timestamp,
+            claims.root, claims.prev_root, claims.cadence_seconds,
+        ) == (
             expected_fields["log_id"], expected_fields["key_id"], expected_fields["log_size"],
             expected_fields["prev_size"], expected_fields["issued_at"],
+            expected_fields["root"], expected_fields["prev_root"], expected_fields["cadence"],
         )
     # The outcome only names the reason: it is "verified" exactly when the verifier accepts.
     result = verify_checkpoint_cose_offline(statement, trusted_keys=keys)

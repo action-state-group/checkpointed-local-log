@@ -33,7 +33,7 @@ import cbor2
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from cll.checkpoint.core import add_leaf, commitment_object, consistency_proof, leaf_hash, peaks
+from cll.checkpoint.core import add_leaf, commitment_object, consistency_proof, leaf_hash, peaks, root_from_peaks
 from cll.checkpoint.cose_wire import _consistency_proof_to_cbor
 from cll.checkpoint.store import MemoryNodeStore
 from cll.checkpoint.witness import _checkpoint_entry_hash
@@ -906,6 +906,11 @@ def build() -> dict:
             "log_size": claims["log_size"],
             "prev_size": claims["prev_size"],
             "issued_at": claims["issued_at"],
+            "root": root_from_peaks(cbor2.loads(claims["commitment"])).hex(),
+            "prev_root": (
+                root_from_peaks(cbor2.loads(claims["prev_commitment"])).hex() if claims["prev_size"] else ""
+            ),
+            "cadence": claims.get("cadence"),
         }
 
     return {

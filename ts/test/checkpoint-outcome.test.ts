@@ -40,6 +40,9 @@ describe("checkpointOutcome", () => {
           size: Number(detail.claims.size),
           previousSize: Number(detail.claims.previousSize),
           timestamp: detail.claims.timestamp,
+          root: detail.claims.root,
+          previousRoot: detail.claims.previousRoot,
+          cadence: detail.claims.cadence ?? null,
         },
       ).toEqual(
         orderOnly && {
@@ -48,6 +51,9 @@ describe("checkpointOutcome", () => {
           size: orderOnly.log_size,
           previousSize: orderOnly.prev_size,
           timestamp: orderOnly.issued_at,
+          root: orderOnly.root,
+          previousRoot: orderOnly.prev_root,
+          cadence: orderOnly.cadence,
         },
       );
       // The outcome only names the reason: it is "verified" exactly when the

@@ -28,11 +28,14 @@ type outcomeVectors struct {
 		Rust020   bool               `json:"rust_0_2_0_order"`
 	} `json:"cases"`
 	OrderOnlyFields map[string]struct {
-		LogID    string `json:"log_id"`
-		KeyID    string `json:"key_id"`
-		LogSize  uint64 `json:"log_size"`
-		PrevSize uint64 `json:"prev_size"`
-		IssuedAt string `json:"issued_at"`
+		LogID    string  `json:"log_id"`
+		KeyID    string  `json:"key_id"`
+		LogSize  uint64  `json:"log_size"`
+		PrevSize uint64  `json:"prev_size"`
+		IssuedAt string  `json:"issued_at"`
+		Root     string  `json:"root"`
+		PrevRoot string  `json:"prev_root"`
+		Cadence  *uint64 `json:"cadence"`
 	} `json:"order_only_fields"`
 	SignedFields map[string]struct {
 		LogID    string `json:"log_id"`
@@ -115,6 +118,9 @@ func TestStatementOutcomeVectors(t *testing.T) {
 				assert.Equal(t, fields.LogSize, detail.Claims.MMRSize)
 				assert.Equal(t, fields.PrevSize, detail.Claims.PrevSize)
 				assert.Equal(t, fields.IssuedAt, detail.ClaimsIssuedAt)
+				assert.Equal(t, fields.Root, detail.Claims.Root)
+				assert.Equal(t, fields.PrevRoot, detail.Claims.PrevRoot)
+				assert.Equal(t, fields.Cadence, detail.Claims.Cadence)
 			} else {
 				assert.Nil(t, detail.Claims)
 				assert.Empty(t, detail.ClaimsIssuedAt)

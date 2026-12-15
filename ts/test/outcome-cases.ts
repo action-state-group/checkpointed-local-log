@@ -18,6 +18,9 @@ interface OutcomeVectors {
       log_size: number;
       prev_size: number;
       issued_at: string;
+      root: string;
+      prev_root: string;
+      cadence: number | null;
     }
   >;
   readonly cases: readonly {

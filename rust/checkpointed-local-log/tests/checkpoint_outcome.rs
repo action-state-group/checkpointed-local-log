@@ -88,6 +88,13 @@ fn every_vector_gives_its_outcome() {
                     fields["issued_at"].as_str().unwrap(),
                     "{name}"
                 );
+                assert_eq!(claims.root, fields["root"].as_str().unwrap(), "{name}");
+                assert_eq!(
+                    claims.prev_root,
+                    fields["prev_root"].as_str().unwrap(),
+                    "{name}"
+                );
+                assert_eq!(claims.cadence_seconds, fields["cadence"].as_i64(), "{name}");
             }
             (None, false) => {}
             (claims, _) => panic!("{name}: claims {claims:?}"),
