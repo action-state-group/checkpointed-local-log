@@ -34,6 +34,21 @@ describe("checkpointOutcome", () => {
     });
   }
 
+  it("reports an unreadable or oversized statement as malformed, as checkpointOutcome does", async () => {
+    const detached = new Uint8Array(8);
+    structuredClone(detached.buffer, { transfer: [detached.buffer] });
+    for (const cose of [
+      detached,
+      new Uint8Array(limits.checkpointPayload + 1),
+    ]) {
+      expect(await checkpointOutcome(cose)).toBe("malformed");
+      expect(await checkpointOutcomeDetail(cose)).toEqual({
+        outcome: "malformed",
+        rust020Order: false,
+      });
+    }
+  });
+
   // Key order alone, with a signature that holds under a covering key, is named
   // by the shared code; nothing else is, and verifyCheckpoint still refuses it.
   it("names claims out of key order only under a covering key", async () => {

@@ -139,3 +139,24 @@ def test_without_a_backend_an_unordered_statement_stays_malformed(monkeypatch):
     monkeypatch.setattr(cose_wire, "verify_signature_profile", lambda *_: (None, "backend-unavailable"))
     statement = _statement("ed25519 claims out of order")
     assert checkpoint_outcome(statement, trusted_keys=_keys(["ed25519"])) == "malformed"
+
+
+def test_the_detail_reads_one_copy_of_a_buffer_changed_while_it_is_checked():
+    historical = next(
+        case for case in VECTORS["cases"] if case["name"] == "ed25519 rust 0.2.0 order, first checkpoint, covering key"
+    )
+    statement = bytearray(_statement(historical["statement"]))
+    (key,) = _keys(historical["keys"])
+
+    class Wipes:
+        def __iter__(self):
+            statement.clear()  # after the caller's buffer was copied
+            return iter([key])
+
+    detail = checkpoint_outcome_detail(statement, trusted_keys=Wipes())
+    assert (detail.outcome, detail.rust_0_2_0_order) == ("claims-not-deterministic", True)
+
+
+def test_the_detail_of_a_statement_that_is_not_bytes_is_malformed():
+    detail = checkpoint_outcome_detail("not bytes")
+    assert (detail.outcome, detail.rust_0_2_0_order) == ("malformed", False)

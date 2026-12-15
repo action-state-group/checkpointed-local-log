@@ -12,6 +12,7 @@ import checkpointKey from "../testdata/checkpoint_key.json" with { type: "json" 
 import {
   checkpointMetadata,
   checkpointOutcome,
+  checkpointOutcomeDetail,
   verifyCheckpoint,
   verifyWire02Checkpoint,
 } from "../../src/browser.js";
@@ -159,8 +160,15 @@ it("verifies ML-DSA checkpoints", async () => {
 for (const [mode, setUp] of Object.entries(modes)) {
   it(`gives every checkpoint outcome, ${mode}`, async () => {
     const check = setUp();
-    for (const { name, cose, keys, expected } of outcomeCases(outcomeVectors))
+    for (const { name, cose, keys, expected, rust020Order } of outcomeCases(
+      outcomeVectors,
+    )) {
       expect(await checkpointOutcome(cose, keys), name).toBe(expected);
+      expect(await checkpointOutcomeDetail(cose, keys), name).toEqual({
+        outcome: expected,
+        rust020Order,
+      });
+    }
     check();
   });
 }

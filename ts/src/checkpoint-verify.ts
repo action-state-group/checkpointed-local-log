@@ -927,8 +927,16 @@ export async function checkpointOutcomeDetailWith(
   cose: Uint8Array,
   trustedKeys?: readonly TrustedKey[],
 ): Promise<CheckpointOutcomeDetail> {
-  // One copy, so a caller changing its buffer during the await changes nothing.
-  const bytes = Uint8Array.from(cose);
+  let bytes: Uint8Array;
+  try {
+    // One copy, so a caller changing its buffer during the await changes
+    // nothing; a statement over the size limit is refused before the copy.
+    if (cose.length > limits.checkpointPayload)
+      return { outcome: "malformed", rust020Order: false };
+    bytes = Uint8Array.from(cose);
+  } catch {
+    return { outcome: "malformed", rust020Order: false };
+  }
   const outcome = await checkpointOutcomeWith(platform, bytes, trustedKeys);
   if (outcome !== "claims-not-deterministic")
     return { outcome, rust020Order: false };

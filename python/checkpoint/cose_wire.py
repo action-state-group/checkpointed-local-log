@@ -1015,10 +1015,16 @@ def checkpoint_outcome_detail(
     """:func:`checkpoint_outcome`, with whether a ``"claims-not-deterministic"``
     statement's claim order is one the Rust 0.2.0 writer produced. Raises what
     :func:`checkpoint_outcome` raises."""
-    outcome = checkpoint_outcome(cose_bytes, trusted_keys=trusted_keys)
+    try:
+        # One copy for both reads, so a buffer changed meanwhile cannot make
+        # the order describe other bytes than the outcome did.
+        cose = _snapshot(cose_bytes)
+    except ValueError:
+        return CheckpointOutcomeDetail("malformed", False)
+    outcome = checkpoint_outcome(cose, trusted_keys=trusted_keys)
     if outcome != CLAIMS_NOT_DETERMINISTIC:
         return CheckpointOutcomeDetail(outcome, False)
-    payload = cbor_loads(_snapshot(cose_bytes)).value[2]
+    payload = cbor_loads(cose).value[2]
     return CheckpointOutcomeDetail(outcome, tuple(claim_entries(payload, ordered=False)) in _RUST_0_2_0_CLAIM_ORDERS)
 
 
