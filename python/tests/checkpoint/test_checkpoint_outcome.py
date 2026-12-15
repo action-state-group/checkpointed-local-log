@@ -10,7 +10,7 @@ from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives.asymmetric import mldsa
 
 from cll.checkpoint import cose_wire
-from cll.checkpoint import TrustedKey, checkpoint_outcome, verify_checkpoint_cose_offline
+from cll.checkpoint import TrustedKey, checkpoint_outcome, checkpoint_outcome_detail, verify_checkpoint_cose_offline
 from cll.checkpoint.witness import _checkpoint_entry_hash
 
 VECTORS = json.loads(
@@ -35,6 +35,22 @@ def _keys(names: list | None) -> list | None:
 def test_outcome_vectors(case):
     statement, keys = _statement(case["statement"]), _keys(case["keys"])
     assert checkpoint_outcome(statement, trusted_keys=keys) == case["expected"]
+    detail = checkpoint_outcome_detail(statement, trusted_keys=keys)
+    assert (detail.outcome, detail.rust_0_2_0_order) == (case["expected"], case.get("rust_0_2_0_order", False))
+    # An order-only statement returns its claims as signed; no other outcome returns any.
+    expected_fields = VECTORS["order_only_fields"].get(case["statement"]) if case["expected"] == "claims-not-deterministic" else None
+    if expected_fields is None:
+        assert detail.claims is None
+    else:
+        claims = detail.claims
+        assert (
+            claims.log_id, claims.key_id, claims.mmr_size, claims.prev_size, claims.timestamp,
+            claims.root, claims.prev_root, claims.cadence_seconds,
+        ) == (
+            expected_fields["log_id"], expected_fields["key_id"], expected_fields["log_size"],
+            expected_fields["prev_size"], expected_fields["issued_at"],
+            expected_fields["root"], expected_fields["prev_root"], expected_fields["cadence"],
+        )
     # The outcome only names the reason: it is "verified" exactly when the verifier accepts.
     result = verify_checkpoint_cose_offline(statement, trusted_keys=keys)
     assert result.ok == (case["expected"] == "verified")
@@ -137,3 +153,24 @@ def test_without_a_backend_an_unordered_statement_stays_malformed(monkeypatch):
     monkeypatch.setattr(cose_wire, "verify_signature_profile", lambda *_: (None, "backend-unavailable"))
     statement = _statement("ed25519 claims out of order")
     assert checkpoint_outcome(statement, trusted_keys=_keys(["ed25519"])) == "malformed"
+
+
+def test_the_detail_reads_one_copy_of_a_buffer_changed_while_it_is_checked():
+    historical = next(
+        case for case in VECTORS["cases"] if case["name"] == "ed25519 rust 0.2.0 order, first checkpoint, covering key"
+    )
+    statement = bytearray(_statement(historical["statement"]))
+    (key,) = _keys(historical["keys"])
+
+    class Wipes:
+        def __iter__(self):
+            statement.clear()  # after the caller's buffer was copied
+            return iter([key])
+
+    detail = checkpoint_outcome_detail(statement, trusted_keys=Wipes())
+    assert (detail.outcome, detail.rust_0_2_0_order) == ("claims-not-deterministic", True)
+
+
+def test_the_detail_of_a_statement_that_is_not_bytes_is_malformed():
+    detail = checkpoint_outcome_detail("not bytes")
+    assert (detail.outcome, detail.rust_0_2_0_order) == ("malformed", False)

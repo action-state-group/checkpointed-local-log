@@ -2,7 +2,11 @@
 
 package checkpoint
 
-import "github.com/veraison/go-cose"
+import (
+	"slices"
+
+	"github.com/veraison/go-cose"
+)
 
 // Outcome says why a checkpoint statement does or does not verify.
 type Outcome string
@@ -97,4 +101,59 @@ func (t TrustedSigner) covers(record Record) bool {
 	}
 	kid, err := t.KeyID()
 	return err == nil && kid == record.KeyID
+}
+
+// rust020ClaimOrders are the top-level claim names, in wire order, that the
+// Rust 0.2.0 writer (checkpoint_to_cose) produced: the six it always writes,
+// then cadence when given, then consistency_proof when given. Rust 0.1.0 wrote
+// the same prefix, so the same lists cover it.
+var rust020ClaimOrders = [][]string{
+	{"kind", "log_size", "commitment", "prev_size", "prev_commitment", "issued_at"},
+	{"kind", "log_size", "commitment", "prev_size", "prev_commitment", "issued_at", "cadence"},
+	{"kind", "log_size", "commitment", "prev_size", "prev_commitment", "issued_at", "consistency_proof"},
+	{"kind", "log_size", "commitment", "prev_size", "prev_commitment", "issued_at", "cadence", "consistency_proof"},
+}
+
+// OutcomeDetail is StatementOutcome and one fact more.
+//
+// Rust020Order is true only when Outcome is OutcomeClaimsNotDeterministic and
+// the claims map's top-level keys are, in wire order, one of the four key lists
+// the Rust 0.2.0 writer produced (and earlier Rust releases). True when the
+// claims are in the order the Rust 0.2.0 writer used. It does not show which
+// software wrote the statement, never makes a statement valid, and is not a
+// check to use in place of Outcome.
+//
+// Claims, for OutcomeClaimsNotDeterministic only (its signature holds under a
+// covering key and claim order is its only fault), is what ParseRecord returns
+// for the statement had its claims been in order; ClaimsIssuedAt is the
+// signed issued_at text, which Claims.Timestamp does not keep (the offset,
+// trailing zeros and digits past the ninth). Both are nil and empty for every
+// other outcome.
+type OutcomeDetail struct {
+	Outcome        Outcome
+	Rust020Order   bool
+	Claims         *Record
+	ClaimsIssuedAt string
+}
+
+// StatementOutcomeDetail is StatementOutcome, with whether an
+// OutcomeClaimsNotDeterministic statement's claim order is one the Rust 0.2.0
+// writer produced.
+func StatementOutcomeDetail(statement []byte, trusted []TrustedSigner) OutcomeDetail {
+	detail := OutcomeDetail{Outcome: StatementOutcome(statement, trusted)}
+	if detail.Outcome != OutcomeClaimsNotDeterministic {
+		return detail
+	}
+	if record, err := parseRecord(statement, false); err == nil {
+		detail.Claims, detail.ClaimsIssuedAt = &record, record.issuedAt
+	}
+	var message cose.Sign1Message
+	if err := message.UnmarshalCBOR(statement); err != nil {
+		return detail
+	}
+	names, err := claimNames(message.Payload)
+	detail.Rust020Order = err == nil && slices.ContainsFunc(rust020ClaimOrders, func(order []string) bool {
+		return slices.Equal(order, names)
+	})
+	return detail
 }

@@ -3,8 +3,8 @@
 //! checkpoint-conformance-vectors/outcome-vectors.json.
 
 use cll::checkpoint::{
-    checkpoint_outcome, verify_checkpoint_cose_offline, verify_checkpoint_cose_with_keys,
-    CheckpointOutcome, TrustedKey,
+    checkpoint_outcome, checkpoint_outcome_detail, verify_checkpoint_cose_offline,
+    verify_checkpoint_cose_with_keys, CheckpointOutcome, TrustedKey,
 };
 use coset::cbor::value::Value as Cbor;
 use coset::{CoseSign1, TaggedCborSerializable as _};
@@ -56,6 +56,49 @@ fn every_vector_gives_its_outcome() {
             expected,
             "{name}"
         );
+        let detail = checkpoint_outcome_detail(&statement, keys.as_deref());
+        assert_eq!(detail.outcome, expected, "{name}");
+        assert_eq!(
+            detail.rust_0_2_0_order,
+            case["rust_0_2_0_order"].as_bool().unwrap_or(false),
+            "{name}"
+        );
+        // An order-only statement returns its claims as signed; no other
+        // outcome returns any.
+        let fields = &doc["order_only_fields"][case["statement"].as_str().unwrap()];
+        match (
+            &detail.claims,
+            expected == CheckpointOutcome::ClaimsNotDeterministic,
+        ) {
+            (Some(claims), true) => {
+                assert_eq!(claims.log_id, fields["log_id"].as_str().unwrap(), "{name}");
+                assert_eq!(claims.key_id, fields["key_id"].as_str().unwrap(), "{name}");
+                assert_eq!(
+                    claims.mmr_size,
+                    fields["log_size"].as_u64().unwrap(),
+                    "{name}"
+                );
+                assert_eq!(
+                    claims.prev_size,
+                    fields["prev_size"].as_u64().unwrap(),
+                    "{name}"
+                );
+                assert_eq!(
+                    claims.timestamp,
+                    fields["issued_at"].as_str().unwrap(),
+                    "{name}"
+                );
+                assert_eq!(claims.root, fields["root"].as_str().unwrap(), "{name}");
+                assert_eq!(
+                    claims.prev_root,
+                    fields["prev_root"].as_str().unwrap(),
+                    "{name}"
+                );
+                assert_eq!(claims.cadence_seconds, fields["cadence"].as_i64(), "{name}");
+            }
+            (None, false) => {}
+            (claims, _) => panic!("{name}: claims {claims:?}"),
+        }
         // The outcome only names the reason: it is `Verified` exactly when the
         // verifier accepts.
         let verified = match &keys {

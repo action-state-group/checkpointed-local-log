@@ -107,7 +107,22 @@ encoding, and the signed checkpoint record that wraps a root.
   `malformed`). A case's `keys` is `null` when no key
   list is given, so an Ed25519 statement is checked under its own `kid`, and
   `[]` when the list is empty, so nothing is trusted. Each library's verifier
-  accepts a statement exactly when its outcome is `verified`, and
+  accepts a statement exactly when its outcome is `verified`. A
+  `claims-not-deterministic` case carries `rust_0_2_0_order`, which each
+  library's detail function (Python and Rust `checkpoint_outcome_detail`,
+  TypeScript `checkpointOutcomeDetail`, Go `StatementOutcomeDetail`) returns
+  beside the outcome: true when the claims' key order is one the Rust crate
+  0.2.0 (and 0.1.0) wrote, the six claims in the order `kind`, `log_size`,
+  `commitment`, `prev_size`, `prev_commitment`, `issued_at`, then `cadence` and
+  `consistency_proof` when given, else false. Every other outcome is false and
+  its case carries no field. The cases cover the four orders and orders that
+  are not (an unknown claim appended, `cadence` first, the proof before
+  `cadence`, two claims swapped, a reversed order, the proof's own members out
+  of order). It says the order matches, not which software wrote the statement.
+  `order_only_fields` holds, for each statement some case names
+  `claims-not-deterministic`, the claims that same detail result returns for it
+  as signed (`issued_at` is the signed text, with its offset, trailing zeros and
+  digits past the ninth); every other outcome returns none.
   `signed_fields` holds what its reader returns for an `alg` -19 statement
   with no key list. `cadence` holds what the reader returns for that claim:
   its value, that it is present but invalid, or neither. `entry_hashes` holds

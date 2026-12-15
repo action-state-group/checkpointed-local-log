@@ -33,7 +33,7 @@ import cbor2
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from cll.checkpoint.core import add_leaf, commitment_object, consistency_proof, leaf_hash, peaks
+from cll.checkpoint.core import add_leaf, commitment_object, consistency_proof, leaf_hash, peaks, root_from_peaks
 from cll.checkpoint.cose_wire import _consistency_proof_to_cbor
 from cll.checkpoint.store import MemoryNodeStore
 from cll.checkpoint.witness import _checkpoint_entry_hash
@@ -189,10 +189,16 @@ def build() -> dict:
         keys[name] = {"log_id": log_id, "alg": alg, "public_key_hex": public.hex()}
         return name
 
+    # Statements whose claim order is one the Rust 0.2.0 writer produced.
+    rust_order: set = set()
+
     def case(statement: str, label: str, key_list: list | None, expected: str) -> None:
-        cases.append(
-            {"name": f"{statement}, {label}", "statement": statement, "keys": key_list, "expected": expected}
-        )
+        entry = {"name": f"{statement}, {label}", "statement": statement, "keys": key_list, "expected": expected}
+        if expected == UNORDERED:
+            # Named only for the statements the 0.2.0 Rust writer's key order
+            # produced; every other outcome is false and carries no field.
+            entry["rust_0_2_0_order"] = statement in rust_order
+        cases.append(entry)
 
     eddsa = signed[-8]
     mldsa = signed[-49]
@@ -384,6 +390,88 @@ def build() -> dict:
         "grown claims with the consistency proof's members out of order",
         deterministic({**grown_claims, "consistency_proof": Raw(unordered_proof)}),
         UNORDERED,
+    )
+    # The key orders the Rust 0.2.0 writer produced (rust/cll/src/checkpoint.rs
+    # at tag crates/checkpointed-local-log-v0.2.0, encode_checkpoint_claims):
+    # the six claims it always writes, then cadence, then consistency_proof,
+    # each only when given. The values are the vectors' own valid ones.
+    six = ("kind", "log_size", "commitment", "prev_size", "prev_commitment", "issued_at")
+
+    def in_wire_order(label: str, claims: dict, names: tuple, expected: str, *, historical: bool) -> None:
+        payload = raw_map([(deterministic(name), deterministic(claims[name])) for name in names])
+        statement = f"ed25519 {label}"
+        if historical:
+            rust_order.add(statement)
+        signed_payload(label, payload, expected)
+
+    first = {**base, "cadence": 600}
+    grown = {**grown_claims, "cadence": 600}
+    in_wire_order("rust 0.2.0 order, first checkpoint", first, six, UNORDERED, historical=True)
+    in_wire_order("rust 0.2.0 order, first checkpoint with cadence", first, six + ("cadence",), UNORDERED, historical=True)
+    in_wire_order("rust 0.2.0 order, with proof", grown, six + ("consistency_proof",), UNORDERED, historical=True)
+    in_wire_order(
+        "rust 0.2.0 order, with cadence and proof",
+        grown,
+        six + ("cadence", "consistency_proof"),
+        UNORDERED,
+        historical=True,
+    )
+    in_wire_order(
+        "claims in the Rust 0.2.0 order with an unknown claim appended",
+        {**first, "zz": 1},
+        six + ("zz",),
+        UNORDERED,
+        historical=False,
+    )
+    in_wire_order(
+        "claims in the Rust 0.2.0 order without prev_commitment",
+        first,
+        ("kind", "log_size", "commitment", "prev_size", "issued_at"),
+        MALFORMED,
+        historical=False,
+    )
+    in_wire_order(
+        "claims with the proof before cadence",
+        grown,
+        six + ("consistency_proof", "cadence"),
+        UNORDERED,
+        historical=False,
+    )
+    in_wire_order(
+        "claims with cadence first",
+        first,
+        ("cadence",) + six,
+        UNORDERED,
+        historical=False,
+    )
+    in_wire_order(
+        "claims with two of the six swapped",
+        first,
+        ("kind", "log_size", "commitment", "prev_size", "issued_at", "prev_commitment"),
+        UNORDERED,
+        historical=False,
+    )
+    # An order-only statement's claims are returned as signed: issued_at keeps
+    # its offset, trailing zeros and excess precision.
+    for text in (
+        "2026-10-02T02:40:00+01:00",
+        "2026-10-02T02:40:00.100Z",
+        "2026-10-02T02:40:00.1234567891Z",
+    ):
+        in_wire_order(
+            f"rust 0.2.0 order with issued_at {text}",
+            {**first, "issued_at": text},
+            six,
+            UNORDERED,
+            historical=True,
+        )
+    historical_payload = raw_map([(deterministic(name), deterministic(first[name])) for name in six])
+    three(
+        "ed25519 rust 0.2.0 order with a flipped signature",
+        flip_signature(sign_minus_19(seed_19, log_19, historical_payload)),
+        "ed25519",
+        self_keyed=True,
+        expected=MALFORMED,
     )
     grown_proof = dict(grown_claims["consistency_proof"])
     grown_witness = [list(path) for path in grown_proof["witness"]]
@@ -803,6 +891,28 @@ def build() -> dict:
 
     signed_fields["ed25519 extra CWT claim iat"] = signed_fields["ed25519 valid"]
 
+    # The claims a statement refused only for its claims' order returns beside
+    # its outcome, as signed (the same fields as signed_fields).
+    order_only_fields: dict = {}
+    for entry in cases:
+        if entry["expected"] != UNORDERED or entry["statement"] in order_only_fields:
+            continue
+        message = cbor2.loads(bytes.fromhex(statements[entry["statement"]]))
+        header = cbor2.loads(message.value[0])
+        claims = cbor2.loads(message.value[2])
+        order_only_fields[entry["statement"]] = {
+            "log_id": header[15][1],
+            "key_id": header[4].hex(),
+            "log_size": claims["log_size"],
+            "prev_size": claims["prev_size"],
+            "issued_at": claims["issued_at"],
+            "root": root_from_peaks(cbor2.loads(claims["commitment"])).hex(),
+            "prev_root": (
+                root_from_peaks(cbor2.loads(claims["prev_commitment"])).hex() if claims["prev_size"] else ""
+            ),
+            "cadence": claims.get("cadence"),
+        }
+
     return {
         "format_version": "1",
         "note": "Generated by generate_outcome.py. keys: null is no key list, [] is an empty one.",
@@ -810,6 +920,7 @@ def build() -> dict:
         "statements": statements,
         "cases": cases,
         "signed_fields": signed_fields,
+        "order_only_fields": order_only_fields,
         "entry_hashes": entry_hashes,
         "cadence": cadence,
     }

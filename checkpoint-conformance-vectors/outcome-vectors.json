@@ -109,6 +109,19 @@
   "ed25519 claims out of order with a claim name that is not text": "d284586ca4013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d65643235353139a0588ca76f707265765f636f6d6d69746d656e74406a636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a69707265765f73697a6500696973737565645f617474323032362d31322d30395430303a30303a30305a686c6f675f73697a6501646b696e646e636c6c2d636865636b706f696e7401005840f129df9c6803c36d4241a62b9ba8159878ece720444da62218e3469c5045afd4147c972c637c52b91857c939f7ed28fd41627d2dc5d69316fff9d7c599cbfc01",
   "ed25519 claims out of order with an unknown tagged value": "d284586ca4013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d65643235353139a0588fa76f707265765f636f6d6d69746d656e74406a636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a69707265765f73697a6500696973737565645f617474323032362d31322d30395430303a30303a30305a686c6f675f73697a6501646b696e646e636c6c2d636865636b706f696e74627a7ac10058408ebfe582dd28f5fe1205ff5060086186277c57344eee32af7b18f48447fc7fd63c0fdd5b657c9cfd0c57925575f535677b0e6de6db0a428c1fe53d3ea6b8f70b",
   "ed25519 grown claims with the consistency proof's members out of order": "d284586ca4013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d65643235353139a0590157a7646b696e646e636c6c2d636865636b706f696e74686c6f675f73697a6503696973737565645f617474323032362d31322d30395430303a30313a30305a69707265765f73697a65016a636f6d6d69746d656e7458238158205b8de0e40006a6631509961cf3d385a2f0f6f79758f49c3cba5a95acc40bcb716f707265765f636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a71636f6e73697374656e63795f70726f6f66a5696f6c645f7065616b738158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a696e65775f7065616b738158205b8de0e40006a6631509961cf3d385a2f0f6f79758f49c3cba5a95acc40bcb71677769746e65737381815820d84ada83b1ca056b551159cd436b200f62cbb41c56e2b7254a6b534f91e069526673697a655f62036673697a655f61015840896223248db8e1977852d5ce296838ed23171d491cb74d61ad0e15bc305f8928b32d099324a66af34f397428603f70c1976b83a0b65ee207b716480ac6b3df09",
+  "ed25519 rust 0.2.0 order, first checkpoint": "d284586ca4013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d65643235353139a0588aa6646b696e646e636c6c2d636865636b706f696e74686c6f675f73697a65016a636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a69707265765f73697a65006f707265765f636f6d6d69746d656e7440696973737565645f617474323032362d31322d30395430303a30303a30305a58403b6780f4adceebda70bd60f155fbfd17db62e053eabcb4f9cdb43fab0bcc2bd92b4065ef47700aa7dcc2dcee2d5f15ca8e0d7a78b9c2174de990dfb2758d6b0a",
+  "ed25519 rust 0.2.0 order, first checkpoint with cadence": "d284586ca4013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d65643235353139a05895a7646b696e646e636c6c2d636865636b706f696e74686c6f675f73697a65016a636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a69707265765f73697a65006f707265765f636f6d6d69746d656e7440696973737565645f617474323032362d31322d30395430303a30303a30305a67636164656e636519025858401e12e1e77e43dcc7aee0cd53b619fa7b633adbf1b0a97ad5f269ec19f23c22c33253e449b3df6350f899f0be0fcdb4a4bd8204c5a441a2b0160211013f02d003",
+  "ed25519 rust 0.2.0 order, with proof": "d284586ca4013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d65643235353139a0590157a7646b696e646e636c6c2d636865636b706f696e74686c6f675f73697a65036a636f6d6d69746d656e7458238158205b8de0e40006a6631509961cf3d385a2f0f6f79758f49c3cba5a95acc40bcb7169707265765f73697a65016f707265765f636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a696973737565645f617474323032362d31322d30395430303a30313a30305a71636f6e73697374656e63795f70726f6f66a56673697a655f61016673697a655f6203677769746e65737381815820d84ada83b1ca056b551159cd436b200f62cbb41c56e2b7254a6b534f91e06952696e65775f7065616b738158205b8de0e40006a6631509961cf3d385a2f0f6f79758f49c3cba5a95acc40bcb71696f6c645f7065616b738158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a58405e4f33a4f5c3c7b4029cb98778bd36e8f302ecaf4edf00455c1fb1f11ac75b757ccc42cf71571048821f3c2b3846aac96113e7aaffbaa49a832ee9c7d9685a01",
+  "ed25519 rust 0.2.0 order, with cadence and proof": "d284586ca4013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d65643235353139a0590162a8646b696e646e636c6c2d636865636b706f696e74686c6f675f73697a65036a636f6d6d69746d656e7458238158205b8de0e40006a6631509961cf3d385a2f0f6f79758f49c3cba5a95acc40bcb7169707265765f73697a65016f707265765f636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a696973737565645f617474323032362d31322d30395430303a30313a30305a67636164656e636519025871636f6e73697374656e63795f70726f6f66a56673697a655f61016673697a655f6203677769746e65737381815820d84ada83b1ca056b551159cd436b200f62cbb41c56e2b7254a6b534f91e06952696e65775f7065616b738158205b8de0e40006a6631509961cf3d385a2f0f6f79758f49c3cba5a95acc40bcb71696f6c645f7065616b738158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a5840151a979e6b599570b402e637dc2ac02da808af1fc7a42052b11c00cac12a3a939132a72c2e6cb764c3d6688ab67b3a6c11e80cdc59bd609b6318f4ccc1519601",
+  "ed25519 claims in the Rust 0.2.0 order with an unknown claim appended": "d284586ca4013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d65643235353139a0588ea7646b696e646e636c6c2d636865636b706f696e74686c6f675f73697a65016a636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a69707265765f73697a65006f707265765f636f6d6d69746d656e7440696973737565645f617474323032362d31322d30395430303a30303a30305a627a7a01584098ed8a220778f30b3743b2ea4ebde2f19d92fafdfec97789bfacd6df5fe9563cd289bd44babec3bfe56aa3a1c2d34241a8e2e6a85d99dee04de0c6bc6ee21f0a",
+  "ed25519 claims in the Rust 0.2.0 order without prev_commitment": "d284586ca4013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d65643235353139a05879a5646b696e646e636c6c2d636865636b706f696e74686c6f675f73697a65016a636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a69707265765f73697a6500696973737565645f617474323032362d31322d30395430303a30303a30305a5840055aa91f9581cc8dd3ed296f21be250990af2a40ab6d14a59781cdb29544261e3b3268ab3cc36b18ae63682db216e46d1268a885f13e2aeb93c5b7426513c705",
+  "ed25519 claims with the proof before cadence": "d284586ca4013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d65643235353139a0590162a8646b696e646e636c6c2d636865636b706f696e74686c6f675f73697a65036a636f6d6d69746d656e7458238158205b8de0e40006a6631509961cf3d385a2f0f6f79758f49c3cba5a95acc40bcb7169707265765f73697a65016f707265765f636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a696973737565645f617474323032362d31322d30395430303a30313a30305a71636f6e73697374656e63795f70726f6f66a56673697a655f61016673697a655f6203677769746e65737381815820d84ada83b1ca056b551159cd436b200f62cbb41c56e2b7254a6b534f91e06952696e65775f7065616b738158205b8de0e40006a6631509961cf3d385a2f0f6f79758f49c3cba5a95acc40bcb71696f6c645f7065616b738158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a67636164656e636519025858406f9c853ed80b930024f22872153c880c0707dcf4b935f5c40b0a532e6a962c896889682e9f86742d2fe6191ba794c64052b154e9cb4db7aecf1e1c335e23d90e",
+  "ed25519 claims with cadence first": "d284586ca4013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d65643235353139a05895a767636164656e6365190258646b696e646e636c6c2d636865636b706f696e74686c6f675f73697a65016a636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a69707265765f73697a65006f707265765f636f6d6d69746d656e7440696973737565645f617474323032362d31322d30395430303a30303a30305a5840dc2550c9e7aa75c93533bfa0f5d7a2f5487bc154ce75b8492ac72d0529095ddb39e60bd43be12943062161e59a43d7df59ce27b967c94de2ec7a17771b58af0b",
+  "ed25519 claims with two of the six swapped": "d284586ca4013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d65643235353139a0588aa6646b696e646e636c6c2d636865636b706f696e74686c6f675f73697a65016a636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a69707265765f73697a6500696973737565645f617474323032362d31322d30395430303a30303a30305a6f707265765f636f6d6d69746d656e74405840aeda7b53fb3592cf9c6883917b60454d0ca687a45bde7a23b5c20fcd7fa1f0cd50a2c8ee7ff568f938bddcbffd64e7272f260fc9eb6da45383e52d50a87c7f0b",
+  "ed25519 rust 0.2.0 order with issued_at 2026-10-02T02:40:00+01:00": "d284586ca4013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d65643235353139a05890a6646b696e646e636c6c2d636865636b706f696e74686c6f675f73697a65016a636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a69707265765f73697a65006f707265765f636f6d6d69746d656e7440696973737565645f61747819323032362d31302d30325430323a34303a30302b30313a303058400bf547397c909aeef3b161e1b201b7c26bc04cac24d8589971c77db0ecc593b5beb4d6249db96af4b26b1ef16aa060d5cf9853865779ad71a8448a29047f2507",
+  "ed25519 rust 0.2.0 order with issued_at 2026-10-02T02:40:00.100Z": "d284586ca4013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d65643235353139a0588fa6646b696e646e636c6c2d636865636b706f696e74686c6f675f73697a65016a636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a69707265765f73697a65006f707265765f636f6d6d69746d656e7440696973737565645f61747818323032362d31302d30325430323a34303a30302e3130305a58407bde4ab3c8295cbb172ef142fcc50a3f812da25dd84c8cc0a2b81054272e0872a92444150090343827f680a45a3377d6f6a1cabc796301622edaf9b98ba1c400",
+  "ed25519 rust 0.2.0 order with issued_at 2026-10-02T02:40:00.1234567891Z": "d284586ca4013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d65643235353139a05896a6646b696e646e636c6c2d636865636b706f696e74686c6f675f73697a65016a636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a69707265765f73697a65006f707265765f636f6d6d69746d656e7440696973737565645f6174781f323032362d31302d30325430323a34303a30302e313233343536373839315a5840f4716bf1ac161533079bf9cd162060c51071d88ff52e7611abcfd152264fec0e8afd1a1c58d91647b6b7fc338f20ec19777c8e873280dd0d10eadc8942bbb904",
+  "ed25519 rust 0.2.0 order with a flipped signature": "d284586ca4013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d65643235353139a0588aa6646b696e646e636c6c2d636865636b706f696e74686c6f675f73697a65016a636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a69707265765f73697a65006f707265765f636f6d6d69746d656e7440696973737565645f617474323032362d31322d30395430303a30303a30305a58403b6780f4adceebda70bd60f155fbfd17db62e053eabcb4f9cdb43fab0bcc2bd92b4065ef47700aa7dcc2dcee2d5f15ca8e0d7a78b9c2174de990dfb2758d6b0b",
   "ed25519 grown claims out of order with a broken proof": "d284586ca4013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d65643235353139a0590157a771636f6e73697374656e63795f70726f6f66a56673697a655f61016673697a655f6203677769746e65737381815820d94ada83b1ca056b551159cd436b200f62cbb41c56e2b7254a6b534f91e06952696e65775f7065616b738158205b8de0e40006a6631509961cf3d385a2f0f6f79758f49c3cba5a95acc40bcb71696f6c645f7065616b738158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a6f707265765f636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a6a636f6d6d69746d656e7458238158205b8de0e40006a6631509961cf3d385a2f0f6f79758f49c3cba5a95acc40bcb7169707265765f73697a6501696973737565645f617474323032362d31322d30395430303a30313a30305a686c6f675f73697a6503646b696e646e636c6c2d636865636b706f696e745840f9657640403a9aae4945ecbba2bc90f17e10f7a254f5a8f4f967dcf9d153327de54173057c278bdb7b187f174cd6ba1dcc1f9833b6ed93bc5bc78ce4fd67da02",
   "ed25519 claim name that is not text": "d284586ca4013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d65643235353139a0588ca70100646b696e646e636c6c2d636865636b706f696e74686c6f675f73697a6501696973737565645f617474323032362d31322d30395430303a30303a30305a69707265765f73697a65006a636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a6f707265765f636f6d6d69746d656e74405840ff2521655ede25b2f100c75c3592a175f9710aa99ee3d128a9fda906bf7ac98a855aae81ace209744c37af22236a30c6fd0202417a1c9f1f6b4f3ef622645009",
   "ed25519 unknown float in its shortest form": "d284586ca4013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d65643235353139a05890a7627a7af93e00646b696e646e636c6c2d636865636b706f696e74686c6f675f73697a6501696973737565645f617474323032362d31322d30395430303a30303a30305a69707265765f73697a65006a636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a6f707265765f636f6d6d69746d656e74405840873e8076a5f4f89240dbab2af76b0d9a9c6f9d249439a321729fe02463d42dd838841f5b4f20f488efae466cfd871a6d24a809f6ca2b55dafdde883b0b767f0a",
@@ -1009,7 +1022,8 @@
    "name": "ed25519 unknown nested map in length-first order, no key list",
    "statement": "ed25519 unknown nested map in length-first order",
    "keys": null,
-   "expected": "claims-not-deterministic"
+   "expected": "claims-not-deterministic",
+   "rust_0_2_0_order": false
   },
   {
    "name": "ed25519 unknown nested map in length-first order, empty key list",
@@ -1023,7 +1037,8 @@
    "keys": [
     "ed25519"
    ],
-   "expected": "claims-not-deterministic"
+   "expected": "claims-not-deterministic",
+   "rust_0_2_0_order": false
   },
   {
    "name": "ed25519 unknown nested map with a repeated key, no key list",
@@ -1049,7 +1064,8 @@
    "name": "ed25519 claims out of order, no key list",
    "statement": "ed25519 claims out of order",
    "keys": null,
-   "expected": "claims-not-deterministic"
+   "expected": "claims-not-deterministic",
+   "rust_0_2_0_order": false
   },
   {
    "name": "ed25519 claims out of order, empty key list",
@@ -1063,7 +1079,8 @@
    "keys": [
     "ed25519"
    ],
-   "expected": "claims-not-deterministic"
+   "expected": "claims-not-deterministic",
+   "rust_0_2_0_order": false
   },
   {
    "name": "ed25519 claims out of order with a flipped signature, no key list",
@@ -1149,7 +1166,8 @@
    "name": "ed25519 grown claims with the consistency proof's members out of order, no key list",
    "statement": "ed25519 grown claims with the consistency proof's members out of order",
    "keys": null,
-   "expected": "claims-not-deterministic"
+   "expected": "claims-not-deterministic",
+   "rust_0_2_0_order": false
   },
   {
    "name": "ed25519 grown claims with the consistency proof's members out of order, empty key list",
@@ -1163,7 +1181,290 @@
    "keys": [
     "ed25519"
    ],
-   "expected": "claims-not-deterministic"
+   "expected": "claims-not-deterministic",
+   "rust_0_2_0_order": false
+  },
+  {
+   "name": "ed25519 rust 0.2.0 order, first checkpoint, no key list",
+   "statement": "ed25519 rust 0.2.0 order, first checkpoint",
+   "keys": null,
+   "expected": "claims-not-deterministic",
+   "rust_0_2_0_order": true
+  },
+  {
+   "name": "ed25519 rust 0.2.0 order, first checkpoint, empty key list",
+   "statement": "ed25519 rust 0.2.0 order, first checkpoint",
+   "keys": [],
+   "expected": "malformed"
+  },
+  {
+   "name": "ed25519 rust 0.2.0 order, first checkpoint, covering key",
+   "statement": "ed25519 rust 0.2.0 order, first checkpoint",
+   "keys": [
+    "ed25519"
+   ],
+   "expected": "claims-not-deterministic",
+   "rust_0_2_0_order": true
+  },
+  {
+   "name": "ed25519 rust 0.2.0 order, first checkpoint with cadence, no key list",
+   "statement": "ed25519 rust 0.2.0 order, first checkpoint with cadence",
+   "keys": null,
+   "expected": "claims-not-deterministic",
+   "rust_0_2_0_order": true
+  },
+  {
+   "name": "ed25519 rust 0.2.0 order, first checkpoint with cadence, empty key list",
+   "statement": "ed25519 rust 0.2.0 order, first checkpoint with cadence",
+   "keys": [],
+   "expected": "malformed"
+  },
+  {
+   "name": "ed25519 rust 0.2.0 order, first checkpoint with cadence, covering key",
+   "statement": "ed25519 rust 0.2.0 order, first checkpoint with cadence",
+   "keys": [
+    "ed25519"
+   ],
+   "expected": "claims-not-deterministic",
+   "rust_0_2_0_order": true
+  },
+  {
+   "name": "ed25519 rust 0.2.0 order, with proof, no key list",
+   "statement": "ed25519 rust 0.2.0 order, with proof",
+   "keys": null,
+   "expected": "claims-not-deterministic",
+   "rust_0_2_0_order": true
+  },
+  {
+   "name": "ed25519 rust 0.2.0 order, with proof, empty key list",
+   "statement": "ed25519 rust 0.2.0 order, with proof",
+   "keys": [],
+   "expected": "malformed"
+  },
+  {
+   "name": "ed25519 rust 0.2.0 order, with proof, covering key",
+   "statement": "ed25519 rust 0.2.0 order, with proof",
+   "keys": [
+    "ed25519"
+   ],
+   "expected": "claims-not-deterministic",
+   "rust_0_2_0_order": true
+  },
+  {
+   "name": "ed25519 rust 0.2.0 order, with cadence and proof, no key list",
+   "statement": "ed25519 rust 0.2.0 order, with cadence and proof",
+   "keys": null,
+   "expected": "claims-not-deterministic",
+   "rust_0_2_0_order": true
+  },
+  {
+   "name": "ed25519 rust 0.2.0 order, with cadence and proof, empty key list",
+   "statement": "ed25519 rust 0.2.0 order, with cadence and proof",
+   "keys": [],
+   "expected": "malformed"
+  },
+  {
+   "name": "ed25519 rust 0.2.0 order, with cadence and proof, covering key",
+   "statement": "ed25519 rust 0.2.0 order, with cadence and proof",
+   "keys": [
+    "ed25519"
+   ],
+   "expected": "claims-not-deterministic",
+   "rust_0_2_0_order": true
+  },
+  {
+   "name": "ed25519 claims in the Rust 0.2.0 order with an unknown claim appended, no key list",
+   "statement": "ed25519 claims in the Rust 0.2.0 order with an unknown claim appended",
+   "keys": null,
+   "expected": "claims-not-deterministic",
+   "rust_0_2_0_order": false
+  },
+  {
+   "name": "ed25519 claims in the Rust 0.2.0 order with an unknown claim appended, empty key list",
+   "statement": "ed25519 claims in the Rust 0.2.0 order with an unknown claim appended",
+   "keys": [],
+   "expected": "malformed"
+  },
+  {
+   "name": "ed25519 claims in the Rust 0.2.0 order with an unknown claim appended, covering key",
+   "statement": "ed25519 claims in the Rust 0.2.0 order with an unknown claim appended",
+   "keys": [
+    "ed25519"
+   ],
+   "expected": "claims-not-deterministic",
+   "rust_0_2_0_order": false
+  },
+  {
+   "name": "ed25519 claims in the Rust 0.2.0 order without prev_commitment, no key list",
+   "statement": "ed25519 claims in the Rust 0.2.0 order without prev_commitment",
+   "keys": null,
+   "expected": "malformed"
+  },
+  {
+   "name": "ed25519 claims in the Rust 0.2.0 order without prev_commitment, empty key list",
+   "statement": "ed25519 claims in the Rust 0.2.0 order without prev_commitment",
+   "keys": [],
+   "expected": "malformed"
+  },
+  {
+   "name": "ed25519 claims in the Rust 0.2.0 order without prev_commitment, covering key",
+   "statement": "ed25519 claims in the Rust 0.2.0 order without prev_commitment",
+   "keys": [
+    "ed25519"
+   ],
+   "expected": "malformed"
+  },
+  {
+   "name": "ed25519 claims with the proof before cadence, no key list",
+   "statement": "ed25519 claims with the proof before cadence",
+   "keys": null,
+   "expected": "claims-not-deterministic",
+   "rust_0_2_0_order": false
+  },
+  {
+   "name": "ed25519 claims with the proof before cadence, empty key list",
+   "statement": "ed25519 claims with the proof before cadence",
+   "keys": [],
+   "expected": "malformed"
+  },
+  {
+   "name": "ed25519 claims with the proof before cadence, covering key",
+   "statement": "ed25519 claims with the proof before cadence",
+   "keys": [
+    "ed25519"
+   ],
+   "expected": "claims-not-deterministic",
+   "rust_0_2_0_order": false
+  },
+  {
+   "name": "ed25519 claims with cadence first, no key list",
+   "statement": "ed25519 claims with cadence first",
+   "keys": null,
+   "expected": "claims-not-deterministic",
+   "rust_0_2_0_order": false
+  },
+  {
+   "name": "ed25519 claims with cadence first, empty key list",
+   "statement": "ed25519 claims with cadence first",
+   "keys": [],
+   "expected": "malformed"
+  },
+  {
+   "name": "ed25519 claims with cadence first, covering key",
+   "statement": "ed25519 claims with cadence first",
+   "keys": [
+    "ed25519"
+   ],
+   "expected": "claims-not-deterministic",
+   "rust_0_2_0_order": false
+  },
+  {
+   "name": "ed25519 claims with two of the six swapped, no key list",
+   "statement": "ed25519 claims with two of the six swapped",
+   "keys": null,
+   "expected": "claims-not-deterministic",
+   "rust_0_2_0_order": false
+  },
+  {
+   "name": "ed25519 claims with two of the six swapped, empty key list",
+   "statement": "ed25519 claims with two of the six swapped",
+   "keys": [],
+   "expected": "malformed"
+  },
+  {
+   "name": "ed25519 claims with two of the six swapped, covering key",
+   "statement": "ed25519 claims with two of the six swapped",
+   "keys": [
+    "ed25519"
+   ],
+   "expected": "claims-not-deterministic",
+   "rust_0_2_0_order": false
+  },
+  {
+   "name": "ed25519 rust 0.2.0 order with issued_at 2026-10-02T02:40:00+01:00, no key list",
+   "statement": "ed25519 rust 0.2.0 order with issued_at 2026-10-02T02:40:00+01:00",
+   "keys": null,
+   "expected": "claims-not-deterministic",
+   "rust_0_2_0_order": true
+  },
+  {
+   "name": "ed25519 rust 0.2.0 order with issued_at 2026-10-02T02:40:00+01:00, empty key list",
+   "statement": "ed25519 rust 0.2.0 order with issued_at 2026-10-02T02:40:00+01:00",
+   "keys": [],
+   "expected": "malformed"
+  },
+  {
+   "name": "ed25519 rust 0.2.0 order with issued_at 2026-10-02T02:40:00+01:00, covering key",
+   "statement": "ed25519 rust 0.2.0 order with issued_at 2026-10-02T02:40:00+01:00",
+   "keys": [
+    "ed25519"
+   ],
+   "expected": "claims-not-deterministic",
+   "rust_0_2_0_order": true
+  },
+  {
+   "name": "ed25519 rust 0.2.0 order with issued_at 2026-10-02T02:40:00.100Z, no key list",
+   "statement": "ed25519 rust 0.2.0 order with issued_at 2026-10-02T02:40:00.100Z",
+   "keys": null,
+   "expected": "claims-not-deterministic",
+   "rust_0_2_0_order": true
+  },
+  {
+   "name": "ed25519 rust 0.2.0 order with issued_at 2026-10-02T02:40:00.100Z, empty key list",
+   "statement": "ed25519 rust 0.2.0 order with issued_at 2026-10-02T02:40:00.100Z",
+   "keys": [],
+   "expected": "malformed"
+  },
+  {
+   "name": "ed25519 rust 0.2.0 order with issued_at 2026-10-02T02:40:00.100Z, covering key",
+   "statement": "ed25519 rust 0.2.0 order with issued_at 2026-10-02T02:40:00.100Z",
+   "keys": [
+    "ed25519"
+   ],
+   "expected": "claims-not-deterministic",
+   "rust_0_2_0_order": true
+  },
+  {
+   "name": "ed25519 rust 0.2.0 order with issued_at 2026-10-02T02:40:00.1234567891Z, no key list",
+   "statement": "ed25519 rust 0.2.0 order with issued_at 2026-10-02T02:40:00.1234567891Z",
+   "keys": null,
+   "expected": "claims-not-deterministic",
+   "rust_0_2_0_order": true
+  },
+  {
+   "name": "ed25519 rust 0.2.0 order with issued_at 2026-10-02T02:40:00.1234567891Z, empty key list",
+   "statement": "ed25519 rust 0.2.0 order with issued_at 2026-10-02T02:40:00.1234567891Z",
+   "keys": [],
+   "expected": "malformed"
+  },
+  {
+   "name": "ed25519 rust 0.2.0 order with issued_at 2026-10-02T02:40:00.1234567891Z, covering key",
+   "statement": "ed25519 rust 0.2.0 order with issued_at 2026-10-02T02:40:00.1234567891Z",
+   "keys": [
+    "ed25519"
+   ],
+   "expected": "claims-not-deterministic",
+   "rust_0_2_0_order": true
+  },
+  {
+   "name": "ed25519 rust 0.2.0 order with a flipped signature, no key list",
+   "statement": "ed25519 rust 0.2.0 order with a flipped signature",
+   "keys": null,
+   "expected": "malformed"
+  },
+  {
+   "name": "ed25519 rust 0.2.0 order with a flipped signature, empty key list",
+   "statement": "ed25519 rust 0.2.0 order with a flipped signature",
+   "keys": [],
+   "expected": "malformed"
+  },
+  {
+   "name": "ed25519 rust 0.2.0 order with a flipped signature, covering key",
+   "statement": "ed25519 rust 0.2.0 order with a flipped signature",
+   "keys": [
+    "ed25519"
+   ],
+   "expected": "malformed"
   },
   {
    "name": "ed25519 grown claims out of order with a broken proof, no key list",
@@ -4102,6 +4403,148 @@
    "log_size": 1,
    "prev_size": 0,
    "issued_at": "2026-12-09T00:00:00Z"
+  }
+ },
+ "order_only_fields": {
+  "ed25519 unknown nested map in length-first order": {
+   "log_id": "outcome-ed25519",
+   "key_id": "31f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f",
+   "log_size": 1,
+   "prev_size": 0,
+   "issued_at": "2026-12-09T00:00:00Z",
+   "root": "1b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a",
+   "prev_root": "",
+   "cadence": null
+  },
+  "ed25519 claims out of order": {
+   "log_id": "outcome-ed25519",
+   "key_id": "31f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f",
+   "log_size": 1,
+   "prev_size": 0,
+   "issued_at": "2026-12-09T00:00:00Z",
+   "root": "1b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a",
+   "prev_root": "",
+   "cadence": null
+  },
+  "ed25519 grown claims with the consistency proof's members out of order": {
+   "log_id": "outcome-ed25519",
+   "key_id": "31f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f",
+   "log_size": 3,
+   "prev_size": 1,
+   "issued_at": "2026-12-09T00:01:00Z",
+   "root": "5b8de0e40006a6631509961cf3d385a2f0f6f79758f49c3cba5a95acc40bcb71",
+   "prev_root": "1b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a",
+   "cadence": null
+  },
+  "ed25519 rust 0.2.0 order, first checkpoint": {
+   "log_id": "outcome-ed25519",
+   "key_id": "31f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f",
+   "log_size": 1,
+   "prev_size": 0,
+   "issued_at": "2026-12-09T00:00:00Z",
+   "root": "1b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a",
+   "prev_root": "",
+   "cadence": null
+  },
+  "ed25519 rust 0.2.0 order, first checkpoint with cadence": {
+   "log_id": "outcome-ed25519",
+   "key_id": "31f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f",
+   "log_size": 1,
+   "prev_size": 0,
+   "issued_at": "2026-12-09T00:00:00Z",
+   "root": "1b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a",
+   "prev_root": "",
+   "cadence": 600
+  },
+  "ed25519 rust 0.2.0 order, with proof": {
+   "log_id": "outcome-ed25519",
+   "key_id": "31f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f",
+   "log_size": 3,
+   "prev_size": 1,
+   "issued_at": "2026-12-09T00:01:00Z",
+   "root": "5b8de0e40006a6631509961cf3d385a2f0f6f79758f49c3cba5a95acc40bcb71",
+   "prev_root": "1b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a",
+   "cadence": null
+  },
+  "ed25519 rust 0.2.0 order, with cadence and proof": {
+   "log_id": "outcome-ed25519",
+   "key_id": "31f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f",
+   "log_size": 3,
+   "prev_size": 1,
+   "issued_at": "2026-12-09T00:01:00Z",
+   "root": "5b8de0e40006a6631509961cf3d385a2f0f6f79758f49c3cba5a95acc40bcb71",
+   "prev_root": "1b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a",
+   "cadence": 600
+  },
+  "ed25519 claims in the Rust 0.2.0 order with an unknown claim appended": {
+   "log_id": "outcome-ed25519",
+   "key_id": "31f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f",
+   "log_size": 1,
+   "prev_size": 0,
+   "issued_at": "2026-12-09T00:00:00Z",
+   "root": "1b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a",
+   "prev_root": "",
+   "cadence": null
+  },
+  "ed25519 claims with the proof before cadence": {
+   "log_id": "outcome-ed25519",
+   "key_id": "31f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f",
+   "log_size": 3,
+   "prev_size": 1,
+   "issued_at": "2026-12-09T00:01:00Z",
+   "root": "5b8de0e40006a6631509961cf3d385a2f0f6f79758f49c3cba5a95acc40bcb71",
+   "prev_root": "1b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a",
+   "cadence": 600
+  },
+  "ed25519 claims with cadence first": {
+   "log_id": "outcome-ed25519",
+   "key_id": "31f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f",
+   "log_size": 1,
+   "prev_size": 0,
+   "issued_at": "2026-12-09T00:00:00Z",
+   "root": "1b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a",
+   "prev_root": "",
+   "cadence": 600
+  },
+  "ed25519 claims with two of the six swapped": {
+   "log_id": "outcome-ed25519",
+   "key_id": "31f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f",
+   "log_size": 1,
+   "prev_size": 0,
+   "issued_at": "2026-12-09T00:00:00Z",
+   "root": "1b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a",
+   "prev_root": "",
+   "cadence": null
+  },
+  "ed25519 rust 0.2.0 order with issued_at 2026-10-02T02:40:00+01:00": {
+   "log_id": "outcome-ed25519",
+   "key_id": "31f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f",
+   "log_size": 1,
+   "prev_size": 0,
+   "issued_at": "2026-10-02T02:40:00+01:00",
+   "root": "1b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a",
+   "prev_root": "",
+   "cadence": null
+  },
+  "ed25519 rust 0.2.0 order with issued_at 2026-10-02T02:40:00.100Z": {
+   "log_id": "outcome-ed25519",
+   "key_id": "31f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f",
+   "log_size": 1,
+   "prev_size": 0,
+   "issued_at": "2026-10-02T02:40:00.100Z",
+   "root": "1b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a",
+   "prev_root": "",
+   "cadence": null
+  },
+  "ed25519 rust 0.2.0 order with issued_at 2026-10-02T02:40:00.1234567891Z": {
+   "log_id": "outcome-ed25519",
+   "key_id": "31f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f",
+   "log_size": 1,
+   "prev_size": 0,
+   "issued_at": "2026-10-02T02:40:00.1234567891Z",
+   "root": "1b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a",
+   "prev_root": "",
+   "cadence": null
   }
  },
  "entry_hashes": {

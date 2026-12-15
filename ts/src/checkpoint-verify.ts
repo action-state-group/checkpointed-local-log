@@ -884,6 +884,92 @@ export async function checkpointOutcomeWith(
   }
 }
 
+/**
+ * The top-level claim names, in wire order, that the Rust 0.2.0 writer
+ * (`checkpoint_to_cose`) produced: the six it always writes, then `cadence`
+ * when given, then `consistency_proof` when given. Rust 0.1.0 wrote the same
+ * prefix, so the same lists cover it.
+ */
+const RUST_0_2_0_CLAIM_ORDERS: readonly (readonly string[])[] = [
+  [],
+  ["cadence"],
+  ["consistency_proof"],
+  ["cadence", "consistency_proof"],
+].map((tail) => [
+  "kind",
+  "log_size",
+  "commitment",
+  "prev_size",
+  "prev_commitment",
+  "issued_at",
+  ...tail,
+]);
+
+/**
+ * `checkpointOutcome` and one fact more. `rust020Order` is true only when
+ * `outcome` is `claims-not-deterministic` and the claims map's top-level keys
+ * are, in wire order, one of the four key lists the Rust 0.2.0 writer produced
+ * (and earlier Rust releases). True when the claims are in the order the Rust
+ * 0.2.0 writer used. It does not show which software wrote the statement,
+ * never makes a statement valid, and is not a check to use in place of
+ * `outcome`.
+ */
+export interface CheckpointOutcomeDetail {
+  readonly outcome: CheckpointOutcome;
+  readonly rust020Order: boolean;
+  /**
+   * The claims as signed, for `claims-not-deterministic` only (its signature
+   * holds under a covering key and claim order is its only fault): what
+   * `checkpointMetadata` returns for a verified statement, with `timestamp`
+   * the original signed text. Absent for every other outcome.
+   */
+  readonly claims?: CheckpointMetadata;
+}
+
+/**
+ * `checkpointOutcomeWith`, with whether a `claims-not-deterministic`
+ * statement's claim order is one the Rust 0.2.0 writer produced.
+ */
+export async function checkpointOutcomeDetailWith(
+  platform: CheckpointCrypto,
+  cose: Uint8Array,
+  trustedKeys?: readonly TrustedKey[],
+): Promise<CheckpointOutcomeDetail> {
+  let bytes: Uint8Array;
+  try {
+    // One copy, so a caller changing its buffer during the await changes
+    // nothing; a statement over the size limit is refused before the copy.
+    if (cose.length > limits.checkpointPayload)
+      return { outcome: "malformed", rust020Order: false };
+    bytes = Uint8Array.from(cose);
+  } catch {
+    return { outcome: "malformed", rust020Order: false };
+  }
+  const outcome = await checkpointOutcomeWith(platform, bytes, trustedKeys);
+  if (outcome !== "claims-not-deterministic")
+    return { outcome, rust020Order: false };
+  try {
+    const statement = decodeCheckpointStatement(bytes, true, undefined, false)!;
+    const names = readStrictCbor(statement.items[2], false).map(
+      ([key]) => decodeItem(key) as string,
+    );
+    return {
+      outcome,
+      rust020Order: RUST_0_2_0_CLAIM_ORDERS.some(
+        (order) =>
+          order.length === names.length &&
+          order.every((name, i) => name === names[i]),
+      ),
+      // The signature held and only the order failed, so the claims read as
+      // they do for a verified statement once the order check is dropped.
+      claims: await metadataOf(guardedCrypto(platform), statement),
+    };
+  } catch (error) {
+    if (error instanceof HashFailureError) throw error;
+    return { outcome, rust020Order: false };
+  }
+}
+
 /** Return linkage metadata only after the complete checkpoint validates. */
 export async function checkpointMetadataWith(
   platform: CheckpointCrypto,
@@ -897,7 +983,17 @@ export async function checkpointMetadataWith(
   if (!(await verifyCheckpointWith(crypto, cose, trustedKeys)))
     return undefined;
   // It verified, so it decodes.
-  const decoded = decodeCheckpointStatement(cose, trustedKeys !== undefined)!;
+  return metadataOf(
+    crypto,
+    decodeCheckpointStatement(cose, trustedKeys !== undefined)!,
+  );
+}
+
+/** The linkage metadata of a decoded statement, the claims as signed. */
+async function metadataOf(
+  crypto: CheckpointCrypto,
+  decoded: NonNullable<ReturnType<typeof decodeCheckpointStatement>>,
+): Promise<CheckpointMetadata> {
   const { claims, kid, logId } = decoded;
   const decodeCommittedPeaks = (value: Uint8Array): Uint8Array[] =>
     decode(value, {

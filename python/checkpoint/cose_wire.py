@@ -155,6 +155,8 @@ __all__ = [
     "CLL_CHECKPOINT_CONTENT_TYPE",
     "WIRE_KIND",
     "CLAIMS_NOT_DETERMINISTIC",
+    "CheckpointOutcomeDetail",
+    "checkpoint_outcome_detail",
     "DecodedCheckpointCose",
     "CoseCheckpointVerification",
     "encode_checkpoint_claims",
@@ -982,6 +984,58 @@ def checkpoint_outcome(cose_bytes: bytes, *, trusted_keys: Sequence[TrustedKey] 
 
         raise UnsupportedAlgorithm(f"this runtime cannot verify COSE algorithm {alg}")
     return named("signature-invalid")
+
+
+#: The top-level claim names, in wire order, that the Rust 0.2.0 writer
+#: (``checkpoint_to_cose``) produced: the six it always writes, then
+#: ``cadence`` when given, then ``consistency_proof`` when given. Rust 0.1.0
+#: wrote the same prefix, so the same lists cover it.
+_RUST_0_2_0_CLAIM_ORDERS = tuple(
+    ("kind", "log_size", "commitment", "prev_size", "prev_commitment", "issued_at") + tail
+    for tail in ((), ("cadence",), ("consistency_proof",), ("cadence", "consistency_proof"))
+)
+
+
+@dataclass(frozen=True)
+class CheckpointOutcomeDetail:
+    """:func:`checkpoint_outcome` and one fact more. ``rust_0_2_0_order`` is
+    true only when ``outcome`` is ``"claims-not-deterministic"`` and the claims
+    map's top-level keys are, in wire order, one of the four key lists the Rust
+    0.2.0 writer produced (and earlier Rust releases). True when the claims are
+    in the order the Rust 0.2.0 writer used. It does not show which software
+    wrote the statement, never makes a statement valid, and is not a check to
+    use in place of the outcome."""
+
+    outcome: str
+    rust_0_2_0_order: bool
+    #: The claims as signed, for ``"claims-not-deterministic"`` only (its
+    #: signature holds under a covering key and claim order is its only fault):
+    #: what a verified statement's reader returns, with ``timestamp`` the
+    #: original signed text. ``None`` for every other outcome.
+    claims: DecodedCheckpointCose | None = None
+
+
+def checkpoint_outcome_detail(
+    cose_bytes: bytes, *, trusted_keys: Sequence[TrustedKey] | None = None
+) -> CheckpointOutcomeDetail:
+    """:func:`checkpoint_outcome`, with whether a ``"claims-not-deterministic"``
+    statement's claim order is one the Rust 0.2.0 writer produced. Raises what
+    :func:`checkpoint_outcome` raises."""
+    try:
+        # One copy for both reads, so a buffer changed meanwhile cannot make
+        # the order describe other bytes than the outcome did.
+        cose = _snapshot(cose_bytes)
+    except ValueError:
+        return CheckpointOutcomeDetail("malformed", False)
+    outcome = checkpoint_outcome(cose, trusted_keys=trusted_keys)
+    if outcome != CLAIMS_NOT_DETERMINISTIC:
+        return CheckpointOutcomeDetail(outcome, False)
+    payload = cbor_loads(cose).value[2]
+    order = tuple(claim_entries(payload, ordered=False)) in _RUST_0_2_0_CLAIM_ORDERS
+    # The signature held and only the order failed, so the claims read as they
+    # do for a verified statement once the order check is dropped.
+    read = _check_parsed_with(_verified_fields(cose, payload), _extract_kid(cose), CoseCheckpointVerification(), ordered=False)
+    return CheckpointOutcomeDetail(outcome, order, read.decoded if read.ok else None)
 
 
 def checkpoint_key_header(statement: bytes, trusted_keys: Sequence[TrustedKey] | None) -> dict[str, str]:
