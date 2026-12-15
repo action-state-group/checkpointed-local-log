@@ -27,6 +27,13 @@ type outcomeVectors struct {
 		Expected  checkpoint.Outcome `json:"expected"`
 		Rust020   bool               `json:"rust_0_2_0_order"`
 	} `json:"cases"`
+	OrderOnlyFields map[string]struct {
+		LogID    string `json:"log_id"`
+		KeyID    string `json:"key_id"`
+		LogSize  uint64 `json:"log_size"`
+		PrevSize uint64 `json:"prev_size"`
+		IssuedAt string `json:"issued_at"`
+	} `json:"order_only_fields"`
 	SignedFields map[string]struct {
 		LogID    string `json:"log_id"`
 		KeyID    string `json:"key_id"`
@@ -96,8 +103,22 @@ func TestStatementOutcomeVectors(t *testing.T) {
 			require.NoError(t, err)
 			signers := vectors.signers(t, c.Keys)
 			assert.Equal(t, c.Expected, checkpoint.StatementOutcome(statement, signers))
-			assert.Equal(t, checkpoint.OutcomeDetail{Outcome: c.Expected, Rust020Order: c.Rust020},
-				checkpoint.StatementOutcomeDetail(statement, signers))
+			detail := checkpoint.StatementOutcomeDetail(statement, signers)
+			assert.Equal(t, c.Expected, detail.Outcome)
+			assert.Equal(t, c.Rust020, detail.Rust020Order)
+			// An order-only statement returns its claims as signed; no other
+			// outcome returns any.
+			if fields, ok := vectors.OrderOnlyFields[c.Statement]; ok && c.Expected == checkpoint.OutcomeClaimsNotDeterministic {
+				require.NotNil(t, detail.Claims)
+				assert.Equal(t, fields.LogID, detail.Claims.LogID)
+				assert.Equal(t, fields.KeyID, detail.Claims.KeyID)
+				assert.Equal(t, fields.LogSize, detail.Claims.MMRSize)
+				assert.Equal(t, fields.PrevSize, detail.Claims.PrevSize)
+				assert.Equal(t, fields.IssuedAt, detail.ClaimsIssuedAt)
+			} else {
+				assert.Nil(t, detail.Claims)
+				assert.Empty(t, detail.ClaimsIssuedAt)
+			}
 			// The outcome only names the reason: it is "verified" exactly when
 			// the existing verifier accepts.
 			assert.Equal(t, c.Expected == checkpoint.OutcomeVerified, accepts(statement, signers))

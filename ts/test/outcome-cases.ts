@@ -10,6 +10,16 @@ interface OutcomeVectors {
     { log_id: string; alg: number; public_key_hex: string }
   >;
   readonly statements: Record<string, string>;
+  readonly order_only_fields: Record<
+    string,
+    {
+      log_id: string;
+      key_id: string;
+      log_size: number;
+      prev_size: number;
+      issued_at: string;
+    }
+  >;
   readonly cases: readonly {
     name: string;
     statement: string;
@@ -32,6 +42,10 @@ export function outcomeCases(document: unknown) {
       }),
       expected: expected as CheckpointOutcome,
       rust020Order: rust_0_2_0_order ?? false,
+      orderOnly:
+        expected === "claims-not-deterministic"
+          ? vectors.order_only_fields[statement]
+          : undefined,
       alg: statement.startsWith("ed25519 ")
         ? -19
         : statement.startsWith("ml-dsa")

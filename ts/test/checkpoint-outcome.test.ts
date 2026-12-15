@@ -19,15 +19,37 @@ import { unhex } from "./mldsa-cases.js";
 import { outcomeCases } from "./outcome-cases.js";
 
 describe("checkpointOutcome", () => {
-  for (const { name, cose, keys, expected, rust020Order } of outcomeCases(
-    vectors,
-  )) {
+  for (const {
+    name,
+    cose,
+    keys,
+    expected,
+    rust020Order,
+    orderOnly,
+  } of outcomeCases(vectors)) {
     it(`${name}: ${expected}`, async () => {
       expect(await checkpointOutcome(cose, keys)).toBe(expected);
-      expect(await checkpointOutcomeDetail(cose, keys)).toEqual({
-        outcome: expected,
-        rust020Order,
-      });
+      const detail = await checkpointOutcomeDetail(cose, keys);
+      expect(detail).toMatchObject({ outcome: expected, rust020Order });
+      // An order-only statement returns its claims as signed; no other
+      // outcome returns any.
+      expect(
+        detail.claims && {
+          logId: detail.claims.logId,
+          keyId: detail.claims.keyId,
+          size: Number(detail.claims.size),
+          previousSize: Number(detail.claims.previousSize),
+          timestamp: detail.claims.timestamp,
+        },
+      ).toEqual(
+        orderOnly && {
+          logId: orderOnly.log_id,
+          keyId: orderOnly.key_id,
+          size: orderOnly.log_size,
+          previousSize: orderOnly.prev_size,
+          timestamp: orderOnly.issued_at,
+        },
+      );
       // The outcome only names the reason: it is "verified" exactly when the
       // verifier accepts.
       expect(await verifyCheckpoint(cose, keys)).toBe(expected === "verified");

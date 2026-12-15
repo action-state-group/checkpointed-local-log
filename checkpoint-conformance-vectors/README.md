@@ -119,6 +119,10 @@ encoding, and the signed checkpoint record that wraps a root.
   are not (an unknown claim appended, `cadence` first, the proof before
   `cadence`, two claims swapped, a reversed order, the proof's own members out
   of order). It says the order matches, not which software wrote the statement.
+  `order_only_fields` holds, for each statement some case names
+  `claims-not-deterministic`, the claims that same detail result returns for it
+  as signed (`issued_at` is the signed text, with its offset, trailing zeros and
+  digits past the ninth); every other outcome returns none.
   `signed_fields` holds what its reader returns for an `alg` -19 statement
   with no key list. `cadence` holds what the reader returns for that claim:
   its value, that it is present but invalid, or neither. `entry_hashes` holds

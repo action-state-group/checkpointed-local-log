@@ -1008,6 +1008,11 @@ class CheckpointOutcomeDetail:
 
     outcome: str
     rust_0_2_0_order: bool
+    #: The claims as signed, for ``"claims-not-deterministic"`` only (its
+    #: signature holds under a covering key and claim order is its only fault):
+    #: what a verified statement's reader returns, with ``timestamp`` the
+    #: original signed text. ``None`` for every other outcome.
+    claims: DecodedCheckpointCose | None = None
 
 
 def checkpoint_outcome_detail(
@@ -1026,7 +1031,11 @@ def checkpoint_outcome_detail(
     if outcome != CLAIMS_NOT_DETERMINISTIC:
         return CheckpointOutcomeDetail(outcome, False)
     payload = cbor_loads(cose).value[2]
-    return CheckpointOutcomeDetail(outcome, tuple(claim_entries(payload, ordered=False)) in _RUST_0_2_0_CLAIM_ORDERS)
+    order = tuple(claim_entries(payload, ordered=False)) in _RUST_0_2_0_CLAIM_ORDERS
+    # The signature held and only the order failed, so the claims read as they
+    # do for a verified statement once the order check is dropped.
+    read = _check_parsed_with(_verified_fields(cose, payload), _extract_kid(cose), CoseCheckpointVerification(), ordered=False)
+    return CheckpointOutcomeDetail(outcome, order, read.decoded if read.ok else None)
 
 
 def checkpoint_key_header(statement: bytes, trusted_keys: Sequence[TrustedKey] | None) -> dict[str, str]:

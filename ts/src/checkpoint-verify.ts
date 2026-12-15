@@ -917,6 +917,13 @@ const RUST_0_2_0_CLAIM_ORDERS: readonly (readonly string[])[] = [
 export interface CheckpointOutcomeDetail {
   readonly outcome: CheckpointOutcome;
   readonly rust020Order: boolean;
+  /**
+   * The claims as signed, for `claims-not-deterministic` only (its signature
+   * holds under a covering key and claim order is its only fault): what
+   * `checkpointMetadata` returns for a verified statement, with `timestamp`
+   * the original signed text. Absent for every other outcome.
+   */
+  readonly claims?: CheckpointMetadata;
 }
 
 /**
@@ -942,8 +949,8 @@ export async function checkpointOutcomeDetailWith(
   if (outcome !== "claims-not-deterministic")
     return { outcome, rust020Order: false };
   try {
-    const statement = decodeCheckpointStatement(bytes, true, undefined, false);
-    const names = readStrictCbor(statement!.items[2], false).map(
+    const statement = decodeCheckpointStatement(bytes, true, undefined, false)!;
+    const names = readStrictCbor(statement.items[2], false).map(
       ([key]) => decodeItem(key) as string,
     );
     return {
@@ -953,8 +960,12 @@ export async function checkpointOutcomeDetailWith(
           order.length === names.length &&
           order.every((name, i) => name === names[i]),
       ),
+      // The signature held and only the order failed, so the claims read as
+      // they do for a verified statement once the order check is dropped.
+      claims: await metadataOf(guardedCrypto(platform), statement),
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof HashFailureError) throw error;
     return { outcome, rust020Order: false };
   }
 }
@@ -972,7 +983,17 @@ export async function checkpointMetadataWith(
   if (!(await verifyCheckpointWith(crypto, cose, trustedKeys)))
     return undefined;
   // It verified, so it decodes.
-  const decoded = decodeCheckpointStatement(cose, trustedKeys !== undefined)!;
+  return metadataOf(
+    crypto,
+    decodeCheckpointStatement(cose, trustedKeys !== undefined)!,
+  );
+}
+
+/** The linkage metadata of a decoded statement, the claims as signed. */
+async function metadataOf(
+  crypto: CheckpointCrypto,
+  decoded: NonNullable<ReturnType<typeof decodeCheckpointStatement>>,
+): Promise<CheckpointMetadata> {
   const { claims, kid, logId } = decoded;
   const decodeCommittedPeaks = (value: Uint8Array): Uint8Array[] =>
     decode(value, {

@@ -122,9 +122,18 @@ var rust020ClaimOrders = [][]string{
 // claims are in the order the Rust 0.2.0 writer used. It does not show which
 // software wrote the statement, never makes a statement valid, and is not a
 // check to use in place of Outcome.
+//
+// Claims, for OutcomeClaimsNotDeterministic only (its signature holds under a
+// covering key and claim order is its only fault), is what ParseRecord returns
+// for the statement had its claims been in order; ClaimsIssuedAt is the
+// signed issued_at text, which Claims.Timestamp does not keep (the offset,
+// trailing zeros and digits past the ninth). Both are nil and empty for every
+// other outcome.
 type OutcomeDetail struct {
-	Outcome      Outcome
-	Rust020Order bool
+	Outcome        Outcome
+	Rust020Order   bool
+	Claims         *Record
+	ClaimsIssuedAt string
 }
 
 // StatementOutcomeDetail is StatementOutcome, with whether an
@@ -134,6 +143,9 @@ func StatementOutcomeDetail(statement []byte, trusted []TrustedSigner) OutcomeDe
 	detail := OutcomeDetail{Outcome: StatementOutcome(statement, trusted)}
 	if detail.Outcome != OutcomeClaimsNotDeterministic {
 		return detail
+	}
+	if record, err := parseRecord(statement, false); err == nil {
+		detail.Claims, detail.ClaimsIssuedAt = &record, record.issuedAt
 	}
 	var message cose.Sign1Message
 	if err := message.UnmarshalCBOR(statement); err != nil {

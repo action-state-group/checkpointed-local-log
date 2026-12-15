@@ -37,6 +37,16 @@ def test_outcome_vectors(case):
     assert checkpoint_outcome(statement, trusted_keys=keys) == case["expected"]
     detail = checkpoint_outcome_detail(statement, trusted_keys=keys)
     assert (detail.outcome, detail.rust_0_2_0_order) == (case["expected"], case.get("rust_0_2_0_order", False))
+    # An order-only statement returns its claims as signed; no other outcome returns any.
+    expected_fields = VECTORS["order_only_fields"].get(case["statement"]) if case["expected"] == "claims-not-deterministic" else None
+    if expected_fields is None:
+        assert detail.claims is None
+    else:
+        claims = detail.claims
+        assert (claims.log_id, claims.key_id, claims.mmr_size, claims.prev_size, claims.timestamp) == (
+            expected_fields["log_id"], expected_fields["key_id"], expected_fields["log_size"],
+            expected_fields["prev_size"], expected_fields["issued_at"],
+        )
     # The outcome only names the reason: it is "verified" exactly when the verifier accepts.
     result = verify_checkpoint_cose_offline(statement, trusted_keys=keys)
     assert result.ok == (case["expected"] == "verified")

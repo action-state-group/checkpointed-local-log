@@ -1006,13 +1006,18 @@ const RUST_0_2_0_CLAIM_ORDERS: [&[&str]; 4] = [
 /// order the Rust 0.2.0 writer used. It does not show which software wrote the
 /// statement, never makes a statement valid, and is not a check to use in
 /// place of the outcome.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct CheckpointOutcomeDetail {
     /// What [`checkpoint_outcome`] returns.
     pub outcome: CheckpointOutcome,
     /// Whether a claims-not-deterministic statement's order is the Rust 0.2.0
     /// writer's.
     pub rust_0_2_0_order: bool,
+    /// The claims as signed, for [`CheckpointOutcome::ClaimsNotDeterministic`]
+    /// only (its signature holds under a covering key and claim order is its
+    /// only fault): what a verified statement's reader returns, with
+    /// `timestamp` the original signed text. `None` for every other outcome.
+    pub claims: Option<DecodedCheckpointCose>,
 }
 
 /// [`checkpoint_outcome`], with whether a
@@ -1023,21 +1028,29 @@ pub fn checkpoint_outcome_detail(
     keys: Option<&[TrustedKey]>,
 ) -> CheckpointOutcomeDetail {
     let outcome = checkpoint_outcome(cose_bytes, keys);
-    let rust_0_2_0_order = outcome == CheckpointOutcome::ClaimsNotDeterministic
-        && read_statement(cose_bytes)
-            .and_then(|sign1| sign1.payload)
-            .and_then(|payload| {
-                let names: Vec<&str> = claim_entries(&payload, false)?
-                    .into_iter()
-                    .map(|(name, _)| name)
-                    .collect();
-                Some(RUST_0_2_0_CLAIM_ORDERS.contains(&names.as_slice()))
+    let mut detail = CheckpointOutcomeDetail {
+        outcome,
+        rust_0_2_0_order: false,
+        claims: None,
+    };
+    if outcome != CheckpointOutcome::ClaimsNotDeterministic {
+        return detail;
+    }
+    let Some(sign1) = read_statement(cose_bytes) else {
+        return detail;
+    };
+    if let Some(payload) = &sign1.payload {
+        detail.rust_0_2_0_order = claim_entries(payload, false)
+            .map(|entries| {
+                let names: Vec<&str> = entries.into_iter().map(|(name, _)| name).collect();
+                RUST_0_2_0_CLAIM_ORDERS.contains(&names.as_slice())
             })
             .unwrap_or(false);
-    CheckpointOutcomeDetail {
-        outcome,
-        rust_0_2_0_order,
     }
+    // The signature held and only the order failed, so the claims read as they
+    // do for a verified statement once the order check is dropped.
+    detail.claims = check_claims_with(&sign1, &sign1.protected.header.key_id, false).decoded;
+    detail
 }
 
 /// A public key trusted to sign the checkpoints of one log. Its length gives

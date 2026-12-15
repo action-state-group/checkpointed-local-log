@@ -164,7 +164,7 @@ for (const [mode, setUp] of Object.entries(modes)) {
       outcomeVectors,
     )) {
       expect(await checkpointOutcome(cose, keys), name).toBe(expected);
-      expect(await checkpointOutcomeDetail(cose, keys), name).toEqual({
+      expect(await checkpointOutcomeDetail(cose, keys), name).toMatchObject({
         outcome: expected,
         rust020Order,
       });
