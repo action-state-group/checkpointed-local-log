@@ -1,2 +1,4 @@
 -- SPDX-License-Identifier: Apache-2.0
 import CLL.MMR
+import CLL.Checkpoint
+import CLL.Consistency
