@@ -3,8 +3,8 @@
 //! checkpoint-conformance-vectors/outcome-vectors.json.
 
 use cll::checkpoint::{
-    checkpoint_outcome, verify_checkpoint_cose_offline, verify_checkpoint_cose_with_keys,
-    CheckpointOutcome, TrustedKey,
+    checkpoint_outcome, checkpoint_outcome_detail, verify_checkpoint_cose_offline,
+    verify_checkpoint_cose_with_keys, CheckpointOutcome, TrustedKey,
 };
 use coset::cbor::value::Value as Cbor;
 use coset::{CoseSign1, TaggedCborSerializable as _};
@@ -54,6 +54,13 @@ fn every_vector_gives_its_outcome() {
         assert_eq!(
             checkpoint_outcome(&statement, keys.as_deref()),
             expected,
+            "{name}"
+        );
+        let detail = checkpoint_outcome_detail(&statement, keys.as_deref());
+        assert_eq!(detail.outcome, expected, "{name}");
+        assert_eq!(
+            detail.rust_0_2_0_order,
+            case["rust_0_2_0_order"].as_bool().unwrap_or(false),
             "{name}"
         );
         // The outcome only names the reason: it is `Verified` exactly when the

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`checkpoint::checkpoint_outcome_detail` and `CheckpointOutcomeDetail`** (checkpointed-local-log#325): `checkpoint_outcome` plus `rust_0_2_0_order`, true only for a `ClaimsNotDeterministic` statement whose claims are in one of the four key orders crate 0.2.0 (and 0.1.0) wrote: the six claims it always wrote, then `cadence` and `consistency_proof` when given. It names the writer's order, not the content's authenticity. `checkpoint_outcome` is unchanged.
+
 ## 0.9.0 — 2026-12-14
 
 - **Breaking for a `match` on `CheckpointOutcome` without a wildcard arm, and for code that builds `CoseCheckpointVerification` itself** (checkpointed-local-log#299): `CheckpointOutcome::ClaimsNotDeterministic` (code `CLAIMS_NOT_DETERMINISTIC`, `"claims-not-deterministic"`) is returned for a statement whose signature holds under a covering key but whose claims are not in deterministic CBOR key order, and nothing else is wrong; it is still refused. `CoseCheckpointVerification` has the new public field `reason`, set to that code in the same case, and its `errors` name it. Crate 0.2.0 and earlier wrote claims in insertion order.

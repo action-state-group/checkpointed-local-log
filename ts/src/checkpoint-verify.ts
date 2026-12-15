@@ -884,6 +884,72 @@ export async function checkpointOutcomeWith(
   }
 }
 
+/**
+ * The top-level claim names, in wire order, that the Rust 0.2.0 writer
+ * (`checkpoint_to_cose`) produced: the six it always writes, then `cadence`
+ * when given, then `consistency_proof` when given. Rust 0.1.0 wrote the same
+ * prefix, so the same lists cover it.
+ */
+const RUST_0_2_0_CLAIM_ORDERS: readonly (readonly string[])[] = [
+  [],
+  ["cadence"],
+  ["consistency_proof"],
+  ["cadence", "consistency_proof"],
+].map((tail) => [
+  "kind",
+  "log_size",
+  "commitment",
+  "prev_size",
+  "prev_commitment",
+  "issued_at",
+  ...tail,
+]);
+
+/**
+ * `checkpointOutcome` and one fact more. `rust020Order` is true only when
+ * `outcome` is `claims-not-deterministic` and the claims map's top-level keys
+ * are, in wire order, one of the four key lists the Rust 0.2.0 writer produced
+ * (and earlier Rust releases). It says which writer's order this is. It says
+ * nothing about whether the content is genuine or unchanged, and is not a
+ * check to use in place of `outcome`.
+ */
+export interface CheckpointOutcomeDetail {
+  readonly outcome: CheckpointOutcome;
+  readonly rust020Order: boolean;
+}
+
+/**
+ * `checkpointOutcomeWith`, with whether a `claims-not-deterministic`
+ * statement's claim order is one the Rust 0.2.0 writer produced.
+ */
+export async function checkpointOutcomeDetailWith(
+  platform: CheckpointCrypto,
+  cose: Uint8Array,
+  trustedKeys?: readonly TrustedKey[],
+): Promise<CheckpointOutcomeDetail> {
+  // One copy, so a caller changing its buffer during the await changes nothing.
+  const bytes = Uint8Array.from(cose);
+  const outcome = await checkpointOutcomeWith(platform, bytes, trustedKeys);
+  if (outcome !== "claims-not-deterministic")
+    return { outcome, rust020Order: false };
+  try {
+    const statement = decodeCheckpointStatement(bytes, true, undefined, false);
+    const names = readStrictCbor(statement!.items[2], false).map(
+      ([key]) => decodeItem(key) as string,
+    );
+    return {
+      outcome,
+      rust020Order: RUST_0_2_0_CLAIM_ORDERS.some(
+        (order) =>
+          order.length === names.length &&
+          order.every((name, i) => name === names[i]),
+      ),
+    };
+  } catch {
+    return { outcome, rust020Order: false };
+  }
+}
+
 /** Return linkage metadata only after the complete checkpoint validates. */
 export async function checkpointMetadataWith(
   platform: CheckpointCrypto,

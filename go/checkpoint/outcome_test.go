@@ -25,6 +25,7 @@ type outcomeVectors struct {
 		Statement string             `json:"statement"`
 		Keys      *[]string          `json:"keys"`
 		Expected  checkpoint.Outcome `json:"expected"`
+		Rust020   bool               `json:"rust_0_2_0_order"`
 	} `json:"cases"`
 	SignedFields map[string]struct {
 		LogID    string `json:"log_id"`
@@ -95,6 +96,8 @@ func TestStatementOutcomeVectors(t *testing.T) {
 			require.NoError(t, err)
 			signers := vectors.signers(t, c.Keys)
 			assert.Equal(t, c.Expected, checkpoint.StatementOutcome(statement, signers))
+			assert.Equal(t, checkpoint.OutcomeDetail{Outcome: c.Expected, Rust020Order: c.Rust020},
+				checkpoint.StatementOutcomeDetail(statement, signers))
 			// The outcome only names the reason: it is "verified" exactly when
 			// the existing verifier accepts.
 			assert.Equal(t, c.Expected == checkpoint.OutcomeVerified, accepts(statement, signers))

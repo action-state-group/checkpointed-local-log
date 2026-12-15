@@ -20,12 +20,14 @@ import {
 } from "./mmr.js";
 import {
   checkpointMetadataWith,
+  checkpointOutcomeDetailWith,
   checkpointOutcomeWith,
   checkpointRejectionFieldWith,
   verifyCheckpointWith,
   type CheckpointCrypto,
   type CheckpointMetadata,
   type CheckpointOutcome,
+  type CheckpointOutcomeDetail,
 } from "./checkpoint-verify.js";
 import type { TrustedKey } from "./signature.js";
 import { verifyEd25519 } from "./ed25519.js";
@@ -119,7 +121,12 @@ export { CHECKPOINT_CONTENT_TYPE } from "./checkpoint-verify.js";
 export { verifyEd25519 } from "./ed25519.js";
 export { verifyWire02Checkpoint } from "./wire02.js";
 export type { Wire02Checkpoint } from "./wire02.js";
-export type { CheckpointMetadata, CheckpointOutcome, TrustedKey };
+export type {
+  CheckpointMetadata,
+  CheckpointOutcome,
+  CheckpointOutcomeDetail,
+  TrustedKey,
+};
 const checkpointCrypto: CheckpointCrypto = {
   hash,
   verifyEd25519: async (publicKey, message, signature) =>
@@ -163,3 +170,14 @@ export const checkpointOutcome = (
   trustedKeys?: readonly TrustedKey[],
 ): Promise<CheckpointOutcome> =>
   checkpointOutcomeWith(checkpointCrypto, cose, keyList(trustedKeys));
+
+/**
+ * `checkpointOutcome`, with `rust020Order`: whether a
+ * `claims-not-deterministic` statement's claim order is one the Rust 0.2.0
+ * writer produced. It says nothing about whether the content is genuine.
+ */
+export const checkpointOutcomeDetail = (
+  cose: Uint8Array,
+  trustedKeys?: readonly TrustedKey[],
+): Promise<CheckpointOutcomeDetail> =>
+  checkpointOutcomeDetailWith(checkpointCrypto, cose, keyList(trustedKeys));

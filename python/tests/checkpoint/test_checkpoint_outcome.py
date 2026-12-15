@@ -10,7 +10,7 @@ from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives.asymmetric import mldsa
 
 from cll.checkpoint import cose_wire
-from cll.checkpoint import TrustedKey, checkpoint_outcome, verify_checkpoint_cose_offline
+from cll.checkpoint import TrustedKey, checkpoint_outcome, checkpoint_outcome_detail, verify_checkpoint_cose_offline
 from cll.checkpoint.witness import _checkpoint_entry_hash
 
 VECTORS = json.loads(
@@ -35,6 +35,8 @@ def _keys(names: list | None) -> list | None:
 def test_outcome_vectors(case):
     statement, keys = _statement(case["statement"]), _keys(case["keys"])
     assert checkpoint_outcome(statement, trusted_keys=keys) == case["expected"]
+    detail = checkpoint_outcome_detail(statement, trusted_keys=keys)
+    assert (detail.outcome, detail.rust_0_2_0_order) == (case["expected"], case.get("rust_0_2_0_order", False))
     # The outcome only names the reason: it is "verified" exactly when the verifier accepts.
     result = verify_checkpoint_cose_offline(statement, trusted_keys=keys)
     assert result.ok == (case["expected"] == "verified")

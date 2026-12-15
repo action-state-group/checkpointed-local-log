@@ -954,6 +954,91 @@ pub fn checkpoint_outcome(cose_bytes: &[u8], keys: Option<&[TrustedKey]>) -> Che
     )
 }
 
+/// The top-level claim names, in wire order, that the Rust 0.2.0 writer
+/// (`checkpoint_to_cose`) produced: the six it always writes, then `cadence`
+/// when given, then `consistency_proof` when given. Rust 0.1.0 wrote the same
+/// prefix, so the same lists cover it.
+const RUST_0_2_0_CLAIM_ORDERS: [&[&str]; 4] = [
+    &[
+        "kind",
+        "log_size",
+        "commitment",
+        "prev_size",
+        "prev_commitment",
+        "issued_at",
+    ],
+    &[
+        "kind",
+        "log_size",
+        "commitment",
+        "prev_size",
+        "prev_commitment",
+        "issued_at",
+        "cadence",
+    ],
+    &[
+        "kind",
+        "log_size",
+        "commitment",
+        "prev_size",
+        "prev_commitment",
+        "issued_at",
+        "consistency_proof",
+    ],
+    &[
+        "kind",
+        "log_size",
+        "commitment",
+        "prev_size",
+        "prev_commitment",
+        "issued_at",
+        "cadence",
+        "consistency_proof",
+    ],
+];
+
+/// [`checkpoint_outcome`] and one fact more.
+///
+/// `rust_0_2_0_order` is true only when `outcome` is
+/// [`CheckpointOutcome::ClaimsNotDeterministic`] and the claims map's
+/// top-level keys are, in wire order, one of the four key lists the Rust 0.2.0
+/// writer produced (and earlier Rust releases). It says which writer's order
+/// this is. It says nothing about whether the content is genuine or unchanged,
+/// and is not a check to use in place of the outcome.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CheckpointOutcomeDetail {
+    /// What [`checkpoint_outcome`] returns.
+    pub outcome: CheckpointOutcome,
+    /// Whether a claims-not-deterministic statement's order is the Rust 0.2.0
+    /// writer's.
+    pub rust_0_2_0_order: bool,
+}
+
+/// [`checkpoint_outcome`], with whether a
+/// [`CheckpointOutcome::ClaimsNotDeterministic`] statement's claim order is
+/// one the Rust 0.2.0 writer produced. Never panics.
+pub fn checkpoint_outcome_detail(
+    cose_bytes: &[u8],
+    keys: Option<&[TrustedKey]>,
+) -> CheckpointOutcomeDetail {
+    let outcome = checkpoint_outcome(cose_bytes, keys);
+    let rust_0_2_0_order = outcome == CheckpointOutcome::ClaimsNotDeterministic
+        && read_statement(cose_bytes)
+            .and_then(|sign1| sign1.payload)
+            .and_then(|payload| {
+                let names: Vec<&str> = claim_entries(&payload, false)?
+                    .into_iter()
+                    .map(|(name, _)| name)
+                    .collect();
+                Some(RUST_0_2_0_CLAIM_ORDERS.contains(&names.as_slice()))
+            })
+            .unwrap_or(false);
+    CheckpointOutcomeDetail {
+        outcome,
+        rust_0_2_0_order,
+    }
+}
+
 /// A public key trusted to sign the checkpoints of one log. Its length gives
 /// its algorithm: 32 bytes Ed25519, 1952 ML-DSA-65, 2592 ML-DSA-87; a key of
 /// any other length matches no statement.

@@ -189,10 +189,16 @@ def build() -> dict:
         keys[name] = {"log_id": log_id, "alg": alg, "public_key_hex": public.hex()}
         return name
 
+    # Statements whose claim order is one the Rust 0.2.0 writer produced.
+    rust_order: set = set()
+
     def case(statement: str, label: str, key_list: list | None, expected: str) -> None:
-        cases.append(
-            {"name": f"{statement}, {label}", "statement": statement, "keys": key_list, "expected": expected}
-        )
+        entry = {"name": f"{statement}, {label}", "statement": statement, "keys": key_list, "expected": expected}
+        if expected == UNORDERED:
+            # Named only for the statements the 0.2.0 Rust writer's key order
+            # produced; every other outcome is false and carries no field.
+            entry["rust_0_2_0_order"] = statement in rust_order
+        cases.append(entry)
 
     eddsa = signed[-8]
     mldsa = signed[-49]
@@ -384,6 +390,74 @@ def build() -> dict:
         "grown claims with the consistency proof's members out of order",
         deterministic({**grown_claims, "consistency_proof": Raw(unordered_proof)}),
         UNORDERED,
+    )
+    # The key orders the Rust 0.2.0 writer produced (rust/cll/src/checkpoint.rs
+    # at tag crates/checkpointed-local-log-v0.2.0, encode_checkpoint_claims):
+    # the six claims it always writes, then cadence, then consistency_proof,
+    # each only when given. The values are the vectors' own valid ones.
+    six = ("kind", "log_size", "commitment", "prev_size", "prev_commitment", "issued_at")
+
+    def in_wire_order(label: str, claims: dict, names: tuple, expected: str, *, historical: bool) -> None:
+        payload = raw_map([(deterministic(name), deterministic(claims[name])) for name in names])
+        statement = f"ed25519 {label}"
+        if historical:
+            rust_order.add(statement)
+        signed_payload(label, payload, expected)
+
+    first = {**base, "cadence": 600}
+    grown = {**grown_claims, "cadence": 600}
+    in_wire_order("rust 0.2.0 order, first checkpoint", first, six, UNORDERED, historical=True)
+    in_wire_order("rust 0.2.0 order, first checkpoint with cadence", first, six + ("cadence",), UNORDERED, historical=True)
+    in_wire_order("rust 0.2.0 order, with proof", grown, six + ("consistency_proof",), UNORDERED, historical=True)
+    in_wire_order(
+        "rust 0.2.0 order, with cadence and proof",
+        grown,
+        six + ("cadence", "consistency_proof"),
+        UNORDERED,
+        historical=True,
+    )
+    in_wire_order(
+        "claims in the Rust 0.2.0 order with an unknown claim appended",
+        {**first, "zz": 1},
+        six + ("zz",),
+        UNORDERED,
+        historical=False,
+    )
+    in_wire_order(
+        "claims in the Rust 0.2.0 order without prev_commitment",
+        first,
+        ("kind", "log_size", "commitment", "prev_size", "issued_at"),
+        MALFORMED,
+        historical=False,
+    )
+    in_wire_order(
+        "claims with the proof before cadence",
+        grown,
+        six + ("consistency_proof", "cadence"),
+        UNORDERED,
+        historical=False,
+    )
+    in_wire_order(
+        "claims with cadence first",
+        first,
+        ("cadence",) + six,
+        UNORDERED,
+        historical=False,
+    )
+    in_wire_order(
+        "claims with two of the six swapped",
+        first,
+        ("kind", "log_size", "commitment", "prev_size", "issued_at", "prev_commitment"),
+        UNORDERED,
+        historical=False,
+    )
+    historical_payload = raw_map([(deterministic(name), deterministic(first[name])) for name in six])
+    three(
+        "ed25519 rust 0.2.0 order with a flipped signature",
+        flip_signature(sign_minus_19(seed_19, log_19, historical_payload)),
+        "ed25519",
+        self_keyed=True,
+        expected=MALFORMED,
     )
     grown_proof = dict(grown_claims["consistency_proof"])
     grown_witness = [list(path) for path in grown_proof["witness"]]

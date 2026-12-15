@@ -7,6 +7,7 @@ import {
   checkpointEntryHash,
   checkpointMetadata,
   checkpointOutcome,
+  checkpointOutcomeDetail,
   HttpWitnessClient,
   limits,
   ReceiptVerifier,
@@ -18,9 +19,15 @@ import { unhex } from "./mldsa-cases.js";
 import { outcomeCases } from "./outcome-cases.js";
 
 describe("checkpointOutcome", () => {
-  for (const { name, cose, keys, expected } of outcomeCases(vectors)) {
+  for (const { name, cose, keys, expected, rust020Order } of outcomeCases(
+    vectors,
+  )) {
     it(`${name}: ${expected}`, async () => {
       expect(await checkpointOutcome(cose, keys)).toBe(expected);
+      expect(await checkpointOutcomeDetail(cose, keys)).toEqual({
+        outcome: expected,
+        rust020Order,
+      });
       // The outcome only names the reason: it is "verified" exactly when the
       // verifier accepts.
       expect(await verifyCheckpoint(cose, keys)).toBe(expected === "verified");
