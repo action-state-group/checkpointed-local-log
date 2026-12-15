@@ -409,3 +409,38 @@ def test_database_identity_needs_an_open_handle_outside_its_transaction(store):
     store.close()
     with pytest.raises(ClosedError):
         store.database_identity()
+
+
+def test_session_is_the_live_connection_and_follows_a_reconnect_without_making_one(store, admin):
+    import psycopg
+
+    session = store.session()
+    assert value(session, "SELECT 1") == 1
+    assert store.session() is session
+    assert store.entry_count() == 0
+    assert store.session() is session
+    admin.execute("SELECT pg_terminate_backend(%s,5000)", (session.info.backend_pid,))
+    with pytest.raises(psycopg.Error):
+        value(session, "SELECT 1")
+    assert store.session() is session  # the accessor never reconnects
+    assert store.entry_count() == 0  # reconnects
+    replaced = store.session()
+    assert replaced is not session
+    assert value(replaced, "SELECT 1") == 1
+
+
+def test_session_takes_no_write_lock(log, store):
+    postgres, url, log_id = log
+    with closing(postgres.open(url, log_id)) as writer, writer.transaction():
+        done = threading.Event()
+        threading.Thread(target=lambda: (store.session(), done.set()), daemon=True).start()
+        assert done.wait(5)
+
+
+def test_session_needs_an_open_handle_outside_its_transaction(store):
+    with store.transaction():
+        with pytest.raises(InvalidError):
+            store.session()
+    store.close()
+    with pytest.raises(ClosedError):
+        store.session()

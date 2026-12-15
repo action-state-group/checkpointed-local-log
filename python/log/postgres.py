@@ -217,6 +217,26 @@ class PostgresStore:
             with self._classified():
                 return database_identity(self._connection)
 
+    def session(self) -> Any:
+        """The psycopg connection this handle runs every log operation on, for
+        a caller that must share the log's one session (to keep its own tables
+        on the same server and database), usable outside ``transaction()``
+        and without the database write lock.
+
+        It never reconnects: on a connection the server dropped it returns
+        that object, which reports ``closed`` or raises on use, and the next
+        log operation replaces it. A reconnect therefore shows as a different
+        object: keep the one you got and compare with ``is not`` on the next
+        call. The handle's own lock is released when this returns, so keep
+        other users of this handle (including its own ``transaction()``) out
+        for as long as you use the connection; a concurrent operation would
+        otherwise run your statements inside its transaction. Inside
+        ``transaction()`` it is ``invalid``: use the transaction's
+        ``connection``. The handle still owns and closes the connection."""
+        with self._lock:
+            self._check_usable()
+            return self._connection
+
     @classmethod
     def _open(cls, url: str, log_id: str, initialize: bool, validate: bool = True) -> PostgresStore:
         if not validate_identifier(log_id):
