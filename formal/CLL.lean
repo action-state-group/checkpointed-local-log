@@ -1,0 +1,2 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The modules of the model are imported here as they are added.
