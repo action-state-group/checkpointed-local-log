@@ -26,6 +26,23 @@ def Extends (c1 c2 : Checkpoint) : Prop :=
   c1.logId = c2.logId ∧
     ∃ es x : List Entry, Commits c1 (build es) ∧ Commits c2 (build (es ++ x))
 
+/-- Every checkpoint of a log extends itself. -/
+theorem Extends.refl {c : Checkpoint} {es : List Entry}
+    (h : Commits c (build es)) : Extends c c :=
+  ⟨rfl, es, [], h, by simpa using h⟩
+
+/-- Extension is transitive. -/
+theorem Extends.trans {c1 c2 c3 : Checkpoint}
+    (h12 : Extends c1 c2) (h23 : Extends c2 c3) : Extends c1 c3 := by
+  obtain ⟨hid, es, x, h1, h2⟩ := h12
+  obtain ⟨hid', es', y, h2', h3⟩ := h23
+  refine ⟨hid.trans hid', es, x ++ y, h1, ?_⟩
+  have hstate : build (es ++ x) = build es' := commits_unique h2 h2'
+  have : build (es ++ (x ++ y)) = build (es' ++ y) := by
+    rw [← List.append_assoc, build_append (es ++ x) y, hstate, ← build_append]
+  rw [this]
+  exact h3
+
 /-! ## The consistency proof -/
 
 /-- One step of an inclusion path: the parent's position, the sibling's

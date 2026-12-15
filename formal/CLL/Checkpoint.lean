@@ -30,4 +30,29 @@ structure Checkpoint where
 def Commits (c : Checkpoint) (m : Mmr) : Prop :=
   c.size = m.size ∧ c.accumulator = m.accumulator
 
+theorem map_hash_inj : ∀ (ps qs : List Tree),
+    ps.map Tree.hash = qs.map Tree.hash → ps = qs
+  | [], [], _ => rfl
+  | [], _ :: _, h => by simp at h
+  | _ :: _, [], h => by simp at h
+  | t :: ps, u :: qs, h => by
+      simp only [List.map_cons, List.cons.injEq] at h
+      rw [Tree.hash_inj t u h.1, map_hash_inj ps qs h.2]
+
+/-- A checkpoint commits at most one log state. This is where the hash
+axioms are used: equal peak values are equal trees. -/
+theorem commits_unique {c : Checkpoint} {m m' : Mmr}
+    (h : Commits c m) (h' : Commits c m') : m = m' := by
+  obtain ⟨hs, ha⟩ := h
+  obtain ⟨hs', ha'⟩ := h'
+  have hacc : m.accumulator = m'.accumulator := ha.symm.trans ha'
+  have hmap : m.peaks.map Tree.hash = m'.peaks.map Tree.hash := by
+    have := congrArg List.reverse hacc
+    simpa [Mmr.accumulator] using this
+  have hpeaks := map_hash_inj _ _ hmap
+  have hsize : m.size = m'.size := hs.symm.trans hs'
+  cases m; cases m'
+  simp only at hpeaks hsize
+  subst hpeaks; subst hsize; rfl
+
 end CLL
