@@ -7,6 +7,11 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+## Python 0.16.0, TypeScript 0.9.0, Rust crate 0.10.0 and Go module 0.8.0 — 2026-12-15
+
+Tags `python/v0.16.0`, `ts/v0.9.0`, `crates/checkpointed-local-log-v0.10.0` and
+`go/v0.8.0`.
+
 ### Added
 
 - Python, Rust, Go and TypeScript: a detail form of the checkpoint outcome that says whether a `claims-not-deterministic` statement's claim order is one the Rust crate 0.2.0 (and 0.1.0) wrote, covering its four key lists: the six claims it always wrote, then `cadence` and `consistency_proof` when given. Python and Rust `checkpoint_outcome_detail` with `rust_0_2_0_order`, TypeScript `checkpointOutcomeDetail` with `rust020Order`, Go `StatementOutcomeDetail` with `Rust020Order`. The field is false for every other outcome and for any other order. It says the order matches, not which software wrote the statement. The same result also carries the decoded claims of a `claims-not-deterministic` statement (its signature holds under a covering key and claim order is its only fault), as signed: Python `claims`, Rust `claims`, TypeScript `claims` (the `checkpointMetadata` shape), Go `Claims` and `ClaimsIssuedAt` (the signed `issued_at` text, which `Claims.Timestamp` does not keep); every other outcome returns none (checkpointed-local-log#326). `checkpoint_outcome` and its results are unchanged. The outcome vectors gain `rust_0_2_0_order` on their `claims-not-deterministic` cases and cases for the four orders and for orders that are not (checkpointed-local-log#325).
