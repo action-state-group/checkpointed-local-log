@@ -7,6 +7,11 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+## Python 0.15.0 — 2026-12-15
+
+Tag `python/v0.15.0`. The TypeScript package, the Rust crate and the Go module have no
+changes since 0.8.0, 0.9.0 and 0.7.0.
+
 ### Added
 
 - Python: `PostgresStore.session()` returns the connection the handle runs its log operations on, usable outside `transaction()` and without the write lock and without reconnecting. A reconnect shows as a different object, so a caller sharing the log's session (such as capsule-evidence's PostgreSQL ledger, which read the private `_connection`) keeps the object and compares with `is not` (checkpointed-local-log#322).
