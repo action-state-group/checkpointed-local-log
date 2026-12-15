@@ -1002,9 +1002,10 @@ const RUST_0_2_0_CLAIM_ORDERS: [&[&str]; 4] = [
 /// `rust_0_2_0_order` is true only when `outcome` is
 /// [`CheckpointOutcome::ClaimsNotDeterministic`] and the claims map's
 /// top-level keys are, in wire order, one of the four key lists the Rust 0.2.0
-/// writer produced (and earlier Rust releases). It says which writer's order
-/// this is. It says nothing about whether the content is genuine or unchanged,
-/// and is not a check to use in place of the outcome.
+/// writer produced (and earlier Rust releases). True when the claims are in the
+/// order the Rust 0.2.0 writer used. It does not show which software wrote the
+/// statement, never makes a statement valid, and is not a check to use in
+/// place of the outcome.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CheckpointOutcomeDetail {
     /// What [`checkpoint_outcome`] returns.

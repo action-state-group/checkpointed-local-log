@@ -118,9 +118,10 @@ var rust020ClaimOrders = [][]string{
 //
 // Rust020Order is true only when Outcome is OutcomeClaimsNotDeterministic and
 // the claims map's top-level keys are, in wire order, one of the four key lists
-// the Rust 0.2.0 writer produced (and earlier Rust releases). It says which
-// writer's order this is. It says nothing about whether the content is genuine
-// or unchanged, and is not a check to use in place of Outcome.
+// the Rust 0.2.0 writer produced (and earlier Rust releases). True when the
+// claims are in the order the Rust 0.2.0 writer used. It does not show which
+// software wrote the statement, never makes a statement valid, and is not a
+// check to use in place of Outcome.
 type OutcomeDetail struct {
 	Outcome      Outcome
 	Rust020Order bool
