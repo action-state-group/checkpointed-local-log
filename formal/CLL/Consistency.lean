@@ -77,4 +77,95 @@ def pathsVerify (target : List Hash) : List Hash → List (List Step) → Prop
 def ConsistencyProof.Verifies (π : ConsistencyProof) (c1 c2 : Checkpoint) : Prop :=
   pathsVerify c2.accumulator c1.accumulator π.paths
 
+theorem pathsVerify_mem {target : List Hash} : ∀ {vs : List Hash} {ps : List (List Step)},
+    pathsVerify target vs ps → ∀ v, v ∈ vs → ∃ p, climb v p ∈ target
+  | [], [], _, v, hv => by simp at hv
+  | [], _ :: _, h, _, _ => by simp [pathsVerify] at h
+  | _ :: _, [], h, _, _ => by simp [pathsVerify] at h
+  | w :: vs, p :: ps, h, v, hv => by
+      simp only [pathsVerify] at h
+      simp only [List.mem_cons] at hv
+      cases hv with
+      | inl hv => subst hv; exact ⟨p, h.1⟩
+      | inr hv => exact pathsVerify_mem h.2 v hv
+
+/-- `s` is `t` or a tree below it. -/
+inductive Tree.Sub : Tree → Tree → Prop
+  | refl (t : Tree) : Tree.Sub t t
+  | left {s l : Tree} (p : Nat) (r : Tree) : Tree.Sub s l → Tree.Sub s (Tree.node p l r)
+  | right {s r : Tree} (p : Nat) (l : Tree) : Tree.Sub s r → Tree.Sub s (Tree.node p l r)
+
+theorem Tree.Sub.trans {a b c : Tree} (hab : Tree.Sub a b) (hbc : Tree.Sub b c) :
+    Tree.Sub a c := by
+  induction hbc with
+  | refl => exact hab
+  | left p r _ ih => exact Tree.Sub.left p r ih
+  | right p l _ ih => exact Tree.Sub.right p l ih
+
+theorem Tree.Sub.leaves_subset {s t : Tree} (h : Tree.Sub s t) :
+    ∀ x, x ∈ s.leaves → x ∈ t.leaves := by
+  induction h with
+  | refl => exact fun _ hx => hx
+  | left p r _ ih =>
+    intro x hx
+    simp only [Tree.leaves, List.mem_append]
+    exact Or.inl (ih x hx)
+  | right p l _ ih =>
+    intro x hx
+    simp only [Tree.leaves, List.mem_append]
+    exact Or.inr (ih x hx)
+
+/-- A value that climbs to the root value of `T` is the value of a tree in
+`T`. The positions and sides the path states cannot matter: every node
+value commits its position and its two children. -/
+theorem climb_sub : ∀ (path : List Step) (v : Hash) (T : Tree),
+    climb v path = T.hash → ∃ S, Tree.Sub S T ∧ S.hash = v
+  | [], v, T, h => ⟨T, Tree.Sub.refl T, h.symm⟩
+  | s :: rest, v, T, h => by
+      obtain ⟨S', hsub, hS'⟩ := climb_sub rest (s.apply v) T h
+      cases S' with
+      | leaf p e =>
+        have hl : leafHash p e = s.apply v := hS'
+        unfold Step.apply at hl
+        split at hl
+        · exact absurd hl (leaf_ne_node _ _ _ _ _)
+        · exact absurd hl (leaf_ne_node _ _ _ _ _)
+      | node p l r =>
+        have hn : nodeHash p l.hash r.hash = s.apply v := hS'
+        unfold Step.apply at hn
+        split at hn
+        · have ⟨_, _, hr⟩ := nodeHash_inj hn
+          exact ⟨r, (Tree.Sub.right p l (Tree.Sub.refl r)).trans hsub, hr⟩
+        · have ⟨_, hl, _⟩ := nodeHash_inj hn
+          exact ⟨l, (Tree.Sub.left p r (Tree.Sub.refl l)).trans hsub, hl⟩
+
+/-- If `c1` and `c2` are checkpoints of the logs `a` and `b`, and a
+consistency proof from `c1` to `c2` verifies, then `b` starts with `a`. -/
+theorem consistency_prefix {c1 c2 : Checkpoint} {a b : List Entry}
+    (h1 : Commits c1 (build a)) (h2 : Commits c2 (build b))
+    {π : ConsistencyProof} (hv : π.Verifies c1 c2) : ∃ x, b = a ++ x := by
+  have hsub : ∀ x, x ∈ (build a).leaves → x ∈ (build b).leaves := by
+    intro x hx
+    obtain ⟨t, ht, hxt⟩ := mem_forestLeaves.mp hx
+    have hacc : t.hash ∈ c1.accumulator := by
+      rw [h1.2]; exact mem_accumulator.mpr ⟨t, ht, rfl⟩
+    obtain ⟨p, hp⟩ := pathsVerify_mem hv _ hacc
+    rw [h2.2] at hp
+    obtain ⟨T, hT, hTv⟩ := mem_accumulator.mp hp
+    obtain ⟨S, hS, hSv⟩ := climb_sub p t.hash T hTv.symm
+    have : S = t := Tree.hash_inj S t hSv
+    subst this
+    exact mem_forestLeaves.mpr ⟨T, hT, hS.leaves_subset x hxt⟩
+  rw [build_leaves, build_leaves] at hsub
+  exact prefix_of_label_subset a b 0 hsub
+
+/-- A consistency proof that verifies implies extension, for checkpoints
+of one log identity that each commit some log. -/
+theorem consistency_sound {c1 c2 : Checkpoint} {a b : List Entry}
+    (hid : c1.logId = c2.logId)
+    (h1 : Commits c1 (build a)) (h2 : Commits c2 (build b))
+    {π : ConsistencyProof} (hv : π.Verifies c1 c2) : Extends c1 c2 := by
+  obtain ⟨x, hx⟩ := consistency_prefix h1 h2 hv
+  exact ⟨hid, a, x, h1, hx ▸ h2⟩
+
 end CLL

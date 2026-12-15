@@ -55,4 +55,8 @@ theorem commits_unique {c : Checkpoint} {m m' : Mmr}
   simp only at hpeaks hsize
   subst hpeaks; subst hsize; rfl
 
+theorem mem_accumulator {m : Mmr} {v : Hash} :
+    v ∈ m.accumulator ↔ ∃ t, t ∈ m.peaks ∧ t.hash = v := by
+  simp [Mmr.accumulator]
+
 end CLL
