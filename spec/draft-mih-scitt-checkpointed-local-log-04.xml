@@ -18,7 +18,7 @@
         <email>steven@actionstate.ai</email>
       </address>
     </author>
-    <date year="2026" month="December" day="07"/>
+    <date year="2026" month="December" day="15"/>
     <area>Security</area>
     <workgroup>SCITT</workgroup>
     <keyword>transparency</keyword>
@@ -404,9 +404,9 @@ The signer uses ML-DSA-87 (-50) only, and the AKP <tt>kid</tt> is the COSE Key
 Thumbprint computed with SHA-384 (48 bytes) in place of SHA-256, which
 <xref section="3" sectionFormat="of" target="RFC9679"/> permits. A verifier applying the profile <bcp14>MUST</bcp14> reject
 any other <tt>alg</tt>, and any <tt>kid</tt> that is not the SHA-384 thumbprint. The profile
-covers the checkpoint signature and its key identifier only. The log's node
-values and commitment remain MMR_SHA256, which
-<xref target="I-D.ietf-scitt-receipts-mmr-profile"/> fixes; whether such a log meets a
+covers the checkpoint signature and its key identifier only. This
+revision defines checkpoints for MMR_SHA256 logs only, so the log's node values
+and commitment are SHA-256 values; whether such a log meets a
 deployment's CNSA 2.0 obligations is outside this document.</t>
         <t><strong>Changing the signing key or algorithm.</strong> The log identity is (<tt>iss</tt>,
 <tt>sub</tt>), not the key. A producer that moves a log to a new key or algorithm,
