@@ -118,7 +118,7 @@ encoding, and the signed checkpoint record that wraps a root.
   its case carries no field. The cases cover the four orders and orders that
   are not (an unknown claim appended, `cadence` first, the proof before
   `cadence`, two claims swapped, a reversed order, the proof's own members out
-  of order). It names the writer's order, never that the content is genuine.
+  of order). It says the order matches, not which software wrote the statement.
   `signed_fields` holds what its reader returns for an `alg` -19 statement
   with no key list. `cadence` holds what the reader returns for that claim:
   its value, that it is present but invalid, or neither. `entry_hashes` holds

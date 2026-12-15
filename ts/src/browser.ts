@@ -174,7 +174,7 @@ export const checkpointOutcome = (
 /**
  * `checkpointOutcome`, with `rust020Order`: whether a
  * `claims-not-deterministic` statement's claim order is one the Rust 0.2.0
- * writer produced. It says nothing about whether the content is genuine.
+ * writer produced. It does not show which software wrote the statement.
  */
 export const checkpointOutcomeDetail = (
   cose: Uint8Array,
