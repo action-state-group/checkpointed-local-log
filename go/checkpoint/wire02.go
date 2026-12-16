@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"fmt"
+	"unicode/utf8"
 
 	"github.com/action-state-group/checkpointed-local-log/go/mmr"
 	dtmmr "github.com/datatrails/go-datatrails-merklelog/mmr"
@@ -441,7 +442,12 @@ func wire02WalkKeys(data []byte) ([]byte, error) {
 	rest := data[head:]
 	var err error
 	switch major {
-	case 2, 3:
+	case 2:
+		return rest[arg:], nil
+	case 3:
+		if !utf8.Valid(rest[:arg]) {
+			return nil, fmt.Errorf("CBOR text is not UTF-8")
+		}
 		return rest[arg:], nil
 	case 4:
 		for range arg {
