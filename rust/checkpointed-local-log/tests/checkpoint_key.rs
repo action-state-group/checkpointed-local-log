@@ -483,7 +483,10 @@ fn an_ml_dsa_statement_no_key_could_cover_is_refused_for_good() {
 
 /// A SCRAPI service that answers the POST with a 303 to `/r` and the read of
 /// `/r` with a 500, and records each request's method and `Checkpoint-Key`.
-fn scrapi_service() -> (String, Arc<Mutex<Vec<(String, Option<String>)>>>) {
+/// The method and `Checkpoint-Key` value of each request the service saw.
+type Seen = Arc<Mutex<Vec<(String, Option<String>)>>>;
+
+fn scrapi_service() -> (String, Seen) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let seen = Arc::new(Mutex::new(Vec::new()));
