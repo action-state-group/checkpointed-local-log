@@ -460,9 +460,9 @@ code applies that number.
   draft's `TBD1`, to be replaced once IANA assigns a label. Do not pin it.
 - The checkpoint must be in the form introduced in draft -02 and still current
   in -04 (the one `cll-02-vectors/` tests; "Wire02" in the names refers to it).
-  This library verifies that form but does not yet emit it
-  (checkpointed-local-log#261). Checkpoints in the -01 form this library emits
-  count nothing.
+  This library emits that form and verifies it. A checkpoint in the older -01
+  form (a CBOR array of peaks, a map-shaped proof) is still read as a
+  checkpoint but counts nothing here.
 
 ## Add a backend
 

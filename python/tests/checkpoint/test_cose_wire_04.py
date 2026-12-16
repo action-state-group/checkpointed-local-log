@@ -157,3 +157,49 @@ def test_an_unsigned_change_to_the_current_form_does_not_verify(cose_signer) -> 
     tampered = bytearray(statement)
     tampered[-1] ^= 1
     assert not verify_checkpoint_cose_offline(bytes(tampered)).ok
+
+
+def test_an_empty_log_has_a_zero_length_commitment(cose_signer) -> None:
+    cp = _checkpoint(
+        log_id="log-a", mmr_size=0, root_hex="00" * 32, key_id=cose_signer.key_id,
+    )
+    statement = checkpoint_to_cose(cp, cose_signer, [])
+    claims = cbor2.loads(cbor2.loads(statement).value[2])
+    assert claims["commitment"] == b"" and claims["prev_commitment"] == b""
+    result = verify_checkpoint_cose_offline(statement)
+    assert result.ok, result.errors
+    assert result.decoded.mmr_size == 0 and result.decoded.new_peak_hashes == ()
+
+
+def test_a_zero_length_commitment_is_refused_for_a_log_with_entries(cose_signer) -> None:
+    statement = _grown(cose_signer, legacy=False)[0]
+    bad = _resigned(cose_signer, statement, lambda c: c.update({"commitment": b""}))
+    assert not verify_checkpoint_cose_offline(bad).ok
+
+
+def test_leaf_count_is_checked_when_present(cose_signer) -> None:
+    statement, cp, *_ = _grown(cose_signer, legacy=False)
+    leaves = mmr_core.leaf_count(cp.mmr_size)
+    ok = _resigned(cose_signer, statement, lambda c: c.update({"leaf_count": leaves}))
+    assert verify_checkpoint_cose_offline(ok).ok
+    for wrong in (leaves + 1, -1, True, "7", 1.0):
+        bad = _resigned(cose_signer, statement, lambda c, w=wrong: c.update({"leaf_count": w}))
+        _refused(bad, "leaf_count")
+
+
+def test_an_array_of_peaks_that_is_also_a_concatenation_is_read_by_the_expected_peak_count(cose_signer) -> None:
+    # 31 canonical-CBOR peaks take 1056 bytes, which is also 33 whole nodes. A
+    # first checkpoint of a 33-peak log carrying those bytes is a -04
+    # commitment: the array reading holds 31 peaks, not the 33 its size needs.
+    size = sum(2 ** (h + 1) - 1 for h in range(33))
+    assert len(mmr_core.peaks(size)) == 33
+    collision = cbor2.dumps([bytes([i]) * 32 for i in range(31)], canonical=True)
+    assert len(collision) == 33 * 32
+    peaks = [collision[i : i + 32] for i in range(0, len(collision), 32)]
+    cp = _checkpoint(
+        log_id="log-a", mmr_size=size, root_hex=mmr_core.root_from_peaks(peaks).hex(), key_id=cose_signer.key_id
+    )
+    statement = checkpoint_to_cose(cp, cose_signer, peaks)
+    result = verify_checkpoint_cose_offline(statement)
+    assert result.ok, result.errors
+    assert result.decoded.new_peak_hashes == tuple(peaks)

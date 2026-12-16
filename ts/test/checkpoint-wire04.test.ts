@@ -236,4 +236,72 @@ describe("draft -04 checkpoint claims", () => {
       ),
     ).toBe(false);
   });
+
+  it("checks a stated leaf_count against the log size", async () => {
+    const signed = await checkpointAt(0, 11);
+    // 7 entries at size 11: the stated count must be that.
+    expect(
+      await verifyCheckpoint(
+        resign(signed.cose, (c) => c.set("leaf_count", 7)),
+      ),
+    ).toBe(true);
+    for (const wrong of [11, 6, 8, -1, 7.5, "7"])
+      expect(
+        await verifyCheckpoint(
+          resign(signed.cose, (c) => c.set("leaf_count", wrong)),
+        ),
+      ).toBe(false);
+    // A leaf_count for a log that is not that size is refused in -01 too.
+    expect(
+      await verifyCheckpoint(
+        resign(asDraft01(signed.cose), (c) => c.set("leaf_count", 11)),
+      ),
+    ).toBe(false);
+  });
+
+  it("reads the empty log's zero-length commitment, and only at size 0", async () => {
+    const base = (await checkpointAt(0, 4)).cose;
+    const empty = resign(base, (c) => {
+      c.set("log_size", 0);
+      c.set("commitment", new Uint8Array());
+    });
+    expect(await verifyCheckpoint(empty)).toBe(true);
+    expect((await checkpointMetadata(empty))!.size).toBe(0n);
+    for (const bad of [
+      resign(base, (c) => c.set("commitment", new Uint8Array())),
+      resign(empty, (c) => c.set("commitment", new Uint8Array(32))),
+    ])
+      expect(await verifyCheckpoint(bad)).toBe(false);
+  });
+
+  it("picks the form by the peaks the size has when both forms read the same bytes", async () => {
+    // A canonical array of 31 nodes is 1056 bytes: also 33 concatenated ones.
+    const node32 = (n: number) => new Uint8Array(32).fill(n);
+    const nodes = (count: number) =>
+      Array.from({ length: count }, (_, i) => node32(i + 1));
+    const array31 = canonical(nodes(31));
+    expect(array31.length).toBe(33 * 32);
+    const base = (await checkpointAt(0, 4)).cose;
+    // Size 4294967263 has 31 peaks, 17179869149 has 33.
+    const at = (size: number, commitment: Uint8Array) =>
+      resign(base, (c) => {
+        c.set("log_size", size);
+        c.set("commitment", commitment);
+        c.delete("leaf_count");
+      });
+    const concat = (count: number) =>
+      Uint8Array.from(nodes(count).flatMap((n) => [...n]));
+    // The array form at the 31-peak size, the concatenation at the 33-peak
+    // size reading the very same bytes, and each form at the other's size.
+    expect(await verifyCheckpoint(at(4294967263, array31))).toBe(true);
+    expect(await verifyCheckpoint(at(17179869149, array31))).toBe(true);
+    expect(await verifyCheckpoint(at(17179869149, concat(33)))).toBe(true);
+    expect(await verifyCheckpoint(at(4294967263, concat(33)))).toBe(false);
+    expect(
+      (await checkpointMetadata(at(4294967263, array31)))!.peaks.length,
+    ).toBe(31);
+    expect(
+      (await checkpointMetadata(at(17179869149, array31)))!.peaks.length,
+    ).toBe(33);
+  });
 });

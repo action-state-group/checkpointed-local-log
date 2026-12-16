@@ -744,10 +744,9 @@ func encodeWireClaims(payload Payload, newPeaks, prevPeaks [][]byte, proof *mmr.
 		if covered > len(proof.NewPeaks) {
 			return nil, fmt.Errorf("checkpoint consistency proof is invalid")
 		}
-		paths := proof.Witness
-		if paths == nil {
-			paths = [][][]byte{}
-		}
+		// cloneWitness turns a nil path (a peak the growth left unchanged has a
+		// zero-step path) into an empty array, never CBOR null.
+		paths := cloneWitness(proof.Witness)
 		encoded, err := canonicalCBOR.Marshal([]any{proof.OldSize, proof.NewSize, paths, proof.NewPeaks[covered:]})
 		if err != nil {
 			return nil, err
@@ -1007,34 +1006,69 @@ func (c Config) Due(entries uint64, firstUncheckpointed, now time.Time) bool {
 
 // readClaims reads a checkpoint's claims in either wire form and returns them
 // with the peaks of both commitments and the consistency proof (nil when the
-// checkpoint carries none), in the library's own proof form. Each form passes
-// its own checks and neither falls back to the other's rules: the -01 form is
-// tried first, as stored checkpoints are in it, and the -04 form second. When
-// both fail, the error is the -04 form's for a statement that carries one of
-// its marks (a byte-string consistency_proof, or a commitment whose length is
-// a whole number of nodes of either log hash), else the -01 form's.
+// checkpoint carries none), in the library's own proof form. The form is
+// chosen once (isForm04) and the statement is read as that form alone, with
+// that form's checks: neither falls back to the other's rules.
 func readClaims(h mmr.Hash, data []byte, ordered bool) (wireClaims, [][]byte, [][]byte, *mmr.ConsistencyProof, error) {
-	claims, newPeaks, prevPeaks, proof, err01 := readClaims01(h, data, ordered)
-	if err01 == nil {
-		return claims, newPeaks, prevPeaks, proof, nil
+	if isForm04(h, data) {
+		return readClaims04(h, data, ordered)
 	}
-	claims, newPeaks, prevPeaks, proof, err04 := readClaims04(h, data, ordered)
-	if err04 == nil {
-		return claims, newPeaks, prevPeaks, proof, nil
+	return readClaims01(h, data, ordered)
+}
+
+// isForm04 chooses the wire form of a claims map. A consistency_proof decides
+// it: a byte string is -04, a map is -01. Without one the commitments decide:
+// the statement is -01 only when each commitment is a canonical CBOR array of
+// peaks and holds the peak count its size has. A -04 concatenation can also be
+// a valid CBOR array (31 peaks make 1056 bytes, as 33 do), so the count for
+// the declared size, not the first form that parses, picks the form. A map
+// that cannot be read at all is left to the -01 reader to refuse.
+func isForm04(h mmr.Hash, data []byte) bool {
+	entries, err := claimEntries(data, false)
+	if err != nil {
+		return false
 	}
-	if entries, err := claimEntries(data, false); err == nil {
-		commitment, proofClaim := entries["commitment"], entries["consistency_proof"]
-		if len(proofClaim) > 0 && proofClaim[0]>>5 == 2 {
-			return wireClaims{}, nil, nil, nil, err04
+	if proof := entries["consistency_proof"]; len(proof) > 0 {
+		switch proof[0] >> 5 {
+		case 2:
+			return true
+		case 5:
+			return false
 		}
-		if len(commitment) > 0 && commitment[0]>>5 == 2 {
-			var raw []byte
-			if cbor.Unmarshal(commitment, &raw) == nil && len(raw) > 0 && (len(raw)%32 == 0 || len(raw)%48 == 0) {
-				return wireClaims{}, nil, nil, nil, err04
-			}
+	}
+	var logSize, prevSize uint64
+	var commitment, prevCommitment []byte
+	if cbor.Unmarshal(entries["log_size"], &logSize) != nil || cbor.Unmarshal(entries["prev_size"], &prevSize) != nil ||
+		cbor.Unmarshal(entries["commitment"], &commitment) != nil || cbor.Unmarshal(entries["prev_commitment"], &prevCommitment) != nil {
+		return false
+	}
+	for _, c := range []struct {
+		size       uint64
+		commitment []byte
+	}{{logSize, commitment}, {prevSize, prevCommitment}} {
+		leaves, ok := mmr.LeafCount(c.size)
+		if !ok {
+			return false
+		}
+		if len(c.commitment) == 0 && leaves == 0 {
+			continue
+		}
+		want := bits.OnesCount64(leaves)
+		peaks, err := decodeCommitment(h, c.commitment, "commitment")
+		switch {
+		case err == nil && len(peaks) == want:
+			// -01 for this commitment.
+		case len(c.commitment) == h.Size()*want:
+			return true
+		case err != nil:
+			// Neither form fits: a whole number of nodes of either log hash is
+			// -04's shape, so that reader reports it (as commitment-length).
+			return len(c.commitment) > 0 && (len(c.commitment)%32 == 0 || len(c.commitment)%48 == 0)
+		default:
+			return false
 		}
 	}
-	return wireClaims{}, nil, nil, nil, err01
+	return false
 }
 
 func readClaims01(h mmr.Hash, data []byte, ordered bool) (wireClaims, [][]byte, [][]byte, *mmr.ConsistencyProof, error) {

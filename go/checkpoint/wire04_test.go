@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/hex"
+	"math/bits"
 	"testing"
 	"time"
 
@@ -317,4 +318,72 @@ func mustSign1Payload(t *testing.T, statement []byte) []byte {
 	var message cose.Sign1Message
 	require.NoError(t, unmarshalSign1(statement, &message))
 	return message.Payload
+}
+
+// Two leaves grown to three leave the old peak unchanged, so its consistency
+// path has no steps. A proof that holds that path as a nil slice (as
+// VerifyConsistencyWith accepts) is written as an empty array, never as CBOR
+// null, which the reader refuses.
+func TestWire04ZeroStepConsistencyPath(t *testing.T) {
+	f := newWire04Fixture(t)
+	oldPeaks, err := f.tree.PeakHashesAt(3)
+	require.NoError(t, err)
+	newPeaks, err := f.tree.PeakHashesAt(4)
+	require.NoError(t, err)
+	proof, err := f.tree.ConsistencyProof(3, 4)
+	require.NoError(t, err)
+	require.Len(t, proof.Witness, 1)
+	proof.Witness[0] = nil
+	prev := f.payload(t, 3, 0, "")
+	next := f.payload(t, 4, 3, prev.Root)
+	body, err := next.CanonicalJSON()
+	require.NoError(t, err)
+	statement, err := f.signer.SignCheckpoint(t.Context(), body, newPeaks, oldPeaks, &proof)
+	require.NoError(t, err)
+	record, err := ParseRecord(statement)
+	require.NoError(t, err)
+	require.NoError(t, record.VerifySignature())
+	require.Len(t, record.ConsistencyProof.Witness, 1)
+	require.NotNil(t, record.ConsistencyProof.Witness[0])
+	require.Empty(t, record.ConsistencyProof.Witness[0])
+}
+
+// A canonical CBOR array of 31 peaks is 1056 bytes, which is also 33 peaks
+// concatenated. At log_size 2^34 - 35 (33 peaks) the -04 reading is the right
+// one, and the first form that parses must not win.
+func TestWire04CommitmentThatIsAlsoAValid01Array(t *testing.T) {
+	const size = 17179869149 // leaf count 2^33 - 1: 33 peaks
+	leaves, ok := mmr.LeafCount(size)
+	require.True(t, ok)
+	require.Equal(t, 33, bits.OnesCount64(leaves))
+	thirtyOne := make([][]byte, 31)
+	for i := range thirtyOne {
+		thirtyOne[i] = bytesOf(byte(i+1), 32)
+	}
+	array, err := mmr.CommitmentObjectWith(mmr.SHA256, thirtyOne)
+	require.NoError(t, err)
+	require.Len(t, array, 33*32)
+	peaks := make([][]byte, 33)
+	for i := range peaks {
+		peaks[i] = array[i*32 : (i+1)*32]
+	}
+	f := newWire04Fixture(t)
+	payload := Payload{
+		LogID: "wire04-log", KeyID: f.signer.KeyID(), MMRSize: size,
+		Root: hex.EncodeToString(mmr.RootFromPeaks(peaks)), Timestamp: time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC),
+	}
+	body, err := payload.CanonicalJSON()
+	require.NoError(t, err)
+	statement, err := f.signer.SignCheckpoint(t.Context(), body, peaks, nil, nil)
+	require.NoError(t, err)
+	record, err := ParseRecord(statement)
+	require.NoError(t, err)
+	require.Len(t, record.NewPeaks, 33)
+	require.NoError(t, record.VerifySignature())
+
+	claims := mustSign1Payload(t, statement)
+	require.True(t, isForm04(mmr.SHA256, claims))
+	// A genuine -01 statement of the same log is read as -01.
+	legacy := f.sign01(t, 11, 0, "")
+	require.False(t, isForm04(mmr.SHA256, mustSign1Payload(t, legacy)))
 }

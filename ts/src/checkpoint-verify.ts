@@ -301,6 +301,7 @@ const KNOWN_CLAIMS = [
   "prev_size",
   "prev_commitment",
   "issued_at",
+  "leaf_count",
   "consistency_proof",
 ] as const;
 
@@ -762,9 +763,46 @@ const decodePeaks04 = (value: unknown): Uint8Array[] | undefined => {
   return out;
 };
 
-/** The peaks a commitment claim holds, in either form; undefined when it is neither. */
-const committedPeaks = (value: unknown): Uint8Array[] | undefined =>
-  decodePeaks01(value) ?? decodePeaks04(value);
+/**
+ * The wire form of a statement's claims and the peaks its commitments hold, or
+ * undefined when they are neither form. The two forms can read the same bytes
+ * (a canonical array of 31 peaks is also 33 concatenated ones), so the form is
+ * chosen by what the claims say and then held to: a consistency proof that is
+ * a map is -01 and a byte string is -04; with no proof, the commitment is -01
+ * when it reads as an array of exactly the peaks `log_size` has, else -04.
+ * Every commitment and the proof must keep to that one form.
+ */
+function claimPeaks(claims: Map<string, unknown>):
+  | {
+      form01: boolean;
+      peaks: Uint8Array[];
+      previousPeaks: Uint8Array[];
+    }
+  | undefined {
+  const logSize = claims.get("log_size");
+  const previousSize = claims.get("prev_size");
+  if (!Number.isSafeInteger(logSize) || !Number.isSafeInteger(previousSize))
+    return undefined;
+  const commitment = claims.get("commitment");
+  const previousCommitment = claims.get("prev_commitment");
+  const proof = claims.get("consistency_proof");
+  const form01 =
+    proof instanceof Map
+      ? true
+      : proof instanceof Uint8Array
+        ? false
+        : decodePeaks01(commitment)?.length ===
+          peakCount(BigInt(logSize as number));
+  const decodePeaks = form01 ? decodePeaks01 : decodePeaks04;
+  const peaks = decodePeaks(commitment);
+  if (peaks === undefined || !(previousCommitment instanceof Uint8Array))
+    return undefined;
+  // Empty is the first checkpoint's (or the empty log's) commitment in both forms.
+  const previousPeaks =
+    previousCommitment.length === 0 ? [] : decodePeaks(previousCommitment);
+  if (previousPeaks === undefined) return undefined;
+  return { form01, peaks, previousPeaks };
+}
 
 /**
  * The checks on a decoded statement's claims, which need no key: sizes, the
@@ -780,7 +818,7 @@ async function checkpointClaimsHold(
   const issuedAt = claims.get("issued_at");
   if (
     !Number.isSafeInteger(logSize) ||
-    (logSize as number) < 1 ||
+    (logSize as number) < 0 ||
     (logSize as number) >= MAX_LOG_SIZE ||
     !Number.isSafeInteger(previousSize) ||
     (previousSize as number) < 0 ||
@@ -798,10 +836,14 @@ async function checkpointClaimsHold(
   const logSizeBig = BigInt(logSize as number);
   const previousSizeBig = BigInt(previousSize as number);
   const commitmentClaim = claims.get("commitment");
-  const form01 = decodePeaks01(commitmentClaim) !== undefined;
+  const leaves = claims.get("leaf_count");
+  // CLL -04 check 5: an entry count that is stated must be the log size's.
+  if (leaves !== undefined && leaves !== Number(leafCount(logSizeBig)))
+    return false;
+  const selected = claimPeaks(claims);
+  if (selected === undefined) return false;
+  const { form01, peaks } = selected;
   const decodePeaks = form01 ? decodePeaks01 : decodePeaks04;
-  const peaks = decodePeaks(commitmentClaim);
-  if (peaks === undefined) return false;
   if (peaks.length !== peakCount(logSizeBig)) return false;
 
   const previousCommitment = claims.get("prev_commitment");
@@ -1184,13 +1226,8 @@ async function metadataOf(
   decoded: NonNullable<ReturnType<typeof decodeCheckpointStatement>>,
 ): Promise<CheckpointMetadata> {
   const { claims, kid, logId } = decoded;
-  const decodeCommittedPeaks = (value: Uint8Array): Uint8Array[] =>
-    committedPeaks(value)!;
   const previousSize = BigInt(claims.get("prev_size") as number);
-  const previousCommitment = claims.get("prev_commitment") as Uint8Array;
-  const peaks = decodeCommittedPeaks(claims.get("commitment") as Uint8Array);
-  const previousPeaks =
-    previousSize === 0n ? [] : decodeCommittedPeaks(previousCommitment);
+  const { peaks, previousPeaks } = claimPeaks(claims)!;
   return {
     logId,
     size: BigInt(claims.get("log_size") as number),

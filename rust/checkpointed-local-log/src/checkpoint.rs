@@ -2009,12 +2009,22 @@ fn check_claims_with(sign1: &CoseSign1, kid: &[u8], ordered: bool) -> CoseCheckp
         }
     };
     // The form: a consistency_proof that is a map is the -01 form and one that
-    // is a byte string the -04 form; without one, the commitment decides (a
-    // CBOR array of peaks is -01). Each form is then read strictly as itself.
+    // is a byte string the -04 form; without one, the commitment decides. It
+    // is -01 only when it is a CBOR array holding exactly the peaks of
+    // log_size: a canonical array of 31 peaks is also 33 concatenated peaks,
+    // so a well-formed array alone does not settle it. Each form is then read
+    // strictly as itself.
     let legacy = match get("consistency_proof") {
         Some(CborValue::Map(_)) => true,
         Some(_) => false,
-        None => decode_commitment_object(commitment).is_ok(),
+        None => match (
+            decode_commitment_object(commitment),
+            crate::mmr::peaks(mmr_size),
+        ) {
+            (Ok(array), Ok(positions)) => array.len() == positions.len(),
+            (Ok(_), Err(_)) => true,
+            (Err(_), _) => false,
+        },
     };
     let decode_commitment = |raw: &[u8], what: &str| {
         let peaks = if legacy {
@@ -2178,6 +2188,21 @@ fn check_claims_with(sign1: &CoseSign1, kid: &[u8], ordered: bool) -> CoseCheckp
                     .push(format!("size {size} is not a complete MMR size"));
                 return result;
             }
+        }
+    }
+
+    // -02 check 5: a leaf_count, when present, is the log's leaf count. Any
+    // value that is not that unsigned integer fails the checkpoint.
+    if let Some(&(_, raw)) = entries.iter().find(|&&(name, _)| name == "leaf_count") {
+        let leaves = crate::mmr::leaf_count(decoded.mmr_size).ok();
+        let stated = coset::cbor::de::from_reader::<CborValue, _>(raw)
+            .ok()
+            .and_then(|value| value.as_integer().map(i128::from));
+        if stated.is_none() || stated != leaves.map(i128::from) {
+            result
+                .errors
+                .push("leaf_count is not the leaf count of log_size".to_string());
+            return result;
         }
     }
 

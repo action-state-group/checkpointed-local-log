@@ -93,13 +93,13 @@ Each implementation runs these vectors in two layers:
   accumulator, and the implementation's own consistency proof mapped onto the
   profile's (its per-peak witnesses are the consistency-paths; the right-peaks
   are the new peaks no path reaches).
-- **Wire layer, pinned gap:** the implementations still emit the -01 wire
-  form. These tests assert the difference, so they fail the day an
-  implementation emits -02, and must then become equality tests.
+- **Wire layer:** every implementation emits the -02 claims bytes, so the
+  tests compare them with `claims_hex` byte for byte (the optional
+  `leaf_count`, which no library writes, is left out of the comparison).
 
 | | log layer | wire layer |
 |---|---|---|
-| Python | `python/tests/checkpoint/test_cll02_vectors.py` | strict xfail |
+| Python | `python/tests/checkpoint/test_cll02_vectors.py` | same file |
 | Go | `go/mmr/cll02_vectors_test.go` | `go/checkpoint/cll02_wire_test.go` |
 | TypeScript | `ts/test/cll02-vectors.test.ts` (Node and browser paths) | same file |
 | Rust | `rust/checkpointed-local-log/tests/cll02_vectors.rs` | same file |

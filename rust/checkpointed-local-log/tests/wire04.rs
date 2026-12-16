@@ -294,3 +294,97 @@ fn the_forms_are_not_mixed() {
         "mixes concatenated peaks with a map proof",
     );
 }
+
+/// `statement` with one claim added (or its value replaced) and the map put
+/// back in deterministic order, then signed again.
+fn with_added_claim(statement: &[u8], name: &str, value: CborValue) -> Vec<u8> {
+    let mut map = claims(statement);
+    map.retain(|(k, _)| k.as_text() != Some(name));
+    map.push((CborValue::Text(name.to_string()), value));
+    map.sort_by_key(|(k, _)| {
+        let text = k.as_text().unwrap().to_string();
+        (text.len(), text)
+    });
+    let mut payload = Vec::new();
+    coset::cbor::ser::into_writer(&CborValue::Map(map), &mut payload).unwrap();
+    resign(statement, payload)
+}
+
+#[test]
+fn a_leaf_count_is_checked_when_present() {
+    let nodes = store(7);
+    for (size, prev) in [(4, 0), (11, 4), (11, 11)] {
+        let (_, statement) = cut(&nodes, size, prev);
+        let leaves = cll::mmr::leaf_count(size).unwrap();
+        ok(&with_added_claim(
+            &statement,
+            "leaf_count",
+            CborValue::Integer(leaves.into()),
+        ));
+        for wrong in [leaves + 1, 0, 11] {
+            if wrong != leaves {
+                refused(
+                    &with_added_claim(&statement, "leaf_count", CborValue::Integer(wrong.into())),
+                    "carries a wrong leaf_count",
+                );
+            }
+        }
+        refused(
+            &with_added_claim(&statement, "leaf_count", CborValue::Text("7".into())),
+            "carries a leaf_count that is not an integer",
+        );
+    }
+}
+
+#[test]
+fn the_empty_log_has_a_zero_length_commitment() {
+    let nodes = store(0);
+    let (_, statement) = cut(&nodes, 0, 0);
+    assert!(bytes(&statement, "commitment").is_empty());
+    let decoded = ok(&statement).decoded.unwrap();
+    assert_eq!((decoded.mmr_size, decoded.prev_size), (0, 0));
+    assert!(decoded.new_peak_hashes.is_empty());
+    ok(&with_added_claim(
+        &statement,
+        "leaf_count",
+        CborValue::Integer(0.into()),
+    ));
+    refused(
+        &with_added_claim(&statement, "leaf_count", CborValue::Integer(1.into())),
+        "carries a leaf_count for an empty log",
+    );
+    // A positive size needs its peaks.
+    let (_, other) = cut(&store(3), 4, 0);
+    refused(
+        &with_claim(&other, "commitment", CborValue::Bytes(Vec::new())),
+        "has an empty commitment at size 4",
+    );
+}
+
+#[test]
+fn a_concatenation_that_is_also_a_cbor_array_of_peaks_is_read_by_its_size() {
+    // 31 peaks as a canonical CBOR array are 1056 bytes: 33 peaks of 32.
+    let mut array = vec![0x98, 31];
+    for i in 0..31u8 {
+        array.extend_from_slice(&[0x58, 32]);
+        array.extend_from_slice(&[i; 32]);
+    }
+    assert_eq!(array.len(), 33 * 32);
+    let leaves: u64 = (1 << 33) - 1; // 33 peaks
+    let size = 2 * leaves - 33;
+    assert_eq!(peaks(size).unwrap().len(), 33);
+    let (_, statement) = cut(&store(3), 4, 0);
+    let statement = with_claim(&statement, "log_size", CborValue::Integer(size.into()));
+    let statement = with_claim(&statement, "commitment", CborValue::Bytes(array.clone()));
+    let decoded = ok(&statement).decoded.unwrap();
+    assert_eq!(decoded.new_peak_hashes.len(), 33);
+    assert_eq!(decoded.new_peak_hashes[0].to_vec(), array[..32].to_vec());
+    // The same bytes at a size with 31 peaks are the -01 array.
+    let leaves: u64 = (1 << 31) - 1;
+    let size = 2 * leaves - 31;
+    assert_eq!(peaks(size).unwrap().len(), 31);
+    let statement = with_claim(&statement, "log_size", CborValue::Integer(size.into()));
+    let decoded = ok(&statement).decoded.unwrap();
+    assert_eq!(decoded.new_peak_hashes.len(), 31);
+    assert_eq!(decoded.new_peak_hashes[0], [0u8; 32]);
+}
