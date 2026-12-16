@@ -169,7 +169,7 @@ func TestDecodeWireClaimsAcceptsCanonicalCadence(t *testing.T) {
 	cadence := uint64(900)
 	commitment, err := canonicalCBOR.Marshal([][]byte{bytes.Repeat([]byte{0xab}, 32)})
 	require.NoError(t, err)
-	encoded, err := canonicalCBOR.Marshal(wireClaims{
+	encoded, err := canonicalCBOR.Marshal(wireClaims01{
 		Kind: wireKind, LogSize: 1, Commitment: commitment, PrevCommitment: commitment[:0],
 		IssuedAt: "2026-08-27T12:34:56Z", Cadence: &cadence,
 	})
@@ -186,7 +186,7 @@ func TestDecodeWireClaimsReportsAnInvalidCadence(t *testing.T) {
 	commitment, err := canonicalCBOR.Marshal([][]byte{bytes.Repeat([]byte{0xab}, 32)})
 	require.NoError(t, err)
 	for cadence, invalid := range map[uint64]bool{0: false, cll.MaxPortableInteger: false, cll.MaxPortableInteger + 1: true} {
-		encoded, err := canonicalCBOR.Marshal(wireClaims{
+		encoded, err := canonicalCBOR.Marshal(wireClaims01{
 			Kind: wireKind, LogSize: 1, Commitment: commitment, PrevCommitment: commitment[:0],
 			IssuedAt: "2026-08-27T12:34:56Z", Cadence: &cadence,
 		})
@@ -272,6 +272,6 @@ func TestEd25519SignerBytesAreStable(t *testing.T) {
 	cadence, err := signer.SignCheckpointWithCadence(t.Context(), payload, [][]byte{peak}, nil, nil, 250)
 	require.NoError(t, err)
 	plainSum, cadenceSum := sha256.Sum256(plain), sha256.Sum256(cadence)
-	require.Equal(t, "aa024371f07d63e9f78a5aec919d23f47c00298d85dd46c3c23b3fab5e19a470", hex.EncodeToString(plainSum[:]))
-	require.Equal(t, "8e1efb9d313d6100a60fdf18d78d7c12c43d5bff410192b15b5a75def9916900", hex.EncodeToString(cadenceSum[:]))
+	require.Equal(t, "e198e473b6b5a84ea2e71a76d2766dc04a4253d88b16dca30a6b5d36644e7261", hex.EncodeToString(plainSum[:]))
+	require.Equal(t, "28e4869afc26a11f14f47f011442497238acca462686b55cebd16f3f55980656", hex.EncodeToString(cadenceSum[:]))
 }

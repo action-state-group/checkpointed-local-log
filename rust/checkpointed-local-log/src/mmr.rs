@@ -104,6 +104,43 @@ fn cbor_uint_header(major_type: u8, n: u64) -> Vec<u8> {
     }
 }
 
+/// The draft -04 `commitment` value: the peaks concatenated, tallest first.
+pub fn commitment_concat(peak_hashes: &[Hash]) -> Vec<u8> {
+    peak_hashes.concat()
+}
+
+/// Splits a draft -04 commitment into its peaks: a multiple of
+/// [`DIGEST_LEN`] bytes. The number of peaks a size has is checked by the
+/// caller.
+pub fn decode_commitment_concat(bytes: &[u8]) -> Result<Vec<Hash>, MmrError> {
+    if !bytes.len().is_multiple_of(DIGEST_LEN) {
+        return Err(invalid(format!(
+            "commitment: {} bytes is not a whole number of {DIGEST_LEN}-byte peaks",
+            bytes.len()
+        )));
+    }
+    Ok(bytes
+        .chunks_exact(DIGEST_LEN)
+        .map(|c| c.try_into().unwrap())
+        .collect())
+}
+
+/// How many of the new accumulator's peaks (of `size`) contain at least one
+/// old peak (of `prev_size`): the peaks a consistency path reaches. The rest
+/// are the draft -04 proof's right peaks. Several old peaks can share a new
+/// peak, so this is not the number of paths.
+pub fn covered_new_peaks(prev_size: u64, size: u64) -> Result<usize, MmrError> {
+    let new = peaks(size)?;
+    let last_old = *peaks(prev_size)?
+        .last()
+        .ok_or_else(|| invalid("covered_new_peaks: no old peaks"))?;
+    // Old peaks are in ascending position order, so the last one is in the
+    // highest new peak any of them reaches.
+    find_containing_peak(last_old, &new)
+        .map(|i| i + 1)
+        .ok_or_else(|| invalid("covered_new_peaks: old peak lies outside the new log"))
+}
+
 pub fn commitment_object(peak_hashes: &[Hash]) -> Vec<u8> {
     let mut body = cbor_uint_header(4, peak_hashes.len() as u64);
     for p in peak_hashes {

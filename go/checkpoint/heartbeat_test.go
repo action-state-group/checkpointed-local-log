@@ -38,15 +38,21 @@ func heartbeatPayload(t *testing.T, signer *Ed25519Signer, peaks [][]byte) Paylo
 
 // signClaims signs arbitrary wire claims, so verifier checks can be exercised
 // on statements the signer itself refuses to make.
-func signClaims(t *testing.T, private ed25519.PrivateKey, logID string, claims wireClaims) []byte {
+func signClaims(t *testing.T, private ed25519.PrivateKey, logID string, claims wireClaims01) []byte {
 	t.Helper()
 	payload, err := canonicalCBOR.Marshal(claims)
 	require.NoError(t, err)
+	return signRaw(t, private, logID, payload)
+}
+
+// signRaw signs an already encoded claims payload.
+func signRaw(t *testing.T, private ed25519.PrivateKey, logID string, payload []byte) []byte {
+	t.Helper()
 	message := cose.NewSign1Message()
 	message.Headers.Protected.SetAlgorithm(cose.AlgorithmEdDSA)
 	message.Headers.Protected[cose.HeaderLabelContentType] = ContentType
 	message.Headers.Protected[cose.HeaderLabelKeyID] = []byte(private.Public().(ed25519.PublicKey))
-	_, err = message.Headers.Protected.SetCWTClaims(cose.CWTClaims{cose.CWTClaimIssuer: logID, cose.CWTClaimSubject: logID})
+	_, err := message.Headers.Protected.SetCWTClaims(cose.CWTClaims{cose.CWTClaimIssuer: logID, cose.CWTClaimSubject: logID})
 	require.NoError(t, err)
 	message.Payload = payload
 	coseSigner, err := cose.NewSigner(cose.AlgorithmEdDSA, private)
@@ -125,8 +131,8 @@ func TestHeartbeatCheckpointVerifyRefusals(t *testing.T) {
 	require.NoError(t, err)
 	twoPeaks, err := mmr.CommitmentObject(peaks[:2])
 	require.NoError(t, err)
-	heartbeat := func() wireClaims {
-		return wireClaims{
+	heartbeat := func() wireClaims01 {
+		return wireClaims01{
 			Kind: wireKind, LogSize: 11, Commitment: commitment, PrevSize: 11,
 			PrevCommitment: commitment, IssuedAt: "2026-12-01T12:00:00Z",
 		}
@@ -137,17 +143,17 @@ func TestHeartbeatCheckpointVerifyRefusals(t *testing.T) {
 
 	for _, test := range []struct {
 		name   string
-		mutate func(*wireClaims)
+		mutate func(*wireClaims01)
 		want   string
 	}{
-		{"carries a consistency proof", func(c *wireClaims) {
+		{"carries a consistency proof", func(c *wireClaims01) {
 			c.ConsistencyProof = &wireConsistencyProof{SizeA: 11, SizeB: 11, OldPeaks: proof.OldPeaks, Witness: proof.Witness, NewPeaks: proof.NewPeaks}
 		}, "did not grow cannot carry a consistency proof"},
-		{"commitment differs from prev_commitment", func(c *wireClaims) { c.Commitment = otherCommitment }, "must repeat its previous commitment"},
-		{"prev_commitment differs from commitment", func(c *wireClaims) { c.PrevCommitment = otherCommitment }, "must repeat its previous commitment"},
-		{"sizes are not complete MMR sizes", func(c *wireClaims) { c.LogSize, c.PrevSize = 12, 12 }, "not complete MMR sizes"},
-		{"prev_size past log_size", func(c *wireClaims) { c.PrevSize = 18 }, "not complete MMR sizes in order"},
-		{"peak counts do not match the size", func(c *wireClaims) { c.Commitment, c.PrevCommitment = twoPeaks, twoPeaks }, "peak count"},
+		{"commitment differs from prev_commitment", func(c *wireClaims01) { c.Commitment = otherCommitment }, "must repeat its previous commitment"},
+		{"prev_commitment differs from commitment", func(c *wireClaims01) { c.PrevCommitment = otherCommitment }, "must repeat its previous commitment"},
+		{"sizes are not complete MMR sizes", func(c *wireClaims01) { c.LogSize, c.PrevSize = 12, 12 }, "not complete MMR sizes"},
+		{"prev_size past log_size", func(c *wireClaims01) { c.PrevSize = 18 }, "not complete MMR sizes in order"},
+		{"peak counts do not match the size", func(c *wireClaims01) { c.Commitment, c.PrevCommitment = twoPeaks, twoPeaks }, "peak count"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			claims := heartbeat()
@@ -166,7 +172,7 @@ func TestFirstCheckpointSizeAndPeakChecks(t *testing.T) {
 	require.NoError(t, err)
 	commitment, err := mmr.CommitmentObject(peaks)
 	require.NoError(t, err)
-	first := wireClaims{Kind: wireKind, LogSize: 11, Commitment: commitment, PrevCommitment: []byte{}, IssuedAt: "2026-12-01T12:00:00Z"}
+	first := wireClaims01{Kind: wireKind, LogSize: 11, Commitment: commitment, PrevCommitment: []byte{}, IssuedAt: "2026-12-01T12:00:00Z"}
 	_, err = ParseRecord(signClaims(t, private, "first-log", first))
 	require.NoError(t, err)
 

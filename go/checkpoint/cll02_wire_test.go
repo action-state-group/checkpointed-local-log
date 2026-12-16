@@ -8,12 +8,13 @@ import (
 	"time"
 
 	"github.com/action-state-group/checkpointed-local-log/go/mmr"
+	"github.com/fxamacker/cbor/v2"
 	"github.com/stretchr/testify/require"
 )
 
-// The -02 wire form (cll-02-vectors/) is ahead of this package, which still
-// emits the -01 form. These tests pin that gap: each one fails the day the
-// package emits the -02 bytes, and must then become a plain equality test.
+// The -02 wire form (cll-02-vectors/): the claims this package emits equal the
+// vectors' claims_hex byte for byte, with leaf_count, an OPTIONAL claim this
+// package does not write, added where a vector carries it.
 type cll02Wire struct {
 	Entries     []string `json:"entries"`
 	Conventions struct {
@@ -24,16 +25,17 @@ type cll02Wire struct {
 	Checkpoints []struct {
 		ID     string `json:"id"`
 		Claims struct {
-			LogSize  uint64 `json:"log_size"`
-			PrevSize uint64 `json:"prev_size"`
-			IssuedAt string `json:"issued_at"`
-			Cadence  uint64 `json:"cadence"`
+			LogSize   uint64  `json:"log_size"`
+			PrevSize  uint64  `json:"prev_size"`
+			IssuedAt  string  `json:"issued_at"`
+			Cadence   uint64  `json:"cadence"`
+			LeafCount *uint64 `json:"leaf_count"`
 		} `json:"claims"`
 		ClaimsHex string `json:"claims_hex"`
 	} `json:"checkpoints"`
 }
 
-func TestCLL02WireClaimsStillDiffer(t *testing.T) {
+func TestCLL02WireClaimsMatch(t *testing.T) {
 	contents, err := os.ReadFile("../mmr/testdata/cll02_vectors.json")
 	require.NoError(t, err)
 	var v cll02Wire
@@ -69,7 +71,23 @@ func TestCLL02WireClaimsStillDiffer(t *testing.T) {
 		cadence := c.Cadence
 		got, err := encodeWireClaims(payload, peaks, prevPeaks, proof, &cadence)
 		require.NoError(t, err, cp.ID)
-		require.NotEqual(t, cp.ClaimsHex, hex.EncodeToString(got),
-			"%s: the package now emits -02 claims; make this an equality test", cp.ID)
+		if c.LeafCount != nil {
+			got = withLeafCount(t, got, *c.LeafCount)
+		}
+		require.Equal(t, cp.ClaimsHex, hex.EncodeToString(got), cp.ID)
 	}
+}
+
+// withLeafCount adds the leaf_count claim to a claims map and re-encodes it
+// deterministically.
+func withLeafCount(t *testing.T, claims []byte, count uint64) []byte {
+	t.Helper()
+	var m map[string]cbor.RawMessage
+	require.NoError(t, cbor.Unmarshal(claims, &m))
+	value, err := canonicalCBOR.Marshal(count)
+	require.NoError(t, err)
+	m["leaf_count"] = value
+	out, err := canonicalCBOR.Marshal(m)
+	require.NoError(t, err)
+	return out
 }

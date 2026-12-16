@@ -214,6 +214,27 @@ export async function rootFromPeaks(
     root = await hash(root, peaks[i]!);
   return root;
 }
+/**
+ * How many peaks of the log of `size` start before the log of `previousSize`
+ * ended: the new peaks a consistency proof's paths reach (the rest are its
+ * right peaks). Undefined when either size is not a complete MMR size.
+ */
+export function coveredPeaks(
+  previousSize: bigint,
+  size: bigint,
+): number | undefined {
+  const leaves = leafCount(size);
+  const previousLeaves = leafCount(previousSize);
+  if (leaves === undefined || previousLeaves === undefined) return undefined;
+  let covered = 0;
+  let start = 0n;
+  for (let bit = 1n << 62n; bit > 0n; bit >>= 1n) {
+    if ((leaves & bit) === 0n) continue;
+    if (start < previousLeaves) covered += 1;
+    start += bit;
+  }
+  return covered;
+}
 export function commitmentObject(peaks: readonly Uint8Array[]): Uint8Array {
   if (!allOk(peaks)) throw new TypeError("MMR peaks must be 32 bytes");
   return encode(peaks, rfc8949EncodeOptions);

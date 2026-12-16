@@ -123,9 +123,8 @@ fn an_equal_size_cut_carries_no_proof_and_repeats_its_commitment() {
 }
 
 /// The empty log, cut against itself: both rule 6 (`prev_size` 0) and rule 7
-/// apply, and the two empty accumulators are equal although the crate
-/// encodes `commitment` as an empty array and `prev_commitment` as empty
-/// bytes.
+/// apply, and the two empty accumulators are equal, both empty byte
+/// strings.
 #[test]
 fn the_empty_log_cut_against_itself_verifies() {
     let nodes = MemoryNodeStore::default();

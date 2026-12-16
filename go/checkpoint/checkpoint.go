@@ -344,7 +344,7 @@ func parseRecord(h mmr.Hash, data []byte, ordered bool) (Record, error) {
 	if !issuerOK || !subjectOK {
 		return Record{}, fmt.Errorf("checkpoint CWT identity is invalid")
 	}
-	wire, err := decodeWireClaims(message.Payload, ordered)
+	wire, newPeaks, prevPeaks, proof, err := readClaims(h, message.Payload, ordered)
 	if err != nil {
 		return Record{}, err
 	}
@@ -354,17 +354,6 @@ func parseRecord(h mmr.Hash, data []byte, ordered bool) (Record, error) {
 	legacySubject := fmt.Sprintf("%s#%d", issuer, wire.LogSize)
 	if subject != issuer && (!isEdDSA || subject != legacySubject) {
 		return Record{}, fmt.Errorf("checkpoint CWT subject must be the log id (or the pre-02 \"<log>#<size>\" with this checkpoint's size)")
-	}
-	newPeaks, err := decodeCommitment(h, wire.Commitment, "commitment")
-	if err != nil {
-		return Record{}, err
-	}
-	prevPeaks := [][]byte{}
-	if len(wire.PrevCommitment) > 0 {
-		prevPeaks, err = decodeCommitment(h, wire.PrevCommitment, "previous commitment")
-		if err != nil {
-			return Record{}, err
-		}
 	}
 	timestamp, ok := parseIssuedAt(wire.IssuedAt)
 	if !ok {
@@ -378,22 +367,7 @@ func parseRecord(h mmr.Hash, data []byte, ordered bool) (Record, error) {
 		statement: append([]byte(nil), data...), signedLog: issuer, hash: h,
 	}
 	record.Cadence, record.CadenceInvalid = wire.Cadence, wire.cadenceInvalid
-	if wire.ConsistencyProof != nil {
-		// An empty path is an empty array; cloneWitness would read null as one.
-		for _, path := range wire.ConsistencyProof.Witness {
-			if path == nil {
-				return Record{}, fmt.Errorf("checkpoint consistency proof is invalid")
-			}
-		}
-		record.ConsistencyProof = &mmr.ConsistencyProof{
-			V:       1,
-			Kind:    "consistency",
-			OldSize: wire.ConsistencyProof.SizeA, NewSize: wire.ConsistencyProof.SizeB,
-			OldPeaks: clonePeaks(wire.ConsistencyProof.OldPeaks),
-			Witness:  cloneWitness(wire.ConsistencyProof.Witness),
-			NewPeaks: clonePeaks(wire.ConsistencyProof.NewPeaks),
-		}
-	}
+	record.ConsistencyProof = proof
 	if record.PrevSize == 0 {
 		// Zero bytes, not an encoded empty array.
 		if len(wire.PrevCommitment) != 0 {
@@ -663,7 +637,36 @@ func (s *Ed25519Signer) VerifyCheckpoint(payload, statement []byte) error {
 	return record.VerifySignature()
 }
 
+// wireClaims is a checkpoint's claims as read from either wire form; the
+// fields are the ones both forms share.
 type wireClaims struct {
+	LogSize        uint64
+	PrevSize       uint64
+	Commitment     []byte
+	PrevCommitment []byte
+	IssuedAt       string
+	Cadence        *uint64
+	cadenceInvalid bool
+}
+
+// emitClaims is the claims map of the draft -04 form (-04 "Checking a
+// Checkpoint"): commitments are the peaks concatenated, tallest first, and the
+// consistency proof is the MMR profile's, in a byte string. leaf_count is
+// OPTIONAL and not written.
+type emitClaims struct {
+	Kind             string  `cbor:"kind"`
+	LogSize          uint64  `cbor:"log_size"`
+	Commitment       []byte  `cbor:"commitment"`
+	PrevSize         uint64  `cbor:"prev_size"`
+	PrevCommitment   []byte  `cbor:"prev_commitment"`
+	IssuedAt         string  `cbor:"issued_at"`
+	Cadence          *uint64 `cbor:"cadence,omitempty"`
+	ConsistencyProof []byte  `cbor:"consistency_proof,omitempty"`
+}
+
+// wireClaims01 is the claims map of the -01 form, which stays readable so
+// stored and pending checkpoints keep verifying.
+type wireClaims01 struct {
 	Kind             string  `cbor:"kind"`
 	LogSize          uint64  `cbor:"log_size"`
 	Commitment       []byte  `cbor:"commitment"`
@@ -719,31 +722,37 @@ func encodeWireClaims(payload Payload, newPeaks, prevPeaks [][]byte, proof *mmr.
 			return nil, fmt.Errorf("checkpoint consistency proof is required and must bridge the declared checkpoints")
 		}
 	}
-	newCommitment, err := mmr.CommitmentObjectWith(h, newPeaks)
-	if err != nil {
-		return nil, err
-	}
+	newCommitment := bytes.Join(newPeaks, nil)
 	previousCommitment := []byte{}
 	if payload.PrevSize > 0 {
-		previousCommitment, err = mmr.CommitmentObjectWith(h, prevPeaks)
-		if err != nil {
-			return nil, err
-		}
+		previousCommitment = bytes.Join(prevPeaks, nil)
 	}
 	timestamp, err := formatTimestamp(payload.Timestamp)
 	if err != nil {
 		return nil, err
 	}
-	claims := wireClaims{
+	claims := emitClaims{
 		Kind: wireKind, LogSize: payload.MMRSize, Commitment: newCommitment,
 		PrevSize: payload.PrevSize, PrevCommitment: previousCommitment,
 		IssuedAt: timestamp, Cadence: cadence,
 	}
 	if proof != nil {
-		claims.ConsistencyProof = &wireConsistencyProof{
-			SizeA: proof.OldSize, SizeB: proof.NewSize, OldPeaks: clonePeaks(proof.OldPeaks),
-			Witness: cloneWitness(proof.Witness), NewPeaks: clonePeaks(proof.NewPeaks),
+		// The profile's consistency-proof: [size-1, size-2, consistency-paths,
+		// right-peaks]. The paths are the proof's witnesses, one per old peak,
+		// and the right peaks the new peaks no path reaches.
+		covered := wire02Covered(proof.OldSize, proof.NewSize)
+		if covered > len(proof.NewPeaks) {
+			return nil, fmt.Errorf("checkpoint consistency proof is invalid")
 		}
+		paths := proof.Witness
+		if paths == nil {
+			paths = [][][]byte{}
+		}
+		encoded, err := canonicalCBOR.Marshal([]any{proof.OldSize, proof.NewSize, paths, proof.NewPeaks[covered:]})
+		if err != nil {
+			return nil, err
+		}
+		claims.ConsistencyProof = encoded
 	}
 	return canonicalCBOR.Marshal(claims)
 }
@@ -765,11 +774,11 @@ var claimSet = func() map[string]bool {
 
 // decodeWireClaims reads a deterministically encoded claims map. The claims it
 // knows must have exactly their own encoding; the others are ignored.
-func decodeWireClaims(data []byte, ordered bool) (wireClaims, error) {
-	var claims wireClaims
+func decodeWireClaims(data []byte, ordered bool) (wireClaims01, error) {
+	var claims wireClaims01
 	entries, err := claimEntries(data, ordered)
 	if err != nil {
-		return wireClaims{}, fmt.Errorf("decode checkpoint claims: %w", err)
+		return wireClaims01{}, fmt.Errorf("decode checkpoint claims: %w", err)
 	}
 	known := map[string]cbor.RawMessage{}
 	for _, name := range knownClaims {
@@ -779,29 +788,29 @@ func decodeWireClaims(data []byte, ordered bool) (wireClaims, error) {
 	}
 	if proof, ok := known["consistency_proof"]; ok && proof[0]>>5 == 5 {
 		if known["consistency_proof"], err = knownProofMembers(proof, ordered); err != nil {
-			return wireClaims{}, fmt.Errorf("decode checkpoint claims: %w", err)
+			return wireClaims01{}, fmt.Errorf("decode checkpoint claims: %w", err)
 		}
 	}
 	encodedKnown, err := canonicalCBOR.Marshal(known)
 	if err != nil {
-		return wireClaims{}, fmt.Errorf("decode checkpoint claims: %w", err)
+		return wireClaims01{}, fmt.Errorf("decode checkpoint claims: %w", err)
 	}
 	options := cbor.DecOptions{DupMapKey: cbor.DupMapKeyEnforcedAPF, IndefLength: cbor.IndefLengthForbidden}
 	mode, err := options.DecMode()
 	if err != nil {
-		return wireClaims{}, err
+		return wireClaims01{}, err
 	}
 	if err := mode.Unmarshal(encodedKnown, &claims); err != nil {
-		return wireClaims{}, fmt.Errorf("decode checkpoint claims: %w", err)
+		return wireClaims01{}, fmt.Errorf("decode checkpoint claims: %w", err)
 	}
 	encoded, err := canonicalCBOR.Marshal(claims)
 	if err != nil || !bytes.Equal(encoded, encodedKnown) {
-		return wireClaims{}, fmt.Errorf("checkpoint claims are not canonical")
+		return wireClaims01{}, fmt.Errorf("checkpoint claims are not canonical")
 	}
 	// A null prev_commitment decodes to nil and re-encodes as null, so the
 	// comparison above does not catch it.
 	if claims.Kind != wireKind || claims.LogSize == 0 || len(claims.Commitment) == 0 || claims.PrevCommitment == nil || claims.IssuedAt == "" {
-		return wireClaims{}, fmt.Errorf("checkpoint claims are invalid")
+		return wireClaims01{}, fmt.Errorf("checkpoint claims are invalid")
 	}
 	if value, ok := entries["cadence"]; ok {
 		var cadence uint64
@@ -994,4 +1003,211 @@ func (c Config) Due(entries uint64, firstUncheckpointed, now time.Time) bool {
 		return false
 	}
 	return entries >= c.CadenceEntries || !firstUncheckpointed.IsZero() && now.Sub(firstUncheckpointed) >= c.CadenceAge
+}
+
+// readClaims reads a checkpoint's claims in either wire form and returns them
+// with the peaks of both commitments and the consistency proof (nil when the
+// checkpoint carries none), in the library's own proof form. Each form passes
+// its own checks and neither falls back to the other's rules: the -01 form is
+// tried first, as stored checkpoints are in it, and the -04 form second. When
+// both fail, the error is the -04 form's for a statement that carries one of
+// its marks (a byte-string consistency_proof, or a commitment whose length is
+// a whole number of nodes of either log hash), else the -01 form's.
+func readClaims(h mmr.Hash, data []byte, ordered bool) (wireClaims, [][]byte, [][]byte, *mmr.ConsistencyProof, error) {
+	claims, newPeaks, prevPeaks, proof, err01 := readClaims01(h, data, ordered)
+	if err01 == nil {
+		return claims, newPeaks, prevPeaks, proof, nil
+	}
+	claims, newPeaks, prevPeaks, proof, err04 := readClaims04(h, data, ordered)
+	if err04 == nil {
+		return claims, newPeaks, prevPeaks, proof, nil
+	}
+	if entries, err := claimEntries(data, false); err == nil {
+		commitment, proofClaim := entries["commitment"], entries["consistency_proof"]
+		if len(proofClaim) > 0 && proofClaim[0]>>5 == 2 {
+			return wireClaims{}, nil, nil, nil, err04
+		}
+		if len(commitment) > 0 && commitment[0]>>5 == 2 {
+			var raw []byte
+			if cbor.Unmarshal(commitment, &raw) == nil && len(raw) > 0 && (len(raw)%32 == 0 || len(raw)%48 == 0) {
+				return wireClaims{}, nil, nil, nil, err04
+			}
+		}
+	}
+	return wireClaims{}, nil, nil, nil, err01
+}
+
+func readClaims01(h mmr.Hash, data []byte, ordered bool) (wireClaims, [][]byte, [][]byte, *mmr.ConsistencyProof, error) {
+	wire, err := decodeWireClaims(data, ordered)
+	if err != nil {
+		return wireClaims{}, nil, nil, nil, err
+	}
+	newPeaks, err := decodeCommitment(h, wire.Commitment, "commitment")
+	if err != nil {
+		return wireClaims{}, nil, nil, nil, err
+	}
+	prevPeaks := [][]byte{}
+	if len(wire.PrevCommitment) > 0 {
+		prevPeaks, err = decodeCommitment(h, wire.PrevCommitment, "previous commitment")
+		if err != nil {
+			return wireClaims{}, nil, nil, nil, err
+		}
+	}
+	var proof *mmr.ConsistencyProof
+	if wire.ConsistencyProof != nil {
+		// An empty path is an empty array; cloneWitness would read null as one.
+		for _, path := range wire.ConsistencyProof.Witness {
+			if path == nil {
+				return wireClaims{}, nil, nil, nil, fmt.Errorf("checkpoint consistency proof is invalid")
+			}
+		}
+		proof = &mmr.ConsistencyProof{
+			V:       1,
+			Kind:    "consistency",
+			OldSize: wire.ConsistencyProof.SizeA, NewSize: wire.ConsistencyProof.SizeB,
+			OldPeaks: clonePeaks(wire.ConsistencyProof.OldPeaks),
+			Witness:  cloneWitness(wire.ConsistencyProof.Witness),
+			NewPeaks: clonePeaks(wire.ConsistencyProof.NewPeaks),
+		}
+	}
+	return wireClaims{
+		LogSize: wire.LogSize, PrevSize: wire.PrevSize, Commitment: wire.Commitment,
+		PrevCommitment: wire.PrevCommitment, IssuedAt: wire.IssuedAt, Cadence: wire.Cadence,
+		cadenceInvalid: wire.cadenceInvalid,
+	}, newPeaks, prevPeaks, proof, nil
+}
+
+// wireClaims04 is the claims map of the -04 form as decoded; Cadence is read
+// apart, as in the -01 form.
+type wireClaims04 struct {
+	Kind             string  `cbor:"kind"`
+	LogSize          uint64  `cbor:"log_size"`
+	Commitment       []byte  `cbor:"commitment"`
+	PrevSize         uint64  `cbor:"prev_size"`
+	PrevCommitment   []byte  `cbor:"prev_commitment"`
+	IssuedAt         string  `cbor:"issued_at"`
+	LeafCount        *uint64 `cbor:"leaf_count,omitempty"`
+	ConsistencyProof []byte  `cbor:"consistency_proof,omitempty"`
+}
+
+var knownClaims04 = []string{"kind", "log_size", "commitment", "prev_size", "prev_commitment", "issued_at", "leaf_count", "consistency_proof"}
+
+var claimSet04 = func() map[string]bool {
+	set := map[string]bool{"cadence": true}
+	for _, name := range knownClaims04 {
+		set[name] = true
+	}
+	return set
+}()
+
+// readClaims04 reads the claims of the draft -04 form: the commitments are the
+// peaks concatenated, each h.Size() bytes, and a consistency_proof is a byte
+// string holding [size-1, size-2, consistency-paths, right-peaks].
+func readClaims04(h mmr.Hash, data []byte, ordered bool) (wireClaims, [][]byte, [][]byte, *mmr.ConsistencyProof, error) {
+	fail := func(format string, args ...any) (wireClaims, [][]byte, [][]byte, *mmr.ConsistencyProof, error) {
+		return wireClaims{}, nil, nil, nil, fmt.Errorf(format, args...)
+	}
+	entries, err := textEntries(data, true, ordered, claimSet04)
+	if err != nil {
+		return fail("decode checkpoint claims: %w", err)
+	}
+	known := map[string]cbor.RawMessage{}
+	for _, name := range knownClaims04 {
+		if value, ok := entries[name]; ok {
+			known[name] = value
+		}
+	}
+	encodedKnown, err := canonicalCBOR.Marshal(known)
+	if err != nil {
+		return fail("decode checkpoint claims: %w", err)
+	}
+	options := cbor.DecOptions{DupMapKey: cbor.DupMapKeyEnforcedAPF, IndefLength: cbor.IndefLengthForbidden}
+	mode, err := options.DecMode()
+	if err != nil {
+		return wireClaims{}, nil, nil, nil, err
+	}
+	var claims wireClaims04
+	if err := mode.Unmarshal(encodedKnown, &claims); err != nil {
+		return fail("decode checkpoint claims: %w", err)
+	}
+	// Re-encoding catches a value the decoder converted, such as an array of
+	// integers read as a byte string.
+	encoded, err := canonicalCBOR.Marshal(claims)
+	if err != nil || !bytes.Equal(encoded, encodedKnown) {
+		return fail("checkpoint claims are not canonical")
+	}
+	if claims.Kind != wireKind || claims.LogSize == 0 || len(claims.Commitment) == 0 || claims.PrevCommitment == nil || claims.IssuedAt == "" {
+		return fail("checkpoint claims are invalid")
+	}
+	wire := wireClaims{
+		LogSize: claims.LogSize, PrevSize: claims.PrevSize, Commitment: claims.Commitment,
+		PrevCommitment: claims.PrevCommitment, IssuedAt: claims.IssuedAt,
+	}
+	if value, ok := entries["cadence"]; ok {
+		var cadence uint64
+		if value[0]>>5 == 0 && mode.Unmarshal(value, &cadence) == nil && cadence <= cll.MaxPortableInteger {
+			wire.Cadence = &cadence
+		} else {
+			wire.cadenceInvalid = true
+		}
+	}
+	// Check 4: each commitment is h.Size() bytes per peak of its size. A
+	// checkpoint over the other log hash fails here, as the signature profile's
+	// own check does.
+	for _, c := range []struct {
+		size       uint64
+		commitment []byte
+	}{{claims.LogSize, claims.Commitment}, {claims.PrevSize, claims.PrevCommitment}} {
+		if leaves, ok := mmr.LeafCount(c.size); ok && len(c.commitment) != h.Size()*bits.OnesCount64(leaves) && len(c.commitment)%h.Size() == 0 {
+			return wireClaims{}, nil, nil, nil, &SignatureError{Code: "commitment-length", Detail: fmt.Sprintf("%s log peaks are %d bytes", h, h.Size())}
+		}
+	}
+	newPeaks, err := splitNodes(h, claims.Commitment, "commitment")
+	if err != nil {
+		return wireClaims{}, nil, nil, nil, err
+	}
+	prevPeaks, err := splitNodes(h, claims.PrevCommitment, "previous commitment")
+	if err != nil {
+		return wireClaims{}, nil, nil, nil, err
+	}
+	if err := checkSizesAndPeaks(claims.LogSize, claims.PrevSize, newPeaks, prevPeaks); err != nil {
+		return wireClaims{}, nil, nil, nil, err
+	}
+	if claims.LeafCount != nil {
+		if leaves, _ := mmr.LeafCount(claims.LogSize); *claims.LeafCount != leaves {
+			return fail("checkpoint leaf_count is invalid")
+		}
+	}
+	if claims.ConsistencyProof == nil {
+		return wire, newPeaks, prevPeaks, nil, nil
+	}
+	switch {
+	case claims.PrevSize == 0:
+		return fail("first checkpoint cannot carry a consistency proof")
+	case claims.PrevSize == claims.LogSize:
+		return fail("checkpoint whose log did not grow cannot carry a consistency proof")
+	}
+	witness, right, err := parseWire02Proof(claims.ConsistencyProof, claims.PrevSize, claims.LogSize, h.Size())
+	if err != nil {
+		return wireClaims{}, nil, nil, nil, err
+	}
+	if err := checkRightPeaks(right, newPeaks, claims.PrevSize, claims.LogSize); err != nil {
+		return wireClaims{}, nil, nil, nil, err
+	}
+	return wire, newPeaks, prevPeaks, &mmr.ConsistencyProof{
+		V: 1, Kind: "consistency", OldSize: claims.PrevSize, NewSize: claims.LogSize,
+		OldPeaks: clonePeaks(prevPeaks), Witness: witness, NewPeaks: clonePeaks(newPeaks),
+	}, nil
+}
+
+// splitNodes splits a commitment into nodes of h.Size() bytes, tallest first.
+func splitNodes(h mmr.Hash, commitment []byte, name string) ([][]byte, error) {
+	if len(commitment)%h.Size() != 0 {
+		return nil, &SignatureError{Code: "commitment-length", Detail: fmt.Sprintf("%s log peaks are %d bytes", h, h.Size())}
+	}
+	peaks := make([][]byte, 0, len(commitment)/h.Size())
+	for i := 0; i < len(commitment); i += h.Size() {
+		peaks = append(peaks, bytes.Clone(commitment[i:i+h.Size()]))
+	}
+	return peaks, nil
 }

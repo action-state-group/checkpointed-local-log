@@ -137,6 +137,7 @@ from .errors import HashFailureError
 from ..cbor import loads as cbor_loads
 from ..cbor import check_structure, strip_unprotected
 from .core import MAX_MMR_SIZE, ConsistencyProof, commitment_object, root_from_peaks, verify_consistency
+from .core import _find_containing_peak
 from .core import peaks as mmr_peaks
 from .emit import CheckpointRecord
 from .sigprofile import (
@@ -199,6 +200,30 @@ _HDR_KID = 4
 
 #: COSE header label for CWT_Claims (RFC 9597), whose map holds iss and sub.
 _HDR_CWT_CLAIMS = 15
+
+
+def _commitment(peaks: list, legacy: bool) -> bytes:
+    """The ``commitment`` claim: the peaks concatenated, tallest first (-04), or
+    a CBOR array of them (-01)."""
+    return commitment_object(peaks) if legacy else b"".join(peaks)
+
+
+def _covered_peaks(prev_size: int, log_size: int) -> int:
+    """How many of the new accumulator's peaks hold a peak of the previous
+    one: the consistency paths reach those, and the right-peaks are the rest."""
+    new_positions = mmr_peaks(log_size)
+    return len({_find_containing_peak(p, new_positions) for p in mmr_peaks(prev_size)})
+
+
+def _profile_proof(p: ConsistencyProof) -> bytes:
+    """The MMR profile's ``consistency-proof`` as a byte string: ``[tree-size-1,
+    tree-size-2, consistency-paths, right-peaks]``. The package's own proof
+    carries it losslessly: its per-old-peak witnesses are the paths and the
+    right-peaks are the new peaks no path reaches."""
+    new = [bytes.fromhex(h) for h in p.new_peaks]
+    right = new[_covered_peaks(p.size_a, p.size_b):]
+    paths = [[bytes.fromhex(h) for h in w] for w in p.witness]
+    return cbor2.dumps([p.size_a, p.size_b, paths, right], canonical=True)
 
 
 def _consistency_proof_to_cbor(p: ConsistencyProof) -> dict:
@@ -276,6 +301,7 @@ def encode_checkpoint_claims(
     prev_peak_hashes: list | None = None,
     consistency_proof: ConsistencyProof | None = None,
     cadence_seconds: int | None = None,
+    legacy: bool = False,
 ) -> dict:
     """Build the CBOR claims map (I-D §3 field names) for ``cp`` -- the
     payload that :func:`checkpoint_to_cose` wraps in a COSE_Sign1 envelope.
@@ -309,6 +335,14 @@ def encode_checkpoint_claims(
     span exactly ``(cp.prev_size, cp.mmr_size)`` -- a proof for the wrong
     range would silently misrepresent what this checkpoint's continuity
     claim is backed by.
+
+    The claims are the draft's current checkpoint form (-04, "The Checkpoint"):
+    each commitment is the peaks concatenated, tallest first, and the
+    ``consistency_proof`` is a byte string holding the MMR profile's
+    ``[tree-size-1, tree-size-2, consistency-paths, right-peaks]``. ``legacy``
+    writes the -01 form instead (a CBOR array of peaks and a map-shaped proof),
+    which :func:`verify_checkpoint_cose_offline` still reads: it exists to build
+    the -01 statements that stored logs and vectors hold.
     """
     if consistency_proof is not None and (
         consistency_proof.size_a != cp.prev_size or consistency_proof.size_b != cp.mmr_size
@@ -337,9 +371,9 @@ def encode_checkpoint_claims(
                 f"({cp.prev_root!r}) -- pass the SAME peak set the prior checkpoint's own "
                 "root was computed from, e.g. MmrLedger.peak_hashes_at(cp.prev_size)"
             )
-        prev_commitment = commitment_object(prev_peak_hashes)
+        prev_commitment = _commitment(prev_peak_hashes, legacy)
         # CLL -02 check 7: a log that did not grow repeats its commitment.
-        if cp.prev_size == cp.mmr_size and prev_commitment != commitment_object(new_peak_hashes):
+        if cp.prev_size == cp.mmr_size and prev_commitment != _commitment(new_peak_hashes, legacy):
             raise ValueError(
                 f"checkpoint at mmr_size={cp.mmr_size} did not grow (prev_size == mmr_size) "
                 "but prev_peak_hashes differ from new_peak_hashes"
@@ -352,7 +386,7 @@ def encode_checkpoint_claims(
     claims: dict = {
         "kind": WIRE_KIND,
         "log_size": cp.mmr_size,
-        "commitment": commitment_object(new_peak_hashes),
+        "commitment": _commitment(new_peak_hashes, legacy),
         "prev_size": cp.prev_size,
         "prev_commitment": prev_commitment,
         "issued_at": cp.timestamp,
@@ -360,7 +394,9 @@ def encode_checkpoint_claims(
     if cadence_seconds is not None:
         claims["cadence"] = cadence_seconds
     if consistency_proof is not None:
-        claims["consistency_proof"] = _consistency_proof_to_cbor(consistency_proof)
+        claims["consistency_proof"] = (
+            _consistency_proof_to_cbor(consistency_proof) if legacy else _profile_proof(consistency_proof)
+        )
     return claims
 
 
@@ -372,6 +408,7 @@ def checkpoint_to_cose(
     prev_peak_hashes: list | None = None,
     consistency_proof: ConsistencyProof | None = None,
     cadence_seconds: int | None = None,
+    legacy: bool = False,
 ) -> bytes:
     """Serialize ``cp`` as a COSE_Sign1 statement over the CBOR claims map
     (:func:`encode_checkpoint_claims`), signed by ``signer`` -- the wire
@@ -426,6 +463,7 @@ def checkpoint_to_cose(
         prev_peak_hashes=prev_peak_hashes,
         consistency_proof=consistency_proof,
         cadence_seconds=cadence_seconds,
+        legacy=legacy,
     )
     payload = cbor2.dumps(claims, canonical=True)
 
@@ -684,6 +722,51 @@ def _decode_commitment(raw: bytes, *, what: str, profile: str = "default") -> tu
     return decoded
 
 
+def _split_commitment(raw: bytes, *, what: str, profile: str = "default") -> tuple:
+    """The -04 ``commitment``: the peaks concatenated, tallest first. Its length
+    is a whole number of the log hash's nodes (32 bytes, 48 under ``"cnsa2"``);
+    the peak count is checked against the size by the caller."""
+    width = node_size(profile)
+    if len(raw) % width:
+        raise ValueError(f"{what} is not a whole number of {width}-byte peak hashes")
+    if len(raw) // width > _MAX_PROOF_ENTRIES:
+        raise ValueError(f"{what} holds more than {_MAX_PROOF_ENTRIES} peaks")
+    return tuple(bytes(raw[i : i + width]) for i in range(0, len(raw), width))
+
+
+def _profile_proof_from_bytes(
+    raw: object, prev_size: int, log_size: int, old_peaks: tuple, new_peaks: tuple, width: int
+) -> ConsistencyProof:
+    """The package's own proof from the MMR profile's ``consistency-proof`` byte
+    string ``[tree-size-1, tree-size-2, consistency-paths, right-peaks]``. Its
+    per-old-peak paths are the witness and the right-peaks must be the new
+    peaks no path reaches; whether the proof then proves anything is checked
+    by the caller, as for any proof."""
+    if not isinstance(raw, (bytes, bytearray)):
+        raise ValueError("consistency_proof claim is not a byte string")
+    try:
+        check_structure(bytes(raw))
+        content = cbor_loads(bytes(raw))
+    except Exception as exc:  # noqa: BLE001 -- total verifier, never raises
+        raise ValueError(f"consistency_proof claim is not valid CBOR: {exc}") from exc
+    if not isinstance(content, (list, tuple)) or len(content) != 4:
+        raise ValueError("consistency_proof claim is malformed: not [size, size, paths, right-peaks]")
+    size_a, size_b, paths, right = content
+    size_a, size_b = _proof_size(size_a, "tree-size-1"), _proof_size(size_b, "tree-size-2")
+    witness = tuple(_proof_nodes(path, "consistency-paths", width) for path in _proof_array(paths, "consistency-paths"))
+    right_hex = _proof_nodes(right, "right-peaks", width)
+    new_hex = tuple(p.hex() for p in new_peaks)
+    covered = len(new_peaks) - len(right_hex)
+    if covered < 0 or new_hex[covered:] != right_hex:
+        raise ValueError("consistency_proof right-peaks are not the new peaks no path reaches")
+    if size_a == prev_size and size_b == log_size and covered != _covered_peaks(prev_size, log_size):
+        raise ValueError("consistency_proof right-peaks count does not match the sizes")
+    return ConsistencyProof(
+        v=1, kind="consistency", size_a=size_a, size_b=size_b,
+        old_peaks=tuple(p.hex() for p in old_peaks), witness=witness, new_peaks=new_hex,
+    )
+
+
 def _check_sizes_and_peaks(log_size: int, prev_size: int, new_peaks, prev_peaks) -> None:
     """CLL -02 checks 3 and 4, applied to every checkpoint, including the ones
     that carry no consistency proof: both sizes are complete MMR sizes,
@@ -761,12 +844,32 @@ def _decode_claims(
     if not isinstance(commitment, (bytes, bytearray)):
         raise ValueError("commitment must be a CBOR byte string")
     algo = log_hash(profile)
-    new_peak_hashes = _decode_commitment(commitment, what="commitment", profile=profile)
+    # Each statement is one of two forms, never a mix: -01 (a CBOR array of
+    # peaks, a map-shaped proof) or -04 (the peaks concatenated, a proof byte
+    # string). A proof claim decides it; without one the commitment does, read
+    # as -01 where it is a canonical CBOR array of peaks and as -04 otherwise.
+    proof_claim = claims.get("consistency_proof")
+    if "consistency_proof" in claims:
+        legacy = not isinstance(proof_claim, (bytes, bytearray))
+    else:
+        try:
+            _decode_commitment(commitment, what="commitment", profile=profile)
+            legacy = True
+        except ValueError:
+            # Not a canonical -01 array. A whole number of nodes can still be
+            # -04's concatenation; anything else is reported as the -01 fault.
+            if len(commitment) == 0 or len(commitment) % node_size(profile):
+                raise
+            legacy = False
+    decode_peaks = _decode_commitment if legacy else _split_commitment
+    new_peak_hashes = decode_peaks(commitment, what="commitment", profile=profile)
+    if not new_peak_hashes:
+        raise ValueError("commitment holds no peaks")
     root = root_from_peaks(list(new_peak_hashes), algo).hex()
     if not isinstance(prev_commitment, (bytes, bytearray)):
         raise ValueError("prev_commitment must be present, a CBOR byte string (empty for the first checkpoint)")
     if prev_commitment:
-        prev_peak_hashes = _decode_commitment(prev_commitment, what="prev_commitment", profile=profile)
+        prev_peak_hashes = decode_peaks(prev_commitment, what="prev_commitment", profile=profile)
         # "Zero-length for the first" checkpoint: an encoded empty array is not.
         if not prev_peak_hashes:
             raise ValueError("prev_commitment of a first checkpoint must be empty, not an empty array")
@@ -807,7 +910,12 @@ def _decode_claims(
 
     consistency_proof = None
     if has_proof:
-        consistency_proof = _consistency_proof_from_cbor(claims["consistency_proof"], node_size(profile))
+        if legacy:
+            consistency_proof = _consistency_proof_from_cbor(proof_claim, node_size(profile))
+        else:
+            consistency_proof = _profile_proof_from_bytes(
+                proof_claim, prev_size, mmr_size, prev_peak_hashes, new_peak_hashes, node_size(profile)
+            )
         if consistency_proof.size_a != prev_size or consistency_proof.size_b != mmr_size:
             raise ValueError(
                 "consistency_proof does not span this checkpoint's own prev_size/log_size"

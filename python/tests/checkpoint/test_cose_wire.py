@@ -504,8 +504,12 @@ def test_encode_checkpoint_claims_uses_id_spec_field_names(signer: Ed25519TestSi
     assert claims["kind"] == WIRE_KIND == "cll-checkpoint"
     assert claims["log_size"] == cp.mmr_size
     # Commitment-interop conformant commitment -- NOT cp.root: the
-    # ordered peak-hash list, canonical-CBOR-encoded, not the bagged fold.
-    assert claims["commitment"] == mmr_core.commitment_object(peak_hashes)
+    # ordered peak-hash list (concatenated, tallest first), not the bagged fold.
+    assert claims["commitment"] == b"".join(peak_hashes)
+    # -01 wrote the same list as a canonical CBOR array.
+    assert encode_checkpoint_claims(cp, peak_hashes, legacy=True)["commitment"] == (
+        mmr_core.commitment_object(peak_hashes)
+    )
     assert mmr_core.root_from_peaks(peak_hashes).hex() == cp.root  # still recoverable from it
     assert claims["prev_size"] == cp.prev_size
     assert claims["prev_commitment"] == b""

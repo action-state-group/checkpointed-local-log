@@ -79,7 +79,8 @@ def test_a_signed_statement_with_an_integer_node_is_refused(cose_signer, node: i
         prev_size=size_a, prev_root_hex=root_a, key_id=cose_signer.key_id,
     )
     good = checkpoint_to_cose(
-        cp, cose_signer, _peak_hashes(store, size_b), prev_peak_hashes=old_peaks, consistency_proof=proof
+        cp, cose_signer, _peak_hashes(store, size_b), prev_peak_hashes=old_peaks, consistency_proof=proof,
+        legacy=True,
     )
     protected, unprotected, payload, _ = cbor2.loads(good).value
     claims = cbor2.loads(payload)
@@ -101,7 +102,7 @@ def _signed(signer, *, claims_edit=None, unprotected: bytes = b"\xa0", payload: 
     cp = _checkpoint(
         log_id="log-a", mmr_size=store.size(), root_hex=_root_hex(store, store.size()), key_id=signer.key_id
     )
-    good = checkpoint_to_cose(cp, signer, _peak_hashes(store, store.size()))
+    good = checkpoint_to_cose(cp, signer, _peak_hashes(store, store.size()), legacy=True)
     protected, _, original, _ = cbor2.loads(good).value
     if payload is None:
         claims = cbor2.loads(original)
