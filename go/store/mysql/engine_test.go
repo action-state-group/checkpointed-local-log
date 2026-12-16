@@ -86,7 +86,7 @@ func TestOpenRequiresInnoDB(t *testing.T) {
 	require.NoError(t, conn.QueryRowContext(t.Context(), "SELECT CONNECTION_ID()").Scan(&id))
 	_, err = db.ExecContext(t.Context(), "KILL ?", id)
 	require.NoError(t, err)
-	err = checkSchema(t.Context(), conn, true)
+	err = checkSchema(t.Context(), conn, logRef{id: "default", hash: cll.HashSHA256}, true)
 	require.Error(t, err)
 	require.NotErrorIs(t, err, cll.ErrCorrupt)
 	_ = conn.Close()
