@@ -100,6 +100,7 @@ export class SqliteStore
       db.pragma("synchronous = FULL");
       // The driver trims the file name, so the lock key does too.
       const file = path.trim();
+      SqliteStore.refuseOtherHash(db, logId);
       if (!validate) SqliteStore.requireLog(db, logId);
       else if (!SqliteStore.writeLocked(db, file)) {
         db.pragma("journal_mode = WAL");
@@ -122,6 +123,27 @@ export class SqliteStore
     if (db.memory) return false;
     const lock = SqliteStore.locks.get(realpathSync(path));
     return lock?.transaction !== undefined;
+  }
+
+  /**
+   * A SHA-384 log lives in the cll384_* tables, which this library does not
+   * read: refuse it before anything is created or written. An ID that also
+   * has a cll_meta row is the SHA-256 log, handled as ever.
+   */
+  private static refuseOtherHash(db: Database.Database, logId: string): void {
+    const exists = (table: string): boolean =>
+      db
+        .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?")
+        .get(table) !== undefined;
+    if (!exists("cll384_meta")) return;
+    const has = (table: string): boolean =>
+      db.prepare(`SELECT 1 FROM ${table} WHERE log_id=?`).get(logId) !==
+      undefined;
+    if (has("cll384_meta") && !(exists("cll_meta") && has("cll_meta")))
+      throw new CllError(
+        "unsupported",
+        `log ${logId} is a sha384 log; this library handles only sha256 logs`,
+      );
   }
 
   private static requireLog(db: Database.Database, logId: string): void {

@@ -181,6 +181,7 @@ export class PostgresStore
     pool.on("error", () => {});
     try {
       const backend = new PostgresStore(pool, logId);
+      await backend.refuseOtherHash();
       if (openOptions.validate === false) await backend.requireLog();
       else {
         await backend.provision();
@@ -191,6 +192,32 @@ export class PostgresStore
       await pool.end();
       throw error;
     }
+  }
+
+  /**
+   * A SHA-384 log lives in the cll384_* tables, which this library does not
+   * read: refuse it before anything is created or written. An ID that also
+   * has a cll_meta row is the SHA-256 log, handled as ever.
+   */
+  private async refuseOtherHash(): Promise<void> {
+    const has = async (table: string): Promise<boolean> => {
+      const found = await this.pool.query(
+        "SELECT to_regclass($1)::text AS name",
+        [table],
+      );
+      if ((found.rows[0] as { name: string | null }).name === null)
+        return false;
+      const { rows } = await this.pool.query(
+        `SELECT 1 FROM ${table} WHERE log_id=$1`,
+        [this.logId],
+      );
+      return rows.length > 0;
+    };
+    if ((await has("cll384_meta")) && !(await has("cll_meta")))
+      throw new CllError(
+        "unsupported",
+        `log ${this.logId} is a sha384 log; this library handles only sha256 logs`,
+      );
   }
 
   private async requireLog(): Promise<void> {
