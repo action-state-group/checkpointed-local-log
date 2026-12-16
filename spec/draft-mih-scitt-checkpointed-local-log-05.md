@@ -277,8 +277,8 @@ carries no identifier of the hash. The verifier holds it with the key it
 trusts for the log identity: MMR_SHA256, or MMR_SHA384 when it applies the
 CNSA 2.0 profile to the log ({{signature}}). A producer that moves to the
 profile starts a new log, with a new log identity ({{registration}}) and a
-first checkpoint whose `prev_size` is 0. The old log's checkpoints still
-verify under the hash they were made with.
+first checkpoint whose `prev_size` is 0. Checkpoints the old log signed under
+the default rules still verify under MMR_SHA256.
 
 # The Checkpoint {#checkpoint}
 
@@ -1220,8 +1220,8 @@ the MMR_SHA384 log.
   ({{log-structure}}); this document makes no registration for it. Entries,
   node values and commitments of such a log are 48 bytes per value, checks 4
   and 8 of {{checkpoint-checks}} use that size, and a log never mixes the two
-  hashes. MMR_SHA256 stays the default, and every MMR_SHA256 checkpoint is
-  unchanged. The -04 statement that it defines checkpoints for MMR_SHA256
+  hashes. MMR_SHA256 stays the default, and every MMR_SHA256 checkpoint
+  outside the CNSA 2.0 profile is unchanged. The -04 statement that it defines checkpoints for MMR_SHA256
   logs only, and that under the CNSA 2.0 profile the log's node values and
   commitment are SHA-256 values, is replaced: the CNSA 2.0 profile fixes
   SHA-384 as the log's hash, and every other log stays SHA-256. A CNSA 2.0

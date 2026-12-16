@@ -37,8 +37,8 @@ TypeScript) and its drafts are documented here. The format follows
   pending witness record of that kind is sealed as a failure
   (`commitment-length`) instead of being retried. A log that 0.8.0 signed under
   `ProfileCNSA2` cannot continue; -05 treats a move to the CNSA 2.0 profile as a
-  new log, so start a new log identity. A CNSA 2.0 checkpoint over SHA-256 peaks
-  is not an MMR_SHA384 log, which -05 requires under the profile, and no user of `ProfileCNSA2` outside this repository
+  new log, so start a new log identity. -05 requires an MMR_SHA384 log under the
+  profile, and no user of `ProfileCNSA2` outside this repository
   is known.
 
 ## Python 0.16.0, TypeScript 0.9.0, Rust crate 0.10.0 and Go module 0.8.0 — 2026-12-15

@@ -373,8 +373,8 @@ Internet-Draft                     CLL                     December 2026
    MMR_SHA384 when it applies the CNSA 2.0 profile to the log
    (Section 4.1).  A producer that moves to the profile starts a new
    log, with a new log identity (Section 4.6) and a first checkpoint
-   whose prev_size is 0.  The old log's checkpoints still verify under
-   the hash they were made with.
+   whose prev_size is 0.  Checkpoints the old log signed under the
+   default rules still verify under MMR_SHA256.
 
 4.  The Checkpoint
 
@@ -1883,21 +1883,21 @@ Appendix A.  Changes since -04
 
    This section is to be removed before publishing as an RFC.
 
-   *  The CNSA 2.0 profile of Section 4.1 uses MMR_SHA384, which
-      [I-D.ietf-scitt-receipts-mmr-profile] registers, as the log's hash
-      (Section 3); this document makes no registration for it.  Entries,
-      node values and commitments of such a log are 48 bytes per value,
-      checks 4 and 8 of Section 4.4 use that size, and a log never mixes
-      the two hashes.  MMR_SHA256 stays the default, and every
-      MMR_SHA256 checkpoint is unchanged.  The -04 statement that it
-      defines checkpoints for MMR_SHA256 logs only, and that under the
-      CNSA 2.0 profile the log's node values and commitment are SHA-256
-      values, is replaced: the CNSA 2.0 profile fixes SHA-384 as the
-      log's hash, and every other log stays SHA-256.  A CNSA 2.0
-      checkpoint over an MMR_SHA256 log, which -04 allowed, is rejected
-      under this revision.  Such a log cannot continue under the
-      profile; the producer starts a new log.  The payload-binding
-      declaration covers MMR_SHA384 logs, with the same SHA-256 digest.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -1905,6 +1905,23 @@ Mih                       Expires 18 June 2027                 [Page 34]
 
 Internet-Draft                     CLL                     December 2026
 
+
+   *  The CNSA 2.0 profile of Section 4.1 uses MMR_SHA384, which
+      [I-D.ietf-scitt-receipts-mmr-profile] registers, as the log's hash
+      (Section 3); this document makes no registration for it.  Entries,
+      node values and commitments of such a log are 48 bytes per value,
+      checks 4 and 8 of Section 4.4 use that size, and a log never mixes
+      the two hashes.  MMR_SHA256 stays the default, and every
+      MMR_SHA256 checkpoint outside the CNSA 2.0 profile is unchanged.
+      The -04 statement that it defines checkpoints for MMR_SHA256 logs
+      only, and that under the CNSA 2.0 profile the log's node values
+      and commitment are SHA-256 values, is replaced: the CNSA 2.0
+      profile fixes SHA-384 as the log's hash, and every other log stays
+      SHA-256.  A CNSA 2.0 checkpoint over an MMR_SHA256 log, which -04
+      allowed, is rejected under this revision.  Such a log cannot
+      continue under the profile; the producer starts a new log.  The
+      payload-binding declaration covers MMR_SHA384 logs, with the same
+      SHA-256 digest.
 
    *  Added MMR_SHA384 vectors [MMR-SHA384-VECTORS]; the checkpoint
       signature vectors [CLL03-SIG-VECTORS] sign CNSA 2.0 checkpoints
@@ -1937,6 +1954,14 @@ Appendix B.  Changes since -03
       registration only if it carries a signed time claim, and left
       continuity to knowledge of the service's policy.
 
+
+
+
+Mih                       Expires 18 June 2027                 [Page 35]
+
+Internet-Draft                     CLL                     December 2026
+
+
    *  Section 4.8: which Receipts a verifier relying on continuity
       counts: one per Transparency Service known to apply the policy,
       with an assertion for the checkpoint presented and a registration
@@ -1951,16 +1976,6 @@ Appendix B.  Changes since -03
    *  Section 11.1 requests a COSE header parameter. -03 made no IANA
       request.  The abstract no longer says the document changes nothing
       about Receipts.
-
-
-
-
-
-
-Mih                       Expires 18 June 2027                 [Page 35]
-
-Internet-Draft                     CLL                     December 2026
-
 
 Appendix C.  Changes since -02
 
@@ -1995,6 +2010,14 @@ Appendix C.  Changes since -02
       log begun under -02 cannot be continued under -03 with leaves that
       verify under one rule.
 
+
+
+
+Mih                       Expires 18 June 2027                 [Page 36]
+
+Internet-Draft                     CLL                     December 2026
+
+
    *  Section 4.1 sets the checkpoint signature algorithms: a verifier
       MUST verify Ed25519 (-19, and -8 with an Ed25519 key), ML-DSA-65
       (-49) and ML-DSA-87 (-50); a signer SHOULD use ML-DSA-65; the
@@ -2010,13 +2033,6 @@ Appendix C.  Changes since -02
    *  Cite [I-D.ietf-scitt-receipts-mmr-profile] -01, the working group
       revision, in place of draft-bryce-cose-receipts-mmr-profile-03 and
       its editors' copy, which -01 supersedes.
-
-
-
-Mih                       Expires 18 June 2027                 [Page 36]
-
-Internet-Draft                     CLL                     December 2026
-
 
    *  Section 3 states both application inputs of leaf_value; Section 6
       states that a verifier computes the leaf value itself; new
@@ -2050,6 +2066,14 @@ Appendix D.  Changes since -01
       concatenated in descending height order, the encoding the MMR
       profile's editors' copy specifies for the payload of a Receipt of
       consistency. -01 said "canonical-CBOR-encoded exactly as the
+
+
+
+Mih                       Expires 18 June 2027                 [Page 37]
+
+Internet-Draft                     CLL                     December 2026
+
+
       commitment object" of the profile, which no published revision of
       the profile defines.  A verifier reading -01 checkpoints sees a
       CBOR array of byte strings.
@@ -2064,15 +2088,6 @@ Appendix D.  Changes since -01
       consistency-proof, REQUIRED when the log grew since a previous
       checkpoint. -01 required the proof to be "made available" without
       saying how.
-
-
-
-
-
-Mih                       Expires 18 June 2027                 [Page 37]
-
-Internet-Draft                     CLL                     December 2026
-
 
    *  sub is the log and MUST be the same in every checkpoint of a log,
       per Section 6.3 of [RFC9943].  A sub that varies per checkpoint
@@ -2104,6 +2119,17 @@ Internet-Draft                     CLL                     December 2026
       with more than one Transparency Service (Section 6.3 of
       [RFC9943]).
 
+
+
+
+
+
+
+Mih                       Expires 18 June 2027                 [Page 38]
+
+Internet-Draft                     CLL                     December 2026
+
+
    *  Removed the direct checkpoint countersignature form (RFC 9338),
       the "Stub Countersignatures — Future Work" section, and the IANA
       sentence forecasting a COSE header parameter for stub
@@ -2121,14 +2147,6 @@ Internet-Draft                     CLL                     December 2026
       algorithm.
 
    *  New test vectors [CLL-VECTORS].
-
-
-
-
-Mih                       Expires 18 June 2027                 [Page 38]
-
-Internet-Draft                     CLL                     December 2026
-
 
 Appendix E.  Changes since -00
 
@@ -2157,24 +2175,6 @@ Author's Address
    Steven Mih
    Action State Group
    Email: steven@actionstate.ai
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
