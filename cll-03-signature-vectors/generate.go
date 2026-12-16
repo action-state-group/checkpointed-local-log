@@ -320,13 +320,16 @@ func sign1(protected, payload, sig []byte) []byte {
 	return enc(tagged{tagSign1, []any{protected, cmap{}, payload, sig}})
 }
 
-func protectedHeader(alg int64, kid []byte) []byte {
-	return enc(cmap{{hdrAlg, alg}, {hdrKid, kid}, {hdrCWT, cmap{{cwtIss, iss}, {cwtSub, sub}}}})
+func protectedHeader(alg int64, kid []byte, logSub string) []byte {
+	return enc(cmap{{hdrAlg, alg}, {hdrKid, kid}, {hdrCWT, cmap{{cwtIss, iss}, {cwtSub, logSub}}}})
 }
 
 const (
 	iss = "https://producer.example"
 	sub = "https://producer.example/logs/1"
+	// sub384 is the log identity of the MMR_SHA384 chain: -05 makes a change
+	// of log hash a new log, so the two chains do not share an identity.
+	sub384 = "https://producer.example/logs/1-sha384"
 )
 
 // ---------------------------------------------------------------------------
@@ -403,7 +406,7 @@ func verify(cose []byte, key Key, profile string) string {
 	return commitmentLengths(payload, profile)
 }
 
-// commitmentLengths is check 4 of -03 "Checking a Checkpoint": commitment and
+// commitmentLengths is check 4 of "Checking a Checkpoint" (-03, with the CNSA 2.0 log hash of -05): commitment and
 // prev_commitment are the profile's node value size times the number of
 // peaks of log_size and prev_size.
 func commitmentLengths(payload []byte, profile string) string {
@@ -483,7 +486,7 @@ func mlSigner(alg int64, s []byte) signer {
 
 // ---------------------------------------------------------------------------
 // Payloads: a two-checkpoint chain over the wg-mmr39 log of
-// ../mmr-profile-01-vectors/, so node values are -03 node values.
+// ../mmr-profile-01-vectors/, so node values are -03 node values (-05 for the MMR_SHA384 log).
 
 type mmrLog struct {
 	Name        string `json:"name"`
@@ -617,7 +620,11 @@ func build() map[string]any {
 	m44 := mlSigner(algMLDSA44, seed(seedByte))
 
 	mk := func(id, desc, profile, payload string, alg int64, s signer, trust Key, kidv []byte, mutate func([]byte) []byte, ctx, expect string) Case {
-		prot := protectedHeader(alg, kidv)
+		logSub := sub
+		if strings.Contains(payload, "sha384") || strings.Contains(payload, "mixed") {
+			logSub = sub384
+		}
+		prot := protectedHeader(alg, kidv, logSub)
 		pl := unhex(byID[payload].Hex)
 		sig := s.sign(sigStructure(prot, pl), ctx)
 		if mutate != nil {
@@ -685,13 +692,14 @@ func build() map[string]any {
 		kats = append(kats, map[string]any{"alg": k.alg, "seed": strings.Repeat("00", 32), "kid": k.kid})
 	}
 	return map[string]any{
-		"draft":   "draft-mih-scitt-checkpointed-local-log-03",
-		"section": "Signature Algorithms and Key Identifiers",
+		"draft":          "draft-mih-scitt-checkpointed-local-log-03",
+		"cnsa2_log_hash": "draft-mih-scitt-checkpointed-local-log-05: the CNSA 2.0 profile's log is MMR_SHA384, so its commitment is 48 bytes per peak",
+		"section":        "Signature Algorithms and Key Identifiers",
 		"conventions": map[string]any{
 			"cbor":         "RFC 8949 Section 4.2.1 deterministic encoding",
 			"cose":         "COSE_Sign1 (RFC 9052), tag 18, empty unprotected header, external_aad empty",
 			"protected":    "{1: alg, 4: kid, 15: {1: iss, 2: sub}}",
-			"log_identity": map[string]any{"iss": iss, "sub": sub},
+			"log_identity": map[string]any{"iss": iss, "sub": sub, "sub_mmr_sha384": sub384},
 			"keys":         "every key from the 32-byte seed 0x07 x 32: Ed25519 (RFC 8032), ML-DSA (FIPS 204 KeyGen from seed)",
 			"signatures":   "deterministic: Ed25519; ML-DSA with rnd = 0 (Go crypto/mldsa SignDeterministic) and the empty context",
 			"kid":          "OKP: raw public key; AKP: COSE Key Thumbprint (RFC 9679) of {1: 7, 3: alg, -1: pub} (RFC 9964 Section 6), SHA-256, or SHA-384 under the cnsa2 profile",

@@ -454,8 +454,17 @@ func (r Record) VerifySignatureWith(signer TrustedSigner) error {
 		return err
 	}
 	// The profile fixes the log hash: a CNSA 2.0 checkpoint is over an
-	// MMR_SHA384 log, so its peaks are 48 bytes (-05 check 4).
-	return CheckNodeValues(signer.profile, r.NewPeaks, r.PrevPeaks)
+	// MMR_SHA384 log, so its peaks are 48 bytes (-05 check 4). The widths are
+	// read from the signed statement, not from the exported peak fields a
+	// caller may have changed.
+	if signer.profile != ProfileCNSA2 {
+		return nil
+	}
+	signed, err := ParseRecord(r.statement)
+	if err != nil {
+		return err
+	}
+	return CheckNodeValues(signer.profile, signed.NewPeaks, signed.PrevPeaks)
 }
 
 // Ed25519Signer emits checkpoint records whose key_id is the raw public key.

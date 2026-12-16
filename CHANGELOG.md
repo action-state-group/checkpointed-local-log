@@ -404,16 +404,6 @@ below, and crates 0.6.1 to 0.6.3 released some of the Rust changes (see
 - CLL -03 adopts the -01 leaf value. The default append path still writes
   the -02 leaf value (`SHA-256(0x00 || entry)`) in every implementation
   (checkpointed-local-log#184).
-- **`mmr-sha384-vectors/`**: MMR_SHA384, the log hash of the CLL -03 CNSA 2.0
-  profile (the MMR of draft-ietf-scitt-receipts-mmr-profile-01 with H =
-  SHA-384 and 48-byte node values, defined in text with no registry value),
-  for a 21-leaf log, with inclusion and consistency proofs and negatives that
-  mix SHA-256 material into a SHA-384 check. No implementation builds an
-  MMR_SHA384 log yet.
-- `cll-03-signature-vectors/`: the CNSA 2.0 checkpoints are now over the
-  MMR_SHA384 log, with negatives for checkpoints that mix the two hashes, and
-  Go `checkpoint.CheckCommitmentLengths` applies CLL -03 check 4 with each
-  profile's node value size.
 
 ### Fixed
 

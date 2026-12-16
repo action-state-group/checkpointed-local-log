@@ -13,6 +13,7 @@ import (
 
 	"github.com/action-state-group/checkpointed-local-log/go/cll"
 	"github.com/action-state-group/checkpointed-local-log/go/mmr"
+	"github.com/fxamacker/cbor/v2"
 	"github.com/stretchr/testify/require"
 	"github.com/veraison/go-cose"
 )
@@ -418,4 +419,28 @@ func TestCNSA2RefusesAnMMRSHA256Tree(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, IsSignatureError(record.VerifySignatureWith(trustedFor(t, cnsa, "mldsa-log")), "commitment-length"))
 	require.NoError(t, CheckNodeValues(ProfileCNSA2, [][]byte{bytes.Repeat([]byte{1}, 48)}))
+
+	// The width is read from the signed payload: emptying the exported peak
+	// fields of a parsed record does not make 32-byte peaks pass.
+	record.NewPeaks, record.PrevPeaks = nil, nil
+	require.True(t, IsSignatureError(record.VerifySignatureWith(trustedFor(t, cnsa, "mldsa-log")), "commitment-length"))
+}
+
+// CheckCommitmentLengths counts only CBOR byte strings: an array of 48
+// integers, which the decoder would convert to a []byte, is malformed.
+func TestCheckCommitmentLengthsRequiresByteStrings(t *testing.T) {
+	good := map[string]any{"log_size": uint64(1), "prev_size": uint64(0), "commitment": bytes.Repeat([]byte{1}, 48), "prev_commitment": []byte{}}
+	enc := func(m map[string]any) []byte {
+		b, err := cbor.Marshal(m)
+		require.NoError(t, err)
+		return b
+	}
+	require.NoError(t, CheckCommitmentLengths(enc(good), ProfileCNSA2))
+
+	ints := make([]any, 48)
+	for i := range ints {
+		ints[i] = uint64(1)
+	}
+	bad := map[string]any{"log_size": uint64(1), "prev_size": uint64(0), "commitment": ints, "prev_commitment": []byte{}}
+	require.True(t, IsSignatureError(CheckCommitmentLengths(enc(bad), ProfileCNSA2), "payload-malformed"))
 }

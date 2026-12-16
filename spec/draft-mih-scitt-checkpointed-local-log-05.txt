@@ -1939,15 +1939,15 @@ Appendix A.  Changes since -04
       stays the default, and every MMR_SHA256 checkpoint is unchanged.
       The -04 statement that it defines checkpoints for MMR_SHA256 logs
       only, and that under the CNSA 2.0 profile the log's node values
-      and commitment are SHA-256 values, is replaced: the profile fixes
-      no single hash.  The payload-binding declaration covers MMR_SHA384
-      logs, with the same SHA-256 digest.
+      and commitment are SHA-256 values, is replaced: the CNSA 2.0
+      profile fixes SHA-384 as the log's hash, and every other log stays
+      SHA-256.  The payload-binding declaration covers MMR_SHA384 logs,
+      with the same SHA-256 digest.
 
    *  Added [RFC9054] as an informative reference, and MMR_SHA384
       vectors [MMR-SHA384-VECTORS]; the checkpoint signature vectors
       [CLL03-SIG-VECTORS] sign CNSA 2.0 checkpoints over an MMR_SHA384
-      log.  The abstract no longer says the document changes nothing
-      about Receipts.
+      log.
 
 Appendix B.  Changes since -03
 

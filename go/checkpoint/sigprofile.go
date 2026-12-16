@@ -346,19 +346,29 @@ func CheckNodeValues(profile SignatureProfile, accumulators ...[][]byte) error {
 // their size. A checkpoint that mixes the two log hashes fails it with
 // commitment-length.
 func CheckCommitmentLengths(payload []byte, profile SignatureProfile) error {
+	// The commitments are read as raw items so that only a CBOR byte string
+	// counts: the decoder would also turn an array of integers into a []byte.
 	var claims struct {
-		LogSize        *uint64 `cbor:"log_size"`
-		PrevSize       *uint64 `cbor:"prev_size"`
-		Commitment     []byte  `cbor:"commitment"`
-		PrevCommitment []byte  `cbor:"prev_commitment"`
+		LogSize        *uint64         `cbor:"log_size"`
+		PrevSize       *uint64         `cbor:"prev_size"`
+		Commitment     cbor.RawMessage `cbor:"commitment"`
+		PrevCommitment cbor.RawMessage `cbor:"prev_commitment"`
 	}
-	if err := strictDecode.Unmarshal(payload, &claims); err != nil || claims.LogSize == nil || claims.PrevSize == nil || claims.Commitment == nil || claims.PrevCommitment == nil {
+	if err := strictDecode.Unmarshal(payload, &claims); err != nil || claims.LogSize == nil || claims.PrevSize == nil {
+		return sigErr("payload-malformed")
+	}
+	commitment, ok := byteString(claims.Commitment)
+	if !ok {
+		return sigErr("payload-malformed")
+	}
+	prevCommitment, ok := byteString(claims.PrevCommitment)
+	if !ok {
 		return sigErr("payload-malformed")
 	}
 	for _, f := range []struct {
 		size       uint64
 		commitment []byte
-	}{{*claims.LogSize, claims.Commitment}, {*claims.PrevSize, claims.PrevCommitment}} {
+	}{{*claims.LogSize, commitment}, {*claims.PrevSize, prevCommitment}} {
 		leaves, ok := mmr.LeafCount(f.size)
 		if !ok {
 			return sigErr("payload-malformed")
@@ -368,4 +378,17 @@ func CheckCommitmentLengths(payload []byte, profile SignatureProfile) error {
 		}
 	}
 	return nil
+}
+
+// byteString returns the content of a raw CBOR item that is a byte string, and
+// false for an absent item or any other type.
+func byteString(raw cbor.RawMessage) ([]byte, bool) {
+	if len(raw) == 0 || raw[0]>>5 != 2 {
+		return nil, false
+	}
+	var b []byte
+	if err := strictDecode.Unmarshal(raw, &b); err != nil || b == nil {
+		return nil, false
+	}
+	return b, true
 }

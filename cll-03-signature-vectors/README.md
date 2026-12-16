@@ -13,11 +13,11 @@ rather than producing them.
 
 | | |
 |---|---|
-| CLL draft | `draft-mih-scitt-checkpointed-local-log-03` (`../spec/`) |
+| CLL draft | `draft-mih-scitt-checkpointed-local-log-03` (`../spec/`), except that the CNSA 2.0 profile's log hash, MMR_SHA384, and so its 48-byte commitments and a separate log identity for the MMR_SHA384 chain, are from the working draft `-05` |
 | ML-DSA in COSE | RFC 9964: `kty` AKP = 7, ML-DSA-65 = -49, ML-DSA-87 = -50, AKP thumbprints (Section 6), sizes (Table 1) |
 | Ed25519 in COSE | RFC 9864: Ed25519 = -19; EdDSA = -8 (RFC 9053), which the IANA registry marks Deprecated |
 | Key thumbprint | RFC 9679 |
-| Payloads | the MMR_SHA256 `wg-mmr39` log of `../mmr-profile-01-vectors/` and the MMR_SHA384 `sha384-mmr39` log of `../mmr-sha384-vectors/`, so node values are -03 node values |
+| Payloads | the MMR_SHA256 `wg-mmr39` log of `../mmr-profile-01-vectors/` and the MMR_SHA384 `sha384-mmr39` log of `../mmr-sha384-vectors/`, so node values are -03 node values (-05 for the MMR_SHA384 log) |
 
 ## Files
 
