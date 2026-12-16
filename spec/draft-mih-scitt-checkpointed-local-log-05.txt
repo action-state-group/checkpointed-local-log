@@ -438,10 +438,10 @@ Internet-Draft                     CLL                     December 2026
    A claim name is a text string.  A map inside a claim's value, a claim
    the verifier ignores included, has keys that are integers or text
    strings, and no map at any depth, the payload map included, repeats a
-   key.  A payload with a claim name that is not text, or with a
-   repeated key at any depth, is not a valid checkpoint.
-
-
+   key.  A payload with a claim name that is not text, with a map key
+   that is not an integer or a text string, or with a repeated key at
+   any depth, is not a valid checkpoint, and a verifier checks this in
+   the value of an ignored claim too.
 
 
 
@@ -642,7 +642,7 @@ Internet-Draft                     CLL                     December 2026
 
    2.  kind is "cll-checkpoint", and log_size, prev_size, commitment,
        prev_commitment and issued_at are present with the types of
-       Table 1.
+       Table 1, and the payload obeys the map key rule of Section 4.
 
    3.  log_size and prev_size are complete MMR sizes, and prev_size is
        not greater than log_size.
@@ -1886,8 +1886,8 @@ Appendix A.  Changes since -04
    *  Section 4 states the map key rule for the payload: claim names are
       text strings, the keys of a map inside a claim's value, an ignored
       claim included, are integers or text strings, and no map at any
-      depth repeats a key. -04 said only that the payload has text-
-      string keys.
+      depth repeats a key; check 2 of Section 4.4 includes the rule. -04
+      said only that the payload has text-string keys.
 
    *  The CNSA 2.0 profile of Section 4.1 uses MMR_SHA384, which
       [I-D.ietf-scitt-receipts-mmr-profile] registers, as the log's hash
