@@ -283,7 +283,7 @@ the default rules still verify under MMR_SHA256.
 # The Checkpoint {#checkpoint}
 
 A checkpoint is a COSE_Sign1 {{RFC9052}} with an attached payload. The
-payload is a CBOR map {{RFC8949}} with text-string keys, encoded
+payload is a CBOR map {{RFC8949}} whose keys are text strings, encoded
 deterministically ({{Section 4.2.1 of RFC8949}}), with the following claims:
 
 | Claim | Type | Description |
@@ -304,6 +304,12 @@ of the log's signing identity ({{signature}}), and the CWT_Claims of
 {{registration}}.
 Additional claims MAY be present; verifiers MUST ignore claims they do not
 understand.
+
+A claim name is a text string. A map inside a claim's value, a claim the
+verifier ignores included, has keys that are integers or text strings, and no
+map at any depth, the payload map included, repeats a key. A payload with a
+claim name that is not text, or with a repeated key at any depth, is not a
+valid checkpoint.
 
 `log_size` and `prev_size` are tree sizes in the sense of the MMR profile.
 They count nodes, not entries. A producer that wants to state the entry count
@@ -1214,6 +1220,11 @@ the MMR_SHA384 log.
 
 # Changes since -04
 {:removeinrfc="true"}
+
+* {{checkpoint}} states the map key rule for the payload: claim names are
+  text strings, the keys of a map inside a claim's value, an ignored claim
+  included, are integers or text strings, and no map at any depth repeats a
+  key. -04 said only that the payload has text-string keys.
 
 * The CNSA 2.0 profile of {{signature}} uses MMR_SHA384, which
   {{I-D.ietf-scitt-receipts-mmr-profile}} registers, as the log's hash

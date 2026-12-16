@@ -18,6 +18,7 @@ TypeScript) and its drafts are documented here. The format follows
 
 ### Changed
 
+- Draft -05 (`spec/`) states the payload's map key rule: claim names are text strings, the keys of a map inside a claim's value (an ignored claim's included) are integers or text strings, and no map at any depth repeats a key. -04 said only that the payload has text-string keys (checkpointed-local-log#294).
 - The Receipt continuity vectors (`receipt-continuity-vectors/`) name draft
   -04 and its Receipt Requirements and Counting Receipts sections as the text
   they follow, in place of the pull request that proposed it. No case changes
