@@ -9,8 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"math/bits"
 
 	"github.com/action-state-group/checkpointed-local-log/go/internal/ed25519strict"
+	"github.com/action-state-group/checkpointed-local-log/go/mmr"
 	"github.com/fxamacker/cbor/v2"
 )
 
@@ -18,8 +20,9 @@ import (
 // and Key Identifiers"): which COSE algorithms a verifier accepts, which key
 // each needs, the key identifier each key has, and the signature length each
 // algorithm fixes. It checks a COSE_Sign1 against a key the verifier already
-// trusts; it does not parse the claims. The vectors in
-// cll-03-signature-vectors/ pin every rule.
+// trusts. Of the claims it reads only the sizes and commitments, for the
+// commitment length each profile's log hash fixes (CheckCommitmentLengths).
+// The vectors in cll-03-signature-vectors/ pin every rule.
 
 // COSE algorithm identifiers of the -03 verify set (IANA COSE Algorithms).
 const (
@@ -36,14 +39,15 @@ const (
 	CurveEd25519 int64 = 6
 )
 
-// SignatureProfile selects the algorithms a verifier accepts and the hash of
-// an AKP key identifier.
+// SignatureProfile selects the algorithms a verifier accepts, the hash of an
+// AKP key identifier, and the log's hash (its node value size).
 type SignatureProfile int
 
 const (
 	// ProfileDefault accepts -19, -8, -49 and -50; AKP kids use SHA-256.
 	ProfileDefault SignatureProfile = iota
-	// ProfileCNSA2 accepts -50 only; AKP kids use SHA-384.
+	// ProfileCNSA2 accepts -50 only; AKP kids use SHA-384; the log is
+	// MMR_SHA384.
 	ProfileCNSA2
 )
 
@@ -91,7 +95,8 @@ func (k TrustedKey) Verify(alg int64, message, signature []byte) bool {
 
 // SignatureError names the rule a checkpoint signature broke. Code is one of
 // cose-malformed, alg-not-accepted, alg-key-mismatch, kid-mismatch,
-// signature-length, signature-invalid.
+// signature-length, signature-invalid, and, from CheckCommitmentLengths,
+// payload-malformed and commitment-length.
 type SignatureError struct{ Code string }
 
 func (e *SignatureError) Error() string { return "checkpoint signature: " + e.Code }
@@ -153,6 +158,16 @@ type sigStructure struct {
 
 var strictDecode = func() cbor.DecMode {
 	mode, err := cbor.DecOptions{DupMapKey: cbor.DupMapKeyEnforcedAPF, IndefLength: cbor.IndefLengthForbidden}.DecMode()
+	if err != nil {
+		panic(err)
+	}
+	return mode
+}()
+
+// claimsDecode reads the claims of check 4 with exact field names: the
+// default decoder would also match "COMMITMENT" to `commitment`.
+var claimsDecode = func() cbor.DecMode {
+	mode, err := cbor.DecOptions{DupMapKey: cbor.DupMapKeyEnforcedAPF, IndefLength: cbor.IndefLengthForbidden, FieldNameMatching: cbor.FieldNameMatchingCaseSensitive}.DecMode()
 	if err != nil {
 		panic(err)
 	}
@@ -308,4 +323,82 @@ func verifyAlg(alg int64, pub, message, signature []byte) bool {
 func IsSignatureError(err error, code string) bool {
 	var e *SignatureError
 	return errors.As(err, &e) && e.Code == code
+}
+
+// NodeSize is the node value size of the log hash profile fixes: 32 bytes
+// (MMR_SHA256) by default, 48 (MMR_SHA384, the MMR profile with H = SHA-384)
+// under CNSA 2.0.
+func NodeSize(profile SignatureProfile) int {
+	if profile == ProfileCNSA2 {
+		return 48
+	}
+	return 32
+}
+
+// CheckNodeValues requires every peak of each accumulator to be
+// NodeSize(profile) bytes: the per-node form of check 4 of -05, for the
+// record form that carries peaks as a list. A peak of the other log hash
+// fails it with commitment-length.
+func CheckNodeValues(profile SignatureProfile, accumulators ...[][]byte) error {
+	for _, peaks := range accumulators {
+		for _, peak := range peaks {
+			if len(peak) != NodeSize(profile) {
+				return sigErr("commitment-length")
+			}
+		}
+	}
+	return nil
+}
+
+// CheckCommitmentLengths is check 4 of -05 "Checking a Checkpoint" on a
+// checkpoint payload: log_size and prev_size are complete MMR sizes, and
+// commitment and prev_commitment are NodeSize(profile) bytes per peak of
+// their size. A checkpoint that mixes the two log hashes fails it with
+// commitment-length.
+func CheckCommitmentLengths(payload []byte, profile SignatureProfile) error {
+	// The commitments are read as raw items so that only a CBOR byte string
+	// counts: the decoder would also turn an array of integers into a []byte.
+	var claims struct {
+		LogSize        *uint64         `cbor:"log_size"`
+		PrevSize       *uint64         `cbor:"prev_size"`
+		Commitment     cbor.RawMessage `cbor:"commitment"`
+		PrevCommitment cbor.RawMessage `cbor:"prev_commitment"`
+	}
+	if err := claimsDecode.Unmarshal(payload, &claims); err != nil || claims.LogSize == nil || claims.PrevSize == nil {
+		return sigErr("payload-malformed")
+	}
+	commitment, ok := byteString(claims.Commitment)
+	if !ok {
+		return sigErr("payload-malformed")
+	}
+	prevCommitment, ok := byteString(claims.PrevCommitment)
+	if !ok {
+		return sigErr("payload-malformed")
+	}
+	for _, f := range []struct {
+		size       uint64
+		commitment []byte
+	}{{*claims.LogSize, commitment}, {*claims.PrevSize, prevCommitment}} {
+		leaves, ok := mmr.LeafCount(f.size)
+		if !ok {
+			return sigErr("payload-malformed")
+		}
+		if len(f.commitment) != NodeSize(profile)*bits.OnesCount64(leaves) {
+			return sigErr("commitment-length")
+		}
+	}
+	return nil
+}
+
+// byteString returns the content of a raw CBOR item that is a byte string, and
+// false for an absent item or any other type.
+func byteString(raw cbor.RawMessage) ([]byte, bool) {
+	if len(raw) == 0 || raw[0]>>5 != 2 {
+		return nil, false
+	}
+	var b []byte
+	if err := strictDecode.Unmarshal(raw, &b); err != nil || b == nil {
+		return nil, false
+	}
+	return b, true
 }

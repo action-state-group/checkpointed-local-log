@@ -72,6 +72,9 @@ func TestCLL03SignatureVectors(t *testing.T) {
 			require.True(t, ok, c.Profile)
 			key := TrustedKey{Kty: c.Key.Kty, Alg: c.Key.Alg, Crv: c.Key.Crv, Pub: unhexT(t, c.Key.Pub)}
 			payload, err := VerifySignatureProfile(unhexT(t, c.Cose), key, profile)
+			if err == nil {
+				err = CheckCommitmentLengths(payload, profile)
+			}
 			if c.Expect == "valid" {
 				require.NoError(t, err)
 				require.Equal(t, payloads[c.Payload], payload)
@@ -86,7 +89,7 @@ func TestCLL03SignatureVectors(t *testing.T) {
 		})
 		seen[c.Expect] = true
 	}
-	for _, code := range []string{"valid", "alg-not-accepted", "alg-key-mismatch", "kid-mismatch", "signature-length", "signature-invalid"} {
+	for _, code := range []string{"valid", "alg-not-accepted", "alg-key-mismatch", "kid-mismatch", "signature-length", "signature-invalid", "commitment-length"} {
 		require.True(t, seen[code], "no vector exercises %s", code)
 	}
 }
@@ -138,4 +141,23 @@ func TestSignatureProfileRefusesMalformed(t *testing.T) {
 			require.True(t, IsSignatureError(err, "cose-malformed"), "got %v", err)
 		})
 	}
+}
+
+func TestCheckCommitmentLengthsRefusesMalformed(t *testing.T) {
+	for name, claims := range map[string]map[string]any{
+		"not-mmr-size":    {"log_size": uint64(2), "prev_size": uint64(0), "commitment": make([]byte, 32), "prev_commitment": []byte{}},
+		"no-commitment":   {"log_size": uint64(1), "prev_size": uint64(0), "prev_commitment": []byte{}},
+		"no-prev-size":    {"log_size": uint64(1), "commitment": make([]byte, 32), "prev_commitment": []byte{}},
+		"text-commitment": {"log_size": uint64(1), "prev_size": uint64(0), "commitment": "x", "prev_commitment": []byte{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			payload, err := canonicalCBOR.Marshal(claims)
+			require.NoError(t, err)
+			require.True(t, IsSignatureError(CheckCommitmentLengths(payload, ProfileDefault), "payload-malformed"))
+		})
+	}
+	ok, err := canonicalCBOR.Marshal(map[string]any{"log_size": uint64(1), "prev_size": uint64(0), "commitment": make([]byte, 48), "prev_commitment": []byte{}})
+	require.NoError(t, err)
+	require.NoError(t, CheckCommitmentLengths(ok, ProfileCNSA2))
+	require.True(t, IsSignatureError(CheckCommitmentLengths(ok, ProfileDefault), "commitment-length"))
 }

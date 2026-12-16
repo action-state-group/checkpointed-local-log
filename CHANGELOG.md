@@ -18,6 +18,33 @@ TypeScript) and its drafts are documented here. The format follows
   they follow, in place of the pull request that proposed it. No case changes
   (checkpointed-local-log#253).
 - The Rust crate README's install examples name `0.10`, the current release, in place of `0.8` (checkpointed-local-log#309).
+- **Draft -05 (working copy, `spec/draft-mih-scitt-checkpointed-local-log-05.*`)**
+  makes MMR_SHA384, which the MMR profile registers (H = SHA-384, 48-byte node
+  values), the log hash of the CNSA 2.0 profile; it makes no IANA registration
+  for it. A CNSA 2.0 checkpoint over an MMR_SHA256 log, which -04 allowed, is
+  rejected, and the producer starts a new log. The posted -04 is unchanged and
+  defines MMR_SHA256 logs only (checkpointed-local-log#217).
+- **`mmr-sha384-vectors/`**: MMR_SHA384 vectors for -05, for a 21-leaf log, with
+  its commitment's payload-binding digest, inclusion and consistency proofs, and
+  negatives that mix SHA-256 material into a SHA-384 check. No implementation
+  builds an MMR_SHA384 log yet.
+- `cll-03-signature-vectors/`: the CNSA 2.0 checkpoints are now over the
+  MMR_SHA384 log, with negatives for checkpoints that mix the two hashes, and Go
+  `checkpoint.CheckCommitmentLengths` applies -05 check 4 with each profile's
+  node value size.
+- **Go `MLDSASigner` under `checkpoint.ProfileCNSA2` no longer signs this
+  module's MMR_SHA256 trees**, and `Record.VerifySignatureWith` and
+  `MLDSASigner.VerifyCheckpoint` refuse a CNSA 2.0 checkpoint whose peaks are
+  not 48 bytes (`commitment-length`, `checkpoint.CheckNodeValues`). -05 makes a
+  CNSA 2.0 log MMR_SHA384, which Go does not build yet. Default-profile ML-DSA
+  and Ed25519 signing are unchanged. **Breaking for Go 0.8.0 data:** a CNSA 2.0
+  checkpoint that 0.8.0 signed over SHA-256 peaks no longer verifies, and a
+  pending witness record of that kind is sealed as a failure
+  (`commitment-length`) instead of being retried. A log that 0.8.0 signed under
+  `ProfileCNSA2` cannot continue; -05 treats a move to the CNSA 2.0 profile as a
+  new log, so start a new log identity. -05 requires an MMR_SHA384 log under the
+  profile, and no user of `ProfileCNSA2` outside this repository
+  is known.
 
 ## Python 0.16.0, TypeScript 0.9.0, Rust crate 0.10.0 and Go module 0.8.0 — 2026-12-15
 
