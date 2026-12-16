@@ -12,7 +12,6 @@ package mmr
 // python/checkpoint/profile01.py.
 
 import (
-	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
 	"math"
@@ -26,8 +25,6 @@ import (
 const MaxPeakHeight = 62
 
 var (
-	emptyTSDigest = sha256.Sum256(nil)
-
 	inclusionProofEncoding = func() cbor.EncMode {
 		mode, err := cbor.CoreDetEncOptions().EncMode()
 		if err != nil {
@@ -58,35 +55,42 @@ func requireProfileIndex(index uint64) error {
 // entryDigest), where index is the zero-based MMR node index the leaf
 // occupies (Section 4.3).
 func LeafValue(index uint64, tsLeafData, entryDigest []byte) ([]byte, error) {
+	return LeafValueWith(SHA256, index, tsLeafData, entryDigest)
+}
+
+// LeafValueWith is LeafValue with H the log hash h (SHA-384 for MMR_SHA384).
+func LeafValueWith(h Hash, index uint64, tsLeafData, entryDigest []byte) ([]byte, error) {
+	if !h.Valid() {
+		return nil, fmt.Errorf("MMR hash is not set")
+	}
 	if err := requireProfileIndex(index); err != nil {
 		return nil, err
 	}
-	if len(entryDigest) != hashSize {
-		return nil, fmt.Errorf("entry digest must be %d bytes", hashSize)
-	}
-	tsDigest := emptyTSDigest
-	if len(tsLeafData) > 0 {
-		tsDigest = sha256.Sum256(tsLeafData)
+	if len(entryDigest) != h.size {
+		return nil, fmt.Errorf("entry digest must be %d bytes (%s)", h.size, h)
 	}
 	var position [8]byte
 	binary.BigEndian.PutUint64(position[:], index+1)
-	hasher := sha256.New()
-	hasher.Write([]byte{0})
-	hasher.Write(position[:])
-	hasher.Write(tsDigest[:])
-	hasher.Write(entryDigest)
-	return hasher.Sum(nil), nil
+	return h.sum([]byte{0}, position[:], h.sum(tsLeafData), entryDigest), nil
 }
 
 // IncludedPeak returns the peak path implies for nodeValue at index (the
 // profile's included_root, Section 6.2). It refuses a path element that is
 // not 32 bytes and a path longer than Section 6.1 step 2 allows.
 func IncludedPeak(index uint64, nodeValue []byte, path [][]byte) ([]byte, error) {
+	return IncludedPeakWith(SHA256, index, nodeValue, path)
+}
+
+// IncludedPeakWith is IncludedPeak for a log of the hash h.
+func IncludedPeakWith(h Hash, index uint64, nodeValue []byte, path [][]byte) ([]byte, error) {
+	if !h.Valid() {
+		return nil, fmt.Errorf("MMR hash is not set")
+	}
 	if err := requireProfileIndex(index); err != nil {
 		return nil, err
 	}
-	if len(nodeValue) != hashSize {
-		return nil, fmt.Errorf("node value must be %d bytes", hashSize)
+	if len(nodeValue) != h.size {
+		return nil, fmt.Errorf("node value must be %d bytes (%s)", h.size, h)
 	}
 	g := profileIndexHeight(index)
 	if g+uint64(len(path)) > MaxPeakHeight {
@@ -95,8 +99,8 @@ func IncludedPeak(index uint64, nodeValue []byte, path [][]byte) ([]byte, error)
 	i := index
 	root := append([]byte(nil), nodeValue...)
 	for _, sibling := range path {
-		if len(sibling) != hashSize {
-			return nil, fmt.Errorf("inclusion path element must be %d bytes", hashSize)
+		if len(sibling) != h.size {
+			return nil, fmt.Errorf("inclusion path element must be %d bytes (%s)", h.size, h)
 		}
 		step := uint64(2) << g // the parent of a left sibling follows its right sibling
 		rightSibling := profileIndexHeight(i+1) > g
@@ -108,9 +112,9 @@ func IncludedPeak(index uint64, nodeValue []byte, path [][]byte) ([]byte, error)
 		}
 		i += step
 		if rightSibling {
-			root = interiorHash(sibling, root, i)
+			root = h.interior(sibling, root, i)
 		} else {
-			root = interiorHash(root, sibling, i)
+			root = h.interior(root, sibling, i)
 		}
 		g++
 	}
@@ -121,13 +125,21 @@ func IncludedPeak(index uint64, nodeValue []byte, path [][]byte) ([]byte, error)
 // [index, inclusion-path, ? ts-leaf-data]. ts-leaf-data is omitted when
 // empty, so a proof has one encoding (Section 5).
 func EncodeInclusionProof(index uint64, path [][]byte, tsLeafData []byte) ([]byte, error) {
+	return EncodeInclusionProofWith(SHA256, index, path, tsLeafData)
+}
+
+// EncodeInclusionProofWith is EncodeInclusionProof for a log of the hash h.
+func EncodeInclusionProofWith(h Hash, index uint64, path [][]byte, tsLeafData []byte) ([]byte, error) {
+	if !h.Valid() {
+		return nil, fmt.Errorf("MMR hash is not set")
+	}
 	if err := requireProfileIndex(index); err != nil {
 		return nil, err
 	}
 	elems := make([][]byte, len(path))
 	for n, sibling := range path {
-		if len(sibling) != hashSize {
-			return nil, fmt.Errorf("inclusion path element must be %d bytes", hashSize)
+		if len(sibling) != h.size {
+			return nil, fmt.Errorf("inclusion path element must be %d bytes (%s)", h.size, h)
 		}
 		elems[n] = sibling
 	}
@@ -149,6 +161,14 @@ func EncodeInclusionProof(index uint64, path [][]byte, tsLeafData []byte) ([]byt
 // empty ts-leaf-data element is refused because the profile requires it to
 // be omitted.
 func DecodeInclusionProof(blob []byte) (uint64, [][]byte, []byte, error) {
+	return DecodeInclusionProofWith(SHA256, blob)
+}
+
+// DecodeInclusionProofWith is DecodeInclusionProof for a log of the hash h.
+func DecodeInclusionProofWith(h Hash, blob []byte) (uint64, [][]byte, []byte, error) {
+	if !h.Valid() {
+		return 0, nil, nil, fmt.Errorf("MMR hash is not set")
+	}
 	d := strictDecoder{data: blob}
 	count, err := d.head(4)
 	if err != nil {
@@ -174,8 +194,8 @@ func DecodeInclusionProof(blob []byte) (uint64, [][]byte, []byte, error) {
 		if err != nil {
 			return 0, nil, nil, fmt.Errorf("inclusion-path element: %w", err)
 		}
-		if len(sibling) != hashSize {
-			return 0, nil, nil, fmt.Errorf("every inclusion-path element must be %d bytes", hashSize)
+		if len(sibling) != h.size {
+			return 0, nil, nil, fmt.Errorf("every inclusion-path element must be %d bytes (%s)", h.size, h)
 		}
 		path[n] = sibling
 	}
