@@ -435,13 +435,13 @@ Internet-Draft                     CLL                     December 2026
    CWT_Claims of Section 4.6.  Additional claims MAY be present;
    verifiers MUST ignore claims they do not understand.
 
-   A claim name is a text string.  A map inside a claim's value, a claim
-   the verifier ignores included, has keys that are integers or text
-   strings, and no map at any depth, the payload map included, repeats a
-   key.  A payload with a claim name that is not text, with a map key
-   that is not an integer or a text string, or with a repeated key at
-   any depth, is not a valid checkpoint, and a verifier checks this in
-   the value of an ignored claim too.
+   Every CBOR map in a checkpoint MUST have only integer or text-string
+   keys, and MUST NOT repeat a key.  This applies to the protected and
+   unprotected header maps, the CWT_Claims map, the payload, and any map
+   nested at any depth within them, including in a claim the verifier
+   does not understand.  The payload's own keys, the claim names, MUST
+   be text strings.  A verifier MUST reject a checkpoint that breaks
+   this rule as malformed.
 
 
 
@@ -642,7 +642,8 @@ Internet-Draft                     CLL                     December 2026
 
    2.  kind is "cll-checkpoint", and log_size, prev_size, commitment,
        prev_commitment and issued_at are present with the types of
-       Table 1, and the payload obeys the map key rule of Section 4.
+       Table 1, and every map in the checkpoint obeys the map key rule
+       of Section 4.
 
    3.  log_size and prev_size are complete MMR sizes, and prev_size is
        not greater than log_size.
@@ -660,12 +661,11 @@ Internet-Draft                     CLL                     December 2026
    7.  If prev_size equals log_size, consistency_proof is absent and
        commitment equals prev_commitment.
 
-
-
-
-
-
-
+   8.  Otherwise consistency_proof is present and is a consistency-
+       proof; its tree-size-1 equals prev_size and its tree-size-2
+       equals log_size; and applying the verification steps of the MMR
+       profile for a Receipt of consistency — consistent_roots from
+       prev_size and the accumulator in prev_commitment, followed by the
 
 
 
@@ -674,11 +674,6 @@ Mih                       Expires 18 June 2027                 [Page 12]
 Internet-Draft                     CLL                     December 2026
 
 
-   8.  Otherwise consistency_proof is present and is a consistency-
-       proof; its tree-size-1 equals prev_size and its tree-size-2
-       equals log_size; and applying the verification steps of the MMR
-       profile for a Receipt of consistency — consistent_roots from
-       prev_size and the accumulator in prev_commitment, followed by the
        right-peaks — yields an accumulator whose encoding (Section 4.2)
        equals commitment.  Every node value in the proof is N bytes
        (Section 5 of [I-D.ietf-scitt-receipts-mmr-profile]).
@@ -722,6 +717,11 @@ Internet-Draft                     CLL                     December 2026
        single offline verifier does not have, and is what a Consistency
        Registration Policy adds (Section 4.6).
 
+   3.  *Named, independent Transparency Services.* A producer
+       representing a log's checkpoints as independently registered MUST
+       name the Transparency Services it relies on and the Registration
+       Policy each publishes.  A Transparency Service operated by the
+       producer confers no independence; it is a replica.
 
 
 
@@ -729,12 +729,6 @@ Mih                       Expires 18 June 2027                 [Page 13]
 
 Internet-Draft                     CLL                     December 2026
 
-
-   3.  *Named, independent Transparency Services.* A producer
-       representing a log's checkpoints as independently registered MUST
-       name the Transparency Services it relies on and the Registration
-       Policy each publishes.  A Transparency Service operated by the
-       producer confers no independence; it is a replica.
 
    4.  *No claims beyond the last registered checkpoint.* Entries
        appended after the most recent registered checkpoint are, to a
@@ -778,6 +772,12 @@ Internet-Draft                     CLL                     December 2026
    state for, other than a resubmission (below), it MUST verify that
    prev_size and prev_commitment equal that state, and on failure MUST
    refuse registration and MUST treat the failure as evidence of log
+   mutation, never as an error to be retried.  For a log identity it
+   holds no state for, it MAY register the checkpoint as the start of
+   that log's history at the service; continuity at that service is then
+   established from that checkpoint forward and says nothing about the
+   history before it.  This is the MMR profile's "empty tree as trusted
+   state" case, applied per log identity.
 
 
 
@@ -785,13 +785,6 @@ Mih                       Expires 18 June 2027                 [Page 14]
 
 Internet-Draft                     CLL                     December 2026
 
-
-   mutation, never as an error to be retried.  For a log identity it
-   holds no state for, it MAY register the checkpoint as the start of
-   that log's history at the service; continuity at that service is then
-   established from that checkpoint forward and says nothing about the
-   history before it.  This is the MMR profile's "empty tree as trusted
-   state" case, applied per log identity.
 
    A party that did not receive the response to a registration (for
    example, after a timeout) can submit the same checkpoint again.  When
@@ -834,14 +827,6 @@ Internet-Draft                     CLL                     December 2026
    resubmission and, if it is not, whether it is one already registered
    and signed again (Section 4.7), apply the check above, or the rule
    for a log identity it holds no state for, and, if it accepts the
-
-
-
-Mih                       Expires 18 June 2027                 [Page 15]
-
-Internet-Draft                     CLL                     December 2026
-
-
    checkpoint, register it and update the state.  Each submission is
    therefore checked against the state left by the one accepted before
    it.  The service MUST NOT issue a Receipt for a checkpoint before
@@ -849,6 +834,13 @@ Internet-Draft                     CLL                     December 2026
    this, two forks of one predecessor, or two different first
    checkpoints of one log, could each pass the check and each get a
    Receipt.
+
+
+
+Mih                       Expires 18 June 2027                 [Page 15]
+
+Internet-Draft                     CLL                     December 2026
+
 
    The [RFC9942] Receipt the Transparency Service returns proves that
    the checkpoint is included in the Transparency Service's log.  A
@@ -887,6 +879,14 @@ Internet-Draft                     CLL                     December 2026
    decided in the order given (Section 4.6).  A resubmission is
    recognized before the checks of Section 4.4; every other case is that
    of a checkpoint that passes them.
+
+
+
+
+
+
+
+
 
 
 
@@ -1883,11 +1883,13 @@ Appendix A.  Changes since -04
 
    This section is to be removed before publishing as an RFC.
 
-   *  Section 4 states the map key rule for the payload: claim names are
-      text strings, the keys of a map inside a claim's value, an ignored
-      claim included, are integers or text strings, and no map at any
-      depth repeats a key; check 2 of Section 4.4 includes the rule. -04
-      said only that the payload has text-string keys.
+   *  Section 4 states the map key rule for every map in the checkpoint:
+      the protected and unprotected header maps, the CWT_Claims map, the
+      payload and any map nested within them, an ignored claim's value
+      included, have only integer or text-string keys and repeat none;
+      the payload's own keys are text strings; check 2 of Section 4.4
+      includes the rule. -04 said only that the payload has text-string
+      keys.
 
    *  The CNSA 2.0 profile of Section 4.1 uses MMR_SHA384, which
       [I-D.ietf-scitt-receipts-mmr-profile] registers, as the log's hash
@@ -1896,8 +1898,6 @@ Appendix A.  Changes since -04
       checks 4 and 8 of Section 4.4 use that size, and a log never mixes
       the two hashes.  MMR_SHA256 stays the default, and every
       MMR_SHA256 checkpoint outside the CNSA 2.0 profile is unchanged.
-      The -04 statement that it defines checkpoints for MMR_SHA256 logs
-      only, and that under the CNSA 2.0 profile the log's node values
 
 
 
@@ -1906,6 +1906,8 @@ Mih                       Expires 18 June 2027                 [Page 34]
 Internet-Draft                     CLL                     December 2026
 
 
+      The -04 statement that it defines checkpoints for MMR_SHA256 logs
+      only, and that under the CNSA 2.0 profile the log's node values
       and commitment are SHA-256 values, is replaced: the CNSA 2.0
       profile fixes SHA-384 as the log's hash, and every other log stays
       SHA-256.  A CNSA 2.0 checkpoint over an MMR_SHA256 log, which -04
@@ -1950,8 +1952,6 @@ Appendix B.  Changes since -03
       with an assertion for the checkpoint presented and a registration
       time that is fresh against a capped cadence.  New security
       consideration on counted Receipts.
-
-
 
 
 
