@@ -7,12 +7,17 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+### Fixed
+
+- TypeScript: `countReceipts` rejects with `HashFailureError`, keeping its cause, when the platform hash throws while it checks a Receipt's proof, in place of refusing the Receipt as "receipt does not verify". A Receipt whose proof really is invalid is still refused (checkpointed-local-log#312).
+
 ### Changed
 
 - The Receipt continuity vectors (`receipt-continuity-vectors/`) name draft
   -04 and its Receipt Requirements and Counting Receipts sections as the text
   they follow, in place of the pull request that proposed it. No case changes
   (checkpointed-local-log#253).
+- The Rust crate README's install examples name `0.10`, the current release, in place of `0.8` (checkpointed-local-log#309).
 
 ## Python 0.16.0, TypeScript 0.9.0, Rust crate 0.10.0 and Go module 0.8.0 — 2026-12-15
 
