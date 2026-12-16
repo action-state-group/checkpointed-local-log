@@ -157,10 +157,19 @@ type decodedReceipt struct {
 // (checkpoint-conformance-vectors/receipt-vectors.json): a tag-18 COSE_Sign1
 // whose message, protected header and inclusion-proof blobs each meet the
 // receipt encoding rule (strictReceiptItem), with a detached payload,
-// protected vds 1 and alg EdDSA, crit naming only understood labels, and 1 to
+// protected vds 1 and alg EdDSA (-8) or Ed25519 (-19), crit naming only understood labels, and 1 to
 // maxInclusionProofs inclusion proofs that all decode.
 func decodeReceipt(raw []byte) (decodedReceipt, error) {
-	return decodeReceiptAlg(raw, func(alg int64) bool { return alg == int64(cose.AlgorithmEdDSA) })
+	return decodeReceiptAlg(raw, isEd25519Alg)
+}
+
+// algEd25519 is COSE -19, Ed25519 as RFC 9864 fully specifies it; EdDSA (-8)
+// names the same signature. A receipt under either takes the same strict
+// Ed25519 check.
+const algEd25519 = -19
+
+func isEd25519Alg(alg int64) bool {
+	return alg == int64(cose.AlgorithmEdDSA) || alg == algEd25519
 }
 
 // decodeReceiptAlg is decodeReceipt with the caller's rule for the protected

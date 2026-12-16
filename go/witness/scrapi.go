@@ -93,7 +93,7 @@ func NewSCRAPIClient(baseURL string, client *http.Client, maxResponseBytes int64
 // Location. A 204 to the POST is an error.
 //
 // The Receipt is checked against the receipt profile ReceiptVerifier applies,
-// except that its alg may be ES256 as well as EdDSA, and not for the
+// except that its alg may be ES256 as well as EdDSA (-8) or Ed25519 (-19), and not for the
 // service's signature, which needs the relying party's witness key; without
 // it, nothing binds the Receipt to this statement. A returned Receipt is
 // accepted for the host to verify, not verified. ReceiptVerifier refuses
@@ -202,7 +202,7 @@ func sleep(ctx context.Context, d time.Duration) error {
 // verifier takes both. It checks the form only.
 func decodeSCRAPIReceipt(raw []byte) (decodedReceipt, error) {
 	return decodeReceiptAlg(raw, func(alg int64) bool {
-		return alg == int64(cose.AlgorithmEdDSA) || alg == int64(cose.AlgorithmES256)
+		return isEd25519Alg(alg) || alg == int64(cose.AlgorithmES256)
 	})
 }
 

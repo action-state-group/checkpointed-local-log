@@ -406,6 +406,46 @@
       "receipt_b64": "0oRHogEmGQGLAaEZAYyhIIFEgwEAgPZYQKzrssAnvx3eEy4RcWH6eOz06iFHUk1vYpcLrhnicIbgzAMQXw+bGpB9bIy3s0q3iNguMkMb/dkF4r+TQt0mtAc="
     },
     {
+      "name": "pos-alg-ed25519-19",
+      "accept": true,
+      "tree_size": 1,
+      "leaf_index": 0,
+      "why": "alg -19 (Ed25519, RFC 9864) verifies like -8: the same strict Ed25519 check",
+      "receipt_b64": "0oRHogEyGQGLAaEZAYyhIIFEgwEAgPZYQHC65oa0mySuvCGNWNM66zZlxDarztaQjzPxWT6waiawXcwJsHQ8u+zbXaMSsbe0ZRB6ZZgZHoKv6luruQsDIwA="
+    },
+    {
+      "name": "neg-alg-19-wrong-key",
+      "accept": false,
+      "tree_size": 1,
+      "leaf_index": 0,
+      "why": "signed under -19 by a key other than the pinned one",
+      "receipt_b64": "0oRHogEyGQGLAaEZAYyhIIFEgwEAgPZYQDs28wCq2uaD8SotmaeE7Fq4hVmJVVwwEVeal/ZLoHka53LR2JUmIfmQpfKs9nuGrlNAR9Kh1Tjp2ZPwM8bfPQk="
+    },
+    {
+      "name": "neg-alg-19-bad-signature",
+      "accept": false,
+      "tree_size": 1,
+      "leaf_index": 0,
+      "why": "alg -19 with one signature bit flipped: the strict Ed25519 check refuses it",
+      "receipt_b64": "0oRHogEyGQGLAaEZAYyhIIFEgwEAgPZYQHC65oa0mySuvCGNWNM66zZlxDarztaQjzPxWT6waiawXcwJsHQ8u+zbXaMSsbe0ZRB6ZZgZHoKv6luruQsDIwE="
+    },
+    {
+      "name": "neg-alg-ml-dsa-65-under-ed25519-key",
+      "accept": false,
+      "tree_size": 1,
+      "leaf_index": 0,
+      "why": "the alg fixes the key type: ML-DSA-65 never verifies under an Ed25519 key",
+      "receipt_b64": "0oRIogE4MBkBiwGhGQGMoSCBRIMBAID2WEBMRJMy18rbFa3OOP/Zm+Bs7Xcag7N0Pc7hFiO/LohcecvknqWIT+/z01Cjwg15U5myM/KBK+8whStWexH3b6kP"
+    },
+    {
+      "name": "neg-alg-ml-dsa-87-under-ed25519-key",
+      "accept": false,
+      "tree_size": 1,
+      "leaf_index": 0,
+      "why": "the alg fixes the key type: ML-DSA-87 never verifies under an Ed25519 key",
+      "receipt_b64": "0oRIogE4MRkBiwGhGQGMoSCBRIMBAID2WEDrX2Eqz8ES7uKQUkfZT5Co27dtDlNLv1pcTknYuih+LUfiAEukEAvTUvL7CYrXDIAdySkrPGvON8t/9zdbE9cI"
+    },
+    {
       "name": "neg-alg-text",
       "accept": false,
       "tree_size": 1,

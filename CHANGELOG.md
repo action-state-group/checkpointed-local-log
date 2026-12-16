@@ -7,6 +7,10 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+### Added
+
+- Go, TypeScript and Rust: receipt verification and the SCRAPI client's receipt structure check accept COSE alg -19 (Ed25519, RFC 9864) beside -8; the strict Ed25519 check that ran for -8 runs for -19, receipts under -8 verify as before, and an ML-DSA alg under the pinned Ed25519 key is still refused. The receipt vectors (`checkpoint-conformance-vectors/receipt-vectors.json`) gain -19 cases. AAC Producer Envelopes stay at -8 (checkpointed-local-log#334).
+
 ### Fixed
 
 - Python, Rust, Go and TypeScript: a checkpoint whose claims map holds an unknown claim with a CBOR tag or a simple value inside its value (an unassigned simple value, `undefined`, an extended simple value from 32) verifies, as draft -04 says to ignore an unknown claim. The last releases refused it as malformed. The tag's number and content are not interpreted; the unknown claim's bytes still have to be deterministic CBOR (RFC 8949 Section 4.2.1), so a repeated or non-integer-or-text map key (a tagged key included) or a non-shortest argument inside a tag is still refused, an unordered map inside a tag is refused as `claims-not-deterministic` on the `-01` form this package emits (the draft -04 form read by `VerifyWire02` and its equivalents never checks map order, for known or unknown claims), and a tag counts as a nesting level. Known claims, `cadence` and the protected header keep their rules. The `-01` and draft -04 decoders accept the same unknown-claim values. Vectors in `checkpoint-conformance-vectors/` change with it (`unknown tagged value` is now `verified`) (Fixes #294).

@@ -75,7 +75,7 @@ func TestSCRAPIReceiptPositionDecidesEveryReceiptVector(t *testing.T) {
 	require.NoError(t, err)
 	var v receiptVectors
 	require.NoError(t, json.Unmarshal(data, &v))
-	keyOnly := map[string]bool{"neg-wrong-key": true, "neg-other-entry": true, "neg-alg-es256-under-ed25519-key": true}
+	keyOnly := map[string]bool{"neg-wrong-key": true, "neg-other-entry": true, "neg-alg-es256-under-ed25519-key": true, "neg-alg-19-wrong-key": true, "neg-alg-19-bad-signature": true}
 	for _, c := range v.Cases {
 		raw, err := base64.StdEncoding.DecodeString(c.Receipt)
 		require.NoError(t, err, c.Name)

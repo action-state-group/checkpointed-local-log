@@ -78,14 +78,15 @@ encoding, and the signed checkpoint record that wraps a root.
   `witness.ReceiptVerifier`, Python `ReceiptVerifier`, TypeScript
   `ReceiptVerifier`) decides each case as `accept` says, which is how
   agent-action-capsule's `VerifyCOSEReceipt` decides it since
-  agent-action-capsule#523 (in its `go/v0.19.0`; `go/v0.18.0` still accepts an undefined
-  payload): a tag-18 COSE_Sign1 whose message, protected
+  agent-action-capsule#523 as far as the encoding rule goes (in its `go/v0.19.0`;
+  `go/v0.18.0` still accepts an undefined payload; neither release accepts alg
+  -19, which the `-19` cases here add): a tag-18 COSE_Sign1 whose message, protected
   header and each inclusion-proof blob are one CBOR item under the receipt
   encoding rule of the AAC interop profile v1 §6.2.2 (definite lengths,
   shortest arguments, no repeated key, integer or text keys, valid UTF-8,
   integers from -2^63, no float, no simple value but false, true and null,
   no tag but the outer 18, at most 16 levels; map order is not checked),
-  with a detached (null) payload, protected `vds` 1 and `alg` EdDSA, `crit`
+  with a detached (null) payload, protected `vds` 1 and `alg` EdDSA (-8) or Ed25519 (-19), `crit`
   naming only present, understood labels, and 1 to 16 inclusion proofs that
   all decode and fit their tree, one of which rebuilds the root the
   signature covers. A holder also refuses a receipt whose stored position is

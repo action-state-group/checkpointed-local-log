@@ -233,6 +233,16 @@ def _cases(entry: bytes) -> list[dict]:
          receipt(protected=b"\xbf" + b"".join(k + v for k, v in (ALG_EDDSA, VDS_1)) + b"\xff"))
     case("neg-alg-es256-under-ed25519-key", False, "the alg fixes the key type: ES256 never verifies under an Ed25519 key",
          receipt(protected=_protected((_int(1), _int(-7)), VDS_1)))
+    alg19 = _protected((_int(1), _int(-19)), VDS_1)
+    case("pos-alg-ed25519-19", True, "alg -19 (Ed25519, RFC 9864) verifies like -8: the same strict Ed25519 check", receipt(protected=alg19))
+    case("neg-alg-19-wrong-key", False, "signed under -19 by a key other than the pinned one", receipt(protected=alg19, seed=OTHER_SEED))
+    flipped = receipt(protected=alg19)
+    case("neg-alg-19-bad-signature", False, "alg -19 with one signature bit flipped: the strict Ed25519 check refuses it",
+         flipped[:-1] + bytes([flipped[-1] ^ 1]))
+    case("neg-alg-ml-dsa-65-under-ed25519-key", False, "the alg fixes the key type: ML-DSA-65 never verifies under an Ed25519 key",
+         receipt(protected=_protected((_int(1), _int(-49)), VDS_1)))
+    case("neg-alg-ml-dsa-87-under-ed25519-key", False, "the alg fixes the key type: ML-DSA-87 never verifies under an Ed25519 key",
+         receipt(protected=_protected((_int(1), _int(-50)), VDS_1)))
     case("neg-alg-text", False, "alg must be an integer", receipt(protected=_protected((_int(1), cbor2.dumps("EdDSA")), VDS_1)))
     case("neg-vds-2", False, "only vds 1 (RFC9162_SHA256)", receipt(protected=_protected(ALG_EDDSA, (_int(395), _int(2)))))
     case("neg-vds-true", False, "vds must be the integer 1, not true",

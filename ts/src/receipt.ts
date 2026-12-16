@@ -144,7 +144,7 @@ export function verifyReceiptInclusion(
       signature: Uint8Array,
     ) => boolean;
   } = {
-    algs: [-8n],
+    algs: [-8n, -19n],
     verify: (key, _alg, message, signature) =>
       verifyEd25519(key, message, signature),
   },

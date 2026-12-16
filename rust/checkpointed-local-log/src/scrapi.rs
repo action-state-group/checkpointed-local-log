@@ -315,6 +315,9 @@ const HEADER_VDP: i128 = 396;
 const VDS_RFC9162: i128 = 1;
 const VDP_INCLUSION: i128 = -1;
 const ALG_EDDSA: i128 = -8;
+/// COSE -19, Ed25519 as RFC 9864 fully specifies it; the same signature as
+/// EdDSA (-8).
+const ALG_ED25519: i128 = -19;
 const ALG_ES256: i128 = -7;
 const MAX_TREE_SIZE: u64 = 1 << 62;
 const MAX_INCLUSION_PROOFS: usize = 16;
@@ -334,10 +337,10 @@ pub(crate) struct InclusionProof {
     pub(crate) path: Vec<[u8; 32]>,
 }
 
-/// Decodes a SCRAPI receipt under the receipt profile Go's `decodeReceipt`
+/// Decodes a SCRAPI receipt under the receipt profile Go's `decodeSCRAPIReceipt`
 /// applies: one CBOR item under the receipt encoding rule, a tag-18
 /// COSE_Sign1 with a detached (null) payload, protected `vds` 1
-/// (RFC9162_SHA256) and `alg` EdDSA or ES256, `crit` naming only understood labels
+/// (RFC9162_SHA256) and `alg` EdDSA, Ed25519 (-19) or ES256, `crit` naming only understood labels
 /// present in the protected header, and 1 to 16 inclusion proofs, each
 /// fitting its tree, all decoded before any is used. It returns the proofs;
 /// the signature is not checked.
@@ -358,8 +361,11 @@ pub(crate) struct ReceiptParts {
 pub(crate) fn decode_receipt_parts(raw: &[u8]) -> std::result::Result<ReceiptParts, String> {
     // ES256 as well as EdDSA: SCRAPI -11's Receipt examples use ES256, and
     // the host's verifier (agent-action-capsule `verify_scrapi_receipt`)
-    // accepts both. Go accepts EdDSA only (checkpointed-local-log#179).
-    decode_receipt_parts_alg(raw, |alg| matches!(alg, ALG_EDDSA | ALG_ES256))
+    // accepts both. Go's `decodeSCRAPIReceipt` takes the same three algs
+    // (-8, -19, -7); its keyed `ReceiptVerifier` takes -8 and -19.
+    decode_receipt_parts_alg(raw, |alg| {
+        matches!(alg, ALG_EDDSA | ALG_ED25519 | ALG_ES256)
+    })
 }
 
 /// [`decode_receipt_parts`] with the caller's rule for the protected `alg`:
@@ -934,6 +940,15 @@ mod tests {
         assert_eq!((proofs[0].index, proofs[0].size), (1, 2));
         // ES256, as in SCRAPI -11's Receipt examples.
         decoded(|p| p.protected = map(&[(int(1), int(-7)), (int(395), int(1))])).unwrap();
+        // Ed25519 as RFC 9864 fully specifies it (-19), beside EdDSA (-8).
+        decoded(|p| p.protected = map(&[(int(1), int(-19)), (int(395), int(1))])).unwrap();
+        // An ML-DSA alg is a structure error here: the keyless client takes
+        // EdDSA, Ed25519 and ES256 only.
+        for alg in [-49, -50] {
+            assert!(
+                decoded(|p| p.protected = map(&[(int(1), int(alg)), (int(395), int(1))])).is_err()
+            );
+        }
         // Protected keys out of canonical order are accepted.
         decoded(|p| p.protected = map(&[(int(395), int(1)), (int(1), int(-8))])).unwrap();
         // crit naming an understood label present in the header.
