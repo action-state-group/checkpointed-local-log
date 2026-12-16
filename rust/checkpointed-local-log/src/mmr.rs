@@ -119,10 +119,7 @@ pub fn decode_commitment_concat(bytes: &[u8]) -> Result<Vec<Hash>, MmrError> {
             bytes.len()
         )));
     }
-    Ok(bytes
-        .chunks_exact(DIGEST_LEN)
-        .map(|c| c.try_into().unwrap())
-        .collect())
+    Ok(bytes.as_chunks::<DIGEST_LEN>().0.to_vec())
 }
 
 /// How many of the new accumulator's peaks (of `size`) contain at least one
