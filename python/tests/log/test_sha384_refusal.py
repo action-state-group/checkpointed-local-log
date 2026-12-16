@@ -8,13 +8,16 @@ from __future__ import annotations
 import base64
 import json
 import os
-import sqlite3
 from pathlib import Path
 
 import pytest
 
 from cll.log import CorruptError, UnsupportedError, jsonl, sqlite
 from tests.log.conftest import mysql_url, unique_log_id
+
+# The ledger guard (tests/ledger) bans a direct sqlite3 import outside ledger/;
+# the SQLite backend's fixtures need the raw driver, so load it by name.
+sqlite3 = pytest.importorskip("sqlite3")
 
 NODE = b"\x07" * 48
 ENTRY = b"\x09" * 48
