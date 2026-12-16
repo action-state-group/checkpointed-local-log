@@ -283,7 +283,7 @@ the default rules still verify under MMR_SHA256.
 # The Checkpoint {#checkpoint}
 
 A checkpoint is a COSE_Sign1 {{RFC9052}} with an attached payload. The
-payload is a CBOR map {{RFC8949}} with text-string keys, encoded
+payload is a CBOR map {{RFC8949}} whose keys are text strings, encoded
 deterministically ({{Section 4.2.1 of RFC8949}}), with the following claims:
 
 | Claim | Type | Description |
@@ -304,6 +304,13 @@ of the log's signing identity ({{signature}}), and the CWT_Claims of
 {{registration}}.
 Additional claims MAY be present; verifiers MUST ignore claims they do not
 understand.
+
+Every CBOR map in a checkpoint MUST have only integer or text-string keys,
+and MUST NOT repeat a key. This applies to the protected and unprotected
+header maps, the CWT_Claims map, the payload, and any map nested at any depth
+within them, including in a claim the verifier does not understand. The
+payload's own keys, the claim names, MUST be text strings. A verifier MUST
+reject a checkpoint that breaks this rule as malformed.
 
 `log_size` and `prev_size` are tree sizes in the sense of the MMR profile.
 They count nodes, not entries. A producer that wants to state the entry count
@@ -444,7 +451,7 @@ identity MUST reject the checkpoint unless all of the following hold:
    CWT_Claims with text-string `iss` and `sub` ({{registration}}).
 2. `kind` is `"cll-checkpoint"`, and `log_size`, `prev_size`, `commitment`,
    `prev_commitment` and `issued_at` are present with the types of
-   {{claims-table}}.
+   {{claims-table}}, and every map in the checkpoint obeys the map key rule of {{checkpoint}}.
 3. `log_size` and `prev_size` are complete MMR sizes, and `prev_size` is not
    greater than `log_size`.
 4. The length of `commitment` is N times the number of peaks of `log_size`,
@@ -1214,6 +1221,13 @@ the MMR_SHA384 log.
 
 # Changes since -04
 {:removeinrfc="true"}
+
+* {{checkpoint}} states the map key rule for every map in the checkpoint: the
+  protected and unprotected header maps, the CWT_Claims map, the payload and any
+  map nested within them, an ignored claim's value included, have only integer
+  or text-string keys and repeat none; the payload's own keys are text strings;
+  check 2 of {{checkpoint-checks}} includes the rule. -04 said only that the
+  payload has text-string keys.
 
 * The CNSA 2.0 profile of {{signature}} uses MMR_SHA384, which
   {{I-D.ietf-scitt-receipts-mmr-profile}} registers, as the log's hash

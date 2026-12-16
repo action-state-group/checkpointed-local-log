@@ -18,6 +18,7 @@ TypeScript) and its drafts are documented here. The format follows
 
 ### Changed
 
+- Draft -05 (`spec/`) states the map key rule for every map in a checkpoint: the protected and unprotected header maps, the CWT_Claims map, the payload and any map nested within them (an ignored claim's value included) have only integer or text-string keys and repeat none, and the payload's own keys are text strings. -04 said only that the payload has text-string keys (checkpointed-local-log#294).
 - The Receipt continuity vectors (`receipt-continuity-vectors/`) name draft
   -04 and its Receipt Requirements and Counting Receipts sections as the text
   they follow, in place of the pull request that proposed it. No case changes
