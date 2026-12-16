@@ -337,7 +337,7 @@ pub(crate) struct InclusionProof {
     pub(crate) path: Vec<[u8; 32]>,
 }
 
-/// Decodes a SCRAPI receipt under the receipt profile Go's `decodeReceipt`
+/// Decodes a SCRAPI receipt under the receipt profile Go's `decodeSCRAPIReceipt`
 /// applies: one CBOR item under the receipt encoding rule, a tag-18
 /// COSE_Sign1 with a detached (null) payload, protected `vds` 1
 /// (RFC9162_SHA256) and `alg` EdDSA, Ed25519 (-19) or ES256, `crit` naming only understood labels
