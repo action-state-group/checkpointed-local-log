@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The SCRAPI client's receipt structure check accepts COSE alg -19** (Ed25519, RFC 9864) beside -8 and ES256 (checkpointed-local-log#334). It checks the Receipt's form only and verifies no signature; the keyed verification of a Receipt under -19 is the host's, as it is under -8.
+
 ## 0.10.0 — 2026-12-15
 
 - **`checkpoint::checkpoint_outcome_detail` and `CheckpointOutcomeDetail`** (checkpointed-local-log#325): `checkpoint_outcome` plus `rust_0_2_0_order`, true only for a `ClaimsNotDeterministic` statement whose claims are in one of the four key orders crate 0.2.0 (and 0.1.0) wrote: the six claims it always wrote, then `cadence` and `consistency_proof` when given. It says the order matches, not which software wrote the statement. `CheckpointOutcomeDetail` also has `claims`: the decoded claims as signed (`timestamp` the original text) for a `ClaimsNotDeterministic` statement, `None` for every other outcome (checkpointed-local-log#326). `checkpoint_outcome` is unchanged.

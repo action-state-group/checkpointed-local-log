@@ -93,7 +93,7 @@ func NewSCRAPIClient(baseURL string, client *http.Client, maxResponseBytes int64
 // Location. A 204 to the POST is an error.
 //
 // The Receipt is checked against the receipt profile ReceiptVerifier applies,
-// except that its alg may be ES256 as well as EdDSA, and not for the
+// except that its alg may be ES256 as well as EdDSA (-8) or Ed25519 (-19), and not for the
 // service's signature, which needs the relying party's witness key; without
 // it, nothing binds the Receipt to this statement. A returned Receipt is
 // accepted for the host to verify, not verified. ReceiptVerifier refuses

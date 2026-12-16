@@ -379,9 +379,10 @@ those octets, the anchor digest that agent-action-capsule interop profile v1
 §6.2.2 checks. It follows `202`, `302` and `303` answers only within the
 service's origin, reads the Location again after a `204`, and one
 registration, its polls included, takes at most the client's request timeout.
-It accepts a Receipt signed with EdDSA or ES256 and checks no signature: the
-Receipt is for the host to verify. It carries no entry hash scheme and is not
-checked by `ReceiptVerifier`, which verifies EdDSA only; pair it with a
+It accepts a Receipt whose protected alg is EdDSA (-8), Ed25519 (-19) or ES256
+(-7) and checks no signature: the Receipt is for the host to verify. It
+carries no entry hash scheme and is not checked by `ReceiptVerifier`, which
+verifies Ed25519 under -8 or -19 only; pair it with a
 `Verifier` for that profile's `anchor_witnessed` check under the witness's
 key.
 

@@ -361,7 +361,8 @@ pub(crate) struct ReceiptParts {
 pub(crate) fn decode_receipt_parts(raw: &[u8]) -> std::result::Result<ReceiptParts, String> {
     // ES256 as well as EdDSA: SCRAPI -11's Receipt examples use ES256, and
     // the host's verifier (agent-action-capsule `verify_scrapi_receipt`)
-    // accepts both. Go accepts EdDSA only (checkpointed-local-log#179).
+    // accepts both. Go's `decodeSCRAPIReceipt` takes the same three algs
+    // (-8, -19, -7); its keyed `ReceiptVerifier` takes -8 and -19.
     decode_receipt_parts_alg(raw, |alg| {
         matches!(alg, ALG_EDDSA | ALG_ED25519 | ALG_ES256)
     })
