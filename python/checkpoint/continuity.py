@@ -5,7 +5,9 @@ counts: "Counting Receipts" of draft-mih-scitt-checkpointed-local-log-04.
 Configure only services known to apply a Consistency Registration Policy;
 ``cll-continuity`` from any other service means nothing. Receipt keys are raw
 Ed25519, ML-DSA-65 or ML-DSA-87 public keys, and a service's log entry for a checkpoint is taken to be the
-SHA-256 of the checkpoint's signed COSE_Sign1 bytes.
+SHA-256 of the checkpoint's signed COSE_Sign1 bytes. Those, and the checkpoint
+digest a Receipt's ``cll-continuity`` names, are SHA-256 under every profile;
+only the checkpoint's own tree and signature follow the profile.
 """
 from __future__ import annotations
 
@@ -15,7 +17,7 @@ from dataclasses import dataclass
 
 from ..cbor import receipt_item
 from ..log import RejectedError
-from .sigprofile import ALG_ML_DSA_65, ALG_ML_DSA_87, TrustedKey, key_fits_alg, raw_trusted_key
+from .sigprofile import ALG_ML_DSA_65, ALG_ML_DSA_87, TrustedKey, check_profile, key_fits_alg, raw_trusted_key
 from .witness import MAX_WITNESS_RESPONSE_BYTES, _check_receipt_rules
 from .wire02 import Wire02Checkpoint, Wire02Error, verify_wire02_checkpoint
 
@@ -83,17 +85,24 @@ def count_receipts(
     policy: ContinuityPolicy,
     producer_key: bytes,
     now: int,
+    profile: str = "default",
 ) -> ContinuityResult:
     """Count ``receipts`` (``(service_id, receipt bytes)``) for ``checkpoint``,
     a signed statement in the current wire form, as of ``now`` (integer
     seconds). ``producer_key`` is the raw Ed25519 or ML-DSA key the verifier trusts
-    for the log. A checkpoint that fails the checkpoint checks counts nothing."""
+    for the log. A checkpoint that fails the checkpoint checks counts nothing.
+
+    ``profile`` (default ``"default"``; ``"cnsa2"`` for CNSA 2.0, anything else
+    ``ValueError``, checked first) is the checkpoint's signature profile and
+    log hash, as for :func:`~cll.checkpoint.wire02.verify_wire02_checkpoint`.
+    It does not change the Receipts: a service's Receipt is over SHA-256."""
+    check_profile(profile)
     if type(now) is not int:
         raise ValueError("now must be an integer")
     receipts = list(receipts)
     checkpoint = bytes(checkpoint)
     try:
-        decoded = verify_wire02_checkpoint(checkpoint, producer_key)
+        decoded = verify_wire02_checkpoint(checkpoint, producer_key, profile)
         cadence = _cadence(decoded, policy)
     except Wire02Error as exc:
         return ContinuityResult(frozenset(), tuple((sid, f"checkpoint: {exc}") for sid, _ in receipts))

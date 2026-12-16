@@ -101,14 +101,18 @@ def verify_range(
     to_seq: int,
     body_digests: list[bytes],
     proof: RangeProof,
+    algo: str = "sha256",
 ) -> bool:
-    """Pure range verification. No reader; raises only HashFailureError.
+    """Pure range verification. No reader; raises only HashFailureError, and
+    InvalidArgumentError for an unknown ``algo`` (``"sha384"``: an MMR_SHA384
+    log, as :func:`cll.checkpoint.core.verify_range`).
 
     ``body_digests`` must hold every record's body digest in the range,
     ordered ``body_digests[i]`` == the digest for seq ``from_seq + i`` --
     per-record membership means every one of them participates in
     rebuilding the root, not just the two boundaries.
     """
+    core.node_size(algo)  # an unknown hash is a caller error, not a failed proof
     try:
         if proof is None or proof.from_seq != from_seq or proof.to_seq != to_seq:
             return False
@@ -117,7 +121,7 @@ def verify_range(
         if core.leaf_count(proof.size) != to_seq:
             return False
         core_proof = core.RangeProof(1, "range", proof.size, proof.from_index, proof.to_index, proof.witness)
-        return core.verify_range(root, proof.size, from_seq - 1, to_seq - 1, body_digests, core_proof)
+        return core.verify_range(root, proof.size, from_seq - 1, to_seq - 1, body_digests, core_proof, algo)
     except HashFailureError:
         raise
     except Exception:
@@ -192,18 +196,21 @@ class MmrLedger:
     def root(self) -> bytes:
         return self.root_at(self._nodes.size())
 
-    def root_at(self, size: int) -> bytes:
+    def root_at(self, size: int, algo: str = "sha256") -> bytes:
         """Root of the MMR as it stood at `size` nodes -- any prior size the
         node store has already grown past, not just the current one. Nodes
-        are write-once, so a historical size's peaks are still readable."""
-        return core.root_from_peaks(self.peak_hashes_at(size))
+        are write-once, so a historical size's peaks are still readable.
+        ``algo`` is the hash the node store's nodes were made with (this
+        index builds SHA-256 nodes; a store holding an MMR_SHA384 log's
+        48-byte nodes takes ``"sha384"``)."""
+        return core.root_from_peaks(self.peak_hashes_at(size), algo)
 
-    def commitment_at(self, size: int) -> bytes:
+    def commitment_at(self, size: int, algo: str = "sha256") -> bytes:
         """Conformant commitment object (``core.commitment_object``)
         of the MMR as it stood at `size` nodes:
         what an external MMRIVER/profile-conformant tool needs, as opposed
         to `root_at`'s internal-only bagged hash."""
-        return core.commitment_object(self.peak_hashes_at(size))
+        return core.commitment_object(self.peak_hashes_at(size), algo)
 
     def peak_hashes_at(self, size: int) -> list[bytes]:
         """Peak hashes (left to right) of the MMR as it stood at `size`
