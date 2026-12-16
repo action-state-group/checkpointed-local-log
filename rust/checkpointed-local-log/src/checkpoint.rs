@@ -1308,7 +1308,10 @@ fn verify_claims(
     if !is_well_formed(cose_bytes) {
         result
             .errors
-            .push("statement has an indefinite length or a repeated map key".to_string());
+            .push(
+                "statement has an indefinite length, a repeated map key or a map key that is not an integer or a text string"
+                    .to_string(),
+            );
         return result;
     }
     let Some(sign1) = read_statement(cose_bytes) else {

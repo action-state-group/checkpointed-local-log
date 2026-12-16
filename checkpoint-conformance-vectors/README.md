@@ -136,7 +136,7 @@ encoding, and the signed checkpoint record that wraps a root.
   `mldsa-unordered-header.json`; `--check` fails when the file is out of date.
 
   Every CBOR map of a statement has integer or text keys and repeats none
-  (draft -05, "The Checkpoint"): cases put a byte string, float, boolean or
+  (the map key rule of #338, pending in draft -05): cases put a byte string, float, boolean or
   array key and a repeated integer or text key in the protected header, the
   unprotected header, the CWT claims and a map nested in a header value the
   verifier does not read (directly or in an array), each `malformed`; the

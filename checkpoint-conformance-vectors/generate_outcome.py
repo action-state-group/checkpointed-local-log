@@ -740,7 +740,7 @@ def build() -> dict:
 
     # Every CBOR map of a statement (the protected and unprotected header, the
     # CWT claims, a map nested in a header value the verifier does not read)
-    # has integer or text keys and repeats none, draft -05 "The Checkpoint".
+    # has integer or text keys and repeats none (the map key rule of #338).
     bad_keys = (
         ("a byte string key", canonical(b"\x00")),
         ("a float key", bytes.fromhex("f93e00")),
@@ -752,7 +752,7 @@ def build() -> dict:
         ("a repeated text key", [(canonical("x"), canonical(0)), (canonical("x"), canonical(1))]),
     )
     # An integer and the text of the same digits are two keys.
-    distinct = [(canonical(99), canonical(0)), (canonical("99"), canonical(1)), (canonical(-99), canonical(2))]
+    distinct = [(canonical(99), canonical(0)), (canonical(-99), canonical(1)), (canonical("99"), canonical(2))]
 
     def map_faults(where: str, build, control: bool = True) -> None:
         """``build(entries)`` is a statement whose map at ``where`` holds the extra

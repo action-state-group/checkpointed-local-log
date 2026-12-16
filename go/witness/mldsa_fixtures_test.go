@@ -103,10 +103,12 @@ func mldsaEncodings(t *testing.T, payload []byte) (string, []mldsaEncoding) {
 	protected := canonical(t, header)
 	require.Less(t, int(payload[0]&31), 23, "the payload map has a short head")
 	require.Equal(t, byte(5), payload[0]>>5)
-	// claim is the payload with one more claim, "x", encoded as value.
+	// claim is the payload with one more claim, "x", encoded as value. "x" goes
+	// first: its encoded key is shorter than any other claim's, so this is the
+	// order RFC 8949 Section 4.2.1 gives.
 	claim := func(value []byte) []byte {
-		body := append([]byte{payload[0] + 1}, payload[1:]...)
-		return append(append(body, 0x61, 'x'), value...)
+		body := append([]byte{payload[0] + 1, 0x61, 'x'}, value...)
+		return append(body, payload[1:]...)
 	}
 	// array is a claim holding n zeros.
 	array := func(n int) []byte { return canonical(t, make([]int, n)) }
@@ -170,7 +172,7 @@ func mldsaEncodings(t *testing.T, payload []byte) (string, []mldsaEncoding) {
 	add("text that is not UTF-8 in an unknown claim", false, protected, claim([]byte{0x61, 0xff}), nil)
 	add("a tag holding text that is not UTF-8", false, protected, claim([]byte{0xc1, 0x61, 0xff}), nil)
 	add("a tag in a tag", true, protected, claim([]byte{0xc1, 0xc1, 0x00}), nil)
-	twice := append(append([]byte{payload[0] + 2}, payload[1:]...), 0x61, 'x', 0x00, 0x61, 'x', 0x01)
+	twice := append([]byte{payload[0] + 2, 0x61, 'x', 0x00, 0x61, 'x', 0x01}, payload[1:]...)
 	add("two unknown claims with one name", false, protected, twice, nil)
 	add("a one-byte simple value in an unknown claim", true, protected, claim([]byte{0xf8, 0x20}), nil)
 	add("the integer -2^63", true, protected, claim([]byte{0x3b, 0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}), nil)
@@ -205,7 +207,7 @@ func mldsaEncodings(t *testing.T, payload []byte) (string, []mldsaEncoding) {
 		{"a boolean key", []pair{{{0xf4}, zero}}, false},
 		{"a repeated integer key", []pair{{encode(99), zero}, {encode(99), encode(1)}}, false},
 		{"a repeated text key", []pair{{encode("x"), zero}, {encode("x"), encode(1)}}, false},
-		{"an integer key and the same text key", []pair{{encode(99), zero}, {encode("99"), encode(1)}, {encode(-99), encode(2)}}, true},
+		{"an integer key and the same text key", []pair{{encode(99), zero}, {encode(-99), encode(1)}, {encode("99"), encode(2)}}, true},
 	}
 	for _, f := range faults {
 		extra := rawMap(f.keys...)
