@@ -53,23 +53,45 @@ func readStrictItem(reader strictReader) error {
 
 // claimEntries returns the encoded value of each claim of a deterministically
 // encoded claims map, whose keys are text strings.
-func claimEntries(data []byte) (map[string][]byte, error) {
-	return textEntries(data, true)
+//
+// With ordered false it drops only the map key order, which tells a claims map
+// out of order from any other that is not deterministically encoded.
+func claimEntries(data []byte, ordered bool) (map[string][]byte, error) {
+	return textEntries(data, true, ordered)
 }
 
 // textEntries returns the encoded value of each text-keyed entry of a
 // deterministically encoded map. An integer key is refused when onlyText is
 // set and left out otherwise.
-func textEntries(data []byte, onlyText bool) (map[string][]byte, error) {
-	reader := strictReader{data: data, ordered: true, left: strictMaxItems}
-	major, count, err := reader.head()
-	if err != nil {
+func textEntries(data []byte, onlyText, ordered bool) (map[string][]byte, error) {
+	entries := map[string][]byte{}
+	if err := eachTextEntry(data, onlyText, ordered, func(name string, value []byte) { entries[name] = value }); err != nil {
 		return nil, err
 	}
-	if major != 5 {
-		return nil, fmt.Errorf("claims are not a map")
+	return entries, nil
+}
+
+// claimNames returns the claim names of a claims map in wire order, read as
+// claimEntries reads it with the map key order dropped.
+func claimNames(data []byte) ([]string, error) {
+	var names []string
+	if err := eachTextEntry(data, true, false, func(name string, _ []byte) { names = append(names, name) }); err != nil {
+		return nil, err
 	}
-	entries := map[string][]byte{}
+	return names, nil
+}
+
+// eachTextEntry calls each with the name and encoded value of each text-keyed
+// entry of a deterministically encoded map, in wire order.
+func eachTextEntry(data []byte, onlyText, ordered bool, each func(name string, value []byte)) error {
+	reader := strictReader{data: data, ordered: ordered, left: strictMaxItems}
+	major, count, err := reader.head()
+	if err != nil {
+		return err
+	}
+	if major != 5 {
+		return fmt.Errorf("claims are not a map")
+	}
 	err = reader.entries(0, count, func(key, value []byte) error {
 		if key[0]>>5 != 3 {
 			if onlyText {
@@ -82,16 +104,16 @@ func textEntries(data []byte, onlyText bool) (map[string][]byte, error) {
 		if err != nil {
 			return err
 		}
-		entries[string(name.data[:length])] = value
+		each(string(name.data[:length]), value)
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if len(reader.data) != 0 {
-		return nil, fmt.Errorf("trailing bytes after the CBOR item")
+		return fmt.Errorf("trailing bytes after the CBOR item")
 	}
-	return entries, nil
+	return nil
 }
 
 // head reads an item's major type and argument. For major type 7 the argument

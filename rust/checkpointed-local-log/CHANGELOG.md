@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.10.0 — 2026-12-15
+
+- **`checkpoint::checkpoint_outcome_detail` and `CheckpointOutcomeDetail`** (checkpointed-local-log#325): `checkpoint_outcome` plus `rust_0_2_0_order`, true only for a `ClaimsNotDeterministic` statement whose claims are in one of the four key orders crate 0.2.0 (and 0.1.0) wrote: the six claims it always wrote, then `cadence` and `consistency_proof` when given. It says the order matches, not which software wrote the statement. `CheckpointOutcomeDetail` also has `claims`: the decoded claims as signed (`timestamp` the original text) for a `ClaimsNotDeterministic` statement, `None` for every other outcome (checkpointed-local-log#326). `checkpoint_outcome` is unchanged.
+
+## 0.9.0 — 2026-12-14
+
+- **Breaking for a `match` on `CheckpointOutcome` without a wildcard arm, and for code that builds `CoseCheckpointVerification` itself** (checkpointed-local-log#299): `CheckpointOutcome::ClaimsNotDeterministic` (code `CLAIMS_NOT_DETERMINISTIC`, `"claims-not-deterministic"`) is returned for a statement whose signature holds under a covering key but whose claims are not in deterministic CBOR key order, and nothing else is wrong; it is still refused. `CoseCheckpointVerification` has the new public field `reason`, set to that code in the same case, and its `errors` name it. Crate 0.2.0 and earlier wrote claims in insertion order.
 - **Breaking:** a SQLite entry value stored as TEXT is `corrupt`: at an open with full validation, on read and before an append could store the same bytes a second time (checkpointed-local-log#208). The libraries never wrote one. To repair, restore from a backup, or, where the text is the entry's own bytes and no BLOB row holds them, run `UPDATE cll_entries SET value=CAST(value AS BLOB) WHERE typeof(value)='text'`.
 
 ## 0.8.0 — 2026-12-11

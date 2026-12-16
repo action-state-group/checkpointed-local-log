@@ -7,6 +7,7 @@ import {
   checkpointEntryHash,
   checkpointMetadata,
   checkpointOutcome,
+  checkpointOutcomeDetail,
   HttpWitnessClient,
   limits,
   ReceiptVerifier,
@@ -14,17 +15,96 @@ import {
   UntrustedCheckpointError,
 } from "../src/index.js";
 import { requireCoveringKey } from "../src/trusted.js";
+import { unhex } from "./mldsa-cases.js";
 import { outcomeCases } from "./outcome-cases.js";
 
 describe("checkpointOutcome", () => {
-  for (const { name, cose, keys, expected } of outcomeCases(vectors)) {
+  for (const {
+    name,
+    cose,
+    keys,
+    expected,
+    rust020Order,
+    orderOnly,
+  } of outcomeCases(vectors)) {
     it(`${name}: ${expected}`, async () => {
       expect(await checkpointOutcome(cose, keys)).toBe(expected);
+      const detail = await checkpointOutcomeDetail(cose, keys);
+      expect(detail).toMatchObject({ outcome: expected, rust020Order });
+      // An order-only statement returns its claims as signed; no other
+      // outcome returns any.
+      expect(
+        detail.claims && {
+          logId: detail.claims.logId,
+          keyId: detail.claims.keyId,
+          size: Number(detail.claims.size),
+          previousSize: Number(detail.claims.previousSize),
+          timestamp: detail.claims.timestamp,
+          root: detail.claims.root,
+          previousRoot: detail.claims.previousRoot,
+          cadence: detail.claims.cadence ?? null,
+        },
+      ).toEqual(
+        orderOnly && {
+          logId: orderOnly.log_id,
+          keyId: orderOnly.key_id,
+          size: orderOnly.log_size,
+          previousSize: orderOnly.prev_size,
+          timestamp: orderOnly.issued_at,
+          root: orderOnly.root,
+          previousRoot: orderOnly.prev_root,
+          cadence: orderOnly.cadence,
+        },
+      );
       // The outcome only names the reason: it is "verified" exactly when the
       // verifier accepts.
       expect(await verifyCheckpoint(cose, keys)).toBe(expected === "verified");
     });
   }
+
+  it("reports an unreadable or oversized statement as malformed, as checkpointOutcome does", async () => {
+    const detached = new Uint8Array(8);
+    structuredClone(detached.buffer, { transfer: [detached.buffer] });
+    for (const cose of [
+      detached,
+      new Uint8Array(limits.checkpointPayload + 1),
+    ]) {
+      expect(await checkpointOutcome(cose)).toBe("malformed");
+      expect(await checkpointOutcomeDetail(cose)).toEqual({
+        outcome: "malformed",
+        rust020Order: false,
+      });
+    }
+  });
+
+  // Key order alone, with a signature that holds under a covering key, is named
+  // by the shared code; nothing else is, and verifyCheckpoint still refuses it.
+  it("names claims out of key order only under a covering key", async () => {
+    const cases = outcomeCases(vectors);
+    const cose = (name: string) =>
+      cases.find((c) => c.statement === name)!.cose;
+    const own = cose("ed25519 claims out of order");
+    const key = vectors.keys["ed25519"]!;
+    const covering = [
+      { logId: key.log_id, publicKey: unhex(key.public_key_hex) },
+    ];
+    expect(await checkpointOutcome(own)).toBe("claims-not-deterministic");
+    expect(await checkpointOutcome(own, covering)).toBe(
+      "claims-not-deterministic",
+    );
+    expect(await verifyCheckpoint(own)).toBe(false);
+    expect(await verifyCheckpoint(own, covering)).toBe(false);
+    for (const [name, keys] of [
+      ["ed25519 claims out of order", []],
+      ["ed25519 claims out of order", [{ ...covering[0]!, logId: "other" }]],
+      ["ed25519 claims out of order with a flipped signature", undefined],
+      ["ed25519 claims out of order with a flipped signature", covering],
+      ["ed25519 claims out of order with a repeated claim", covering],
+      ["ed25519 grown claims out of order with a broken proof", covering],
+      ["ed25519 unknown tagged value", covering],
+    ] as const)
+      expect(await checkpointOutcome(cose(name), keys), name).toBe("malformed");
+  });
 
   // Delivery retries a statement only when a key could still make it verify.
   it("asks for a covering key only for a statement that is otherwise sound", async () => {

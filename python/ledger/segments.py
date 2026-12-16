@@ -18,11 +18,11 @@ rotates: this module only ever closes ``segments/``, never that directory.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
+from ..checkpoint.errors import HashFailureError, sha256
 from ..checkpoint.index import RangeProof, verify_range
 
 __all__ = [
@@ -257,7 +257,7 @@ def verify_segment(
 ) -> tuple[bool, list[str]]:
     """Pure, offline, standalone verification of one closed segment: no
     store, no sqlite index, no rest of the log -- just the segment's raw
-    bytes and its own :class:`SegmentManifest`. Never raises.
+    bytes and its own :class:`SegmentManifest`. Raises only HashFailureError.
 
     Checks, in order: (1) the segment's bytes are exactly what the manifest
     sealed (``sha256_of_segment``); (2) it holds exactly ``record_count``
@@ -277,7 +277,7 @@ def verify_segment(
 
     errors: list[str] = []
     try:
-        digest = hashlib.sha256(segment_bytes).hexdigest()
+        digest = sha256(segment_bytes).hex()
         if digest != manifest.sha256_of_segment:
             errors.append(
                 f"segment digest {digest} does not match manifest sha256_of_segment "
@@ -319,6 +319,12 @@ def verify_segment(
             )
             return False, errors
         return True, errors
-    except Exception as exc:  # noqa: BLE001 -- pure verifier, never raises
+    except HashFailureError:
+        raise
+    except Exception as exc:  # noqa: BLE001 -- pure verifier, raises only HashFailureError
+        # agent_action_capsule's compute_capsule_id hashes and reports a platform
+        # failure as an ordinary error: probe, so a hash that is down is not a
+        # segment that is bad.
+        sha256(b"")
         errors.append(f"unexpected error verifying segment: {exc}")
         return False, errors

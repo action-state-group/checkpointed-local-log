@@ -178,7 +178,9 @@ checkpoints.
 
 `checkpointOutcome(statement, trustedKeys?)`, in both entries, says why a
 checkpoint does or does not verify: `verified`, `no-covering-key` (its signature
-was not checked), `signature-invalid` or `malformed`.
+was not checked), `signature-invalid`, `malformed` or `claims-not-deterministic`
+(its signature holds under a covering key, but its claims are not in
+deterministic CBOR key order and nothing else is wrong; it is still refused).
 
 For an ML-DSA checkpoint the client also sends the public key, in unpadded
 base64url, in an optional `Checkpoint-Key` request header, which a witness
@@ -312,10 +314,18 @@ the RFC 9162 checkpoint entry identity used by witness receipts.
 Under the `browser` export condition, which bundlers such as Vite, esbuild and
 webpack select, `@action-state-group/cll` resolves to an entry with no Node
 imports. It exports the MMR functions above and checkpoint verification:
-`verifyCheckpoint`, `checkpointMetadata`, `checkpointOutcome`,
-`CHECKPOINT_CONTENT_TYPE` and the draft-form `verifyWire02Checkpoint`, with
+`verifyCheckpoint`, `checkpointMetadata`, `checkpointOutcome`, the strict
+`verifyEd25519` under them, `CHECKPOINT_CONTENT_TYPE` and the draft-form `verifyWire02Checkpoint`, with
 the Node entry's signatures and results. Signing, storage, witnesses and
 runners need Node.
+
+When the platform cannot hash (a rejected `crypto.subtle.digest`, a throwing
+Node hash), `verifyRange`, `verifyConsistency`, `verifyInclusionValue`,
+`verifyHexInclusion`, `rootFromPeaks`, `verifyCheckpoint`, `checkpointOutcome`
+and `checkpointMetadata` reject with `HashFailureError` (`err.name ===
+"HashFailureError"`, `err.cause` the platform error) instead of returning a
+negative: the check could not run, and it says nothing about the proof or
+checkpoint.
 
 ```ts
 import { checkpointMetadata, checkpointOutcome } from "@action-state-group/cll";

@@ -133,6 +133,7 @@ from typing import Sequence
 
 import cbor2
 
+from .errors import HashFailureError
 from ..cbor import loads as cbor_loads
 from ..cbor import check_structure
 from .core import MAX_MMR_SIZE, ConsistencyProof, commitment_object, root_from_peaks, verify_consistency
@@ -153,6 +154,9 @@ from .strictcbor import check_strict, claim_entries
 __all__ = [
     "CLL_CHECKPOINT_CONTENT_TYPE",
     "WIRE_KIND",
+    "CLAIMS_NOT_DETERMINISTIC",
+    "CheckpointOutcomeDetail",
+    "checkpoint_outcome_detail",
     "DecodedCheckpointCose",
     "CoseCheckpointVerification",
     "encode_checkpoint_claims",
@@ -494,8 +498,8 @@ class DecodedCheckpointCose:
 
 @dataclass
 class CoseCheckpointVerification:
-    """Outcome of :func:`verify_checkpoint_cose_offline`. Never raises --
-    every failure is reported here, the same total-verifier convention as
+    """Outcome of :func:`verify_checkpoint_cose_offline`. Reports every
+    failure here (a failing platform hash raises HashFailureError instead), the same total-verifier convention as
     ``core.verify_consistency``/``bundle.verify_bundle``."""
 
     ok: bool = False
@@ -506,6 +510,15 @@ class CoseCheckpointVerification:
     #: came with no ``trusted_keys``, or this runtime's cryptography cannot
     #: verify its algorithm. A configuration failure, not a bad signature.
     unverifiable: bool = False
+    #: ``CLAIMS_NOT_DETERMINISTIC`` when the statement was refused for that
+    #: alone and its signature holds under a key that covers it; else ``None``.
+    reason: str | None = None
+
+
+#: The reason code shared by every library: the signature holds, but the
+#: claims map is not in the key order RFC 8949 Section 4.2.1 requires (the only
+#: thing wrong with it).
+CLAIMS_NOT_DETERMINISTIC = "claims-not-deterministic"
 
 
 def _snapshot(data: object) -> bytes:
@@ -692,11 +705,11 @@ def _is_issued_at(text: str) -> bool:
 
 
 def _decode_claims(
-    payload: bytes, *, issuer: str | None, subject: str | None, key_id: str, ml_dsa: bool
+    payload: bytes, *, issuer: str | None, subject: str | None, key_id: str, ml_dsa: bool, ordered: bool = True
 ) -> DecodedCheckpointCose:
     # A claim this library does not know is ignored, but the whole map must be
     # deterministically encoded.
-    entries = claim_entries(payload)
+    entries = claim_entries(payload, ordered=ordered)
     claims = {name: cbor_loads(entries[name]) for name in _KNOWN_CLAIMS if name in entries}
     if claims.get("kind") != WIRE_KIND:
         raise ValueError(f"claims 'kind' is not {WIRE_KIND!r}")
@@ -787,7 +800,8 @@ def verify_checkpoint_cose_offline(
     cose_bytes: bytes, *, trusted_keys: Sequence[TrustedKey] | None = None
 ) -> CoseCheckpointVerification:
     """Verify a COSE-wire checkpoint statement using ONLY the bytes
-    themselves -- no registry, no network, no live MMR reader. Never raises.
+    themselves -- no registry, no network, no live MMR reader. Raises only HashFailureError,
+    when the platform hash fails: that is not an invalid statement.
 
     The signing key is read straight from the envelope's own protected-
     header ``kid`` (raw 32-byte Ed25519 public key) -- this proves "the
@@ -901,7 +915,12 @@ def checkpoint_outcome(cose_bytes: bytes, *, trusted_keys: Sequence[TrustedKey] 
       covers it, so its signature was not checked;
     - ``"signature-invalid"``: a covering key's signature does not verify;
     - ``"malformed"``: it fails a check that needs no key (the COSE shape, the
-      protected header, the claims), whatever keys are given.
+      protected header, the claims), whatever keys are given;
+    - ``"claims-not-deterministic"``: the signature holds under a covering key
+      (the statement's own ``kid`` for Ed25519 with no key list), but the
+      claims map is not in the key order RFC 8949 Section 4.2.1 requires, and
+      that is the only thing wrong with it. Without a covering key, or with a
+      bad signature, such a statement is ``"malformed"``.
 
     A covering key is a :class:`~cll.checkpoint.sigprofile.TrustedKey` trusted
     for the statement's log, for its algorithm, with its ``kid`` as identifier.
@@ -913,7 +932,7 @@ def checkpoint_outcome(cose_bytes: bytes, *, trusted_keys: Sequence[TrustedKey] 
 
     Raises ``cryptography.exceptions.UnsupportedAlgorithm`` when a covering
     ML-DSA key exists but this runtime has no ML-DSA: that says nothing about
-    the statement. Never raises otherwise.
+    the statement. Raises HashFailureError when the platform hash fails.
     """
     try:
         cose = _snapshot(cose_bytes)
@@ -924,34 +943,99 @@ def checkpoint_outcome(cose_bytes: bytes, *, trusted_keys: Sequence[TrustedKey] 
         if kid is None or len(kid) != 32 or type(alg) is not int or _wrong_signature_shape(cose):
             return "malformed"
         claims = _check_parsed(_verified_fields(cose, payload), kid, CoseCheckpointVerification())
-        if not claims.ok:
+        order_only = claims.reason == CLAIMS_NOT_DETERMINISTIC
+        if not claims.ok and not order_only:
             return "malformed"
+        log_id = claims.decoded.log_id if claims.ok else _statement_log(cose)
+    except HashFailureError:
+        raise
     except Exception:  # noqa: BLE001 -- a statement that cannot be read
         return "malformed"
 
+    def named(outcome: str) -> str:
+        # Out of key order, only a statement whose signature holds is named for
+        # it; every other outcome is what any statement refused on its claims is.
+        if not order_only:
+            return outcome
+        return CLAIMS_NOT_DETERMINISTIC if outcome == "verified" else "malformed"
+
     if trusted_keys is None:
         if alg in (ALG_ML_DSA_65, ALG_ML_DSA_87):
-            return "no-covering-key"
-        return "verified" if verify_checkpoint_cose_offline(cose).ok else "signature-invalid"
+            return named("no-covering-key")
+        offline = verify_checkpoint_cose_offline(cose)
+        holds = offline.ok or offline.reason == CLAIMS_NOT_DETERMINISTIC
+        return named("verified" if holds else "signature-invalid")
 
     codes = [
         verify_signature_profile(cose, key)[1]
         for key in trusted_keys
         if isinstance(key, TrustedKey)
         and key.fits()
-        and key.log_id == claims.decoded.log_id
+        and key.log_id == log_id
         and key_fits_alg(key, alg)
         and key.key_id() == kid
     ]
     if not codes:
-        return "no-covering-key"
+        return named("no-covering-key")
     if None in codes:
-        return "verified"
-    if "backend-unavailable" in codes:
+        return named("verified")
+    if "backend-unavailable" in codes and not order_only:
         from cryptography.exceptions import UnsupportedAlgorithm
 
         raise UnsupportedAlgorithm(f"this runtime cannot verify COSE algorithm {alg}")
-    return "signature-invalid"
+    return named("signature-invalid")
+
+
+#: The top-level claim names, in wire order, that the Rust 0.2.0 writer
+#: (``checkpoint_to_cose``) produced: the six it always writes, then
+#: ``cadence`` when given, then ``consistency_proof`` when given. Rust 0.1.0
+#: wrote the same prefix, so the same lists cover it.
+_RUST_0_2_0_CLAIM_ORDERS = tuple(
+    ("kind", "log_size", "commitment", "prev_size", "prev_commitment", "issued_at") + tail
+    for tail in ((), ("cadence",), ("consistency_proof",), ("cadence", "consistency_proof"))
+)
+
+
+@dataclass(frozen=True)
+class CheckpointOutcomeDetail:
+    """:func:`checkpoint_outcome` and one fact more. ``rust_0_2_0_order`` is
+    true only when ``outcome`` is ``"claims-not-deterministic"`` and the claims
+    map's top-level keys are, in wire order, one of the four key lists the Rust
+    0.2.0 writer produced (and earlier Rust releases). True when the claims are
+    in the order the Rust 0.2.0 writer used. It does not show which software
+    wrote the statement, never makes a statement valid, and is not a check to
+    use in place of the outcome."""
+
+    outcome: str
+    rust_0_2_0_order: bool
+    #: The claims as signed, for ``"claims-not-deterministic"`` only (its
+    #: signature holds under a covering key and claim order is its only fault):
+    #: what a verified statement's reader returns, with ``timestamp`` the
+    #: original signed text. ``None`` for every other outcome.
+    claims: DecodedCheckpointCose | None = None
+
+
+def checkpoint_outcome_detail(
+    cose_bytes: bytes, *, trusted_keys: Sequence[TrustedKey] | None = None
+) -> CheckpointOutcomeDetail:
+    """:func:`checkpoint_outcome`, with whether a ``"claims-not-deterministic"``
+    statement's claim order is one the Rust 0.2.0 writer produced. Raises what
+    :func:`checkpoint_outcome` raises."""
+    try:
+        # One copy for both reads, so a buffer changed meanwhile cannot make
+        # the order describe other bytes than the outcome did.
+        cose = _snapshot(cose_bytes)
+    except ValueError:
+        return CheckpointOutcomeDetail("malformed", False)
+    outcome = checkpoint_outcome(cose, trusted_keys=trusted_keys)
+    if outcome != CLAIMS_NOT_DETERMINISTIC:
+        return CheckpointOutcomeDetail(outcome, False)
+    payload = cbor_loads(cose).value[2]
+    order = tuple(claim_entries(payload, ordered=False)) in _RUST_0_2_0_CLAIM_ORDERS
+    # The signature held and only the order failed, so the claims read as they
+    # do for a verified statement once the order check is dropped.
+    read = _check_parsed_with(_verified_fields(cose, payload), _extract_kid(cose), CoseCheckpointVerification(), ordered=False)
+    return CheckpointOutcomeDetail(outcome, order, read.decoded if read.ok else None)
 
 
 def checkpoint_key_header(statement: bytes, trusted_keys: Sequence[TrustedKey] | None) -> dict[str, str]:
@@ -959,7 +1043,8 @@ def checkpoint_key_header(statement: bytes, trusted_keys: Sequence[TrustedKey] |
     ``trusted_keys`` for the statement's log (CWT ``iss``), algorithm and
     ``kid``, for ML-DSA (-49, -50) only. ``{}`` for any other statement, or when
     no key matches. This selects a key by what the statement says about itself
-    and checks no signature: the witness does that. Never raises."""
+    and checks no signature: the witness does that. Raises only
+    HashFailureError, when hashing a key identifier fails."""
     try:
         cose = _snapshot(statement)
         kid = _extract_kid(cose)
@@ -1029,6 +1114,7 @@ def _verify_trusted(
         result.errors.append("no trusted key has the statement's kid")
         return result
     errors: list = []
+    reason = None
     unverifiable = True
     for key in candidates:
         payload, code = verify_signature_profile(cose_bytes, key)
@@ -1037,13 +1123,15 @@ def _verify_trusted(
             errors.append(f"COSE checkpoint signature profile: {code}")
             continue
         checked = _check_parsed(_verified_fields(cose_bytes, payload), kid, CoseCheckpointVerification())
-        if checked.ok and checked.decoded.log_id != key.log_id:
+        statement_log = checked.decoded.log_id if checked.ok else _statement_log(cose_bytes)
+        if (checked.ok or checked.reason) and statement_log != key.log_id:
             errors.append("the statement's log is not the log its trusted key is for")
             continue
         unverifiable = False
         if checked.ok:
             return checked
         errors.extend(checked.errors)
+        reason = reason or checked.reason
     # A key listed for another log covers nothing, whatever its check said.
     if not any(key.log_id == _statement_log(cose_bytes) for key in candidates):
         unverifiable = True
@@ -1051,6 +1139,7 @@ def _verify_trusted(
     # the outcome runs every check that needs neither.
     result.unverifiable = unverifiable and checkpoint_outcome(cose_bytes, trusted_keys=[]) != "malformed"
     result.errors.extend(errors)
+    result.reason = reason
     return result
 
 
@@ -1082,7 +1171,19 @@ def _text(value: object) -> str | None:
 
 def _check_parsed(parsed: dict, kid: bytes, result: CoseCheckpointVerification) -> CoseCheckpointVerification:
     """The checks after a verified signature: content type, claims, and the
-    consistency proof the claims carry."""
+    consistency proof the claims carry. A statement that fails only for the
+    order of its claims (it passes every check with that one dropped) carries
+    ``reason`` ``CLAIMS_NOT_DETERMINISTIC``."""
+    _check_parsed_with(parsed, kid, result, ordered=True)
+    if not result.ok and _check_parsed_with(parsed, kid, CoseCheckpointVerification(), ordered=False).ok:
+        result.reason = CLAIMS_NOT_DETERMINISTIC
+        result.errors.append(CLAIMS_NOT_DETERMINISTIC)
+    return result
+
+
+def _check_parsed_with(
+    parsed: dict, kid: bytes, result: CoseCheckpointVerification, *, ordered: bool
+) -> CoseCheckpointVerification:
     if parsed["content_type"] != CLL_CHECKPOINT_CONTENT_TYPE:
         result.errors.append("unexpected content_type")
         return result
@@ -1092,7 +1193,10 @@ def _check_parsed(parsed: dict, kid: bytes, result: CoseCheckpointVerification) 
             parsed["payload"], issuer=parsed["issuer"], subject=parsed["subject"], key_id=kid.hex(),
             # Absent on the keyless path, which reads Ed25519 only.
             ml_dsa=parsed.get("checkpoint_alg") in _ML_DSA_ALGS,
+            ordered=ordered,
         )
+    except HashFailureError:
+        raise
     except Exception as exc:  # noqa: BLE001
         result.errors.append(f"claims map is malformed: {exc}")
         return result

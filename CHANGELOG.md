@@ -7,8 +7,49 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+## Python 0.16.0, TypeScript 0.9.0, Rust crate 0.10.0 and Go module 0.8.0 — 2026-12-15
+
+Tags `python/v0.16.0`, `ts/v0.9.0`, `crates/checkpointed-local-log-v0.10.0` and
+`go/v0.8.0`.
+
 ### Added
 
+- Python, Rust, Go and TypeScript: a detail form of the checkpoint outcome that says whether a `claims-not-deterministic` statement's claim order is one the Rust crate 0.2.0 (and 0.1.0) wrote, covering its four key lists: the six claims it always wrote, then `cadence` and `consistency_proof` when given. Python and Rust `checkpoint_outcome_detail` with `rust_0_2_0_order`, TypeScript `checkpointOutcomeDetail` with `rust020Order`, Go `StatementOutcomeDetail` with `Rust020Order`. The field is false for every other outcome and for any other order. It says the order matches, not which software wrote the statement. The same result also carries the decoded claims of a `claims-not-deterministic` statement (its signature holds under a covering key and claim order is its only fault), as signed: Python `claims`, Rust `claims`, TypeScript `claims` (the `checkpointMetadata` shape), Go `Claims` and `ClaimsIssuedAt` (the signed `issued_at` text, which `Claims.Timestamp` does not keep); every other outcome returns none (checkpointed-local-log#326). `checkpoint_outcome` and its results are unchanged. The outcome vectors gain `rust_0_2_0_order` on their `claims-not-deterministic` cases and cases for the four orders and for orders that are not (checkpointed-local-log#325).
+
+## Python 0.15.0 — 2026-12-15
+
+Tag `python/v0.15.0`. The TypeScript package, the Rust crate and the Go module have no
+changes since 0.8.0, 0.9.0 and 0.7.0.
+
+### Added
+
+- Python: `PostgresStore.session()` returns the connection the handle runs its log operations on, usable outside `transaction()` and without the write lock and without reconnecting. A reconnect shows as a different object, so a caller sharing the log's session (such as capsule-evidence's PostgreSQL ledger, which read the private `_connection`) keeps the object and compares with `is not` (checkpointed-local-log#322).
+
+## Python 0.14.0 and TypeScript 0.8.0 — 2026-12-14
+
+Tags `python/v0.14.0` and `ts/v0.8.0`. The Rust crate and the Go module have no
+changes since 0.9.0 and 0.7.0.
+
+### Changed
+
+- **Breaking for callers that never catch (TypeScript)** (checkpointed-local-log#313, #311): `verifyRange`, `verifyCheckpoint`, `checkpointOutcome` and `checkpointMetadata` now reject with the new exported `HashFailureError` when the platform cannot hash (a rejected `crypto.subtle.digest`, a throwing Node hash), instead of returning a negative. `verifyConsistency`, `verifyInclusionValue`, `verifyHexInclusion` and `rootFromPeaks` already let the raw platform error through and now throw the same `HashFailureError`. A parse failure or a signature that does not verify still returns the negative.
+- **Breaking (Python)** (checkpointed-local-log#318, #316): the documented never-raise verifiers (`verify_inclusion`, `verify_consistency`, `verify_range`, `verify_checkpoint_cose_offline`, `checkpoint_outcome`, `verify_bundle_log_integrity`, the checkpoint signature and witness stamp checks, `verify_segment`) now raise `cll.checkpoint.errors.HashFailureError` (cause kept) when the platform SHA-256 fails, instead of returning a negative result; `key_id`, which let the raw platform error through (SHA-256, or SHA-384 under the `cnsa2` profile), now raises the same `HashFailureError`. Invalid input still returns the negative. Matches TypeScript.
+
+### Fixed
+
+- TypeScript: receipt verification rejects with `HashFailureError` when the platform hash fails, instead of reading the receipt as invalid, and the witness runner keeps such a row retryable instead of rejecting it permanently (checkpointed-local-log#315).
+- Python: `ReceiptVerifier` and the witness runner keep a row retryable, instead of rejecting it permanently, when the platform SHA-256 fails, and receipt verification raises `HashFailureError`. A failure inside scitt-cose's own receipt verifier reads as a negative there, so SHA-256 is probed and only a failure that persists is retried (checkpointed-local-log#317).
+
+## Python 0.13.0, TypeScript 0.7.0, Rust crate 0.9.0 and Go module 0.7.0 — 2026-12-14
+
+Tags `python/v0.13.0`, `ts/v0.7.0`, `crates/checkpointed-local-log-v0.9.0` and
+`go/v0.7.0`.
+
+### Added
+
+- **`claims-not-deterministic`, a fifth checkpoint outcome in all four libraries** (checkpointed-local-log#299). When a checkpoint's signature holds under a covering key (its own `kid` for Ed25519 with no key list), but its claims map is not in the deterministic CBOR key order the format requires and that is the only fault, `checkpoint_outcome` (Python), `checkpointOutcome` (TypeScript), `checkpoint_outcome` (Rust) and `StatementOutcome` (Go) return `claims-not-deterministic` instead of `malformed`, so a reader can tell an encoding problem from a damaged file. The checkpoint is still refused. Without a covering key, or with a bad signature or any other fault, the outcome is what it was. The Python and Rust offline verifiers also name the code in their errors and in the new `reason` (Python `CoseCheckpointVerification.reason`, Rust `CoseCheckpointVerification::reason`). **Breaking for a Rust `match` on `CheckpointOutcome` without a wildcard arm, for a TypeScript `switch` over `CheckpointOutcome` that must be exhaustive, and for Rust code that builds `CoseCheckpointVerification` itself (the new public field `reason`).** The Rust crate 0.2.0 and earlier wrote claims in insertion order, so their checkpoints get this outcome.
+- **The TypeScript package exports the strict `verifyEd25519`** from its entry, browser and Node (checkpointed-local-log#300), so a consumer that needs the same Ed25519 strictness need not import a build chunk by path.
+- The shared checkpoint outcome vectors gain ML-DSA-87 cases, valid and with a flipped signature, which all four libraries and the browser test run (checkpointed-local-log#298).
 - **The TypeScript browser entry verifies ML-DSA checkpoints** (checkpointed-local-log#295). `verifyCheckpoint`, `checkpointMetadata` and `checkpointOutcome` use every trusted key the caller passes, ML-DSA-65 and ML-DSA-87 included, and answer as the Node entry does. Without a key list an ML-DSA checkpoint is still `no-covering-key`.
 - Go: the SCRAPI client accepts a Receipt signed with ES256 as well as EdDSA, as the Rust client does (checkpointed-local-log#179). It verifies no Receipt signature: such a Receipt is accepted for the host to verify, not verified. `ReceiptVerifier` still refuses ES256, and its error now names the refused `alg`.
 

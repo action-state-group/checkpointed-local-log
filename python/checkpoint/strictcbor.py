@@ -24,14 +24,16 @@ def check_strict(data: bytes, *, ordered: bool, int64_only: bool = False) -> Non
     _read(bytes(data), ordered, int64_only)
 
 
-def claim_entries(data: bytes) -> dict[str, bytes]:
+def claim_entries(data: bytes, *, ordered: bool = True) -> dict[str, bytes]:
     """The encoded value of each claim of a deterministically encoded claims
-    map, whose keys are text strings. Raises ``ValueError`` otherwise."""
+    map, whose keys are text strings. Raises ``ValueError`` otherwise.
+    ``ordered=False`` drops only the map key order, to tell a claims map out of
+    order from any other that is not deterministically encoded."""
     data = bytes(data)
     if not data or data[0] >> 5 != 5:
         raise ValueError("claims payload is not a map")
     entries = {}
-    for key, value in _read(data, True):
+    for key, value in _read(data, ordered):
         if key[0] >> 5 != 3:
             raise ValueError("claim name is not a text string")
         info = key[0] & 0x1F

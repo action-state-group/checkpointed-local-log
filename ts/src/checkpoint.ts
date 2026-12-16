@@ -5,8 +5,10 @@ import {
   sign as edSign,
 } from "node:crypto";
 import { canonicalJson } from "./canonical-json.js";
+import { guardHash } from "./errors.js";
 import {
   checkpointMetadataWith,
+  checkpointOutcomeDetailWith,
   checkpointOutcomeWith,
   encodeCanonical,
   formatTime,
@@ -16,6 +18,7 @@ import {
   type CheckpointCrypto,
   type CheckpointMetadata,
   type CheckpointOutcome,
+  type CheckpointOutcomeDetail,
 } from "./checkpoint-verify.js";
 import type { TrustedKey } from "./signature.js";
 import { verifyEd25519 } from "./ed25519.js";
@@ -31,6 +34,7 @@ export {
   CHECKPOINT_CONTENT_TYPE,
   type CheckpointMetadata,
   type CheckpointOutcome,
+  type CheckpointOutcomeDetail,
 } from "./checkpoint-verify.js";
 export interface ConsistencyProof {
   readonly sizeA: bigint;
@@ -265,6 +269,8 @@ const nodeCrypto: CheckpointCrypto = {
   verifyEd25519: async (publicKey, message, signature) =>
     verifyEd25519(publicKey, message, signature),
 };
+// A failing platform hash rejects with HashFailureError, not a negative.
+const guardedNodeHash = guardHash(nodeCrypto.hash);
 
 /** Name `issued_at` when it alone failed its format and the signature verifies. */
 export const checkpointRejectionField = (
@@ -278,7 +284,9 @@ export const verifyCheckpoint = (
 
 /**
  * Why a checkpoint does or does not verify: `verified`, `no-covering-key`,
- * `signature-invalid` or `malformed`. Without `trustedKeys` an Ed25519
+ * `signature-invalid`, `malformed` or `claims-not-deterministic` (the
+ * signature holds, but the claims are not in deterministic CBOR key order and
+ * that is the only fault). Without `trustedKeys` an Ed25519
  * statement is checked under its own `kid`; an empty list trusts nothing.
  */
 export const checkpointOutcome = (
@@ -286,6 +294,17 @@ export const checkpointOutcome = (
   trustedKeys?: readonly TrustedKey[],
 ): Promise<CheckpointOutcome> =>
   checkpointOutcomeWith(nodeCrypto, cose, trustedKeys);
+
+/**
+ * `checkpointOutcome`, with `rust020Order`: whether a
+ * `claims-not-deterministic` statement's claim order is one the Rust 0.2.0
+ * writer produced. It does not show which software wrote the statement.
+ */
+export const checkpointOutcomeDetail = (
+  cose: Uint8Array,
+  trustedKeys?: readonly TrustedKey[],
+): Promise<CheckpointOutcomeDetail> =>
+  checkpointOutcomeDetailWith(nodeCrypto, cose, trustedKeys);
 
 /** Return linkage metadata only after the complete checkpoint validates. */
 export const checkpointMetadata = (
@@ -310,7 +329,7 @@ export async function checkpointEntryHash(
     keyId: metadata.keyId,
     timestamp: metadata.timestamp,
   });
-  return createHash("sha256")
-    .update(createHash("sha256").update(canonicalJson(projection)).digest())
-    .digest();
+  const hash = guardedNodeHash;
+  const json = Buffer.from(canonicalJson(projection));
+  return hash(await hash(json));
 }

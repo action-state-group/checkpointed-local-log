@@ -2,7 +2,11 @@
 
 package checkpoint
 
-import "github.com/veraison/go-cose"
+import (
+	"slices"
+
+	"github.com/veraison/go-cose"
+)
 
 // Outcome says why a checkpoint statement does or does not verify.
 type Outcome string
@@ -18,6 +22,12 @@ const (
 	// OutcomeMalformed: it fails a check that needs no key (the COSE shape,
 	// the protected header, the claims), whatever keys are given.
 	OutcomeMalformed Outcome = "malformed"
+	// OutcomeClaimsNotDeterministic: the signature holds under a covering key
+	// (the statement's own kid for Ed25519 with no key list), but the claims
+	// map is not in the key order RFC 8949 Section 4.2.1 requires, and that is
+	// the only thing wrong with it. Without a covering key, or with a bad
+	// signature, such a statement is OutcomeMalformed.
+	OutcomeClaimsNotDeterministic Outcome = "claims-not-deterministic"
 )
 
 // StatementOutcome says why a checkpoint statement does or does not verify.
@@ -30,40 +40,59 @@ const (
 // slice, even an empty one, is the whole list of keys: the kid is then never a
 // key by itself.
 func StatementOutcome(statement []byte, trusted []TrustedSigner) Outcome {
+	outcome, orderOnly := statementOutcome(statement, trusted)
+	if !orderOnly {
+		return outcome
+	}
+	// Out of key order, only a statement whose signature holds is named for
+	// it; every other outcome is what any statement refused on its claims is.
+	if outcome == OutcomeVerified {
+		return OutcomeClaimsNotDeterministic
+	}
+	return OutcomeMalformed
+}
+
+// statementOutcome is StatementOutcome for a statement read with its claims'
+// key order ignored when orderOnly says that was the only fault.
+func statementOutcome(statement []byte, trusted []TrustedSigner) (outcome Outcome, orderOnly bool) {
 	record, err := ParseRecord(statement)
 	if err != nil {
-		return OutcomeMalformed
+		// Fails only for the order of its claims when it reads without it.
+		if record, err = parseRecord(statement, false); err != nil {
+			return OutcomeMalformed, false
+		}
+		orderOnly = true
 	}
 	var message cose.Sign1Message
 	if err := message.UnmarshalCBOR(statement); err != nil || len(message.Signature) != SignatureLength(record.Alg) {
-		return OutcomeMalformed
+		return OutcomeMalformed, orderOnly
 	}
 	// Only a key list can verify ML-DSA, so its rules apply to such a
 	// statement even when the caller gave none.
 	if trusted == nil && isEd25519(record.Alg) {
 		// Checked under the key its kid carries.
 		if record.VerifySignature() != nil {
-			return OutcomeSignatureInvalid
+			return OutcomeSignatureInvalid, orderOnly
 		}
-		return OutcomeVerified
+		return OutcomeVerified, orderOnly
 	}
 	// A key list also requires the deterministic protected header. With no key
 	// at all, VerifySignatureProfile gets as far as the key only for a
 	// statement that passes the checks before it.
 	if _, err := VerifySignatureProfile(statement, TrustedKey{}, ProfileDefault); !IsSignatureError(err, "alg-key-mismatch") {
-		return OutcomeMalformed
+		return OutcomeMalformed, orderOnly
 	}
-	outcome := OutcomeNoCoveringKey
+	outcome = OutcomeNoCoveringKey
 	for _, signer := range trusted {
 		if !signer.covers(record) {
 			continue
 		}
 		if record.VerifySignatureWith(signer) == nil {
-			return OutcomeVerified
+			return OutcomeVerified, orderOnly
 		}
 		outcome = OutcomeSignatureInvalid
 	}
-	return outcome
+	return outcome, orderOnly
 }
 
 func (t TrustedSigner) covers(record Record) bool {
@@ -72,4 +101,59 @@ func (t TrustedSigner) covers(record Record) bool {
 	}
 	kid, err := t.KeyID()
 	return err == nil && kid == record.KeyID
+}
+
+// rust020ClaimOrders are the top-level claim names, in wire order, that the
+// Rust 0.2.0 writer (checkpoint_to_cose) produced: the six it always writes,
+// then cadence when given, then consistency_proof when given. Rust 0.1.0 wrote
+// the same prefix, so the same lists cover it.
+var rust020ClaimOrders = [][]string{
+	{"kind", "log_size", "commitment", "prev_size", "prev_commitment", "issued_at"},
+	{"kind", "log_size", "commitment", "prev_size", "prev_commitment", "issued_at", "cadence"},
+	{"kind", "log_size", "commitment", "prev_size", "prev_commitment", "issued_at", "consistency_proof"},
+	{"kind", "log_size", "commitment", "prev_size", "prev_commitment", "issued_at", "cadence", "consistency_proof"},
+}
+
+// OutcomeDetail is StatementOutcome and one fact more.
+//
+// Rust020Order is true only when Outcome is OutcomeClaimsNotDeterministic and
+// the claims map's top-level keys are, in wire order, one of the four key lists
+// the Rust 0.2.0 writer produced (and earlier Rust releases). True when the
+// claims are in the order the Rust 0.2.0 writer used. It does not show which
+// software wrote the statement, never makes a statement valid, and is not a
+// check to use in place of Outcome.
+//
+// Claims, for OutcomeClaimsNotDeterministic only (its signature holds under a
+// covering key and claim order is its only fault), is what ParseRecord returns
+// for the statement had its claims been in order; ClaimsIssuedAt is the
+// signed issued_at text, which Claims.Timestamp does not keep (the offset,
+// trailing zeros and digits past the ninth). Both are nil and empty for every
+// other outcome.
+type OutcomeDetail struct {
+	Outcome        Outcome
+	Rust020Order   bool
+	Claims         *Record
+	ClaimsIssuedAt string
+}
+
+// StatementOutcomeDetail is StatementOutcome, with whether an
+// OutcomeClaimsNotDeterministic statement's claim order is one the Rust 0.2.0
+// writer produced.
+func StatementOutcomeDetail(statement []byte, trusted []TrustedSigner) OutcomeDetail {
+	detail := OutcomeDetail{Outcome: StatementOutcome(statement, trusted)}
+	if detail.Outcome != OutcomeClaimsNotDeterministic {
+		return detail
+	}
+	if record, err := parseRecord(statement, false); err == nil {
+		detail.Claims, detail.ClaimsIssuedAt = &record, record.issuedAt
+	}
+	var message cose.Sign1Message
+	if err := message.UnmarshalCBOR(statement); err != nil {
+		return detail
+	}
+	names, err := claimNames(message.Payload)
+	detail.Rust020Order = err == nil && slices.ContainsFunc(rust020ClaimOrders, func(order []string) bool {
+		return slices.Equal(order, names)
+	})
+	return detail
 }

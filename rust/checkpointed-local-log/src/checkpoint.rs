@@ -775,7 +775,15 @@ pub struct CoseCheckpointVerification {
     pub ok: bool,
     pub decoded: Option<DecodedCheckpointCose>,
     pub errors: Vec<String>,
+    /// [`CLAIMS_NOT_DETERMINISTIC`] when the statement was refused for that
+    /// alone and its signature holds under a key that covers it; else `None`.
+    pub reason: Option<&'static str>,
 }
+
+/// The reason code shared by every library: the signature holds, but the
+/// claims map is not in the key order RFC 8949 Section 4.2.1 requires (the only
+/// thing wrong with it).
+pub const CLAIMS_NOT_DETERMINISTIC: &str = "claims-not-deterministic";
 
 fn decode_commitment(raw: &[u8], what: &str) -> Result<Vec<Hash>, CheckpointError> {
     crate::mmr::decode_commitment_object(raw).map_err(|e| invalid(format!("{what}: {e}")))
@@ -867,6 +875,13 @@ pub enum CheckpointOutcome {
     /// It fails a check that needs no key (the COSE shape, the protected
     /// header, the claims), whatever keys are given.
     Malformed,
+    /// The signature holds under a covering key (the statement's own `kid`
+    /// for Ed25519 with no key list), but the claims map is not in the key
+    /// order RFC 8949 Section 4.2.1 requires, and that is the only thing wrong
+    /// with it. Without a covering key, or with a bad signature, such a
+    /// statement is [`Malformed`](Self::Malformed). Its code is
+    /// [`CLAIMS_NOT_DETERMINISTIC`].
+    ClaimsNotDeterministic,
 }
 
 /// Why [`verify_checkpoint_cose_offline`] (`keys` is `None`) or
@@ -879,7 +894,9 @@ pub enum CheckpointOutcome {
 /// key. Once a slice is given, even an empty one, the `kid` is never a key by
 /// itself.
 pub fn checkpoint_outcome(cose_bytes: &[u8], keys: Option<&[TrustedKey]>) -> CheckpointOutcome {
-    use CheckpointOutcome::{Malformed, NoCoveringKey, SignatureInvalid, Verified};
+    use CheckpointOutcome::{
+        ClaimsNotDeterministic, Malformed, NoCoveringKey, SignatureInvalid, Verified,
+    };
     if cose_bytes.len() > MAX_STATEMENT_BYTES || !is_well_formed(cose_bytes) {
         return Malformed;
     }
@@ -891,19 +908,34 @@ pub fn checkpoint_outcome(cose_bytes: &[u8], keys: Option<&[TrustedKey]>) -> Che
         return Malformed;
     };
     let kid = &sign1.protected.header.key_id;
-    if signature_len(alg) != Some(sign1.signature.len())
-        || kid.len() != DIGEST_LEN
-        || !check_claims(&sign1, kid).ok
-    {
+    if signature_len(alg) != Some(sign1.signature.len()) || kid.len() != DIGEST_LEN {
         return Malformed;
     }
+    let claims = check_claims(&sign1, kid);
+    let order_only = claims.reason.is_some();
+    if !claims.ok && !order_only {
+        return Malformed;
+    }
+    // Out of key order, only a statement whose signature holds is named for it;
+    // every other outcome is what any statement refused on its claims is.
+    let named = |outcome| match (order_only, outcome) {
+        (false, outcome) => outcome,
+        (true, Verified) => ClaimsNotDeterministic,
+        (true, _) => Malformed,
+    };
     // Only a key list can verify ML-DSA, so its rules apply to such a statement
     // even when the caller gave none.
     let keys = match keys {
         Some(keys) => keys,
         None if matches!(alg, -49 | -50) => &[],
-        None if verify_checkpoint_cose_offline(cose_bytes).ok => return Verified,
-        None => return SignatureInvalid,
+        None => {
+            let offline = verify_checkpoint_cose_offline(cose_bytes);
+            return named(if offline.ok || offline.reason.is_some() {
+                Verified
+            } else {
+                SignatureInvalid
+            });
+        }
     };
     // With no keys at all, a statement that passes every check not about a key
     // ends uncovered; one that does not is malformed.
@@ -913,11 +945,112 @@ pub fn checkpoint_outcome(cose_bytes: &[u8], keys: Option<&[TrustedKey]>) -> Che
         return Malformed;
     }
     uncovered = false;
-    match verify_trusted_signature(&sign1, keys, &mut uncovered) {
-        Ok(_) => Verified,
-        Err(_) if uncovered => NoCoveringKey,
-        Err(_) => SignatureInvalid,
+    named(
+        match verify_trusted_signature(&sign1, keys, &mut uncovered) {
+            Ok(_) => Verified,
+            Err(_) if uncovered => NoCoveringKey,
+            Err(_) => SignatureInvalid,
+        },
+    )
+}
+
+/// The top-level claim names, in wire order, that the Rust 0.2.0 writer
+/// (`checkpoint_to_cose`) produced: the six it always writes, then `cadence`
+/// when given, then `consistency_proof` when given. Rust 0.1.0 wrote the same
+/// prefix, so the same lists cover it.
+const RUST_0_2_0_CLAIM_ORDERS: [&[&str]; 4] = [
+    &[
+        "kind",
+        "log_size",
+        "commitment",
+        "prev_size",
+        "prev_commitment",
+        "issued_at",
+    ],
+    &[
+        "kind",
+        "log_size",
+        "commitment",
+        "prev_size",
+        "prev_commitment",
+        "issued_at",
+        "cadence",
+    ],
+    &[
+        "kind",
+        "log_size",
+        "commitment",
+        "prev_size",
+        "prev_commitment",
+        "issued_at",
+        "consistency_proof",
+    ],
+    &[
+        "kind",
+        "log_size",
+        "commitment",
+        "prev_size",
+        "prev_commitment",
+        "issued_at",
+        "cadence",
+        "consistency_proof",
+    ],
+];
+
+/// [`checkpoint_outcome`] and one fact more.
+///
+/// `rust_0_2_0_order` is true only when `outcome` is
+/// [`CheckpointOutcome::ClaimsNotDeterministic`] and the claims map's
+/// top-level keys are, in wire order, one of the four key lists the Rust 0.2.0
+/// writer produced (and earlier Rust releases). True when the claims are in the
+/// order the Rust 0.2.0 writer used. It does not show which software wrote the
+/// statement, never makes a statement valid, and is not a check to use in
+/// place of the outcome.
+#[derive(Clone, Debug)]
+pub struct CheckpointOutcomeDetail {
+    /// What [`checkpoint_outcome`] returns.
+    pub outcome: CheckpointOutcome,
+    /// Whether a claims-not-deterministic statement's order is the Rust 0.2.0
+    /// writer's.
+    pub rust_0_2_0_order: bool,
+    /// The claims as signed, for [`CheckpointOutcome::ClaimsNotDeterministic`]
+    /// only (its signature holds under a covering key and claim order is its
+    /// only fault): what a verified statement's reader returns, with
+    /// `timestamp` the original signed text. `None` for every other outcome.
+    pub claims: Option<DecodedCheckpointCose>,
+}
+
+/// [`checkpoint_outcome`], with whether a
+/// [`CheckpointOutcome::ClaimsNotDeterministic`] statement's claim order is
+/// one the Rust 0.2.0 writer produced. Never panics.
+pub fn checkpoint_outcome_detail(
+    cose_bytes: &[u8],
+    keys: Option<&[TrustedKey]>,
+) -> CheckpointOutcomeDetail {
+    let outcome = checkpoint_outcome(cose_bytes, keys);
+    let mut detail = CheckpointOutcomeDetail {
+        outcome,
+        rust_0_2_0_order: false,
+        claims: None,
+    };
+    if outcome != CheckpointOutcome::ClaimsNotDeterministic {
+        return detail;
     }
+    let Some(sign1) = read_statement(cose_bytes) else {
+        return detail;
+    };
+    if let Some(payload) = &sign1.payload {
+        detail.rust_0_2_0_order = claim_entries(payload, false)
+            .map(|entries| {
+                let names: Vec<&str> = entries.into_iter().map(|(name, _)| name).collect();
+                RUST_0_2_0_CLAIM_ORDERS.contains(&names.as_slice())
+            })
+            .unwrap_or(false);
+    }
+    // The signature held and only the order failed, so the claims read as they
+    // do for a verified statement once the order check is dropped.
+    detail.claims = check_claims_with(&sign1, &sign1.protected.header.key_id, false).decoded;
+    detail
 }
 
 /// A public key trusted to sign the checkpoints of one log. Its length gives
@@ -1273,7 +1406,7 @@ const MAX_CADENCE: u64 = (1 << 53) - 1;
 /// or text map keys in the order of RFC 8949 Section 4.2.1 (ascending by their
 /// encoded bytes, so none repeated), at most 16 levels and 10,000 array
 /// elements and map entries.
-fn claim_entries(payload: &[u8]) -> Option<Vec<(&str, &[u8])>> {
+fn claim_entries(payload: &[u8], ordered: bool) -> Option<Vec<(&str, &[u8])>> {
     if payload.first()? >> 5 != 5 {
         return None;
     }
@@ -1281,7 +1414,7 @@ fn claim_entries(payload: &[u8]) -> Option<Vec<(&str, &[u8])>> {
         data: payload,
         offset: 0,
         left: 10_000,
-        ordered: true,
+        ordered,
         int64_only: false,
         top: Vec::new(),
     };
@@ -1483,7 +1616,19 @@ fn is_issued_at(text: &str) -> bool {
 
 /// Every check that needs no key: the content type, the CWT claims, the
 /// claims map and the consistency proof it carries.
+///
+/// A statement that fails only for the order of its claims (it passes every
+/// check with that one dropped) carries `reason` [`CLAIMS_NOT_DETERMINISTIC`].
 fn check_claims(sign1: &CoseSign1, kid: &[u8]) -> CoseCheckpointVerification {
+    let mut result = check_claims_with(sign1, kid, true);
+    if !result.ok && check_claims_with(sign1, kid, false).ok {
+        result.reason = Some(CLAIMS_NOT_DETERMINISTIC);
+        result.errors.push(CLAIMS_NOT_DETERMINISTIC.to_string());
+    }
+    result
+}
+
+fn check_claims_with(sign1: &CoseSign1, kid: &[u8], ordered: bool) -> CoseCheckpointVerification {
     let mut result = CoseCheckpointVerification::default();
 
     if !header_is_acceptable(sign1) {
@@ -1544,7 +1689,7 @@ fn check_claims(sign1: &CoseSign1, kid: &[u8]) -> CoseCheckpointVerification {
     };
     // A claim this library does not know is ignored, but the whole map must be
     // deterministically encoded.
-    let Some(entries) = claim_entries(&payload) else {
+    let Some(entries) = claim_entries(&payload, ordered) else {
         result
             .errors
             .push("claims payload is not a deterministically encoded map".to_string());

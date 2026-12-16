@@ -2,7 +2,7 @@
 title: "The Checkpointed Local Log (CLL)"
 abbrev: "CLL"
 docname: draft-mih-scitt-checkpointed-local-log-04
-date: 2026-12-07
+date: 2026-12-15
 category: std
 ipr: trust200902
 area: Security
@@ -345,9 +345,9 @@ The signer uses ML-DSA-87 (-50) only, and the AKP `kid` is the COSE Key
 Thumbprint computed with SHA-384 (48 bytes) in place of SHA-256, which
 {{Section 3 of RFC9679}} permits. A verifier applying the profile MUST reject
 any other `alg`, and any `kid` that is not the SHA-384 thumbprint. The profile
-covers the checkpoint signature and its key identifier only. The log's node
-values and commitment remain MMR_SHA256, which
-{{I-D.ietf-scitt-receipts-mmr-profile}} fixes; whether such a log meets a
+covers the checkpoint signature and its key identifier only. This
+revision defines checkpoints for MMR_SHA256 logs only, so the log's node values
+and commitment are SHA-256 values; whether such a log meets a
 deployment's CNSA 2.0 obligations is outside this document.
 
 **Changing the signing key or algorithm.** The log identity is (`iss`,

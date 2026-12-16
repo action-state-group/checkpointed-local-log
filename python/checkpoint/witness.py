@@ -11,14 +11,22 @@ A client raises ``cll.log.ContentionError`` for a failure worth retrying (a
 timeout, a network error, HTTP 408, 429 or 5xx) and ``cll.log.RejectedError``
 for a permanent one. The runner also retries ``OSError``, which is how
 ``urllib`` reports network failures, and treats any other exception, and
-every verifier failure, as permanent. A retryable failure ends that
+every verifier failure, as permanent. The exceptions are failures to check at
+all, which are retried: no configured key or backend covers a statement, or the
+platform SHA-256 fails (``HashFailureError``). A retryable failure ends that
 witness's pass; a later row for it waits for the next pass.
+
+A SHA-256 failure, even a single one, reaches the runner as
+``HashFailureError`` (``cll.checkpoint.errors``) from the checkpoint verifier,
+the key identifiers and the receipt entry hash. Only the hashes inside
+scitt-cose's receipt verifier and statement parser read as a negative there:
+when one of those checks fails, SHA-256 is probed, so only a failure that
+persists is retried, and ``__cause__`` is the probe's error.
 """
 from __future__ import annotations
 
 import base64
 import binascii
-import hashlib
 import http.client
 import json
 import random
@@ -45,10 +53,12 @@ from ..log import (
     validate_identifier,
 )
 from ..log.wire import normalize_time
+from .errors import HashFailureError, sha256
 from .cose_wire import CLL_CHECKPOINT_CONTENT_TYPE, checkpoint_key_header, verify_checkpoint_cose_offline
 
 __all__ = [
     "ENTRY_HASH_SCHEME_CHECKPOINT_DIGEST",
+    "HashFailureError",
     "HttpWitnessClient",
     "ReceiptVerifier",
     "Submitter",
@@ -82,12 +92,18 @@ class _UntrustedError(RejectedError):
     that, so delivery retries it rather than making it permanent."""
 
 
+#: Failures to check at all, not failed checks: delivery retries them.
+_UNCHECKED = (_UntrustedError, HashFailureError)
+
+
 def _verified_checkpoint(checkpoint: bytes, keys=None):
     """The decoded checkpoint of a statement that verifies, under ``keys``
     (:class:`~cll.checkpoint.sigprofile.TrustedKey` values) when given, else
     under its own Ed25519 ``kid``. Raises ``RejectedError`` if it does not."""
     verified = verify_checkpoint_cose_offline(checkpoint, trusted_keys=keys)
     if not verified.ok or verified.decoded is None:
+        # scitt-cose, inside the verifier, reads a failing hash as a negative.
+        sha256(b"")
         error = _UntrustedError if verified.unverifiable else RejectedError
         raise error(f"signed checkpoint failed verification: {verified.errors}")
     return verified.decoded
@@ -97,8 +113,10 @@ def _checkpoint_entry_hash(checkpoint: bytes, keys=None) -> str:
     """The witness log's entry hash for a verified checkpoint statement:
     SHA-256 of the checkpoint digest's bytes. Raises ``RejectedError`` if
     the statement does not verify."""
-    digest = _verified_checkpoint(checkpoint, keys).to_checkpoint_record().digest()
-    return hashlib.sha256(bytes.fromhex(digest)).hexdigest()
+    record = _verified_checkpoint(checkpoint, keys).to_checkpoint_record()
+    # The body is built outside sha256: only the hash may become a HashFailureError.
+    body = record.signing_body().encode()
+    return sha256(sha256(body)).hex()
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -144,6 +162,7 @@ class HttpWitnessClient:
 
     def submit(self, checkpoint: bytes) -> WitnessReceipt:
         _checkpoint_entry_hash(checkpoint, self._checkpoint_keys)
+        key_header = checkpoint_key_header(checkpoint, self._checkpoint_keys)
         request = urllib.request.Request(
             self._endpoint,
             data=checkpoint,
@@ -151,7 +170,7 @@ class HttpWitnessClient:
             headers={
                 "Content-Type": CLL_CHECKPOINT_CONTENT_TYPE,
                 "Accept": "application/json",
-                **checkpoint_key_header(checkpoint, self._checkpoint_keys),
+                **key_header,
             },
         )
         try:
@@ -251,6 +270,8 @@ class ReceiptVerifier:
             raise RejectedError("entry hash does not bind signed checkpoint")
         result = verify_receipt(receipt.bytes, leaf_entry_hex=entry_hash, log_public_key_pem=self._pem)
         if not result.ok:
+            # scitt-cose never raises, so a failing hash reads as a negative.
+            sha256(b"")
             raise RejectedError(f"receipt failed verification: {result.errors}")
         # The runner stores the response's position, so it must be the one the
         # signed proof carries.
@@ -428,8 +449,9 @@ class WitnessDeliveryRunner:
             raise InvalidError(f"no configured client and verifier for witness {item.witness_id!r}")
         try:
             prev_size = _verified_checkpoint(item.checkpoint, self._checkpoint_keys).prev_size
-        except _UntrustedError as exc:
-            # No configured key covers it: correcting the keys and restarting delivers it.
+        except _UNCHECKED as exc:
+            # No configured key covers it, or SHA-256 failed: correcting that and
+            # restarting delivers it.
             self._fail(now, item, False, f"stored checkpoint cannot be verified here: {exc}")
             return False, True
         except RejectedError:
@@ -443,15 +465,15 @@ class WitnessDeliveryRunner:
             receipt = client.submit(item.checkpoint)
         except Exception as exc:  # noqa: BLE001 -- every failure is recorded on the row
             # A client without the keys for this checkpoint is configuration too.
-            retryable = isinstance(exc, (ContentionError, OSError, _UntrustedError))
+            retryable = isinstance(exc, (ContentionError, OSError, *_UNCHECKED))
             self._fail(now, item, not retryable, str(exc))
             return False, retryable
         try:
             verifier.verify(item.checkpoint, receipt)
         except Exception as exc:  # noqa: BLE001 -- a verifier failure is permanent
-            unconfigured = isinstance(exc, _UntrustedError)  # unless it lacks the keys
-            self._fail(now, item, not unconfigured, str(exc))
-            return False, unconfigured
+            unchecked = isinstance(exc, _UNCHECKED)  # unless it could not be checked
+            self._fail(now, item, not unchecked, str(exc))
+            return False, unchecked
         next_row = replace(
             item,
             attempts=item.attempts + 1,

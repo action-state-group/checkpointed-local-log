@@ -56,7 +56,6 @@ capsule-anchor ``/v1/digest`` endpoint.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import urllib.error
 import urllib.request
@@ -64,6 +63,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ..checkpoint.errors import HashFailureError, sha256
 from ..checkpoint import core
 
 if TYPE_CHECKING:
@@ -201,7 +201,7 @@ class CheckpointRecord:
 
         This is what gets registered with the Transparency Service.
         """
-        return hashlib.sha256(self.signing_body().encode()).hexdigest()
+        return sha256(self.signing_body().encode()).hex()
 
     def to_dict(self) -> dict:
         d = {
@@ -313,10 +313,12 @@ def emit_checkpoint(
 
 
 def verify_checkpoint_signature(cp: CheckpointRecord, signer) -> bool:
-    """Recompute and compare the checkpoint's HMAC signature. Never raises."""
+    """Recompute and compare the checkpoint's HMAC signature. Raises only HashFailureError."""
     try:
         expected = signer.sign(cp.digest())
         return cp.signature == expected
+    except HashFailureError:
+        raise
     except Exception:
         return False
 
@@ -335,6 +337,8 @@ def verify_checkpoint_consistency(prev: CheckpointRecord, current: CheckpointRec
             return False
         actual = _root_hex(mmr, prev.mmr_size)
         return actual == current.prev_root
+    except HashFailureError:
+        raise
     except Exception:
         return False
 

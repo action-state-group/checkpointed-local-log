@@ -24,7 +24,7 @@ func resignIssuedAt(t *testing.T, statement []byte, signer cose.Signer, issuedAt
 	t.Helper()
 	var message cose.Sign1Message
 	require.NoError(t, message.UnmarshalCBOR(statement))
-	claims, err := decodeWireClaims(message.Payload)
+	claims, err := decodeWireClaims(message.Payload, true)
 	require.NoError(t, err)
 	claims.IssuedAt = issuedAt
 	message.Payload, err = canonicalCBOR.Marshal(claims)

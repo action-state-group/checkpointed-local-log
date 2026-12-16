@@ -1,4 +1,5 @@
 import { encode, rfc8949EncodeOptions } from "cborg";
+import { guardHash, HashFailureError } from "./errors.js";
 
 export type MmrHash = (...parts: readonly Uint8Array[]) => Promise<Uint8Array>;
 
@@ -36,7 +37,10 @@ export interface MmrRangeProof {
   readonly to_index: number;
   readonly witness: readonly string[];
 }
-const ok = (x: Uint8Array): boolean => x.length === 32;
+const ok = (x: Uint8Array | undefined): boolean => x?.length === 32;
+// By index, so a hole in a sparse array reads as the invalid value it is
+// instead of being skipped by `some`.
+const allOk = (xs: readonly Uint8Array[]): boolean => Array.from(xs).every(ok);
 const same = (a: Uint8Array, b: Uint8Array): boolean =>
   a.length === b.length && a.every((x, i) => x === b[i]);
 const be64 = (n: bigint): Uint8Array => {
@@ -200,9 +204,10 @@ export function leafCount(size: bigint): bigint | undefined {
   return undefined;
 }
 export async function rootFromPeaks(
-  hash: MmrHash,
+  platformHash: MmrHash,
   peaks: readonly Uint8Array[],
 ): Promise<Uint8Array> {
+  const hash = guardHash(platformHash);
   if (!peaks.length) return new Uint8Array(32);
   let root: Uint8Array = Uint8Array.from(peaks.at(-1)!);
   for (let i = peaks.length - 2; i >= 0; i -= 1)
@@ -210,8 +215,7 @@ export async function rootFromPeaks(
   return root;
 }
 export function commitmentObject(peaks: readonly Uint8Array[]): Uint8Array {
-  if (peaks.some((x) => !ok(x)))
-    throw new TypeError("MMR peaks must be 32 bytes");
+  if (!allOk(peaks)) throw new TypeError("MMR peaks must be 32 bytes");
   return encode(peaks, rfc8949EncodeOptions);
 }
 export class MmrTree {
@@ -413,13 +417,14 @@ export async function consistencyProof(
   };
 }
 export async function verifyInclusionValue(
-  hash: MmrHash,
+  platformHash: MmrHash,
   root: Uint8Array,
   size: bigint,
   leafIndex: bigint,
   value: Uint8Array,
   proof: readonly Uint8Array[],
 ): Promise<boolean> {
+  const hash = guardHash(platformHash);
   const leaves = leafCount(size);
   if (
     !ok(root) ||
@@ -428,7 +433,7 @@ export async function verifyInclusionValue(
     size >= MAX_MMR_SIZE ||
     leafIndex < 0n ||
     leafIndex >= leaves ||
-    proof.some((x) => !ok(x))
+    !allOk(proof)
   )
     return false;
   const peaks = peakPositions(Number(size)),
@@ -473,11 +478,12 @@ export async function verifyHexInclusion(
   );
 }
 export async function verifyConsistency(
-  hash: MmrHash,
+  platformHash: MmrHash,
   oldRoot: Uint8Array,
   newRoot: Uint8Array,
   proof: MmrConsistencyProof,
 ): Promise<boolean> {
+  const hash = guardHash(platformHash);
   const a = leafCount(proof.oldSize),
     b = leafCount(proof.newSize);
   if (
@@ -486,8 +492,8 @@ export async function verifyConsistency(
     proof.oldSize > proof.newSize ||
     proof.newSize >= MAX_MMR_SIZE ||
     proof.witness.length !== proof.oldPeaks.length ||
-    proof.oldPeaks.some((x) => !ok(x)) ||
-    proof.newPeaks.some((x) => !ok(x))
+    !allOk(proof.oldPeaks) ||
+    !allOk(proof.newPeaks)
   )
     return false;
   if (
@@ -585,7 +591,7 @@ export async function rangeProof(
   };
 }
 export async function verifyRange(
-  hash: MmrHash,
+  platformHash: MmrHash,
   root: Uint8Array,
   size: bigint,
   fromIndex: bigint,
@@ -593,6 +599,8 @@ export async function verifyRange(
   bodyDigests: readonly Uint8Array[],
   proof: MmrRangeProof,
 ): Promise<boolean> {
+  // A failed platform hash rejects; it is not a verdict on the proof.
+  const hash = guardHash(platformHash);
   try {
     if (!ok(root)) return false;
     if (
@@ -622,7 +630,7 @@ export async function verifyRange(
     if (BigInt(bodyDigests.length) !== toIndex - fromIndex + 1n) return false;
     const leaves = leafCount(size);
     if (leaves === undefined || toIndex >= leaves) return false;
-    if (bodyDigests.some((d) => !ok(d))) return false;
+    if (!allOk(bodyDigests)) return false;
     const witnessBytes: Uint8Array[] = [];
     for (const w of proof.witness) {
       const b = hex(w);
@@ -666,7 +674,8 @@ export async function verifyRange(
     }
     if (cursor.index !== witnessBytes.length) return false;
     return same(await rootFromPeaks(hash, reconstructedPeaks), root);
-  } catch {
+  } catch (error) {
+    if (error instanceof HashFailureError) throw error;
     return false;
   }
 }

@@ -7,6 +7,7 @@ import {
   decodeReceiptItem,
 } from "./cbor-strict.js";
 import { checkpointEntryHash } from "./checkpoint.js";
+import { HashFailureError } from "./errors.js";
 import type { TrustedKey } from "./signature.js";
 import { copyTrustedKeys, requireCoveringKey } from "./trusted.js";
 import { verifyEd25519 } from "./ed25519.js";
@@ -15,8 +16,17 @@ import type { WitnessReceipt } from "./witness.js";
 
 const encodeCanonical = (value: unknown): Uint8Array =>
   encode(value, rfc8949EncodeOptions);
-const sha = (...parts: readonly Uint8Array[]): Uint8Array =>
-  createHash("sha256").update(Buffer.concat(parts)).digest();
+// A throwing platform hash is a HashFailureError, never a negative result.
+const sha = (...parts: readonly Uint8Array[]): Uint8Array => {
+  // Only the hash itself is wrapped: a part that is not bytes is a caller's
+  // bug and throws as a TypeError.
+  const input = Buffer.concat(parts);
+  try {
+    return createHash("sha256").update(input).digest();
+  } catch (error) {
+    throw new HashFailureError(error);
+  }
+};
 const nodeHash = (left: Uint8Array, right: Uint8Array): Uint8Array =>
   sha(Uint8Array.of(1), left, right);
 const MAX_TREE_SIZE = 1n << 62n;
@@ -260,7 +270,9 @@ export class ReceiptVerifier {
         verified.proof.size === BigInt(receipt.treeSize!) &&
         verified.proof.index === BigInt(receipt.leafIndex!)
       );
-    } catch {
+    } catch (error) {
+      // A failed platform hash cannot say the receipt is invalid.
+      if (error instanceof HashFailureError) throw error;
       return false;
     }
   }

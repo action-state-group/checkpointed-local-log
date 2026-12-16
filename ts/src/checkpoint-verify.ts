@@ -3,6 +3,7 @@
 // structural check below runs identically in both and the entries can differ
 // only inside those two primitives.
 import { decode, encode, rfc8949EncodeOptions } from "cborg";
+import { guardHash, HashFailureError } from "./errors.js";
 import {
   leafCount,
   rootFromPeaks,
@@ -31,6 +32,13 @@ export interface CheckpointCrypto {
   readonly hash: MmrHash;
   readonly verifyEd25519: Ed25519Verify;
 }
+
+// The verifiers reject with a HashFailureError when the platform hash fails,
+// so a failed hash never reads as an invalid checkpoint.
+const guardedCrypto = (crypto: CheckpointCrypto): CheckpointCrypto => ({
+  hash: guardHash(crypto.hash),
+  verifyEd25519: crypto.verifyEd25519,
+});
 
 export interface CheckpointMetadata {
   readonly logId: string;
@@ -296,14 +304,17 @@ const decodeItem = (data: Uint8Array): unknown =>
  * ignored. A `cadence` that is not an unsigned integer up to 2^53-1 is reported,
  * never refused.
  */
-function decodeClaims(payload: Uint8Array):
+function decodeClaims(
+  payload: Uint8Array,
+  ordered = true,
+):
   | {
       claims: Map<string, unknown>;
       cadence: Pick<CheckpointMetadata, "cadence" | "cadenceInvalid">;
     }
   | undefined {
   if ((payload[0] ?? 0) >>> 5 !== 5) return undefined;
-  const entries = readStrictCbor(payload, true);
+  const entries = readStrictCbor(payload, ordered);
   if (entries.some(([key]) => key[0]! >>> 5 !== 3)) return undefined;
   const raw = (name: string): Uint8Array | undefined => {
     const encoded = encodeCanonical(name);
@@ -321,7 +332,7 @@ function decodeClaims(payload: Uint8Array):
     if (name === "consistency_proof" && encoded[0]! >>> 5 === 5) {
       // Only the members read here are held to that; any other is ignored.
       const proof = new Map<string, unknown>();
-      for (const [key, value] of readStrictCbor(encoded, true)) {
+      for (const [key, value] of readStrictCbor(encoded, ordered)) {
         const member = PROOF_MEMBERS.find((m) =>
           bytesEqual(key, encodeCanonical(m)),
         );
@@ -437,6 +448,7 @@ function decodeCheckpointStatement(
   cose: Uint8Array,
   trusted = false,
   algorithms: readonly number[] = trusted ? ALGORITHMS : ED25519_ALGORITHMS,
+  ordered = true,
 ):
   | {
       items: [Uint8Array, Map<unknown, unknown>, Uint8Array, Uint8Array];
@@ -500,7 +512,7 @@ function decodeCheckpointStatement(
   const [logId, subject] = cwtIdentity(items[0]);
   validateIdentifier(logId);
 
-  const decoded = decodeClaims(items[2]);
+  const decoded = decodeClaims(items[2], ordered);
   if (decoded?.claims.get("kind") !== "cll-checkpoint") return undefined;
   return {
     items: items as [Uint8Array, Map<unknown, unknown>, Uint8Array, Uint8Array],
@@ -731,10 +743,11 @@ async function checkpointClaimsHold(
  * Ed25519 or ML-DSA-65/-87, and an empty list trusts nothing.
  */
 export async function verifyCheckpointWith(
-  crypto: CheckpointCrypto,
+  platform: CheckpointCrypto,
   cose: Uint8Array,
   trustedKeys?: readonly TrustedKey[],
 ): Promise<boolean> {
+  const crypto = guardedCrypto(platform);
   try {
     // Before the copy, so a huge input costs nothing.
     if (cose.length > limits.checkpointPayload) return false;
@@ -768,7 +781,8 @@ export async function verifyCheckpointWith(
         items[3],
       )
     );
-  } catch {
+  } catch (error) {
+    if (error instanceof HashFailureError) throw error;
     return false;
   }
 }
@@ -779,12 +793,18 @@ export async function verifyCheckpointWith(
  * checked. `signature-invalid`: a covering key's signature does not verify.
  * `malformed`: it fails a check that needs no key (the COSE shape, the
  * protected header, the claims), whatever keys are given.
+ * `claims-not-deterministic`: the signature holds under a covering key (the
+ * statement's own `kid` for Ed25519 with no key list), but the claims map is
+ * not in the key order RFC 8949 Section 4.2.1 requires, and that is the only
+ * thing wrong with it. Without a covering key, or with a bad signature, such a
+ * statement is `malformed`.
  */
 export type CheckpointOutcome =
   | "verified"
   | "no-covering-key"
   | "signature-invalid"
-  | "malformed";
+  | "malformed"
+  | "claims-not-deterministic";
 
 /**
  * A covering key is one trusted for the statement's log, for its algorithm,
@@ -794,60 +814,186 @@ export type CheckpointOutcome =
  * `kid` is never a key by itself.
  */
 export async function checkpointOutcomeWith(
-  crypto: CheckpointCrypto,
+  platform: CheckpointCrypto,
   cose: Uint8Array,
   trustedKeys?: readonly TrustedKey[],
 ): Promise<CheckpointOutcome> {
+  const crypto = guardedCrypto(platform);
   try {
     if (cose.length > limits.checkpointPayload) return "malformed";
     const keys = keysAtCall(trustedKeys);
     const bytes = Uint8Array.from(cose);
-    let statement = decodeCheckpointStatement(
-      bytes,
-      keys !== undefined,
-      ALGORITHMS,
-    );
-    // Only a key list can verify ML-DSA, so its rules apply to such a
-    // statement even when the caller gave none.
-    if (statement?.alg === -49 || statement?.alg === -50)
-      statement = decodeCheckpointStatement(bytes, true);
+    const read = (ordered: boolean) => {
+      const statement = decodeCheckpointStatement(
+        bytes,
+        keys !== undefined,
+        ALGORITHMS,
+        ordered,
+      );
+      // Only a key list can verify ML-DSA, so its rules apply to such a
+      // statement even when the caller gave none.
+      return statement?.alg === -49 || statement?.alg === -50
+        ? decodeCheckpointStatement(bytes, true, undefined, ordered)
+        : statement;
+    };
+    // Reading throws when the claims break the encoding rule. Without the key
+    // order it reads only a statement whose claims are out of order and
+    // nothing else.
+    let orderOnly = false;
+    let statement: ReturnType<typeof read>;
+    try {
+      statement = read(true);
+    } catch {
+      statement = read(false);
+      orderOnly = true;
+    }
     if (
       statement === undefined ||
       statement.items[3].length !== signatureLength(statement.alg) ||
       !(await checkpointClaimsHold(crypto, statement))
     )
       return "malformed";
+    // Out of key order, only a statement whose signature holds is named for
+    // it; every other outcome is what any statement refused on its claims is.
+    const named = (outcome: CheckpointOutcome): CheckpointOutcome =>
+      !orderOnly
+        ? outcome
+        : outcome === "verified"
+          ? "claims-not-deterministic"
+          : "malformed";
     const { items, kid, alg } = statement;
     const message = signatureMessage(items);
     if (keys === undefined) {
-      if (!ED25519_ALGORITHMS.includes(alg)) return "no-covering-key";
-      return (await crypto.verifyEd25519(kid, message, items[3])) === true
-        ? "verified"
-        : "signature-invalid";
+      if (!ED25519_ALGORITHMS.includes(alg)) return named("no-covering-key");
+      return named(
+        (await crypto.verifyEd25519(kid, message, items[3])) === true
+          ? "verified"
+          : "signature-invalid",
+      );
     }
     const key = selectKey(statement, keys);
-    if (key === undefined) return "no-covering-key";
-    return verifySignature(key.publicKey, BigInt(alg), message, items[3])
-      ? "verified"
-      : "signature-invalid";
-  } catch {
+    if (key === undefined) return named("no-covering-key");
+    return named(
+      verifySignature(key.publicKey, BigInt(alg), message, items[3])
+        ? "verified"
+        : "signature-invalid",
+    );
+  } catch (error) {
+    if (error instanceof HashFailureError) throw error;
     return "malformed";
+  }
+}
+
+/**
+ * The top-level claim names, in wire order, that the Rust 0.2.0 writer
+ * (`checkpoint_to_cose`) produced: the six it always writes, then `cadence`
+ * when given, then `consistency_proof` when given. Rust 0.1.0 wrote the same
+ * prefix, so the same lists cover it.
+ */
+const RUST_0_2_0_CLAIM_ORDERS: readonly (readonly string[])[] = [
+  [],
+  ["cadence"],
+  ["consistency_proof"],
+  ["cadence", "consistency_proof"],
+].map((tail) => [
+  "kind",
+  "log_size",
+  "commitment",
+  "prev_size",
+  "prev_commitment",
+  "issued_at",
+  ...tail,
+]);
+
+/**
+ * `checkpointOutcome` and one fact more. `rust020Order` is true only when
+ * `outcome` is `claims-not-deterministic` and the claims map's top-level keys
+ * are, in wire order, one of the four key lists the Rust 0.2.0 writer produced
+ * (and earlier Rust releases). True when the claims are in the order the Rust
+ * 0.2.0 writer used. It does not show which software wrote the statement,
+ * never makes a statement valid, and is not a check to use in place of
+ * `outcome`.
+ */
+export interface CheckpointOutcomeDetail {
+  readonly outcome: CheckpointOutcome;
+  readonly rust020Order: boolean;
+  /**
+   * The claims as signed, for `claims-not-deterministic` only (its signature
+   * holds under a covering key and claim order is its only fault): what
+   * `checkpointMetadata` returns for a verified statement, with `timestamp`
+   * the original signed text. Absent for every other outcome.
+   */
+  readonly claims?: CheckpointMetadata;
+}
+
+/**
+ * `checkpointOutcomeWith`, with whether a `claims-not-deterministic`
+ * statement's claim order is one the Rust 0.2.0 writer produced.
+ */
+export async function checkpointOutcomeDetailWith(
+  platform: CheckpointCrypto,
+  cose: Uint8Array,
+  trustedKeys?: readonly TrustedKey[],
+): Promise<CheckpointOutcomeDetail> {
+  let bytes: Uint8Array;
+  try {
+    // One copy, so a caller changing its buffer during the await changes
+    // nothing; a statement over the size limit is refused before the copy.
+    if (cose.length > limits.checkpointPayload)
+      return { outcome: "malformed", rust020Order: false };
+    bytes = Uint8Array.from(cose);
+  } catch {
+    return { outcome: "malformed", rust020Order: false };
+  }
+  const outcome = await checkpointOutcomeWith(platform, bytes, trustedKeys);
+  if (outcome !== "claims-not-deterministic")
+    return { outcome, rust020Order: false };
+  try {
+    const statement = decodeCheckpointStatement(bytes, true, undefined, false)!;
+    const names = readStrictCbor(statement.items[2], false).map(
+      ([key]) => decodeItem(key) as string,
+    );
+    return {
+      outcome,
+      rust020Order: RUST_0_2_0_CLAIM_ORDERS.some(
+        (order) =>
+          order.length === names.length &&
+          order.every((name, i) => name === names[i]),
+      ),
+      // The signature held and only the order failed, so the claims read as
+      // they do for a verified statement once the order check is dropped.
+      claims: await metadataOf(guardedCrypto(platform), statement),
+    };
+  } catch (error) {
+    if (error instanceof HashFailureError) throw error;
+    return { outcome, rust020Order: false };
   }
 }
 
 /** Return linkage metadata only after the complete checkpoint validates. */
 export async function checkpointMetadataWith(
-  crypto: CheckpointCrypto,
+  platform: CheckpointCrypto,
   statement: Uint8Array,
   trustedKeys?: readonly TrustedKey[],
 ): Promise<CheckpointMetadata | undefined> {
+  const crypto = guardedCrypto(platform);
   if (statement.length > limits.checkpointPayload) return undefined;
   // One copy, so a caller changing its buffer during the await changes nothing.
   const cose = Uint8Array.from(statement);
   if (!(await verifyCheckpointWith(crypto, cose, trustedKeys)))
     return undefined;
   // It verified, so it decodes.
-  const decoded = decodeCheckpointStatement(cose, trustedKeys !== undefined)!;
+  return metadataOf(
+    crypto,
+    decodeCheckpointStatement(cose, trustedKeys !== undefined)!,
+  );
+}
+
+/** The linkage metadata of a decoded statement, the claims as signed. */
+async function metadataOf(
+  crypto: CheckpointCrypto,
+  decoded: NonNullable<ReturnType<typeof decodeCheckpointStatement>>,
+): Promise<CheckpointMetadata> {
   const { claims, kid, logId } = decoded;
   const decodeCommittedPeaks = (value: Uint8Array): Uint8Array[] =>
     decode(value, {

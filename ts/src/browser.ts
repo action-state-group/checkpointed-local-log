@@ -20,12 +20,14 @@ import {
 } from "./mmr.js";
 import {
   checkpointMetadataWith,
+  checkpointOutcomeDetailWith,
   checkpointOutcomeWith,
   checkpointRejectionFieldWith,
   verifyCheckpointWith,
   type CheckpointCrypto,
   type CheckpointMetadata,
   type CheckpointOutcome,
+  type CheckpointOutcomeDetail,
 } from "./checkpoint-verify.js";
 import type { TrustedKey } from "./signature.js";
 import { verifyEd25519 } from "./ed25519.js";
@@ -114,10 +116,17 @@ export {
   leafValue,
   type InclusionProofContent,
 } from "./profile01.js";
+export { HashFailureError } from "./errors.js";
 export { CHECKPOINT_CONTENT_TYPE } from "./checkpoint-verify.js";
+export { verifyEd25519 } from "./ed25519.js";
 export { verifyWire02Checkpoint } from "./wire02.js";
 export type { Wire02Checkpoint } from "./wire02.js";
-export type { CheckpointMetadata, CheckpointOutcome, TrustedKey };
+export type {
+  CheckpointMetadata,
+  CheckpointOutcome,
+  CheckpointOutcomeDetail,
+  TrustedKey,
+};
 const checkpointCrypto: CheckpointCrypto = {
   hash,
   verifyEd25519: async (publicKey, message, signature) =>
@@ -152,7 +161,8 @@ export const checkpointMetadata = (
   checkpointMetadataWith(checkpointCrypto, cose, keyList(trustedKeys));
 /**
  * Why a checkpoint does or does not verify: `verified`, `no-covering-key`,
- * `signature-invalid` or `malformed`, as in the Node entry. Without
+ * `signature-invalid`, `malformed` or `claims-not-deterministic`, as in the
+ * Node entry. Without
  * `trustedKeys` a readable ML-DSA statement is `no-covering-key`.
  */
 export const checkpointOutcome = (
@@ -160,3 +170,14 @@ export const checkpointOutcome = (
   trustedKeys?: readonly TrustedKey[],
 ): Promise<CheckpointOutcome> =>
   checkpointOutcomeWith(checkpointCrypto, cose, keyList(trustedKeys));
+
+/**
+ * `checkpointOutcome`, with `rust020Order`: whether a
+ * `claims-not-deterministic` statement's claim order is one the Rust 0.2.0
+ * writer produced. It does not show which software wrote the statement.
+ */
+export const checkpointOutcomeDetail = (
+  cose: Uint8Array,
+  trustedKeys?: readonly TrustedKey[],
+): Promise<CheckpointOutcomeDetail> =>
+  checkpointOutcomeDetailWith(checkpointCrypto, cose, keyList(trustedKeys));

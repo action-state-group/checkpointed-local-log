@@ -59,17 +59,20 @@ internal cross-check against that original design source -- it is NOT used
 by `add_leaf`, `inclusion_proof`, `consistency_proof`, or either verifier, and
 must never be reintroduced onto the production path.
 
-Verification functions (`verify_inclusion`/`verify_consistency`) are pure,
-take no reader, and never raise -- any malformed input (wrong lengths, bad
-hex, wrong type) is a verification *failure* (return False), not an
-exception. That is deliberate: a verifier is a total function from (possibly
-adversarial) bytes to a boolean, never a partial one.
+Verification functions (`verify_inclusion`/`verify_consistency`/`verify_range`)
+are pure and take no reader. Any malformed input (wrong lengths, bad hex,
+wrong type) is a verification *failure* (return False), not an exception: a
+verifier is a total function from (possibly adversarial) bytes to a boolean.
+The one exception is a failing platform hash: that raises
+``cll.checkpoint.errors.HashFailureError`` (cause kept), because a proof that
+could not be hashed is not an invalid proof.
 """
 from __future__ import annotations
 
-import hashlib
 from dataclasses import dataclass
 from typing import Protocol
+
+from .errors import HashFailureError, sha256
 
 DIGEST_LEN = 32
 MAX_MMR_SIZE = 2**50
@@ -128,7 +131,7 @@ def _require_nonneg_int(n: int, what: str) -> None:
 def leaf_hash(body_digest: bytes) -> bytes:
     """leaf_hash = sha256(0x00 || body_digest)."""
     _assert_digest(body_digest, "body_digest")
-    return hashlib.sha256(b"\x00" + body_digest).digest()
+    return sha256(b"\x00" + body_digest)
 
 
 def interior_hash(left: bytes, right: bytes, position: int) -> bytes:
@@ -140,7 +143,7 @@ def interior_hash(left: bytes, right: bytes, position: int) -> bytes:
     _assert_digest(right, "right")
     _require_nonneg_int(position, "position")
     pos_bytes = (position + 1).to_bytes(8, "big")
-    return hashlib.sha256(pos_bytes + left + right).digest()
+    return sha256(pos_bytes + left + right)
 
 
 def root_from_peaks(peak_hashes: list[bytes]) -> bytes:
@@ -169,7 +172,7 @@ def root_from_peaks(peak_hashes: list[bytes]) -> bytes:
     while len(hashes) > 1:
         right = hashes.pop()
         left = hashes.pop()
-        hashes.append(hashlib.sha256(right + left).digest())
+        hashes.append(sha256(right + left))
     return hashes[0]
 
 
@@ -251,7 +254,7 @@ def _massifdb_interior_hash(left: bytes, right: bytes) -> bytes:
     Internal cross-check only -- NOT the production hashing scheme."""
     _assert_digest(left, "left")
     _assert_digest(right, "right")
-    return hashlib.sha256(b"\x01" + left + right).digest()
+    return sha256(b"\x01" + left + right)
 
 
 def _massifdb_root_from_peaks(peak_hashes: list[bytes]) -> bytes:
@@ -264,7 +267,7 @@ def _massifdb_root_from_peaks(peak_hashes: list[bytes]) -> bytes:
         _assert_digest(p, "peak")
     acc = peak_hashes[-1]
     for i in range(len(peak_hashes) - 2, -1, -1):
-        acc = hashlib.sha256(b"\x02" + peak_hashes[i] + acc).digest()
+        acc = sha256(b"\x02" + peak_hashes[i] + acc)
     return acc
 
 
@@ -502,7 +505,7 @@ def inclusion_proof(reader: NodeReader, leaf_index: int, size: int) -> Inclusion
 def verify_inclusion(
     root: bytes, size: int, leaf_index: int, body_digest: bytes, proof: InclusionProof
 ) -> bool:
-    """Pure, total-order-stable inclusion verification. No reader, never raises."""
+    """Pure, total-order-stable inclusion verification. No reader; raises only HashFailureError."""
     try:
         _assert_digest(root, "root")
         _assert_digest(body_digest, "body_digest")
@@ -562,6 +565,8 @@ def verify_inclusion(
         all_peaks = [*peaks_left_bytes, acc, *peaks_right_bytes]
         computed_root = root_from_peaks(all_peaks)
         return computed_root == root
+    except HashFailureError:
+        raise
     except Exception:
         return False
 
@@ -623,7 +628,7 @@ def consistency_proof(reader: NodeReader, size_a: int, size_b: int) -> Consisten
 def verify_consistency(
     root_a: bytes, size_a: int, root_b: bytes, size_b: int, proof: ConsistencyProof
 ) -> bool:
-    """Pure consistency verification. No reader, never raises."""
+    """Pure consistency verification. No reader; raises only HashFailureError."""
     try:
         _assert_digest(root_a, "root_a")
         _assert_digest(root_b, "root_b")
@@ -690,6 +695,8 @@ def verify_consistency(
                 return False
 
         return True
+    except HashFailureError:
+        raise
     except Exception:
         return False
 
@@ -810,7 +817,8 @@ def verify_range(
     body_digests: list[bytes],
     proof: RangeProof,
 ) -> bool:
-    """Pure range verification. No reader, never raises. Rebuilds every peak
+    """Pure range verification. No reader; raises only
+    ``HashFailureError`` when the platform hash fails. Rebuilds every peak
     the range touches from `body_digests` (one per leaf, `body_digests[i]`
     for leaf index `from_index + i`) folded with `proof`'s witness hashes --
     an altered, deleted, or replaced interior leaf changes the peak it falls
@@ -868,5 +876,7 @@ def verify_range(
 
         computed_root = root_from_peaks(reconstructed_peaks)
         return computed_root == root
+    except HashFailureError:
+        raise
     except Exception:
         return False

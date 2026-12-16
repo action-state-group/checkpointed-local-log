@@ -174,7 +174,7 @@ func TestDecodeWireClaimsAcceptsCanonicalCadence(t *testing.T) {
 		IssuedAt: "2026-08-27T12:34:56Z", Cadence: &cadence,
 	})
 	require.NoError(t, err)
-	claims, err := decodeWireClaims(encoded)
+	claims, err := decodeWireClaims(encoded, true)
 	require.NoError(t, err)
 	require.NotNil(t, claims.Cadence)
 	require.Equal(t, cadence, *claims.Cadence)
@@ -191,7 +191,7 @@ func TestDecodeWireClaimsReportsAnInvalidCadence(t *testing.T) {
 			IssuedAt: "2026-08-27T12:34:56Z", Cadence: &cadence,
 		})
 		require.NoError(t, err)
-		claims, err := decodeWireClaims(encoded)
+		claims, err := decodeWireClaims(encoded, true)
 		require.NoError(t, err)
 		require.Equal(t, invalid, claims.cadenceInvalid)
 		require.Equal(t, !invalid, claims.Cadence != nil)

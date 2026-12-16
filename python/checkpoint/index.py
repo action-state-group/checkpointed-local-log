@@ -31,6 +31,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
+from .errors import HashFailureError
 from . import core
 from .store import MemoryNodeStore
 
@@ -101,7 +102,7 @@ def verify_range(
     body_digests: list[bytes],
     proof: RangeProof,
 ) -> bool:
-    """Pure range verification. No reader, never raises.
+    """Pure range verification. No reader; raises only HashFailureError.
 
     ``body_digests`` must hold every record's body digest in the range,
     ordered ``body_digests[i]`` == the digest for seq ``from_seq + i`` --
@@ -117,6 +118,8 @@ def verify_range(
             return False
         core_proof = core.RangeProof(1, "range", proof.size, proof.from_index, proof.to_index, proof.witness)
         return core.verify_range(root, proof.size, from_seq - 1, to_seq - 1, body_digests, core_proof)
+    except HashFailureError:
+        raise
     except Exception:
         return False
 
