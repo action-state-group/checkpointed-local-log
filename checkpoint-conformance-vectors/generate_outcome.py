@@ -794,6 +794,30 @@ def build() -> dict:
     three("ed25519 unprotected header with a half float value", in_unprotected([(canonical(99), bytes.fromhex("f93c00"))]), "ed25519", self_keyed=True)
     three("ed25519 unprotected header nested 13 levels", in_unprotected([(canonical(99), head(4, 1) * 12 + canonical([0]))]), "ed25519", self_keyed=True)
     three("ed25519 unprotected header nested 14 levels", in_unprotected([(canonical(99), head(4, 1) * 13 + canonical([0]))]), "ed25519", self_keyed=True, expected=MALFORMED)
+    # The unprotected header's values are read as an unknown claim's value is
+    # (#294), without the map order check: a tag, a big integer, `undefined`,
+    # any simple value and an integer past 64 bits are accepted and ignored, and
+    # so is a `crit` that names a label it holds. An argument, a key or a float
+    # not in its shortest form is refused.
+    for label, value in (
+        ("a tagged big integer", bytes.fromhex("c241" "01")),
+        ("undefined", bytes.fromhex("f7")),
+        ("an unsigned integer past int64", bytes.fromhex("1bffffffffffffffff")),
+        ("a negative integer past int64", bytes.fromhex("3bffffffffffffffff")),
+        ("simple value 0", bytes.fromhex("e0")),
+        ("simple value 32", bytes.fromhex("f820")),
+        ("a tag around a tag", bytes.fromhex("d903e8d903e900")),
+    ):
+        three(f"ed25519 unprotected header with {label}", in_unprotected([(canonical(99), value)]), "ed25519", self_keyed=True)
+    three("ed25519 unprotected header with a crit naming a label it holds", in_unprotected([(canonical(2), canonical([99])), (canonical(99), canonical(0))]), "ed25519", self_keyed=True)
+    for label, entries in (
+        ("an integer value not in shortest form", [(canonical(99), bytes.fromhex("1800"))]),
+        ("a key not in shortest form", [(bytes.fromhex("1863" if False else "180a"), canonical(0))]),
+        ("a float value not in shortest form", [(canonical(99), bytes.fromhex("fa3f800000"))]),
+        ("an indefinite length value", [(canonical(99), bytes.fromhex("9fff"))]),
+        ("a text value that is not UTF-8", [(canonical(99), bytes.fromhex("61ff"))]),
+    ):
+        three(f"ed25519 unprotected header with {label}", in_unprotected(entries), "ed25519", self_keyed=True, expected=MALFORMED)
     # A map inside a header value the verifier does not read, directly or in an array.
     for where, nest in (("unknown header value", lambda m: m), ("unknown header value array", lambda m: head(4, 1) + m)):
         map_faults(

@@ -204,6 +204,9 @@ function readStrictCbor(
   int64Only = false,
   claims = false,
   startDepth = 0,
+  // Read the first item only, set `end` to where it stops, and read it as an
+  // unknown claim's value is: tags and simple values are accepted.
+  prefix?: { end: number; opaque: boolean },
 ): [key: Uint8Array, value: Uint8Array][] {
   let offset = 0;
   let left = MAX_ITEMS;
@@ -283,8 +286,9 @@ function readStrictCbor(
       }
     }
   };
-  item(startDepth);
-  if (offset !== data.length) bad();
+  item(startDepth, prefix?.opaque ?? false);
+  if (prefix) prefix.end = offset;
+  else if (offset !== data.length) bad();
   return top;
 }
 
@@ -400,34 +404,38 @@ const understandsCritical = (headers: Map<unknown, unknown>): boolean => {
   );
 };
 
-// The unprotected header as sent, strictly encoded and read from the tag's
-// depth as the other libraries count it, or undefined when the statement's
-// own parts are not canonical. The header is not signed, so its map order and
-// values are not otherwise judged: the other parts are compared with their
-// canonical form around it.
+// The statement with its unprotected header cut out and an empty one put in
+// its place, or undefined when the header is not one. The header is not signed,
+// so nothing in it is read or reported, and the draft lets it carry a witness
+// countersignature. It is read as sent, from the tag's depth as the other
+// libraries count it, as an unknown claim's value is (tags, simple values and
+// integers of any size are accepted and ignored), in any map order, with the
+// map key rule and every encoding rule. The rest is decoded as before.
 const UNPROTECTED_DEPTH = 2;
 
-const unprotectedBytes = (
-  cose: Uint8Array,
-  items: readonly [Uint8Array, unknown, Uint8Array, Uint8Array],
-): Uint8Array | undefined => {
-  const head = encodeCanonical(items[0]);
-  const tail = encodeCanonical([items[2], items[3]]).subarray(1);
+const withEmptyUnprotected = (cose: Uint8Array): Uint8Array | undefined => {
   const body = cose.subarray(1);
-  const start = 1 + head.length;
-  const end = body.length - tail.length;
-  if (
-    body[0] !== 0x84 ||
-    end <= start ||
-    !bytesEqual(body.subarray(1, start), head) ||
-    !bytesEqual(body.subarray(end), tail)
-  )
-    return undefined;
-  const unprotected = body.subarray(start, end);
   try {
-    if (unprotected[0]! >>> 5 !== 5) return undefined;
-    readStrictCbor(unprotected, false, true, false, UNPROTECTED_DEPTH);
-    return unprotected;
+    if (body[0] !== 0x84) return undefined;
+    const protectedEnd = { end: 0, opaque: false };
+    readStrictCbor(body.subarray(1), false, false, false, 1, protectedEnd);
+    const start = 1 + protectedEnd.end;
+    if (body[start]! >>> 5 !== 5) return undefined;
+    const unprotectedEnd = { end: 0, opaque: true };
+    readStrictCbor(
+      body.subarray(start),
+      false,
+      false,
+      false,
+      UNPROTECTED_DEPTH,
+      unprotectedEnd,
+    );
+    const rest = start + unprotectedEnd.end;
+    const out = new Uint8Array(body.length - unprotectedEnd.end + 1);
+    out.set(body.subarray(0, start));
+    out[start] = 0xa0;
+    out.set(body.subarray(rest), start + 1);
+    return out;
   } catch {
     return undefined;
   }
@@ -523,7 +531,9 @@ function decodeCheckpointStatement(
     cose[0] !== 0xd2
   )
     return undefined;
-  const items = decode(cose.subarray(1), {
+  const emptied = withEmptyUnprotected(cose);
+  if (emptied === undefined) return undefined;
+  const items = decode(emptied, {
     allowIndefinite: false,
     coerceUndefinedToNull: false,
     useMaps: true,
@@ -535,14 +545,8 @@ function decodeCheckpointStatement(
     !(items[1] instanceof Map) ||
     !(items[2] instanceof Uint8Array) ||
     !(items[3] instanceof Uint8Array) ||
-    // Every head of the envelope is in its shortest form; cose[0] is the tag.
-    // The unprotected header is not signed, so nothing in it is read or
-    // reported (the draft lets it carry a witness countersignature); it is
-    // held to the strict encoding and map key rule as sent.
-    unprotectedBytes(
-      cose,
-      items as [Uint8Array, unknown, Uint8Array, Uint8Array],
-    ) === undefined
+    // Every head of the envelope is in its shortest form.
+    !bytesEqual(encodeCanonical(items), emptied)
   )
     return undefined;
   const headers = decode(items[0], {

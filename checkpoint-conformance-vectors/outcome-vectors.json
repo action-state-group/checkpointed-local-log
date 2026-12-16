@@ -279,6 +279,19 @@
   "ed25519 unprotected header with a half float value": "d284586ca4013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d65643235353139a11863f93c00588aa6646b696e646e636c6c2d636865636b706f696e74686c6f675f73697a6501696973737565645f617474323032362d31322d30395430303a30303a30305a69707265765f73697a65006a636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a6f707265765f636f6d6d69746d656e74405840cb82117c64f37aaff3ed25220b6863147b8190b0404772520d2b773654672ba70d5663f93fe61924ab7cc1faf62f62e6a393f40aeb314cb1fe3296449dfb5602",
   "ed25519 unprotected header nested 13 levels": "d284586ca4013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d65643235353139a118638181818181818181818181818100588aa6646b696e646e636c6c2d636865636b706f696e74686c6f675f73697a6501696973737565645f617474323032362d31322d30395430303a30303a30305a69707265765f73697a65006a636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a6f707265765f636f6d6d69746d656e74405840cb82117c64f37aaff3ed25220b6863147b8190b0404772520d2b773654672ba70d5663f93fe61924ab7cc1faf62f62e6a393f40aeb314cb1fe3296449dfb5602",
   "ed25519 unprotected header nested 14 levels": "d284586ca4013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d65643235353139a11863818181818181818181818181818100588aa6646b696e646e636c6c2d636865636b706f696e74686c6f675f73697a6501696973737565645f617474323032362d31322d30395430303a30303a30305a69707265765f73697a65006a636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a6f707265765f636f6d6d69746d656e74405840cb82117c64f37aaff3ed25220b6863147b8190b0404772520d2b773654672ba70d5663f93fe61924ab7cc1faf62f62e6a393f40aeb314cb1fe3296449dfb5602",
+  "ed25519 unprotected header with a tagged big integer": "d284586ca4013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d65643235353139a11863c24101588aa6646b696e646e636c6c2d636865636b706f696e74686c6f675f73697a6501696973737565645f617474323032362d31322d30395430303a30303a30305a69707265765f73697a65006a636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a6f707265765f636f6d6d69746d656e74405840cb82117c64f37aaff3ed25220b6863147b8190b0404772520d2b773654672ba70d5663f93fe61924ab7cc1faf62f62e6a393f40aeb314cb1fe3296449dfb5602",
+  "ed25519 unprotected header with undefined": "d284586ca4013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d65643235353139a11863f7588aa6646b696e646e636c6c2d636865636b706f696e74686c6f675f73697a6501696973737565645f617474323032362d31322d30395430303a30303a30305a69707265765f73697a65006a636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a6f707265765f636f6d6d69746d656e74405840cb82117c64f37aaff3ed25220b6863147b8190b0404772520d2b773654672ba70d5663f93fe61924ab7cc1faf62f62e6a393f40aeb314cb1fe3296449dfb5602",
+  "ed25519 unprotected header with an unsigned integer past int64": "d284586ca4013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d65643235353139a118631bffffffffffffffff588aa6646b696e646e636c6c2d636865636b706f696e74686c6f675f73697a6501696973737565645f617474323032362d31322d30395430303a30303a30305a69707265765f73697a65006a636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a6f707265765f636f6d6d69746d656e74405840cb82117c64f37aaff3ed25220b6863147b8190b0404772520d2b773654672ba70d5663f93fe61924ab7cc1faf62f62e6a393f40aeb314cb1fe3296449dfb5602",
+  "ed25519 unprotected header with a negative integer past int64": "d284586ca4013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d65643235353139a118633bffffffffffffffff588aa6646b696e646e636c6c2d636865636b706f696e74686c6f675f73697a6501696973737565645f617474323032362d31322d30395430303a30303a30305a69707265765f73697a65006a636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a6f707265765f636f6d6d69746d656e74405840cb82117c64f37aaff3ed25220b6863147b8190b0404772520d2b773654672ba70d5663f93fe61924ab7cc1faf62f62e6a393f40aeb314cb1fe3296449dfb5602",
+  "ed25519 unprotected header with simple value 0": "d284586ca4013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d65643235353139a11863e0588aa6646b696e646e636c6c2d636865636b706f696e74686c6f675f73697a6501696973737565645f617474323032362d31322d30395430303a30303a30305a69707265765f73697a65006a636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a6f707265765f636f6d6d69746d656e74405840cb82117c64f37aaff3ed25220b6863147b8190b0404772520d2b773654672ba70d5663f93fe61924ab7cc1faf62f62e6a393f40aeb314cb1fe3296449dfb5602",
+  "ed25519 unprotected header with simple value 32": "d284586ca4013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d65643235353139a11863f820588aa6646b696e646e636c6c2d636865636b706f696e74686c6f675f73697a6501696973737565645f617474323032362d31322d30395430303a30303a30305a69707265765f73697a65006a636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a6f707265765f636f6d6d69746d656e74405840cb82117c64f37aaff3ed25220b6863147b8190b0404772520d2b773654672ba70d5663f93fe61924ab7cc1faf62f62e6a393f40aeb314cb1fe3296449dfb5602",
+  "ed25519 unprotected header with a tag around a tag": "d284586ca4013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d65643235353139a11863d903e8d903e900588aa6646b696e646e636c6c2d636865636b706f696e74686c6f675f73697a6501696973737565645f617474323032362d31322d30395430303a30303a30305a69707265765f73697a65006a636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a6f707265765f636f6d6d69746d656e74405840cb82117c64f37aaff3ed25220b6863147b8190b0404772520d2b773654672ba70d5663f93fe61924ab7cc1faf62f62e6a393f40aeb314cb1fe3296449dfb5602",
+  "ed25519 unprotected header with a crit naming a label it holds": "d284586ca4013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d65643235353139a202811863186300588aa6646b696e646e636c6c2d636865636b706f696e74686c6f675f73697a6501696973737565645f617474323032362d31322d30395430303a30303a30305a69707265765f73697a65006a636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a6f707265765f636f6d6d69746d656e74405840cb82117c64f37aaff3ed25220b6863147b8190b0404772520d2b773654672ba70d5663f93fe61924ab7cc1faf62f62e6a393f40aeb314cb1fe3296449dfb5602",
+  "ed25519 unprotected header with an integer value not in shortest form": "d284586ca4013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d65643235353139a118631800588aa6646b696e646e636c6c2d636865636b706f696e74686c6f675f73697a6501696973737565645f617474323032362d31322d30395430303a30303a30305a69707265765f73697a65006a636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a6f707265765f636f6d6d69746d656e74405840cb82117c64f37aaff3ed25220b6863147b8190b0404772520d2b773654672ba70d5663f93fe61924ab7cc1faf62f62e6a393f40aeb314cb1fe3296449dfb5602",
+  "ed25519 unprotected header with a key not in shortest form": "d284586ca4013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d65643235353139a1180a00588aa6646b696e646e636c6c2d636865636b706f696e74686c6f675f73697a6501696973737565645f617474323032362d31322d30395430303a30303a30305a69707265765f73697a65006a636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a6f707265765f636f6d6d69746d656e74405840cb82117c64f37aaff3ed25220b6863147b8190b0404772520d2b773654672ba70d5663f93fe61924ab7cc1faf62f62e6a393f40aeb314cb1fe3296449dfb5602",
+  "ed25519 unprotected header with a float value not in shortest form": "d284586ca4013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d65643235353139a11863fa3f800000588aa6646b696e646e636c6c2d636865636b706f696e74686c6f675f73697a6501696973737565645f617474323032362d31322d30395430303a30303a30305a69707265765f73697a65006a636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a6f707265765f636f6d6d69746d656e74405840cb82117c64f37aaff3ed25220b6863147b8190b0404772520d2b773654672ba70d5663f93fe61924ab7cc1faf62f62e6a393f40aeb314cb1fe3296449dfb5602",
+  "ed25519 unprotected header with an indefinite length value": "d284586ca4013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d65643235353139a118639fff588aa6646b696e646e636c6c2d636865636b706f696e74686c6f675f73697a6501696973737565645f617474323032362d31322d30395430303a30303a30305a69707265765f73697a65006a636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a6f707265765f636f6d6d69746d656e74405840cb82117c64f37aaff3ed25220b6863147b8190b0404772520d2b773654672ba70d5663f93fe61924ab7cc1faf62f62e6a393f40aeb314cb1fe3296449dfb5602",
+  "ed25519 unprotected header with a text value that is not UTF-8": "d284586ca4013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d65643235353139a1186361ff588aa6646b696e646e636c6c2d636865636b706f696e74686c6f675f73697a6501696973737565645f617474323032362d31322d30395430303a30303a30305a69707265765f73697a65006a636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a6f707265765f636f6d6d69746d656e74405840cb82117c64f37aaff3ed25220b6863147b8190b0404772520d2b773654672ba70d5663f93fe61924ab7cc1faf62f62e6a393f40aeb314cb1fe3296449dfb5602",
   "ed25519 protected unknown header value with a byte string key": "d2845872a5013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d656432353531391863a1410000a0588aa6646b696e646e636c6c2d636865636b706f696e74686c6f675f73697a6501696973737565645f617474323032362d31322d30395430303a30303a30305a69707265765f73697a65006a636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a6f707265765f636f6d6d69746d656e744058406c5e9182e9158ad42a79aa7e32ee01ace7a8f3cf5921621a8e5872e421edd771739e396ec174fb3793ad9baafccd637e3ba5e61b375129d35e08fd8377583707",
   "ed25519 protected unknown header value with a float key": "d2845873a5013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d656432353531391863a1f93e0000a0588aa6646b696e646e636c6c2d636865636b706f696e74686c6f675f73697a6501696973737565645f617474323032362d31322d30395430303a30303a30305a69707265765f73697a65006a636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a6f707265765f636f6d6d69746d656e74405840a28ad7915d75b838d3c10bf19107db282cebdccb8cda0e018ab14b432c204cbac22e5aa429f3ae0e46a8abc609a76275646b27f16774307d6bac263c367beb01",
   "ed25519 protected unknown header value with a boolean key": "d2845871a5013203781f6170706c69636174696f6e2f636c6c2d636865636b706f696e742b63626f7204582031f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f0fa2016f6f7574636f6d652d65643235353139026f6f7574636f6d652d656432353531391863a1f400a0588aa6646b696e646e636c6c2d636865636b706f696e74686c6f675f73697a6501696973737565645f617474323032362d31322d30395430303a30303a30305a69707265765f73697a65006a636f6d6d69746d656e7458238158201b7c643b049c11a4fb6b65822e4a5e2a3da54223366c5f453cf376536f9bf42a6f707265765f636f6d6d69746d656e7440584026116538b501966b7a02a7202155949ac526521f90e2cf9824d9ff5aef18571e4f8a39653c08b0b3d0847598cf2adc809dc128acc59a7bd16636bd206ac30002",
@@ -4693,6 +4706,266 @@
   {
    "name": "ed25519 unprotected header nested 14 levels, covering key",
    "statement": "ed25519 unprotected header nested 14 levels",
+   "keys": [
+    "ed25519"
+   ],
+   "expected": "malformed"
+  },
+  {
+   "name": "ed25519 unprotected header with a tagged big integer, no key list",
+   "statement": "ed25519 unprotected header with a tagged big integer",
+   "keys": null,
+   "expected": "verified"
+  },
+  {
+   "name": "ed25519 unprotected header with a tagged big integer, empty key list",
+   "statement": "ed25519 unprotected header with a tagged big integer",
+   "keys": [],
+   "expected": "no-covering-key"
+  },
+  {
+   "name": "ed25519 unprotected header with a tagged big integer, covering key",
+   "statement": "ed25519 unprotected header with a tagged big integer",
+   "keys": [
+    "ed25519"
+   ],
+   "expected": "verified"
+  },
+  {
+   "name": "ed25519 unprotected header with undefined, no key list",
+   "statement": "ed25519 unprotected header with undefined",
+   "keys": null,
+   "expected": "verified"
+  },
+  {
+   "name": "ed25519 unprotected header with undefined, empty key list",
+   "statement": "ed25519 unprotected header with undefined",
+   "keys": [],
+   "expected": "no-covering-key"
+  },
+  {
+   "name": "ed25519 unprotected header with undefined, covering key",
+   "statement": "ed25519 unprotected header with undefined",
+   "keys": [
+    "ed25519"
+   ],
+   "expected": "verified"
+  },
+  {
+   "name": "ed25519 unprotected header with an unsigned integer past int64, no key list",
+   "statement": "ed25519 unprotected header with an unsigned integer past int64",
+   "keys": null,
+   "expected": "verified"
+  },
+  {
+   "name": "ed25519 unprotected header with an unsigned integer past int64, empty key list",
+   "statement": "ed25519 unprotected header with an unsigned integer past int64",
+   "keys": [],
+   "expected": "no-covering-key"
+  },
+  {
+   "name": "ed25519 unprotected header with an unsigned integer past int64, covering key",
+   "statement": "ed25519 unprotected header with an unsigned integer past int64",
+   "keys": [
+    "ed25519"
+   ],
+   "expected": "verified"
+  },
+  {
+   "name": "ed25519 unprotected header with a negative integer past int64, no key list",
+   "statement": "ed25519 unprotected header with a negative integer past int64",
+   "keys": null,
+   "expected": "verified"
+  },
+  {
+   "name": "ed25519 unprotected header with a negative integer past int64, empty key list",
+   "statement": "ed25519 unprotected header with a negative integer past int64",
+   "keys": [],
+   "expected": "no-covering-key"
+  },
+  {
+   "name": "ed25519 unprotected header with a negative integer past int64, covering key",
+   "statement": "ed25519 unprotected header with a negative integer past int64",
+   "keys": [
+    "ed25519"
+   ],
+   "expected": "verified"
+  },
+  {
+   "name": "ed25519 unprotected header with simple value 0, no key list",
+   "statement": "ed25519 unprotected header with simple value 0",
+   "keys": null,
+   "expected": "verified"
+  },
+  {
+   "name": "ed25519 unprotected header with simple value 0, empty key list",
+   "statement": "ed25519 unprotected header with simple value 0",
+   "keys": [],
+   "expected": "no-covering-key"
+  },
+  {
+   "name": "ed25519 unprotected header with simple value 0, covering key",
+   "statement": "ed25519 unprotected header with simple value 0",
+   "keys": [
+    "ed25519"
+   ],
+   "expected": "verified"
+  },
+  {
+   "name": "ed25519 unprotected header with simple value 32, no key list",
+   "statement": "ed25519 unprotected header with simple value 32",
+   "keys": null,
+   "expected": "verified"
+  },
+  {
+   "name": "ed25519 unprotected header with simple value 32, empty key list",
+   "statement": "ed25519 unprotected header with simple value 32",
+   "keys": [],
+   "expected": "no-covering-key"
+  },
+  {
+   "name": "ed25519 unprotected header with simple value 32, covering key",
+   "statement": "ed25519 unprotected header with simple value 32",
+   "keys": [
+    "ed25519"
+   ],
+   "expected": "verified"
+  },
+  {
+   "name": "ed25519 unprotected header with a tag around a tag, no key list",
+   "statement": "ed25519 unprotected header with a tag around a tag",
+   "keys": null,
+   "expected": "verified"
+  },
+  {
+   "name": "ed25519 unprotected header with a tag around a tag, empty key list",
+   "statement": "ed25519 unprotected header with a tag around a tag",
+   "keys": [],
+   "expected": "no-covering-key"
+  },
+  {
+   "name": "ed25519 unprotected header with a tag around a tag, covering key",
+   "statement": "ed25519 unprotected header with a tag around a tag",
+   "keys": [
+    "ed25519"
+   ],
+   "expected": "verified"
+  },
+  {
+   "name": "ed25519 unprotected header with a crit naming a label it holds, no key list",
+   "statement": "ed25519 unprotected header with a crit naming a label it holds",
+   "keys": null,
+   "expected": "verified"
+  },
+  {
+   "name": "ed25519 unprotected header with a crit naming a label it holds, empty key list",
+   "statement": "ed25519 unprotected header with a crit naming a label it holds",
+   "keys": [],
+   "expected": "no-covering-key"
+  },
+  {
+   "name": "ed25519 unprotected header with a crit naming a label it holds, covering key",
+   "statement": "ed25519 unprotected header with a crit naming a label it holds",
+   "keys": [
+    "ed25519"
+   ],
+   "expected": "verified"
+  },
+  {
+   "name": "ed25519 unprotected header with an integer value not in shortest form, no key list",
+   "statement": "ed25519 unprotected header with an integer value not in shortest form",
+   "keys": null,
+   "expected": "malformed"
+  },
+  {
+   "name": "ed25519 unprotected header with an integer value not in shortest form, empty key list",
+   "statement": "ed25519 unprotected header with an integer value not in shortest form",
+   "keys": [],
+   "expected": "malformed"
+  },
+  {
+   "name": "ed25519 unprotected header with an integer value not in shortest form, covering key",
+   "statement": "ed25519 unprotected header with an integer value not in shortest form",
+   "keys": [
+    "ed25519"
+   ],
+   "expected": "malformed"
+  },
+  {
+   "name": "ed25519 unprotected header with a key not in shortest form, no key list",
+   "statement": "ed25519 unprotected header with a key not in shortest form",
+   "keys": null,
+   "expected": "malformed"
+  },
+  {
+   "name": "ed25519 unprotected header with a key not in shortest form, empty key list",
+   "statement": "ed25519 unprotected header with a key not in shortest form",
+   "keys": [],
+   "expected": "malformed"
+  },
+  {
+   "name": "ed25519 unprotected header with a key not in shortest form, covering key",
+   "statement": "ed25519 unprotected header with a key not in shortest form",
+   "keys": [
+    "ed25519"
+   ],
+   "expected": "malformed"
+  },
+  {
+   "name": "ed25519 unprotected header with a float value not in shortest form, no key list",
+   "statement": "ed25519 unprotected header with a float value not in shortest form",
+   "keys": null,
+   "expected": "malformed"
+  },
+  {
+   "name": "ed25519 unprotected header with a float value not in shortest form, empty key list",
+   "statement": "ed25519 unprotected header with a float value not in shortest form",
+   "keys": [],
+   "expected": "malformed"
+  },
+  {
+   "name": "ed25519 unprotected header with a float value not in shortest form, covering key",
+   "statement": "ed25519 unprotected header with a float value not in shortest form",
+   "keys": [
+    "ed25519"
+   ],
+   "expected": "malformed"
+  },
+  {
+   "name": "ed25519 unprotected header with an indefinite length value, no key list",
+   "statement": "ed25519 unprotected header with an indefinite length value",
+   "keys": null,
+   "expected": "malformed"
+  },
+  {
+   "name": "ed25519 unprotected header with an indefinite length value, empty key list",
+   "statement": "ed25519 unprotected header with an indefinite length value",
+   "keys": [],
+   "expected": "malformed"
+  },
+  {
+   "name": "ed25519 unprotected header with an indefinite length value, covering key",
+   "statement": "ed25519 unprotected header with an indefinite length value",
+   "keys": [
+    "ed25519"
+   ],
+   "expected": "malformed"
+  },
+  {
+   "name": "ed25519 unprotected header with a text value that is not UTF-8, no key list",
+   "statement": "ed25519 unprotected header with a text value that is not UTF-8",
+   "keys": null,
+   "expected": "malformed"
+  },
+  {
+   "name": "ed25519 unprotected header with a text value that is not UTF-8, empty key list",
+   "statement": "ed25519 unprotected header with a text value that is not UTF-8",
+   "keys": [],
+   "expected": "malformed"
+  },
+  {
+   "name": "ed25519 unprotected header with a text value that is not UTF-8, covering key",
+   "statement": "ed25519 unprotected header with a text value that is not UTF-8",
    "keys": [
     "ed25519"
    ],

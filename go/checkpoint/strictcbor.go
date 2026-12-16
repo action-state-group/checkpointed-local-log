@@ -55,12 +55,14 @@ func checkProtectedHeader(data []byte) error {
 const unprotectedDepth = 2
 
 // checkUnprotectedHeader is the rule for a checkpoint's unprotected header,
-// read as sent: a map, strict as the protected header is, in any map order.
+// read as sent: a map in any key order whose values are read as an unknown
+// claim's value is (tags, simple values and integers of any size are accepted
+// and ignored), with the map key rule and every encoding rule above.
 func checkUnprotectedHeader(data []byte) error {
 	if len(data) == 0 || data[0]>>5 != 5 {
 		return fmt.Errorf("not a map")
 	}
-	reader := strictReader{data: data, left: strictMaxItems, int64Only: true}
+	reader := strictReader{data: data, left: strictMaxItems, opaque: true}
 	if err := reader.item(unprotectedDepth); err != nil {
 		return err
 	}

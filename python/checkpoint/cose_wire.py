@@ -135,7 +135,7 @@ import cbor2
 
 from .errors import HashFailureError
 from ..cbor import loads as cbor_loads
-from ..cbor import check_structure
+from ..cbor import check_structure, strip_unprotected
 from .core import MAX_MMR_SIZE, ConsistencyProof, commitment_object, root_from_peaks, verify_consistency
 from .core import peaks as mmr_peaks
 from .emit import CheckpointRecord
@@ -579,6 +579,10 @@ def _extract_kid(cose_bytes: bytes) -> bytes | None:
     # no tag but the outer 18, and each element of its own type (``bytes(n)``
     # on an integer would allocate ``n`` bytes).
     check_structure(cose_bytes, top_tag=18)
+    # The unprotected header was read as sent (its keys, encoding and depth) by
+    # the check above; a tag in it is no fault and the COSE library and the
+    # decoder, which would act on a tag, see it empty.
+    cose_bytes = strip_unprotected(cose_bytes)
     value = getattr(cbor_loads(cose_bytes), "value", None)
     if not (
         isinstance(value, (list, tuple))
@@ -887,6 +891,7 @@ def verify_checkpoint_cose_offline(
     try:
         cose_bytes = _snapshot(cose_bytes)
         kid = _extract_kid(cose_bytes)
+        cose_bytes = strip_unprotected(cose_bytes)
     except CoseError as exc:
         result.errors.append(f"malformed COSE checkpoint statement: {exc}")
         return result

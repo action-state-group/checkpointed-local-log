@@ -132,21 +132,22 @@ SHARED = b"\x82\xd8\x1c\x81\x00\xd8\x1d\x00"
 def test_an_unsigned_statement_with_a_wrong_element_is_refused_cheaply(position: int, element: bytes) -> None:
     elements = [b"\x40", b"\xa0", b"\x40", b"\x40"]
     elements[position] = element
+    if position == 1 and element == SHARED:
+        return  # an unsigned header's tags are opaque; see the test above
     result = verify_checkpoint_cose_offline(b"\xd2\x84" + b"".join(elements))
     assert not result.ok
     assert any("not allowed" in e or "not a COSE_Sign1" in e for e in result.errors), result.errors
 
 
-@pytest.mark.parametrize(
-    "statement",
-    [
-        b"\xd2\x84\x40\xa1\x01" + SHARED + b"\x40\x40",
-        b"\xd2\x84" + cbor2.dumps(b"\xa1\x01" + SHARED) + b"\xa0\x40\x40",
-    ],
-    ids=["unprotected", "protected"],
-)
-def test_a_shared_value_in_a_header_is_refused(statement: bytes) -> None:
-    _refused(statement, "CBOR tag 28 is not allowed")
+def test_a_shared_value_in_the_protected_header_is_refused() -> None:
+    _refused(b"\xd2\x84" + cbor2.dumps(b"\xa1\x01" + SHARED) + b"\xa0\x40\x40", "CBOR tag 28 is not allowed")
+
+
+def test_a_shared_value_in_the_unprotected_header_is_opaque(cose_signer) -> None:
+    # The unprotected header is not signed and is read as an unknown claim's
+    # value is: its tags are accepted and never acted on, so nothing expands.
+    result = verify_checkpoint_cose_offline(_signed(cose_signer, unprotected=b"\xa1\x18\x63" + SHARED))
+    assert result.ok, result.errors
 
 
 def test_a_shared_value_in_a_claim_the_reader_knows_is_refused(cose_signer) -> None:

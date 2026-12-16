@@ -149,7 +149,9 @@ def test_unprotected_header_collision_scitt_cose_misses_is_refused(signer: Ed255
     unprotected = _map([(b"\x01", cbor2.dumps("x" * 18)), (b"\xf5", b"\x27"), (b"\x18\x63", b"\xc1\x00")])
     result = verify_checkpoint_cose_offline(_statement(signer, unprotected=unprotected))
     assert not result.ok
-    assert any("CBOR tag 1 is not allowed" in e for e in result.errors), result.errors
+    # The unprotected header is read as sent, where a tag is no fault but a
+    # `true` key is.
+    assert any("map key is not an integer or text" in e for e in result.errors), result.errors
 
 
 @pytest.mark.parametrize("pair", PAIRS)
@@ -196,4 +198,4 @@ def test_true_label_alone_is_refused(signer: Ed25519TestSigner, where: str) -> N
         _sign1(signer, protected=_map(entries), payload=_map(claims), unprotected=unprotected)
     )
     assert not result.ok
-    assert any("not an integer or a text string" in e for e in result.errors), result.errors
+    assert any("not an integer or a text string" in e or "map key is not an integer or text" in e for e in result.errors), result.errors

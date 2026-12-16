@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The COSE checkpoint verifiers read a -01 checkpoint's unprotected header as an unknown claim's value is read** (checkpointed-local-log#341): a simple value 0 or 32, a `crit` it holds and a tag are accepted and ignored, and an integer, key or float not in its shortest form is refused. The header is not signed, so nothing in it is read or reported; Go and TypeScript now accept it as Python and this crate already did.
+
 ## 0.11.0 — 2026-12-16
 
 Pull requests: #333, #335, #337 (COSE alg -19 beside -8), #340.
