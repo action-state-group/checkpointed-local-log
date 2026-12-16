@@ -797,7 +797,7 @@ fn decode_commitment(raw: &[u8], what: &str) -> Result<Vec<Hash>, CheckpointErro
 /// every library counts it, as an unknown claim's value is (tags, simple
 /// values and integers of any size are accepted and ignored), in any map
 /// order, with the map key rule and every encoding rule.
-fn with_empty_unprotected(cose_bytes: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn with_empty_unprotected(cose_bytes: &[u8]) -> Option<Vec<u8>> {
     let body = cose_bytes.strip_prefix(&[0xd2, 0x84])?;
     let mut reader = Deterministic {
         data: body,

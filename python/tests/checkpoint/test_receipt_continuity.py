@@ -171,3 +171,14 @@ def test_only_vds_1_counts(monkeypatch, vds, counted):
         policy=_policy(case), producer_key=PRODUCER, now=case["now"],
     )
     assert (case["service"] in result.counted) is counted, result.refused
+
+
+@pytest.mark.parametrize("case", VECTORS["unprotected_header"], ids=lambda c: c["id"])
+def test_wire02_unprotected_header(case):
+    """The -04 form judges the unprotected header as the -01 form does (#346)."""
+    statement = bytes.fromhex(case["statement_hex"])
+    if case["accepted"]:
+        verify_wire02_checkpoint(statement, PRODUCER)
+    else:
+        with pytest.raises(Wire02Error):
+            verify_wire02_checkpoint(statement, PRODUCER)

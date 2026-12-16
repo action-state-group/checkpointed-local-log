@@ -64,6 +64,13 @@ func VerifyWire02(statement, producer []byte) (Wire02, error) {
 	if len(statement) == 0 || len(statement) > wire02MaxBytes || statement[0] != wire02TagSign1 {
 		return out, fmt.Errorf("checkpoint is not a tagged COSE_Sign1 within the size limit")
 	}
+	// The unprotected header is not signed and is judged as the -01 form's is
+	// (checkUnprotectedHeader, as an unknown claim's value is read, in any key
+	// order); the rest of the statement is checked with its header empty.
+	statement, err = withEmptyUnprotected(statement)
+	if err != nil {
+		return out, fmt.Errorf("decode checkpoint: %w", err)
+	}
 	if err := wire02Check(statement, true); err != nil {
 		return out, fmt.Errorf("decode checkpoint: %w", err)
 	}

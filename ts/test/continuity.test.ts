@@ -31,6 +31,11 @@ const v = read<{
     counted: boolean;
     policy?: Policy;
   }[];
+  unprotected_header: {
+    id: string;
+    statement_hex: string;
+    accepted: boolean;
+  }[];
   sets: {
     id: string;
     checkpoint: string;
@@ -248,6 +253,12 @@ describe("the current checkpoint wire form", () => {
     await expect(
       verifyWire02Checkpoint(cose("cp1"), new Uint8Array(32)),
     ).rejects.toThrow("kid");
+  });
+  // The -04 form judges the unprotected header as the -01 form does (#346).
+  it.each(v.unprotected_header)("unprotected header $id", async (c) => {
+    const verdict = verifyWire02Checkpoint(hex(c.statement_hex), producerKey);
+    if (c.accepted) await verdict;
+    else await expect(verdict).rejects.toThrow();
   });
   it.each(cll02.checkpoints)("accepts cll-02 $id", async (c) => {
     await verifyWire02Checkpoint(hex(c.cose_hex), hex(cll02.kid));

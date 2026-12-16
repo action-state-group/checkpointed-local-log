@@ -102,6 +102,17 @@ valid signature is not one.
 | `cp3-again`: a different idle checkpoint | continuity checked, a new registration |
 | `cp2` to a service that has not seen this log before | start of history: registered, no assertion; the same on resubmission |
 
+`unprotected_header` is cp2 with its unprotected header replaced by raw CBOR
+(`header_hex`), as a whole statement (`statement_hex`), and whether each
+library's -04 checkpoint verifier accepts it (`accepted`). The signature does
+not cover that header, so every statement verifies alike. The -04 form judges
+the header as the -01 form does (checkpointed-local-log#346, Sherlock2's
+answer): as sent, in any key order, as an unknown claim's value is read. A tag,
+a simple value, an integer of any size and a `crit` it holds are accepted and
+ignored; a non-map, a bad or repeated key at any depth, a non-shortest integer
+or float, a NaN with a payload, an indefinite length, bad UTF-8 and nesting
+past 16 levels from the tag are refused. All four suites run every case.
+
 `counting` gives one Receipt, the checkpoint it is presented for, the time
 of evaluation and the verdict. Positive cases: status 1 on a later
 checkpoint, status 0 and status 1 on a first checkpoint, an idle checkpoint,

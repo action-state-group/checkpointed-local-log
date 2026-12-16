@@ -654,6 +654,59 @@ def set_cases(cps: dict[str, bytes]) -> list[dict]:
     return out
 
 
+def unprotected_header_cases(cps: dict[str, bytes]) -> list[dict]:
+    """cp2 with its unprotected header replaced by raw CBOR, and the verdict of
+    every library's -04 checkpoint verifier on it.
+
+    The -04 form judges that header as the -01 form does, as an unknown claim's
+    value is read and in any key order (checkpointed-local-log#346): a tag, a
+    simple value or an integer of any size is accepted and ignored, and a bad
+    or repeated key, a non-shortest form, an indefinite length, bad UTF-8, a
+    non-map and nesting past the limit are refused. The signature covers
+    neither the header nor its bytes, so every statement verifies the same.
+    """
+    protected, payload, sig = split(cps["cp2"])
+    k = lambda n: bytes([0x18, n])  # noqa: E731 - a label 24..255 in its shortest form
+    nest = lambda depth: b"\x81" * depth + b"\x00"  # noqa: E731 - arrays nested `depth` deep around 0
+    cases = [
+        ("accept-empty", "the empty map", b"\xa0", True),
+        ("accept-label-99", "{99: 0}", b"\xa1" + k(99) + b"\x00", True),
+        ("accept-label-394", "a countersignature-style label 394 holding an empty array", b"\xa1\x19\x01\x8a\x80", True),
+        ("accept-label-11", "a countersignature label 11 holding an empty array", b"\xa1\x0b\x80", True),
+        ("accept-tag", "a tag in a value", b"\xa1" + k(99) + b"\xc1\x00", True),
+        ("accept-bignum", "a tagged big integer", b"\xa1" + k(99) + b"\xc2\x49" + b"\x01" + b"\x00" * 8, True),
+        ("accept-undefined", "the simple value undefined", b"\xa1" + k(99) + b"\xf7", True),
+        ("accept-simple-0", "simple value 0", b"\xa1" + k(99) + b"\xe0", True),
+        ("accept-simple-32", "simple value 32 in its two-byte form", b"\xa1" + k(99) + b"\xf8\x20", True),
+        ("accept-below-int64", "an integer below -2^63", b"\xa1" + k(99) + b"\x3b\x80" + b"\x00" * 7, True),
+        ("accept-above-int64", "the largest unsigned integer", b"\xa1" + k(99) + b"\x1b" + b"\xff" * 8, True),
+        ("accept-crit-held", "a crit naming a label the header holds", b"\xa2\x02\x81" + k(99) + k(99) + b"\x00", True),
+        ("accept-key-order", "keys in descending order", b"\xa2" + k(99) + b"\x00\x01\x00", True),
+        ("accept-float-shortest", "the float 1.0 in half precision", b"\xa1" + k(99) + b"\xf9\x3c\x00", True),
+        ("accept-text-key", "a text key", b"\xa1\x61a\x00", True),
+        ("accept-depth-13", "a value nested 13 arrays deep, its innermost item at depth 16", b"\xa1" + k(99) + nest(13), True),
+        ("refuse-depth-14", "a value nested 14 arrays deep, its innermost item at depth 17", b"\xa1" + k(99) + nest(14), False),
+        ("refuse-not-a-map", "an empty array", b"\x80", False),
+        ("refuse-value-not-shortest", "the value 0 as a one-byte argument", b"\xa1" + k(99) + b"\x18\x00", False),
+        ("refuse-key-not-shortest", "the key 99 as a two-byte argument", b"\xa1\x19\x00\x63\x00", False),
+        ("refuse-float-not-shortest", "the float 1.0 in single precision", b"\xa1" + k(99) + b"\xfa\x3f\x80\x00\x00", False),
+        ("refuse-nan-payload", "a half-precision NaN with a payload bit set", b"\xa1" + k(99) + b"\xf9\x7e\x01", False),
+        ("refuse-indefinite-array", "an indefinite-length array value", b"\xa1" + k(99) + b"\x9f\xff", False),
+        ("refuse-indefinite-map", "an indefinite-length header map", b"\xbf" + k(99) + b"\x00\xff", False),
+        ("refuse-bad-utf8", "a text value that is not UTF-8", b"\xa1" + k(99) + b"\x61\xff", False),
+        ("refuse-repeated-key", "label 99 twice", b"\xa2" + k(99) + b"\x00" + k(99) + b"\x01", False),
+        ("refuse-bytes-key", "a byte-string key", b"\xa1\x41\x00\x00", False),
+        ("refuse-nested-bytes-key", "a byte-string key in a nested map", b"\xa1" + k(99) + b"\xa1\x41\x00\x00", False),
+        ("refuse-nested-repeated-key", "a repeated key in a nested map", b"\xa1" + k(99) + b"\xa2\x01\x00\x01\x01", False),
+    ]
+    out = []
+    for cid, why, header, accepted in cases:
+        statement = b"\xd2\x84" + c.cbor(protected) + header + c.cbor(payload) + c.cbor(sig)
+        out.append({"id": cid, "why": why, "header_hex": hx(header),
+                    "statement_hex": hx(statement), "accepted": accepted})
+    return out
+
+
 # -- manifest ----------------------------------------------------------------------
 
 def manifest() -> dict:
@@ -682,6 +735,7 @@ def manifest() -> dict:
         "service": service_cases(cps),
         "counting": counting_cases(cps),
         "sets": set_cases(cps),
+        "unprotected_header": unprotected_header_cases(cps),
     }
 
 

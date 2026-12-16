@@ -413,7 +413,9 @@ const understandsCritical = (headers: Map<unknown, unknown>): boolean => {
 // map key rule and every encoding rule. The rest is decoded as before.
 const UNPROTECTED_DEPTH = 2;
 
-const withEmptyUnprotected = (cose: Uint8Array): Uint8Array | undefined => {
+export const withEmptyUnprotected = (
+  cose: Uint8Array,
+): Uint8Array | undefined => {
   const body = cose.subarray(1);
   try {
     if (body[0] !== 0x84) return undefined;

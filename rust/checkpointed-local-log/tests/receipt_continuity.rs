@@ -231,3 +231,22 @@ fn wire02_ignores_an_unknown_float_claim() {
         .unwrap();
     verify_wire02_checkpoint(&changed, &key(&v["conventions"]["producer_key"])).unwrap();
 }
+
+/// The -04 form judges the unprotected header as the -01 form does
+/// (checkpointed-local-log#346); the statement verifies whatever it holds.
+#[test]
+fn wire02_unprotected_header_vectors() {
+    let v = vectors();
+    let producer = key(&v["conventions"]["producer_key"]);
+    let cases = v["unprotected_header"].as_array().unwrap();
+    assert!(!cases.is_empty());
+    for case in cases {
+        let verdict = verify_wire02_checkpoint(&unhex(&case["statement_hex"]), &producer);
+        assert_eq!(
+            verdict.is_ok(),
+            case["accepted"].as_bool().unwrap(),
+            "{}: {verdict:?}",
+            case["id"]
+        );
+    }
+}
