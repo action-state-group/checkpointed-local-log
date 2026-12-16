@@ -7,6 +7,13 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+### Changed
+
+- The Receipt continuity vectors (`receipt-continuity-vectors/`) name draft
+  -04 and its Receipt Requirements and Counting Receipts sections as the text
+  they follow, in place of the pull request that proposed it. No case changes
+  (checkpointed-local-log#253).
+
 ## Python 0.16.0, TypeScript 0.9.0, Rust crate 0.10.0 and Go module 0.8.0 — 2026-12-15
 
 Tags `python/v0.16.0`, `ts/v0.9.0`, `crates/checkpointed-local-log-v0.10.0` and

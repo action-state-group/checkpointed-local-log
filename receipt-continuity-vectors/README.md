@@ -1,18 +1,23 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Receipt continuity vectors
 
-Known-answer vectors for two sections proposed for the CLL draft in pull
-request #194 (issue #142): **Receipt Requirements**, what a Transparency
-Service applying a Consistency Registration Policy puts in a Receipt for a
-checkpoint, and **Counting Receipts**, which Receipts a verifier relying on
-continuity counts.
+Known-answer vectors for two sections of the CLL draft,
+`draft-mih-scitt-checkpointed-local-log-04` (`../spec/`): **Receipt
+Requirements**, what a Transparency Service applying a Consistency
+Registration Policy puts in a Receipt for a checkpoint, and **Counting
+Receipts**, which Receipts a verifier relying on continuity counts.
 
-No posted revision of the draft carries this text yet. These vectors follow
-pull request #194 at `ca8bfab62bb64e403af291b42cfc1c390f62d578`; they will
-name the draft revision and its sections once one does.
+The cases were written from an earlier text of those two sections, as the
+draft's Implementation Status says. The posted -04 (15 December 2026) differs
+from that text in two clarifications, and neither changes a case. A producer
+that signs a checkpoint again after a registration whose response it did not
+receive gets a Receipt that is not counted, or a refusal: `cp3-signed-again`
+and `cp2-signed-again` pin both. The checkpoint digest is SHA-256 whatever the
+checkpoint's signature profile: every case here is Ed25519 and hashes with
+SHA-256, so none exercises the CNSA 2.0 profile.
 
-They are generated from that text, **without importing any of this
-repository's implementations**. The `counting` and `sets` cases are also run
+They are generated **without importing any of this repository's
+implementations**. The `counting` and `sets` cases are also run
 by the Python, Go, TypeScript and Rust test suites against each library's
 counting API. `generate.py` evaluates every case with its own
 reference service and verifier on each run, against expectations written by

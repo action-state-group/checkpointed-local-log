@@ -1,7 +1,6 @@
 package witness
 
-// "Counting Receipts" of draft-mih-scitt-checkpointed-local-log-04 (in-tree,
-// not yet posted).
+// "Counting Receipts" of draft-mih-scitt-checkpointed-local-log-04.
 
 import (
 	"crypto/sha256"

@@ -1,5 +1,4 @@
-// "Counting Receipts" of draft-mih-scitt-checkpointed-local-log-04 (in-tree,
-// not yet posted).
+// "Counting Receipts" of draft-mih-scitt-checkpointed-local-log-04.
 import { createHash } from "node:crypto";
 import { CborMap } from "./cbor-strict.js";
 import { verifyReceiptInclusion } from "./receipt.js";
