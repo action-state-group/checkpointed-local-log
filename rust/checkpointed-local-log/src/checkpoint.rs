@@ -1120,6 +1120,8 @@ fn header_is_acceptable(sign1: &CoseSign1) -> bool {
         left: 10_000,
         ordered: false,
         int64_only: true,
+        opaque_unknown: false,
+        opaque: false,
         top: Vec::new(),
     };
     reader.item(0).is_some()
@@ -1397,12 +1399,21 @@ const KNOWN_CLAIMS: [&str; 7] = [
     "issued_at",
     "consistency_proof",
 ];
+
+/// Whether `name` is a claim this library reads, `cadence` included; the value
+/// of any other is read opaque.
+pub(crate) fn is_known_claim(name: &str) -> bool {
+    name == "cadence" || KNOWN_CLAIMS.contains(&name)
+}
 const MAX_CADENCE: u64 = (1 << 53) - 1;
 
 /// The name and encoded value of each claim of a deterministically encoded
 /// claims map, or `None`. Every library applies this rule: one CBOR map with
 /// text claim names, definite lengths, every argument and float in its shortest
-/// form, no tag, no simple value but false, true and null, valid UTF-8, integer
+/// form, no tag, no simple value but false, true and null (except inside the
+/// value of a claim this library does not read, where any tag and any simple
+/// value of 0 to 255 but 24 to 31 is accepted and a tag's content is not
+/// interpreted), valid UTF-8, integer
 /// or text map keys in the order of RFC 8949 Section 4.2.1 (ascending by their
 /// encoded bytes, so none repeated), at most 16 levels and 10,000 array
 /// elements and map entries.
@@ -1416,6 +1427,8 @@ fn claim_entries(payload: &[u8], ordered: bool) -> Option<Vec<(&str, &[u8])>> {
         left: 10_000,
         ordered,
         int64_only: false,
+        opaque_unknown: true,
+        opaque: false,
         top: Vec::new(),
     };
     reader.item(0)?;
@@ -1436,6 +1449,20 @@ fn claim_entries(payload: &[u8], ordered: bool) -> Option<Vec<(&str, &[u8])>> {
         .collect()
 }
 
+/// Whether the encoded map key names a claim this library reads. A key that
+/// is not text names none (and fails the claims map elsewhere).
+fn is_known_claim_key(key: &[u8]) -> bool {
+    let Some(info) = key.first().map(|byte| byte & 31) else {
+        return false;
+    };
+    let start = if info < 24 { 1 } else { 1 + (1 << (info - 24)) };
+    key[0] >> 5 == 3
+        && key
+            .get(start..)
+            .and_then(|name| std::str::from_utf8(name).ok())
+            .is_some_and(is_known_claim)
+}
+
 struct Deterministic<'a> {
     data: &'a [u8],
     offset: usize,
@@ -1444,6 +1471,13 @@ struct Deterministic<'a> {
     ordered: bool,
     /// Whether an integer outside int64 is refused.
     int64_only: bool,
+    /// Whether the value of a top-level entry whose key is not a claim this
+    /// library reads is read in opaque mode.
+    opaque_unknown: bool,
+    /// Whether the item being read is inside such a value: any tag and any
+    /// simple value are accepted and a tag's content is not interpreted, while
+    /// the encoding rules (shortest form, order, UTF-8, depth) still apply.
+    opaque: bool,
     /// The encoded key and value of each entry of the outermost map.
     top: Vec<(&'a [u8], &'a [u8])>,
 }
@@ -1469,7 +1503,11 @@ impl<'a> Deterministic<'a> {
         if info >= 24 {
             let raw = self.take(1 << (info - 24))?;
             if major == 7 {
-                return (info != 24 && shortest_float(raw)).then_some(());
+                if info == 24 {
+                    // An extended simple value below 32 is not allowed.
+                    return (self.opaque && raw[0] >= 32).then_some(());
+                }
+                return shortest_float(raw).then_some(());
             }
             argument = raw
                 .iter()
@@ -1506,14 +1544,21 @@ impl<'a> Deterministic<'a> {
                     }
                     previous = Some(key);
                     let start = self.offset;
+                    let was_opaque = self.opaque;
+                    if depth == 0 && self.opaque_unknown {
+                        self.opaque = !is_known_claim_key(key);
+                    }
                     self.item(depth + 1)?;
+                    self.opaque = was_opaque;
                     if depth == 0 {
                         self.top.push((key, &self.data[start..self.offset]));
                     }
                 }
                 Some(())
             }
-            7 => matches!(info, 20..=22).then_some(()),
+            // Tag content is one level deeper, as an array's elements are.
+            6 => self.opaque.then(|| self.item(depth + 1)).flatten(),
+            7 => (self.opaque || matches!(info, 20..=22)).then_some(()),
             _ => None,
         }
     }

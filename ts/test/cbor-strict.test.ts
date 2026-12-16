@@ -57,3 +57,43 @@ describe("decodeReceiptItem", () => {
     expect(tagged).toEqual(new CborTag(18n, [new Uint8Array()]));
   });
 });
+
+describe("decodeReceiptItem opaque claim values", () => {
+  const claim = (value: string): Uint8Array => fromHex(`a1627a7a${value}`);
+  const opaque = (key: string): boolean => key === "zz";
+  const read = (value: string): unknown =>
+    decodeReceiptItem(claim(value), false, true, 10_000, opaque);
+
+  it.each([
+    ["a tag", "c100"],
+    ["a tag in a tag", "c1c100"],
+    ["a tag in an array", "81c100"],
+    ["a tag in a map", "a101d9010000"],
+    ["undefined", "f7"],
+    ["an unassigned simple value", "f0"],
+    ["an extended simple value", "f820"],
+    ["15 tags", `${"c1".repeat(15)}00`],
+  ])("accepts %s", (_, value) => {
+    expect(() => read(value)).not.toThrow();
+  });
+
+  it.each([
+    ["an extended simple value below 32", "f81f"],
+    ["a tag with no content", "c1"],
+    ["a tag number not in its shortest form", "d80100"],
+    ["a tag holding a non-shortest integer", "c11801"],
+    ["a tag holding a boolean key", "c1a1f500"],
+    ["a tag holding a repeated key", "c1a2616100616101"],
+    ["a tag holding an indefinite array", "c19fff"],
+    ["16 tags", `${"c1".repeat(16)}00`],
+  ])("refuses %s", (_, value) => {
+    expect(() => read(value)).toThrow();
+  });
+
+  it("refuses a tag or simple value in a claim the caller does not mark", () => {
+    expect(() =>
+      decodeReceiptItem(claim("c100"), false, true, 10_000, () => false),
+    ).toThrow();
+    expect(() => decodeReceiptItem(claim("f7"), false, true, 10_000)).toThrow();
+  });
+});

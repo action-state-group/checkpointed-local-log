@@ -649,6 +649,17 @@ func encodeWireClaims(payload Payload, newPeaks, prevPeaks [][]byte, proof *mmr.
 // any other.
 var knownClaims = []string{"kind", "log_size", "commitment", "prev_size", "prev_commitment", "issued_at", "consistency_proof"}
 
+// claimSet is the claims the reader treats as known (knownClaims and cadence):
+// their values keep the strict encoding, while the value of any other claim
+// may hold tags and simple values.
+var claimSet = func() map[string]bool {
+	set := map[string]bool{"cadence": true}
+	for _, name := range knownClaims {
+		set[name] = true
+	}
+	return set
+}()
+
 // decodeWireClaims reads a deterministically encoded claims map. The claims it
 // knows must have exactly their own encoding; the others are ignored.
 func decodeWireClaims(data []byte, ordered bool) (wireClaims, error) {
@@ -705,7 +716,7 @@ func decodeWireClaims(data []byte, ordered bool) (wireClaims, error) {
 // knownProofMembers re-encodes a consistency_proof map with only the members
 // this library reads, each in its own bytes; any other member is ignored.
 func knownProofMembers(proof []byte, ordered bool) (cbor.RawMessage, error) {
-	members, err := textEntries(proof, false, ordered)
+	members, err := textEntries(proof, false, ordered, nil)
 	if err != nil {
 		return nil, err
 	}

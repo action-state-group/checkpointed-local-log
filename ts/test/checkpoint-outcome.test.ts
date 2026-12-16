@@ -101,9 +101,18 @@ describe("checkpointOutcome", () => {
       ["ed25519 claims out of order with a flipped signature", covering],
       ["ed25519 claims out of order with a repeated claim", covering],
       ["ed25519 grown claims out of order with a broken proof", covering],
-      ["ed25519 unknown tagged value", covering],
     ] as const)
       expect(await checkpointOutcome(cose(name), keys), name).toBe("malformed");
+    // A tag in an unknown claim is opaque, so the order is what fails.
+    expect(
+      await checkpointOutcome(
+        cose("ed25519 claims out of order with an unknown tagged value"),
+        covering,
+      ),
+    ).toBe("claims-not-deterministic");
+    expect(
+      await checkpointOutcome(cose("ed25519 unknown tagged value"), covering),
+    ).toBe("verified");
   });
 
   // Delivery retries a statement only when a key could still make it verify.

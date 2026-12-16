@@ -214,6 +214,8 @@ _MAX_PROOF_ENTRIES = 64
 _KNOWN_CLAIMS = (
     "kind", "log_size", "commitment", "prev_size", "prev_commitment", "issued_at", "consistency_proof",
 )
+#: Every claim name the reader looks at; the value of any other is opaque.
+_CLAIMS_READ = frozenset((*_KNOWN_CLAIMS, "cadence"))
 _MAX_CADENCE = (1 << 53) - 1
 
 
@@ -709,7 +711,7 @@ def _decode_claims(
 ) -> DecodedCheckpointCose:
     # A claim this library does not know is ignored, but the whole map must be
     # deterministically encoded.
-    entries = claim_entries(payload, ordered=ordered)
+    entries = claim_entries(payload, ordered=ordered, known=_CLAIMS_READ)
     claims = {name: cbor_loads(entries[name]) for name in _KNOWN_CLAIMS if name in entries}
     if claims.get("kind") != WIRE_KIND:
         raise ValueError(f"claims 'kind' is not {WIRE_KIND!r}")
@@ -1031,7 +1033,7 @@ def checkpoint_outcome_detail(
     if outcome != CLAIMS_NOT_DETERMINISTIC:
         return CheckpointOutcomeDetail(outcome, False)
     payload = cbor_loads(cose).value[2]
-    order = tuple(claim_entries(payload, ordered=False)) in _RUST_0_2_0_CLAIM_ORDERS
+    order = tuple(claim_entries(payload, ordered=False, known=_CLAIMS_READ)) in _RUST_0_2_0_CLAIM_ORDERS
     # The signature held and only the order failed, so the claims read as they
     # do for a verified statement once the order check is dropped.
     read = _check_parsed_with(_verified_fields(cose, payload), _extract_kid(cose), CoseCheckpointVerification(), ordered=False)

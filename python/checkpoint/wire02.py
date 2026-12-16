@@ -9,7 +9,7 @@ The producer key is a raw public key: Ed25519 (COSE -19 or -8), ML-DSA-65
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from .. import cbor as cll_cbor
@@ -21,6 +21,14 @@ __all__ = ["Wire02Checkpoint", "Wire02Error", "verify_wire02_checkpoint"]
 _ALG, _CRIT, _KID, _CWT = 1, 2, 4, 15
 _CWT_ISS, _CWT_SUB = 1, 2
 _UNDERSTOOD_LABELS = (1, 3, 4, 15)
+#: The claims this verifier reads. The value of any other claim is opaque: a
+#: tag or simple value in it is accepted, and a tag's content is not read.
+_CLAIMS_READ = frozenset(
+    (
+        "kind", "log_size", "prev_size", "commitment", "prev_commitment", "issued_at", "leaf_count",
+        "consistency_proof", "cadence",
+    )
+)
 _MAX_CHECKPOINT_BYTES = 1 << 20
 _MAX_UINT = (1 << 64) - 1
 
@@ -84,7 +92,7 @@ def verify_wire02_checkpoint(statement: bytes, producer_key: bytes) -> Wire02Che
     if not isinstance(iss, str) or not isinstance(sub, str):
         raise Wire02Error("CWT_Claims lacks a text iss and sub")
 
-    claims = _decode(payload)
+    claims = _decode(payload, known=_CLAIMS_READ)
     if not isinstance(claims, Mapping):
         raise Wire02Error("payload is not a map")
     return _check_claims(claims, iss, sub, hashlib.sha256(sig_structure).digest())
@@ -191,34 +199,49 @@ def _check_crit(headers: Mapping) -> None:
             raise Wire02Error("crit names a header this verifier does not understand")
 
 
-def _check_encoding(data: bytes) -> None:
+def _check_encoding(data: bytes, spans: Sequence[tuple[int, int]] = ()) -> bytes:
     """Refuse an integer, tag or length not in its shortest form, an integer
     below -2^63 and a simple value other than false, true and null (floats are
     allowed). ``check_structure`` has already passed ``data``: definite
-    lengths, depth and element limits."""
+    lengths, depth and element limits. Inside ``spans``, the opaque values of
+    claims this verifier does not read, any simple value but an extended one
+    below 32 is allowed. Returns ``data`` with the heads of the tags in those
+    spans dropped, so a tag's number is never acted on when it is decoded."""
+    out = bytearray()
     i = 0
+    spans = sorted(spans)
+    cursor = 0
     while i < len(data):
+        start = i
+        # Offsets only grow, so one cursor walks the sorted spans once.
+        while cursor < len(spans) and spans[cursor][1] <= i:
+            cursor += 1
+        opaque = cursor < len(spans) and spans[cursor][0] <= i
         major, info = data[i] >> 5, data[i] & 31
         width = 1 << (info - 24) if 24 <= info <= 27 else 0
         arg = int.from_bytes(data[i + 1 : i + 1 + width], "big") if width else info
         i += 1 + width
         if major == 7:
-            if info not in (20, 21, 22, 25, 26, 27):
+            if opaque and (info < 24 or (info == 24 and arg >= 32)):
+                pass
+            elif info not in (20, 21, 22, 25, 26, 27):
                 raise ValueError("a CBOR simple value is not allowed")
-            continue
-        if width and arg < (24, 1 << 8, 1 << 16, 1 << 32)[info - 24]:
-            raise ValueError("a CBOR argument is not in its shortest form")
-        if major == 1 and arg >= 1 << 63:
-            raise ValueError("a CBOR integer is below -2^63")
-        if major in (2, 3):
-            i += arg
+        else:
+            if width and arg < (24, 1 << 8, 1 << 16, 1 << 32)[info - 24]:
+                raise ValueError("a CBOR argument is not in its shortest form")
+            if major == 1 and arg >= 1 << 63:
+                raise ValueError("a CBOR integer is below -2^63")
+            if major in (2, 3):
+                i += arg
+        if not (major == 6 and opaque):
+            out += data[start:i]
+    return bytes(out)
 
 
-def _decode(data: bytes, top_tag: int | None = None):
+def _decode(data: bytes, top_tag: int | None = None, known: frozenset[str] | None = None):
     try:
-        cll_cbor.check_structure(data, top_tag)
-        _check_encoding(data)
-        item = cll_cbor.loads(data)
+        spans = cll_cbor.check_structure(data, top_tag, known=known)
+        item = cll_cbor.loads(_check_encoding(data, spans))
     except Exception as exc:  # noqa: BLE001 -- any decode failure is a refusal
         raise Wire02Error(f"not valid CBOR: {exc}") from exc
     _check_keys(item)

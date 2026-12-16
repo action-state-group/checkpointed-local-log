@@ -139,7 +139,7 @@ encoding, and the signed checkpoint record that wraps a root.
 
   | Input | Rule |
   |---|---|
-  | A claim the verifier does not know | Ignored. The whole claims map must still be deterministic CBOR (RFC 8949 Section 4.2.1): text claim names, integer or text keys at every level in bytewise order, none repeated, definite lengths, shortest integers and floats, no tags, no simple value but false, true and null, at most 16 levels and 10,000 array elements and map entries |
+  | A claim the verifier does not know | Ignored. The whole claims map must still be deterministic CBOR (RFC 8949 Section 4.2.1): text claim names, integer or text keys at every level in bytewise order, none repeated, definite lengths, shortest integers and floats, valid UTF-8, at most 16 levels and 10,000 array elements and map entries. Inside an unknown claim's value a tag (its content one level deeper, not interpreted) and a simple value are allowed, except an extended simple value below 32; a known claim and the protected header take no tag and no simple value but false, true and null |
   | `issued_at` | An RFC 3339 `date-time` with a real calendar date, upper-case `T` and `Z`, seconds 00-59 and an offset of at most 23:59, whose UTC year is 0000-9999. This narrows RFC 3339: it is these libraries' restriction |
   | `cadence` | Never fails a checkpoint. An unsigned integer up to 2^53-1, 0 included, is returned; anything else is reported as present and invalid |
   | Statement size | At most 65,536 bytes for the whole COSE statement, a limit of these implementations rather than of the draft |

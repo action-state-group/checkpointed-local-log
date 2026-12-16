@@ -191,13 +191,18 @@ const fitsHalf = (value: number): boolean => {
  * text map keys with none repeated, at most 16 levels and 10000 array elements
  * and map entries. `ordered` also requires the map keys of RFC 8949 Section
  * 4.2.1: ascending by their encoded bytes. `int64Only`, for the protected
- * header, refuses an integer outside int64. Returns the encoded key and value
- * of each entry when the item is a map; throws when the rule is broken.
+ * header, refuses an integer outside int64. `claims` marks `data` as a claims
+ * map: the value of a top-level claim the library does not read is opaque,
+ * where any tag and any simple value but an extended one below 32 is accepted
+ * and a tag's content is not interpreted, but every other rule above still
+ * holds. Returns the encoded key and value of each entry when the item is a
+ * map; throws when the rule is broken.
  */
 function readStrictCbor(
   data: Uint8Array,
   ordered: boolean,
   int64Only = false,
+  claims = false,
 ): [key: Uint8Array, value: Uint8Array][] {
   let offset = 0;
   let left = MAX_ITEMS;
@@ -210,7 +215,7 @@ function readStrictCbor(
     offset += length;
     return data.subarray(offset - length, offset);
   };
-  const item = (depth: number): void => {
+  const item = (depth: number, opaque = false): void => {
     if (depth > MAX_DEPTH) bad();
     const first = take(1)[0]!;
     const major = first >>> 5;
@@ -220,7 +225,10 @@ function readStrictCbor(
     if (info >= 24) {
       const bytes = take(1 << (info - 24));
       if (major === 7) {
-        if (info === 24 || !shortestFloat(bytes)) bad();
+        if (info === 24) {
+          // An extended simple value: 0..31 is written in one byte.
+          if (!opaque || bytes[0]! < 32) bad();
+        } else if (!shortestFloat(bytes)) bad();
         return;
       }
       let wide = 0n;
@@ -233,13 +241,16 @@ function readStrictCbor(
     if (int64Only && major <= 1 && info === 27 && data[offset - 8]! > 127)
       bad();
     if (major === 7) {
-      if (info < 20 || info === 23) bad();
+      if (!opaque && (info < 20 || info === 23)) bad();
     } else if (major === 2) {
       take(argument);
     } else if (major === 3) {
       utf8.decode(take(argument));
     } else if (major === 6) {
-      bad();
+      // The tag number is read; its content is one level deeper, as an
+      // array's elements are, and not interpreted.
+      if (!opaque) bad();
+      item(depth + 1, true);
     } else if (major === 4 || major === 5) {
       if (argument > left) bad();
       left -= argument;
@@ -247,13 +258,13 @@ function readStrictCbor(
       const seen = new Set<string>();
       for (let i = 0; i < argument; i += 1) {
         if (major === 4) {
-          item(depth + 1);
+          item(depth + 1, opaque);
           continue;
         }
         const start = offset;
         const keyType = (data[offset] ?? 0xff) >>> 5;
         if (keyType !== 0 && keyType !== 1 && keyType !== 3) bad();
-        item(depth + 1);
+        item(depth + 1, opaque);
         const key = data.subarray(start, offset);
         if (ordered && previous && compareBytes(previous, key) >= 0) bad();
         // Every argument is in its shortest form: equal keys are equal bytes.
@@ -262,7 +273,7 @@ function readStrictCbor(
         seen.add(identity);
         previous = key;
         const valueStart = offset;
-        item(depth + 1);
+        item(depth + 1, opaque || (claims && depth === 0 && unknownClaim(key)));
         if (depth === 0) top.push([key, data.subarray(valueStart, offset)]);
       }
     }
@@ -282,6 +293,14 @@ const KNOWN_CLAIMS = [
   "issued_at",
   "consistency_proof",
 ] as const;
+
+// Whether an encoded top-level claim name is one this library does not read:
+// text that is neither a known claim nor `cadence`.
+const unknownClaim = (key: Uint8Array): boolean =>
+  key[0]! >>> 5 === 3 &&
+  ![...KNOWN_CLAIMS, "cadence"].some((name) =>
+    bytesEqual(key, encodeCanonical(name)),
+  );
 
 const PROOF_MEMBERS = [
   "size_a",
@@ -314,7 +333,7 @@ function decodeClaims(
     }
   | undefined {
   if ((payload[0] ?? 0) >>> 5 !== 5) return undefined;
-  const entries = readStrictCbor(payload, ordered);
+  const entries = readStrictCbor(payload, ordered, false, true);
   if (entries.some(([key]) => key[0]! >>> 5 !== 3)) return undefined;
   const raw = (name: string): Uint8Array | undefined => {
     const encoded = encodeCanonical(name);
@@ -950,7 +969,7 @@ export async function checkpointOutcomeDetailWith(
     return { outcome, rust020Order: false };
   try {
     const statement = decodeCheckpointStatement(bytes, true, undefined, false)!;
-    const names = readStrictCbor(statement.items[2], false).map(
+    const names = readStrictCbor(statement.items[2], false, false, true).map(
       ([key]) => decodeItem(key) as string,
     );
     return {

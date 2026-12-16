@@ -379,6 +379,7 @@ def build() -> dict:
     signed_payload(
         "claims out of order with an unknown tagged value",
         raw_map(ordered_entries[::-1] + [(canonical("zz"), bytes.fromhex("c100"))]),
+        UNORDERED,
     )
     grown_claims = dict(cbor2.loads(parts(bytes.fromhex(eddsa["statements_hex"][1]))[2]))
     # Only the consistency proof's own map is out of order; the claims are in order
@@ -487,11 +488,16 @@ def build() -> dict:
     )
     signed_payload("unknown float in its shortest form", with_entry("zz", bytes.fromhex("f93e00")), VERIFIED)
     signed_payload("unknown float that fits fewer bytes", with_entry("zz", bytes.fromhex("fb3ff8000000000000")))
-    signed_payload("unknown tagged value", with_entry("zz", bytes.fromhex("c100")))
+    signed_payload("unknown tagged value", with_entry("zz", bytes.fromhex("c100")), VERIFIED)
     signed_payload("unknown integer not in its shortest form", with_entry("zz", bytes.fromhex("1801")))
     signed_payload("unknown indefinite-length array", with_entry("zz", bytes.fromhex("9fff")))
     signed_payload("unknown text that is not UTF-8", with_entry("zz", bytes.fromhex("61ff")))
     signed_payload("log_size written as a float", with_entry("log_size", bytes.fromhex("f93c00")))
+    # A claim the reader knows takes no tag, and cadence, which never fails a
+    # checkpoint by value, still fails it when its encoding is not plain.
+    signed_payload("log_size holding a tag", with_entry("log_size", bytes.fromhex("c1") + canonical(base["log_size"])))
+    signed_payload("cadence holding a tag", with_entry("cadence", bytes.fromhex("c100")))
+    signed_payload("kind holding a tag", with_entry("kind", bytes.fromhex("c1") + canonical(base["kind"])))
 
     # issued_at: RFC 3339 with upper-case T and Z, no leap second, an offset up
     # to 23:59, and a UTC year of 0000 to 9999.
@@ -620,9 +626,29 @@ def build() -> dict:
         ("infinity written as a single", "fa7f800000", MALFORMED),
         ("NaN", "f97e00", VERIFIED),
         ("NaN with a payload", "f97e01", MALFORMED),
-        ("undefined", "f7", MALFORMED),
-        ("an unassigned simple value", "f0", MALFORMED),
+        ("undefined", "f7", VERIFIED),
+        ("an unassigned simple value", "f0", VERIFIED),
+        ("an extended simple value", "f820", VERIFIED),
+        ("an extended simple value below 32", "f81f", MALFORMED),
         ("a map with a boolean key", "a1f500", MALFORMED),
+        # A tag is opaque in an unknown claim: its number and content are not
+        # interpreted, but its bytes still have to be deterministic CBOR.
+        ("a tag with a number no registry assigns", "d9ffff00", VERIFIED),
+        ("a recognized tag holding content it does not fit", "c000", VERIFIED),
+        ("a tag in a tag", "c1c100", VERIFIED),
+        ("a tag in an array", "81c100", VERIFIED),
+        ("a tag holding a simple value", "c1f7", VERIFIED),
+        ("a tag whose number is not in its shortest form", "d80100", MALFORMED),
+        ("a tag with no content", "c1", MALFORMED),
+        ("a tag holding an integer not in its shortest form", "c11801", MALFORMED),
+        ("a tag holding a repeated map key", "c1a2616100616101", MALFORMED),
+        ("a tag holding a map with a boolean key", "c1a1f500", MALFORMED),
+        ("a tag holding a map in length-first order", "d903e8a220001818" + "00", UNORDERED),
+        ("a tag holding an indefinite-length array", "c19fff", MALFORMED),
+        ("a tag holding text that is not UTF-8", "c161ff", MALFORMED),
+        ("a tag holding a float that fits fewer bytes", "c1fb3ff8000000000000", MALFORMED),
+        ("15 tags in a row", "c1" * 15 + "00", VERIFIED),
+        ("16 tags in a row", "c1" * 16 + "00", MALFORMED),
     ):
         signed_payload(f"unknown claim holding {label}", with_entry("zz", bytes.fromhex(encoded)), expected)
 

@@ -17,6 +17,10 @@ import (
 // text map keys with none repeated, at most strictMaxDepth levels and
 // strictMaxItems array elements and map entries. `ordered` also requires the
 // map keys of RFC 8949 Section 4.2.1: ascending by their encoded bytes.
+//
+// The value of a claim the verifier does not know is read in opaque mode: a
+// tag (its content one level deeper, not interpreted) and any simple value are
+// accepted there, and everything else above still holds.
 const (
 	strictMaxDepth = 16
 	strictMaxItems = 10000
@@ -28,6 +32,11 @@ type strictReader struct {
 	left    uint64
 	// int64Only refuses an integer outside int64.
 	int64Only bool
+	// known names the claims of the top-level map this library reads; any
+	// other text-keyed entry has an opaque value. Nil for any other map.
+	known map[string]bool
+	// opaque admits tags and simple values in the item being read.
+	opaque bool
 }
 
 func checkStrictCBOR(data []byte, ordered bool) error {
@@ -57,15 +66,15 @@ func readStrictItem(reader strictReader) error {
 // With ordered false it drops only the map key order, which tells a claims map
 // out of order from any other that is not deterministically encoded.
 func claimEntries(data []byte, ordered bool) (map[string][]byte, error) {
-	return textEntries(data, true, ordered)
+	return textEntries(data, true, ordered, claimSet)
 }
 
 // textEntries returns the encoded value of each text-keyed entry of a
 // deterministically encoded map. An integer key is refused when onlyText is
 // set and left out otherwise.
-func textEntries(data []byte, onlyText, ordered bool) (map[string][]byte, error) {
+func textEntries(data []byte, onlyText, ordered bool, known map[string]bool) (map[string][]byte, error) {
 	entries := map[string][]byte{}
-	if err := eachTextEntry(data, onlyText, ordered, func(name string, value []byte) { entries[name] = value }); err != nil {
+	if err := eachTextEntry(data, onlyText, ordered, known, func(name string, value []byte) { entries[name] = value }); err != nil {
 		return nil, err
 	}
 	return entries, nil
@@ -75,7 +84,7 @@ func textEntries(data []byte, onlyText, ordered bool) (map[string][]byte, error)
 // claimEntries reads it with the map key order dropped.
 func claimNames(data []byte) ([]string, error) {
 	var names []string
-	if err := eachTextEntry(data, true, false, func(name string, _ []byte) { names = append(names, name) }); err != nil {
+	if err := eachTextEntry(data, true, false, claimSet, func(name string, _ []byte) { names = append(names, name) }); err != nil {
 		return nil, err
 	}
 	return names, nil
@@ -83,8 +92,8 @@ func claimNames(data []byte) ([]string, error) {
 
 // eachTextEntry calls each with the name and encoded value of each text-keyed
 // entry of a deterministically encoded map, in wire order.
-func eachTextEntry(data []byte, onlyText, ordered bool, each func(name string, value []byte)) error {
-	reader := strictReader{data: data, ordered: ordered, left: strictMaxItems}
+func eachTextEntry(data []byte, onlyText, ordered bool, known map[string]bool, each func(name string, value []byte)) error {
+	reader := strictReader{data: data, ordered: ordered, left: strictMaxItems, known: known}
 	major, count, err := reader.head()
 	if err != nil {
 		return err
@@ -139,7 +148,13 @@ func (r *strictReader) head() (byte, uint64, error) {
 	arg := binary.BigEndian.Uint64(wide[:])
 	r.data = r.data[width:]
 	if major == 7 {
-		if info == 24 || !shortestFloat(width, arg) {
+		// An extended simple value (info 24) holds 32 to 255; below 32 it
+		// is not well formed (RFC 8949 Section 3.3).
+		if info == 24 {
+			if arg < 32 {
+				return 0, 0, fmt.Errorf("CBOR simple value is not in its shortest form")
+			}
+		} else if !shortestFloat(width, arg) {
 			return 0, 0, fmt.Errorf("CBOR simple value or float is not in its shortest form")
 		}
 		// A float's value is not an argument; report it as one marker.
@@ -216,9 +231,12 @@ func (r *strictReader) item(depth int) error {
 	case 5:
 		return r.entries(depth, arg, nil)
 	case 6:
-		return fmt.Errorf("CBOR tag is not allowed")
+		if !r.opaque {
+			return fmt.Errorf("CBOR tag is not allowed")
+		}
+		return r.item(depth + 1)
 	case 7:
-		if info := initial & 31; info < 20 || info == 23 || info == 24 {
+		if info := initial & 31; !r.opaque && (info < 20 || info == 23 || info == 24) {
 			return fmt.Errorf("CBOR simple value is not allowed")
 		}
 	}
@@ -262,7 +280,16 @@ func (r *strictReader) entries(depth int, count uint64, visit func(key, value []
 		}
 		seen[string(key)], previous = true, key
 		valueStart := r.data
-		if err := r.item(depth + 1); err != nil {
+		opaque := r.opaque
+		if depth == 0 && r.known != nil && key[0]>>5 == 3 {
+			name := strictReader{data: key}
+			if _, length, err := name.head(); err == nil && !r.known[string(name.data[:length])] {
+				r.opaque = true
+			}
+		}
+		err := r.item(depth + 1)
+		r.opaque = opaque
+		if err != nil {
 			return err
 		}
 		if visit != nil {

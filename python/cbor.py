@@ -54,7 +54,9 @@ _MAX_DEPTH = 16
 _MAX_ITEMS = 10_000
 
 
-def check_structure(data: bytes, top_tag: int | None = None) -> None:
+def check_structure(
+    data: bytes, top_tag: int | None = None, *, known: frozenset[str] | None = None
+) -> list[tuple[int, int]]:
     """Raise ``ValueError`` unless ``data`` is one CBOR item that is safe to
     hand to a decoder. Run it on untrusted bytes *before* any decoder:
     ``cbor2`` acts on tags while decoding (value sharing, tags 28 and 29, lets
@@ -62,17 +64,33 @@ def check_structure(data: bytes, top_tag: int | None = None) -> None:
     and hashes array and map keys that can be made to collide. So: no tag but
     ``top_tag`` around the whole item, definite lengths that the input really
     holds, no array or map as a map key, at most 16 levels and 10,000 array
-    elements and map entries in all, no trailing bytes."""
+    elements and map entries in all, no trailing bytes.
+
+    ``known`` names the claims of a claims map that the caller reads. The value
+    of any other text-keyed entry of that top-level map is opaque: it may hold
+    tags, whose content counts one level deeper. The ``(start, end)`` offsets
+    of those values are returned; nothing else changes."""
     data = bytes(data)
+    spans: list[tuple[int, int]] = []
     try:
-        end = _structure_walk(data, 0, 0, top_tag, [_MAX_ITEMS])
+        end = _structure_walk(data, 0, 0, top_tag, [_MAX_ITEMS], False, known, spans)
     except IndexError:
         raise ValueError("CBOR item is truncated") from None
     if end != len(data):
         raise ValueError("trailing bytes after the CBOR item")
+    return spans
 
 
-def _structure_walk(data: bytes, i: int, depth: int, top_tag: int | None, left: list) -> int:
+def _structure_walk(
+    data: bytes,
+    i: int,
+    depth: int,
+    top_tag: int | None,
+    left: list,
+    opaque: bool = False,
+    known: frozenset[str] | None = None,
+    spans: list | None = None,
+) -> int:
     if depth > _MAX_DEPTH:
         raise ValueError(f"CBOR nested more than {_MAX_DEPTH} levels deep")
     major, arg, i = _head(data, i)
@@ -81,9 +99,9 @@ def _structure_walk(data: bytes, i: int, depth: int, top_tag: int | None, left: 
     if major in (0, 1, 7):
         return i
     if major == 6:
-        if depth != 0 or arg != top_tag:
+        if not opaque and (depth != 0 or arg != top_tag):
             raise ValueError(f"CBOR tag {arg} is not allowed here")
-        return _structure_walk(data, i, depth + 1, None, left)
+        return _structure_walk(data, i, depth + 1, None, left, opaque)
     # A string byte, array element or map entry takes at least one input byte.
     if arg > len(data) - i:
         raise ValueError("CBOR item is truncated")
@@ -93,11 +111,19 @@ def _structure_walk(data: bytes, i: int, depth: int, top_tag: int | None, left: 
     if left[0] < 0:
         raise ValueError(f"CBOR item holds more than {_MAX_ITEMS} elements")
     for _ in range(arg):
+        value_opaque = opaque
         if major == 5:
-            if data[i] >> 5 in (4, 5):
-                raise ValueError("an array or map as a CBOR map key is not allowed here")
+            if data[i] >> 5 in (4, 5, 6):
+                raise ValueError("an array, map or tag as a CBOR map key is not allowed here")
+            key_start = i
             i = _structure_walk(data, i, depth + 1, None, left)
-        i = _structure_walk(data, i, depth + 1, None, left)
+            if known is not None and depth == 0 and data[key_start] >> 5 == 3:
+                _, length, text = _head(data, key_start)
+                value_opaque = data[text:text + length].decode("utf-8") not in known
+        value_start = i
+        i = _structure_walk(data, i, depth + 1, None, left, value_opaque)
+        if value_opaque and not opaque and spans is not None:
+            spans.append((value_start, i))
     return i
 
 

@@ -266,7 +266,10 @@ fn the_reason_is_named_only_for_key_order_under_a_covering_key() {
             "ed25519 grown claims out of order with a broken proof",
             Some(vec!["ed25519"]),
         ),
-        ("ed25519 unknown tagged value", Some(vec!["ed25519"])),
+        (
+            "ed25519 unknown integer not in its shortest form",
+            Some(vec!["ed25519"]),
+        ),
     ] {
         let statement = unhex(&doc["statements"][name]);
         let result = match keys {
