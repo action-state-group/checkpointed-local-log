@@ -203,6 +203,10 @@ function readStrictCbor(
   ordered: boolean,
   int64Only = false,
   claims = false,
+  startDepth = 0,
+  // Read the first item only, set `end` to where it stops, and read it as an
+  // unknown claim's value is: tags and simple values are accepted.
+  prefix?: { end: number; opaque: boolean },
 ): [key: Uint8Array, value: Uint8Array][] {
   let offset = 0;
   let left = MAX_ITEMS;
@@ -273,13 +277,18 @@ function readStrictCbor(
         seen.add(identity);
         previous = key;
         const valueStart = offset;
-        item(depth + 1, opaque || (claims && depth === 0 && unknownClaim(key)));
-        if (depth === 0) top.push([key, data.subarray(valueStart, offset)]);
+        item(
+          depth + 1,
+          opaque || (claims && depth === startDepth && unknownClaim(key)),
+        );
+        if (depth === startDepth)
+          top.push([key, data.subarray(valueStart, offset)]);
       }
     }
   };
-  item(0);
-  if (offset !== data.length) bad();
+  item(startDepth, prefix?.opaque ?? false);
+  if (prefix) prefix.end = offset;
+  else if (offset !== data.length) bad();
   return top;
 }
 
@@ -395,6 +404,43 @@ const understandsCritical = (headers: Map<unknown, unknown>): boolean => {
   );
 };
 
+// The statement with its unprotected header cut out and an empty one put in
+// its place, or undefined when the header is not one. The header is not signed,
+// so nothing in it is read or reported, and the draft lets it carry a witness
+// countersignature. It is read as sent, from the tag's depth as the other
+// libraries count it, as an unknown claim's value is (tags, simple values and
+// integers of any size are accepted and ignored), in any map order, with the
+// map key rule and every encoding rule. The rest is decoded as before.
+const UNPROTECTED_DEPTH = 2;
+
+const withEmptyUnprotected = (cose: Uint8Array): Uint8Array | undefined => {
+  const body = cose.subarray(1);
+  try {
+    if (body[0] !== 0x84) return undefined;
+    const protectedEnd = { end: 0, opaque: false };
+    readStrictCbor(body.subarray(1), false, false, false, 1, protectedEnd);
+    const start = 1 + protectedEnd.end;
+    if (body[start]! >>> 5 !== 5) return undefined;
+    const unprotectedEnd = { end: 0, opaque: true };
+    readStrictCbor(
+      body.subarray(start),
+      false,
+      false,
+      false,
+      UNPROTECTED_DEPTH,
+      unprotectedEnd,
+    );
+    const rest = start + unprotectedEnd.end;
+    const out = new Uint8Array(body.length - unprotectedEnd.end + 1);
+    out.set(body.subarray(0, start));
+    out[start] = 0xa0;
+    out.set(body.subarray(rest), start + 1);
+    return out;
+  } catch {
+    return undefined;
+  }
+};
+
 // The rule every library applies to the headers it does not read: no IV,
 // Partial IV or countersignature header, and a `typ` (RFC 9596) that is an
 // unsigned integer or a `type/subtype` text.
@@ -485,7 +531,9 @@ function decodeCheckpointStatement(
     cose[0] !== 0xd2
   )
     return undefined;
-  const items = decode(cose.subarray(1), {
+  const emptied = withEmptyUnprotected(cose);
+  if (emptied === undefined) return undefined;
+  const items = decode(emptied, {
     allowIndefinite: false,
     coerceUndefinedToNull: false,
     useMaps: true,
@@ -495,11 +543,10 @@ function decodeCheckpointStatement(
     items.length !== 4 ||
     !(items[0] instanceof Uint8Array) ||
     !(items[1] instanceof Map) ||
-    items[1].size !== 0 ||
     !(items[2] instanceof Uint8Array) ||
     !(items[3] instanceof Uint8Array) ||
-    // Every head of the envelope is in its shortest form; cose[0] is the tag.
-    !bytesEqual(encodeCanonical(items), cose.subarray(1))
+    // Every head of the envelope is in its shortest form.
+    !bytesEqual(encodeCanonical(items), emptied)
   )
     return undefined;
   const headers = decode(items[0], {
@@ -573,9 +620,30 @@ export function coveringKey(
  */
 export function isMlDsaStatement(cose: Uint8Array): boolean {
   try {
-    const [header] = decode(cose.subarray(1), { useMaps: true }) as [
-      Uint8Array,
-    ];
+    // The protected header is read whatever the rest holds: the statement as
+    // a whole when the decoder reads it, else its first element alone, so a
+    // malformed or tagged unprotected header does not hide the algorithm.
+    let header: Uint8Array;
+    try {
+      [header] = decode(cose.subarray(1), { useMaps: true }) as [Uint8Array];
+    } catch {
+      const body = cose.subarray(1);
+      if (body[0]! >>> 5 !== 4) return false;
+      const head = 1 << ((body[0]! & 31) - 24);
+      const protectedEnd = { end: 0, opaque: false };
+      const start = (body[0]! & 31) < 24 ? 1 : 1 + head;
+      readStrictCbor(
+        body.subarray(start),
+        false,
+        false,
+        false,
+        1,
+        protectedEnd,
+      );
+      header = decode(body.subarray(start, start + protectedEnd.end), {
+        useMaps: true,
+      }) as Uint8Array;
+    }
     const alg = (
       decode(header, { useMaps: true }) as Map<unknown, unknown>
     ).get(1);

@@ -135,7 +135,7 @@ import cbor2
 
 from .errors import HashFailureError
 from ..cbor import loads as cbor_loads
-from ..cbor import check_structure
+from ..cbor import check_structure, strip_unprotected
 from .core import MAX_MMR_SIZE, ConsistencyProof, commitment_object, root_from_peaks, verify_consistency
 from .core import peaks as mmr_peaks
 from .emit import CheckpointRecord
@@ -559,6 +559,16 @@ def _acceptable_labels(header: dict) -> bool:
     return isinstance(typ, str) and typ.count("/") == 1 and typ == typ.strip(" ")
 
 
+def _read(data: object) -> bytes:
+    """The statement as every reader below sees it: copied, its structure
+    checked with its unprotected header read as sent, and that header, which is
+    not signed and which a decoder might act on (a tag), replaced by an empty
+    map. Raises ``ValueError`` for a statement that is not one."""
+    cose = _snapshot(data)
+    check_structure(cose, top_tag=18, unprotected_opaque=True)
+    return strip_unprotected(cose)
+
+
 def _extract_kid(cose_bytes: bytes) -> bytes | None:
     """Pull the raw ``kid`` bytes (protected header label 4) out of a
     COSE_Sign1 message WITHOUT verifying the signature -- needed to look up
@@ -885,7 +895,7 @@ def verify_checkpoint_cose_offline(
     result = CoseCheckpointVerification()
 
     try:
-        cose_bytes = _snapshot(cose_bytes)
+        cose_bytes = _read(cose_bytes)
         kid = _extract_kid(cose_bytes)
     except CoseError as exc:
         result.errors.append(f"malformed COSE checkpoint statement: {exc}")
@@ -985,7 +995,7 @@ def checkpoint_outcome(
     """
     check_profile(profile)
     try:
-        cose = _snapshot(cose_bytes)
+        cose = _read(cose_bytes)
         kid = _extract_kid(cose)
         protected_bstr, _, payload, _ = cbor_loads(cose).value
         header = cbor2.loads(protected_bstr)
@@ -1080,7 +1090,7 @@ def checkpoint_outcome_detail(
     try:
         # One copy for both reads, so a buffer changed meanwhile cannot make
         # the order describe other bytes than the outcome did.
-        cose = _snapshot(cose_bytes)
+        cose = _read(cose_bytes)
     except ValueError:
         return CheckpointOutcomeDetail("malformed", False)
     outcome = checkpoint_outcome(cose, trusted_keys=trusted_keys, profile=profile)
@@ -1107,7 +1117,7 @@ def checkpoint_key_header(
     ``profile``."""
     check_profile(profile)
     try:
-        cose = _snapshot(statement)
+        cose = _read(statement)
         kid = _extract_kid(cose)
         protected = cbor_loads(cbor_loads(cose).value[0])
         alg = protected.get(1)

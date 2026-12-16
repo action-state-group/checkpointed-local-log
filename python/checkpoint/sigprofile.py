@@ -273,7 +273,7 @@ def _verify(statement: bytes, key: TrustedKey, profile: str) -> tuple[bytes | No
     from cryptography.exceptions import UnsupportedAlgorithm
     from scitt_cose.cose_sign1 import CoseError, InvalidSignature, strict_decode, verify_sign1
 
-    from ..cbor import check_structure
+    from ..cbor import check_structure, strip_unprotected
     from ..cbor import loads as cbor_loads
     from ..ed25519 import acceptable_signature
     from .strictcbor import check_strict
@@ -282,7 +282,10 @@ def _verify(statement: bytes, key: TrustedKey, profile: str) -> tuple[bytes | No
         return None, "cose-malformed"
     statement = bytes(statement)
     try:
-        check_structure(statement, top_tag=18)
+        check_structure(statement, top_tag=18, unprotected_opaque=True)
+        # The unprotected header is not signed and was read as sent above; the
+        # decoders, which refuse or act on a tag, see it empty.
+        statement = strip_unprotected(statement)
         strict_decode(statement)
         item = getattr(cbor_loads(statement), "value", None)
         if not (

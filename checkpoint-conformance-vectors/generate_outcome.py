@@ -756,8 +756,7 @@ def build() -> dict:
 
     def map_faults(where: str, build, control: bool = True) -> None:
         """``build(entries)`` is a statement whose map at ``where`` holds the extra
-        entries. The control is left out where the statement has an unprotected
-        header, which Go and TypeScript refuse whatever it holds."""
+        entries, with a control of valid keys that every verifier accepts."""
         for label, key in bad_keys:
             three(f"ed25519 {where} with {label}", build([(key, canonical(0))]), "ed25519", self_keyed=True, expected=MALFORMED)
         for label, entries in repeats:
@@ -778,9 +777,61 @@ def build() -> dict:
         return sign_with_unprotected(seed_19, header_19, raw_map([(canonical(15), raw_map(entries))]), payload_19)
 
     map_faults("protected header", in_protected)
-    map_faults("unprotected header", in_unprotected, control=False)
+    map_faults("unprotected header", in_unprotected)
     map_faults("CWT claims", in_cwt)
-    map_faults("unprotected CWT claims", in_unprotected_cwt, control=False)
+    map_faults("unprotected CWT claims", in_unprotected_cwt)
+    # The unprotected header is not signed and its contents never change the
+    # verdict: a label this verifier does not read, a receipts label (394) and a
+    # witness countersignature (11, draft -01 Witnessing) are accepted.
+    for label, value in (("label 99", canonical(0)), ("receipts label 394", canonical([b"r"])), ("countersignature label 11", canonical([canonical({1: -8}), {}, bytes(64)]))):
+        three(f"ed25519 unprotected header with {label}", in_unprotected([(canonical(int(label.split()[-1])), value)]), "ed25519", self_keyed=True)
+    # The unprotected header is judged as sent: its map order, a value another
+    # library would interpret (label 11 holding an integer) and a half float
+    # are all accepted, and it counts nesting from the tag (the map is at
+    # depth 2, so 13 arrays around a value fit and 14 do not).
+    three("ed25519 unprotected header out of key order", in_unprotected([(canonical(100), canonical(0)), (canonical(99), canonical(0))]), "ed25519", self_keyed=True)
+    three("ed25519 unprotected header with label 11 holding an integer", in_unprotected([(canonical(11), canonical(0))]), "ed25519", self_keyed=True)
+    three("ed25519 unprotected header with a half float value", in_unprotected([(canonical(99), bytes.fromhex("f93c00"))]), "ed25519", self_keyed=True)
+    three("ed25519 unprotected header nested 13 levels", in_unprotected([(canonical(99), head(4, 1) * 12 + canonical([0]))]), "ed25519", self_keyed=True)
+    three("ed25519 unprotected header nested 14 levels", in_unprotected([(canonical(99), head(4, 1) * 13 + canonical([0]))]), "ed25519", self_keyed=True, expected=MALFORMED)
+    # The unprotected header's values are read as an unknown claim's value is
+    # (#294), without the map order check: a tag, a big integer, `undefined`,
+    # any simple value and an integer past 64 bits are accepted and ignored, and
+    # so is a `crit` that names a label it holds. An argument, a key or a float
+    # not in its shortest form is refused.
+    for label, value in (
+        ("a tagged big integer", bytes.fromhex("c241" "01")),
+        ("undefined", bytes.fromhex("f7")),
+        ("an unsigned integer past int64", bytes.fromhex("1bffffffffffffffff")),
+        ("a negative integer past int64", bytes.fromhex("3bffffffffffffffff")),
+        ("simple value 0", bytes.fromhex("e0")),
+        ("simple value 32", bytes.fromhex("f820")),
+        ("a tag around a tag", bytes.fromhex("d903e8d903e900")),
+        ("a negative big integer", bytes.fromhex("c34101")),
+        ("null and true in an array", bytes.fromhex("82f6f5")),
+        ("the NaN in its shortest form", bytes.fromhex("f97e00")),
+        ("a single float with no half form", bytes.fromhex("fa47c35000")),
+        ("undefined inside an array", bytes.fromhex("81f7")),
+    ):
+        three(f"ed25519 unprotected header with {label}", in_unprotected([(canonical(99), value)]), "ed25519", self_keyed=True)
+    three("ed25519 unprotected header with a crit naming a label it holds", in_unprotected([(canonical(2), canonical([99])), (canonical(99), canonical(0))]), "ed25519", self_keyed=True)
+    for label, entries in (
+        ("an integer value not in shortest form", [(canonical(99), bytes.fromhex("1800"))]),
+        ("a key not in shortest form", [(bytes.fromhex("1863" if False else "180a"), canonical(0))]),
+        ("a float value not in shortest form", [(canonical(99), bytes.fromhex("fa3f800000"))]),
+        ("an indefinite length value", [(canonical(99), bytes.fromhex("9fff"))]),
+        ("a text value that is not UTF-8", [(canonical(99), bytes.fromhex("61ff"))]),
+        ("an extended simple value below 32", [(canonical(99), bytes.fromhex("f800"))]),
+        ("a double float that a single holds", [(canonical(99), bytes.fromhex("fb3ff0000000000000"))]),
+        ("a NaN with a payload", [(canonical(99), bytes.fromhex("f97e01"))]),
+        ("a key that is a byte string", [(bytes.fromhex("4100"), canonical(0))]),
+        ("a repeated key", [(canonical(99), canonical(0)), (canonical(99), canonical(1))]),
+    ):
+        three(f"ed25519 unprotected header with {label}", in_unprotected(entries), "ed25519", self_keyed=True, expected=MALFORMED)
+    # The unprotected header has an element budget of its own, 10,000 array
+    # elements and map entries: the map's one entry and an array of 9,999 fit.
+    three("ed25519 unprotected header with 10000 elements", in_unprotected([(canonical(99), head(4, 9999) + b"\x00" * 9999)]), "ed25519", self_keyed=True)
+    three("ed25519 unprotected header with 10001 elements", in_unprotected([(canonical(99), head(4, 10000) + b"\x00" * 10000)]), "ed25519", self_keyed=True, expected=MALFORMED)
     # A map inside a header value the verifier does not read, directly or in an array.
     for where, nest in (("unknown header value", lambda m: m), ("unknown header value array", lambda m: head(4, 1) + m)):
         map_faults(
@@ -790,7 +841,6 @@ def build() -> dict:
         map_faults(
             f"unprotected {where}",
             lambda entries, nest=nest: sign_with_unprotected(seed_19, header_19, raw_map([(canonical(99), nest(raw_map(entries)))]), payload_19),
-            control=False,
         )
     # Two levels down: a valid map around the faulty one.
     def deep(inner: bytes) -> bytes:

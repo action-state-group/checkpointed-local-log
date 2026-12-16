@@ -7,6 +7,10 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+### Fixed
+
+- Go, TypeScript, Python and Rust: all four read a -01 checkpoint's unprotected header the same way (checkpointed-local-log#341). Go and TypeScript refused any content there, which draft -01 allows (a witness countersignature travels in it), so a non-empty one now verifies. The header is not signed: nothing in it is read or reported, it is read as sent in any key order, and it is read as an unknown claim's value is (#294): a tag, a big integer, `undefined`, any simple value, an integer past 64 bits and a `crit` it holds are accepted and ignored, where Python refused a tag and Rust refused a simple value 0 or 32, a non-shortest argument or float and a `crit`. A map key that is not an integer or text or repeats, anything not in its shortest form, an indefinite length, invalid UTF-8 and nesting past 16 levels counted from the tag are refused in all four. The draft -04 form is unchanged. The shared outcome vectors cover each case.
+
 ## Python 0.17.0, TypeScript 0.10.0, Rust crate 0.11.0 and Go module 0.9.0 — 2026-12-16
 
 Tags `python/v0.17.0`, `ts/v0.10.0`, `crates/checkpointed-local-log-v0.11.0` and

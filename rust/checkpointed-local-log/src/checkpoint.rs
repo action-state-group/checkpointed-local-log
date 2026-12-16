@@ -789,10 +789,46 @@ fn decode_commitment(raw: &[u8], what: &str) -> Result<Vec<Hash>, CheckpointErro
     crate::mmr::decode_commitment_object(raw).map_err(|e| invalid(format!("{what}: {e}")))
 }
 
+/// The statement with its unprotected header cut out and an empty one put in
+/// its place, or `None` when the header is not one. The header is not signed,
+/// so nothing in it is read or reported (the draft lets it carry a witness
+/// countersignature), and the COSE decoder, which reads a `crit` or a simple
+/// value there, sees it empty. It is read as sent, from the tag's depth as
+/// every library counts it, as an unknown claim's value is (tags, simple
+/// values and integers of any size are accepted and ignored), in any map
+/// order, with the map key rule and every encoding rule.
+fn with_empty_unprotected(cose_bytes: &[u8]) -> Option<Vec<u8>> {
+    let body = cose_bytes.strip_prefix(&[0xd2, 0x84])?;
+    let mut reader = Deterministic {
+        data: body,
+        offset: 0,
+        left: 10_000,
+        ordered: false,
+        int64_only: false,
+        opaque_unknown: false,
+        opaque: false,
+        top: Vec::new(),
+    };
+    reader.item(2)?;
+    let start = reader.offset;
+    if body.get(start)? >> 5 != 5 {
+        return None;
+    }
+    reader.opaque = true;
+    reader.item(2)?;
+    let mut out = vec![0xd2, 0x84];
+    out.extend_from_slice(&body[..start]);
+    out.push(0xa0);
+    out.extend_from_slice(&body[reader.offset..]);
+    Some(out)
+}
+
 /// The statement as a tagged COSE_Sign1 whose envelope heads are all in their
-/// shortest form, as every library requires. The unprotected header's contents
-/// are not judged here.
+/// shortest form, as every library requires. The unprotected header is read
+/// as `with_empty_unprotected` says.
 fn read_statement(cose_bytes: &[u8]) -> Option<CoseSign1> {
+    let emptied = with_empty_unprotected(cose_bytes)?;
+    let cose_bytes = emptied.as_slice();
     let sign1 = CoseSign1::from_tagged_slice(cose_bytes).ok()?;
     let byte_string = |value: &[u8]| {
         let mut out = Vec::new();

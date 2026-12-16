@@ -140,9 +140,21 @@ encoding, and the signed checkpoint record that wraps a root.
   array key and a repeated integer or text key in the protected header, the
   unprotected header, the CWT claims and a map nested in a header value the
   verifier does not read (directly or in an array), each `malformed`; the
-  protected-header controls (an integer key and the same text key) verify. Go and
-  TypeScript refuse any unprotected header that is not empty on this `-01`
-  form, so the unprotected cases have no control.
+  controls (an integer key and the same text key) verify in every header map,
+  the unprotected header included.
+
+  The unprotected header is not signed and its contents never change the
+  verdict. Every library reads it as sent, as an unknown claim's value is read
+  (#294) but in any key order: a tag, a big integer, `undefined`, any simple
+  value, an integer past 64 bits and a `crit` that names a label it holds are
+  accepted and ignored, and so are a label this verifier does not read, a
+  receipts label (394) and a countersignature (11, draft -01 Witnessing). Still
+  refused: a map key that is not an integer or text or repeats, an argument,
+  key or float not in its shortest form, an indefinite length, text that is not
+  UTF-8, and nesting past 16 levels counted from the tag (the map is at depth
+  2, so 13 arrays around a value verify and 14 are `malformed`). The draft -04
+  form reads its unprotected header by -04's own rule, which this does not
+  change.
 
   The cases pin one rule in all four libraries for what draft -04 leaves open
   or what they used to read differently:

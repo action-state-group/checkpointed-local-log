@@ -198,18 +198,53 @@ func ParseRecord(data []byte) (Record, error) {
 	return parseRecord(data, true)
 }
 
+// unmarshalSign1 decodes a statement with the COSE library, which would
+// interpret an unprotected header value (a countersignature label), so the
+// library sees that header empty; see withEmptyUnprotected.
+func unmarshalSign1(statement []byte, message *cose.Sign1Message) error {
+	cosed, err := withEmptyUnprotected(statement)
+	if err != nil {
+		return err
+	}
+	return message.UnmarshalCBOR(cosed)
+}
+
+// withEmptyUnprotected is the statement with its unprotected header replaced by
+// an empty map, after checking that header as sent.
+func withEmptyUnprotected(data []byte) ([]byte, error) {
+	var parts []cbor.RawMessage
+	if len(data) == 0 || data[0] != 0xd2 || cbor.Unmarshal(data[1:], &parts) != nil || len(parts) != 4 {
+		return nil, fmt.Errorf("decode signed checkpoint COSE: not a tagged COSE_Sign1")
+	}
+	if err := checkUnprotectedHeader(parts[1]); err != nil {
+		return nil, fmt.Errorf("checkpoint unprotected header: %w", err)
+	}
+	start := len(data) - len(parts[1]) - len(parts[2]) - len(parts[3])
+	out := append([]byte(nil), data[:start]...)
+	out = append(out, 0xa0)
+	return append(out, data[start+len(parts[1]):]...), nil
+}
+
 // parseRecord is ParseRecord; ordered false drops only the key order of the
 // claims map (StatementOutcome uses it to name that fault).
 func parseRecord(data []byte, ordered bool) (Record, error) {
 	if len(data) == 0 || len(data) > MaxEncodedBytes {
 		return Record{}, fmt.Errorf("signed checkpoint size is invalid")
 	}
+	// The unprotected header is not signed, so nothing in it is read or
+	// reported, and the draft lets it carry a witness countersignature. The
+	// COSE library would interpret its values (a countersignature label), so
+	// it is checked as sent and the library sees an empty one.
+	cosed, err := withEmptyUnprotected(data)
+	if err != nil {
+		return Record{}, err
+	}
 	var message cose.Sign1Message
-	if err := message.UnmarshalCBOR(data); err != nil {
+	if err := message.UnmarshalCBOR(cosed); err != nil {
 		return Record{}, fmt.Errorf("decode signed checkpoint COSE: %w", err)
 	}
 	reencoded, err := message.MarshalCBOR()
-	if err != nil || !bytes.Equal(reencoded, data) {
+	if err != nil || !bytes.Equal(reencoded, cosed) {
 		return Record{}, fmt.Errorf("signed checkpoint COSE is not canonical")
 	}
 	// The protected header is strictly encoded, in every library and with or
@@ -227,9 +262,6 @@ func parseRecord(data []byte, ordered bool) (Record, error) {
 	shortest, err := canonicalCBOR.Marshal(protected)
 	if err != nil || !bytes.Equal(shortest, message.Headers.RawProtected) {
 		return Record{}, fmt.Errorf("signed checkpoint COSE is not canonical")
-	}
-	if !bytes.Equal(message.Headers.RawUnprotected, []byte{0xa0}) {
-		return Record{}, fmt.Errorf("checkpoint COSE headers are invalid")
 	}
 	// alg, content type, kid and CWT claims are read, each checked below, and
 	// optionally a crit that names only those. A header this verifier does not
@@ -433,7 +465,7 @@ func (r Record) VerifySignature() error {
 		return fmt.Errorf("invalid checkpoint public key")
 	}
 	var message cose.Sign1Message
-	if err := message.UnmarshalCBOR(r.statement); err != nil {
+	if err := unmarshalSign1(r.statement, &message); err != nil {
 		return fmt.Errorf("decode checkpoint signature: %w", err)
 	}
 	verifier := namedVerifier{Verifier: ed25519strict.NewVerifier(public), alg: cose.Algorithm(r.Alg)}

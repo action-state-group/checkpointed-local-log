@@ -50,6 +50,28 @@ func checkProtectedHeader(data []byte) error {
 	return readStrictItem(strictReader{data: data, left: strictMaxItems, int64Only: true})
 }
 
+// unprotectedDepth is the depth of a statement's unprotected header: below the
+// COSE_Sign1 tag and its array, as the other libraries count from the tag.
+const unprotectedDepth = 2
+
+// checkUnprotectedHeader is the rule for a checkpoint's unprotected header,
+// read as sent: a map in any key order whose values are read as an unknown
+// claim's value is (tags, simple values and integers of any size are accepted
+// and ignored), with the map key rule and every encoding rule above.
+func checkUnprotectedHeader(data []byte) error {
+	if len(data) == 0 || data[0]>>5 != 5 {
+		return fmt.Errorf("not a map")
+	}
+	reader := strictReader{data: data, left: strictMaxItems, opaque: true}
+	if err := reader.item(unprotectedDepth); err != nil {
+		return err
+	}
+	if len(reader.data) != 0 {
+		return fmt.Errorf("trailing bytes after the CBOR item")
+	}
+	return nil
+}
+
 func readStrictItem(reader strictReader) error {
 	if err := reader.item(0); err != nil {
 		return err
