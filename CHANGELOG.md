@@ -7,6 +7,15 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+## Python 0.17.0, TypeScript 0.10.0, Rust crate 0.11.0 and Go module 0.9.0 — 2026-12-16
+
+Tags `python/v0.17.0`, `ts/v0.10.0`, `crates/checkpointed-local-log-v0.11.0` and
+`go/v0.9.0`. Pull requests in this release: #283, #333, #335, #337 (COSE alg -19 beside
+-8 in Go, TypeScript and Rust), #339 (Python CNSA 2.0 profile), #340 (bad map
+key in nested header values, Python and Rust), #217 and #336 (draft -05 spec and
+vectors) and #331 (draft -04 wording). Go 0.9.0 carries the breaking CNSA 2.0
+`MLDSASigner` change listed under Changed.
+
 ### Added
 
 - Go, TypeScript and Rust: receipt verification and the SCRAPI client's receipt structure check accept COSE alg -19 (Ed25519, RFC 9864) beside -8; the strict Ed25519 check that ran for -8 runs for -19, receipts under -8 verify as before, and an ML-DSA alg under the pinned Ed25519 key is still refused. The receipt vectors (`checkpoint-conformance-vectors/receipt-vectors.json`) gain -19 cases. AAC Producer Envelopes stay at -8 (checkpointed-local-log#334).
@@ -25,7 +34,7 @@ TypeScript) and its drafts are documented here. The format follows
   -04 and its Receipt Requirements and Counting Receipts sections as the text
   they follow, in place of the pull request that proposed it. No case changes
   (checkpointed-local-log#253).
-- The Rust crate README's install examples name `0.10`, the current release, in place of `0.8` (checkpointed-local-log#309).
+- The Rust crate README's install examples name `0.11`, the current release, in place of `0.8` (checkpointed-local-log#309).
 - **Draft -05 (working copy, `spec/draft-mih-scitt-checkpointed-local-log-05.*`)**
   makes MMR_SHA384, which the MMR profile registers (H = SHA-384, 48-byte node
   values), the log hash of the CNSA 2.0 profile; it makes no IANA registration
