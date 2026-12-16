@@ -54,7 +54,11 @@ type Store struct {
 	// version is the journal's schema version, fixed by its cll.init.
 	version     int
 	initialized bool
-	closed      bool
+	// want is the hash the caller asked for ("" for any): a journal of another
+	// hash is refused as soon as its header is read, before replay repairs
+	// anything.
+	want   cll.Hash
+	closed bool
 	// published is the CLL state after the last successful commit, or nil once
 	// the store is closed. The engine replaces its state on every commit and never
 	// mutates a published one, so LoadCLL clones it without taking mu and a
@@ -102,12 +106,9 @@ func open(path string, initialize bool, want cll.Hash) (*Store, error) {
 			file.Close(),
 		)
 	}
-	store := &Store{file: file, engine: backend.New(), version: schemaVersion}
+	store := &Store{file: file, engine: backend.New(), version: schemaVersion, want: want}
 	if err := store.replay(initialize); err != nil {
 		return nil, errors.Join(err, store.closeFile())
-	}
-	if want != "" && store.engine.Hash() != want.Normalize() && store.initialized {
-		return nil, errors.Join(cll.UnsupportedHash(store.engine.Hash(), fmt.Sprintf("this journal was created as a %s log, not %s", store.engine.Hash(), want.Normalize())), store.closeFile())
 	}
 	store.publish()
 	info, err := file.Stat()
@@ -179,6 +180,9 @@ func (s *Store) replay(repair bool) error {
 			if err := s.adoptHeader(line, header.Version, header.V); err != nil {
 				return err
 			}
+			if s.want != "" && s.engine.Hash() != s.want.Normalize() {
+				return cll.UnsupportedHash(s.engine.Hash(), fmt.Sprintf("this journal was created as a %s log, not %s", s.engine.Hash(), s.want.Normalize()))
+			}
 		} else if header.Version != s.version {
 			return unsupportedVersion(header.Version, header.V)
 		}
@@ -222,10 +226,11 @@ func unsupportedVersion(version, legacy int) error {
 func (s *Store) adoptHeader(line []byte, version, legacy int) error {
 	switch version {
 	case schemaVersion:
-		var named struct {
-			Hash *string `json:"hash"`
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(line, &fields); err != nil {
+			return fmt.Errorf("%w: a version 4 journal records no log hash", cll.ErrCorrupt)
 		}
-		if err := json.Unmarshal(line, &named); err != nil || named.Hash != nil {
+		if _, present := fields["hash"]; present {
 			return fmt.Errorf("%w: a version 4 journal records no log hash", cll.ErrCorrupt)
 		}
 		s.engine, s.version = backend.New(), schemaVersion

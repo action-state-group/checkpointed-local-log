@@ -228,6 +228,15 @@ func verify(committed Document) error {
 		if err := record.VerifySignatureWith(trusted); err != nil {
 			return fmt.Errorf("checkpoint %d: %w", index, err)
 		}
+		// The signed claims are the ones the fresh build commits to, so a
+		// swapped statement fails here even though signatures are not compared.
+		var signedCommitment []byte
+		for _, peak := range record.NewPeaks {
+			signedCommitment = append(signedCommitment, peak...)
+		}
+		if record.MMRSize != want.MMRSize || record.PrevSize != want.PrevSize || hex.EncodeToString(signedCommitment) != want.Commitment {
+			return fmt.Errorf("checkpoint %d: signed size, previous size or commitment differ from a fresh build", index)
+		}
 	}
 	return nil
 }

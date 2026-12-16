@@ -1,14 +1,14 @@
 # Go CLL
 
 Go CLL is an embeddable Go implementation of a Checkpointed Local Log
-(CLL). It stores a dense sequence of opaque 32-byte identities, commits those
+(CLL). It stores a dense sequence of opaque identities (32 bytes, or 48 for a SHA-384 log), commits those
 identities to an MMR, signs checkpoints, and can submit checkpoints to external
 witnesses.
 
 The library is application-neutral. It does not understand record bodies,
 signatures, authorization, application indexes, or business workflows. An
 application verifies and stores its complete record first, then appends the
-record's 32-byte identity to CLL.
+record's identity to CLL.
 
 This neutrality is by decision, not omission. The [Python reference](../python/)
 additionally ships a **ledger layer** — three-state

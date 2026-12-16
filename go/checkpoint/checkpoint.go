@@ -524,6 +524,11 @@ func (r Record) VerifySignatureWith(signer TrustedSigner) error {
 	// MMR_SHA384 log, so its peaks are 48 bytes (-05 check 4). The widths are
 	// read from the signed statement, not from the exported peak fields a
 	// caller may have changed.
+	// A record read as one log hash is verified only under that hash's profile:
+	// a default-profile key does not vouch for a 48-byte (CNSA 2.0) checkpoint.
+	if r.Payload().hashOrDefault() != signer.profile.Hash() {
+		return &SignatureError{Code: "commitment-length", Detail: fmt.Sprintf("the statement was read as a %s log, the signer's profile is %s", r.Payload().hashOrDefault(), signer.profile.Hash())}
+	}
 	if signer.profile != ProfileCNSA2 {
 		return nil
 	}

@@ -10,9 +10,9 @@ the profile's `TBD_3` (profile commit
 `4bfcd0134723404bf4ae7adc9caf32aa5610d492`), a string; replace it when IANA
 assigns the integer.
 `log.commitment_sha256` is the payload-binding digest of the commitment,
-which stays SHA-256 for an MMR_SHA384 log. No implementation builds an MMR_SHA384 log
-yet. The CNSA 2.0 checkpoints over this log are in
-`../cll-03-signature-vectors/`.
+which stays SHA-256 for an MMR_SHA384 log. Only the Go library builds an MMR_SHA384 log (its checkpoints over a log of
+these entries are in `../cnsa2-log-vectors/`). The CNSA 2.0 checkpoints over
+this log from an independent generator are in `../cll-03-signature-vectors/`.
 
 | | |
 |---|---|

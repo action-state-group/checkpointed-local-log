@@ -65,9 +65,18 @@ describe("JSONL journal of a SHA-384 log", () => {
     });
   }
 
-  it("keeps a version 5 header without a hash corrupt", async () => {
-    const path = join(dir, "nohash.jsonl");
-    const text = '{"version":5,"type":"cll.init"}\n';
+  it.each([
+    ["a version 5 header without a hash", '{"version":5,"type":"cll.init"}\n'],
+    [
+      "a sha256 hash in version 5",
+      '{"version":5,"type":"cll.init","hash":"sha256"}\n',
+    ],
+    [
+      "a hash in version 4",
+      '{"version":4,"type":"cll.init","hash":"sha384"}\n',
+    ],
+  ])("keeps %s corrupt", async (name, text) => {
+    const path = join(dir, `${name.replaceAll(" ", "-")}.jsonl`);
     writeFileSync(path, text);
     await expect(JsonlStore.open(path)).rejects.toMatchObject({
       code: "corrupt",

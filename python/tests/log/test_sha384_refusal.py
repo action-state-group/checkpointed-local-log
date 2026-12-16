@@ -75,6 +75,8 @@ def test_jsonl_version_5_without_a_hash_and_other_versions_stay_corrupt(tmp_path
         {"version": 5, "type": "cll.init"},
         {"version": 5, "type": "cll.init", "hash": 384},
         {"version": 6, "type": "cll.init", "hash": "sha384"},
+        {"version": 5, "type": "cll.init", "hash": "sha256"},
+        {"version": 4, "type": "cll.init", "hash": "sha384"},
     ):
         path = tmp_path / f"{len(str(first))}.jsonl"
         path.write_bytes(_line(first))

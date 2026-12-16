@@ -97,7 +97,7 @@ func NewWithHash(h Hash, nodes [][]byte) (*Tree, error) {
 }
 
 // Hash is the log hash this tree was created with.
-func (t *Tree) Hash() Hash { return t.hash }
+func (t *Tree) Hash() Hash { return t.hash.norm() }
 
 // AppendHexIdentity decodes and appends one lowercase hexadecimal identity.
 func (t *Tree) AppendHexIdentity(identity string) (uint64, error) {

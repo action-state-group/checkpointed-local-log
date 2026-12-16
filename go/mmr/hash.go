@@ -41,7 +41,7 @@ func (h Hash) Name() string { return h.name }
 
 // Size is the width of a node value, an entry and a peak, in bytes.
 func (h Hash) Size() int {
-	switch h.name {
+	switch h.norm().name {
 	case SHA256.name:
 		return sha256.Size
 	case SHA384.name:
@@ -61,7 +61,7 @@ func (h Hash) String() string {
 }
 
 func (h Hash) newHash() hash.Hash {
-	if h.name == SHA384.name {
+	if h.norm().name == SHA384.name {
 		return sha512.New384()
 	}
 	return sha256.New()
@@ -70,7 +70,16 @@ func (h Hash) newHash() hash.Hash {
 // positional is whether a leaf is the -01 positional leaf
 // H(0x00 || be64(index+1) || H("") || entry), which MMR_SHA384 uses alone.
 // MMR_SHA256 logs keep their leaf H(0x00 || entry).
-func (h Hash) positional() bool { return h.name == SHA384.name }
+func (h Hash) positional() bool { return h.norm().name == SHA384.name }
+
+// norm makes the zero Hash SHA-256, so a zero mmr.Tree is the SHA-256 tree it
+// always was. Valid is still false for it: constructors take a named Hash.
+func (h Hash) norm() Hash {
+	if h.name == "" {
+		return SHA256
+	}
+	return h
+}
 
 func (h Hash) sum(parts ...[]byte) []byte {
 	hasher := h.newHash()

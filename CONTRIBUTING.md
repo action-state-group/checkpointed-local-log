@@ -8,7 +8,7 @@ they share. Issues and pull requests are welcome.
 ## Ground rules
 
 1. **A content-agnostic substrate.** `cll.log`, `cll.checkpoint` and the Go,
-   TypeScript and Rust implementations store 32-byte digests and never
+   TypeScript and Rust implementations store fixed-width digests (32 bytes, or 48 for an MMR_SHA384 log in Go) and never
    interpret record bodies. Keep them that way: code that understands one
    record format belongs in the package that defines it. The Python ledger
    layer (`cll.ledger`) is the exception today; it verifies Agent Action

@@ -194,3 +194,16 @@ func newRootOf(t *testing.T, tree *Tree) []byte {
 	require.NoError(t, err)
 	return root
 }
+
+// A zero Tree is the SHA-256 tree it always was.
+func TestZeroTreeIsSHA256(t *testing.T) {
+	var tree Tree
+	_, err := tree.Append(bytes.Repeat([]byte{1}, 32))
+	require.NoError(t, err)
+	root, err := tree.Root()
+	require.NoError(t, err)
+	require.Len(t, root, 32)
+	require.Equal(t, SHA256, tree.Hash())
+	_, err = tree.Append(bytes.Repeat([]byte{1}, 48))
+	require.Error(t, err)
+}

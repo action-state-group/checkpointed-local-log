@@ -81,3 +81,18 @@ func mustPayload(t *testing.T, record Record) []byte {
 	require.NoError(t, err)
 	return body
 }
+
+// A default-profile key does not vouch for a 48-byte checkpoint: its kid is a
+// SHA-256 thumbprint, and a record read as an MMR_SHA384 log verifies only
+// under the CNSA 2.0 profile.
+func TestDefaultProfileKeyDoesNotVerifyAnMMRSHA384Record(t *testing.T) {
+	signer := newTestMLDSASigner(t, mldsa.MLDSA87(), ProfileCNSA2)
+	tree, err := mmr.NewWithHash(mmr.SHA384, nil)
+	require.NoError(t, err)
+	sha384Log(t, tree, 0, 3)
+	record, _ := sha384Checkpoint(t, signer, tree, 0, Record{}, time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC))
+	defaultTrusted, err := NewTrustedSigner("cnsa-log", signer.trusted.key, ProfileDefault)
+	require.NoError(t, err)
+	require.Error(t, record.VerifySignatureWith(defaultTrusted), "kid or width refuses it")
+	require.NoError(t, record.VerifySignatureWith(trustedFor(t, signer, "cnsa-log")))
+}

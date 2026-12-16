@@ -100,3 +100,32 @@ func TestVersion5JournalHeaderRules(t *testing.T) {
 		})
 	}
 }
+
+// Asking for the other hash refuses before replay repairs a torn tail.
+func TestInitWithAnotherHashLeavesATornTailAlone(t *testing.T) {
+	for _, test := range []struct{ created, asked cll.Hash }{
+		{cll.HashSHA384, cll.HashSHA256}, {cll.HashSHA256, cll.HashSHA384},
+	} {
+		path := filepath.Join(t.TempDir(), "log.jsonl")
+		require.NoError(t, InitWithHash(path, test.created))
+		file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+		require.NoError(t, err)
+		_, err = file.WriteString(`{"version":`)
+		require.NoError(t, err)
+		require.NoError(t, file.Close())
+		before, err := os.ReadFile(path)
+		require.NoError(t, err)
+		require.ErrorIs(t, InitWithHash(path, test.asked), cll.ErrUnsupported)
+		after, err := os.ReadFile(path)
+		require.NoError(t, err)
+		require.Equal(t, before, after)
+	}
+}
+
+func TestJournalHeaderHashFieldIsPresenceChecked(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "log.jsonl")
+	header := "{\"version\":4,\"type\":\"cll.init\",\"hash\":null}\n"
+	require.NoError(t, os.WriteFile(path, []byte(header), 0o640))
+	_, err := Open(path)
+	require.ErrorIs(t, err, cll.ErrCorrupt)
+}

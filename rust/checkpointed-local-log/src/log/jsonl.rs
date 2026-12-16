@@ -199,8 +199,20 @@ fn refuse_other_hash(data: &[u8]) -> Result<()> {
     let Ok(header) = serde_json::from_slice::<serde_json::Value>(&data[..end]) else {
         return Ok(());
     };
+    if header.get("version").and_then(serde_json::Value::as_i64) == Some(4)
+        && header.get("hash").is_some()
+    {
+        return Err(Error::new(
+            ErrorCode::Corrupt,
+            "a version 4 journal records no log hash",
+        ));
+    }
     if header.get("version").and_then(serde_json::Value::as_i64) == Some(5) {
-        if let Some(hash) = header.get("hash").and_then(serde_json::Value::as_str) {
+        if let Some(hash) = header
+            .get("hash")
+            .and_then(serde_json::Value::as_str)
+            .filter(|hash| *hash != "sha256")
+        {
             return Err(Error::new(
                 ErrorCode::Unsupported,
                 format!("log hash \"{hash}\": this library builds only sha256 logs"),

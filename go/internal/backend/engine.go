@@ -71,6 +71,7 @@ func (e *Engine) DeltaSince(snapshot Snapshot) (cll.State, error) {
 		return cll.State{}, fmt.Errorf("%w: invalid engine snapshot lineage", cll.ErrCorrupt)
 	}
 	delta := CloneState(cll.State{
+		Hash:           current.Hash,
 		Size:           current.Size,
 		IndexedSeq:     current.IndexedSeq,
 		FirstPendingAt: current.FirstPendingAt,

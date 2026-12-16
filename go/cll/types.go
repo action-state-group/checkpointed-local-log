@@ -7,7 +7,8 @@ import (
 )
 
 const (
-	// EntryBytes is the fixed width of every opaque identity in the log.
+	// EntryBytes is the width of every opaque identity in a SHA-256 log, the
+	// default; a SHA-384 log takes 48 (Hash.Width).
 	EntryBytes = 32
 	// MaxWitnesses bounds one pending-witness query and one checkpoint fanout.
 	MaxWitnesses = 32

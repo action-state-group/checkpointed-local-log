@@ -72,6 +72,8 @@ mod jsonl {
             "{\"version\":5,\"type\":\"cll.init\"}\n",
             "{\"version\":5,\"type\":\"cll.init\",\"hash\":384}\n",
             "{\"version\":6,\"type\":\"cll.init\",\"hash\":\"sha384\"}\n",
+            "{\"version\":5,\"type\":\"cll.init\",\"hash\":\"sha256\"}\n",
+            "{\"version\":4,\"type\":\"cll.init\",\"hash\":\"sha384\"}\n",
             "{\"version\":3,\"type\":\"cll.init\"}\n",
         ] {
             let dir = tempfile::tempdir().unwrap();
