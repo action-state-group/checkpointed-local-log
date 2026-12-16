@@ -443,7 +443,8 @@ code applies that number.
   (RFC 9679). A service signs Receipts under COSE `-8` or `-19` (Ed25519),
   `-49` or `-50`, matching its key. The posted draft -03 does not
   report this ML-DSA support; the posted -04 does. The CNSA 2.0 profile, whose
-  `kid` is a SHA-384 thumbprint, is not supported here yet (checkpointed-local-log#273).
+  `kid` is a SHA-384 thumbprint, is supported for checkpoints, but
+  `CountReceipts` does not support CNSA 2.0 checkpoints yet (checkpointed-local-log#273).
 - The checkpoint verifier takes at most 16 levels of CBOR nesting and 10,000
   array elements and map entries in each separately encoded object. These are
   this library's limits, not rules of the draft.
@@ -475,7 +476,7 @@ type Backend interface {
 
 A new backend must preserve:
 
-- exact 32-byte identities and dense 1-based sequence allocation;
+- exact identities (32 bytes, or 48 for a SHA-384 log) and dense 1-based sequence allocation;
 - duplicate append idempotence with the original timestamp;
 - defensive copies at public boundaries;
 - compare-and-set behavior for CLL and witness state;

@@ -94,6 +94,10 @@ func TestAnIDTheOtherHashUsesIsRefused(t *testing.T) {
 	_, err = Open(path, "cnsa")
 	require.ErrorIs(t, err, cll.ErrUnsupported)
 	require.ErrorContains(t, err, "OpenWithHash")
+	// An ID in both sets still initializes for either hash: init creates
+	// nothing for a log that exists, so an app that runs it at every start works.
+	require.NoError(t, Init(path, "cnsa"))
+	require.NoError(t, InitWithHash(path, "cnsa", cll.HashSHA384))
 	for _, h := range []cll.Hash{cll.HashSHA256, cll.HashSHA384} {
 		store, err := OpenWithHash(path, "cnsa", h)
 		require.NoError(t, err)

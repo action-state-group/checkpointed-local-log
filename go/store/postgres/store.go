@@ -263,7 +263,7 @@ func resolveLog(ctx context.Context, q queryer, logID string, want cll.Hash, ini
 		if want == "" {
 			want = cll.HashSHA256
 		}
-		if found[other(want)] && (initialize || !found[want]) {
+		if found[other(want)] && !found[want] {
 			return logRef{}, cll.UnsupportedHash(other(want), fmt.Sprintf("log %q is a %s log, not %s", logID, other(want), want))
 		}
 		return logRef{id: logID, hash: want}, nil

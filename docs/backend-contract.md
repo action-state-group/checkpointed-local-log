@@ -416,7 +416,7 @@ do not need it.
 
 | Name | Value |
 |---|---|
-| `EntryBytes` | 32 |
+| `EntryBytes` | 32 (the `sha256` width; 48 for `sha384`) |
 | `MaxWitnesses` | 32 |
 | `MaxCheckpointBytes` | 65536 |
 | `MaxJournalEventBytes` | 4194304 |
@@ -687,7 +687,9 @@ hash of a log is the set of tables that holds its ID.
 - A library that handles `sha384` creates a log under an ID only if neither set
   of tables holds it: it never creates a `sha384` log under an ID a `sha256`
   log has, or the reverse. The attempt is `unsupported`, names the hash found
-  and creates nothing.
+  and creates nothing. `init` for a hash whose log already exists succeeds
+  without change, even when the other hash's log has the same ID, so an
+  application that runs `init` at every start is not locked out.
 - If an ID is in both sets, which a release that does not know `cll384_*` (it
   sees only `cll_*`) can cause, and so can two initializers that pick different
   hashes for one ID at the same moment on MySQL or SQLite (PostgreSQL

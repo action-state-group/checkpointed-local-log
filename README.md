@@ -256,7 +256,7 @@ being reachable. See comments in `spec/Makefile` for `rebuild` and
   a SCITT profile for records of agent actions. Its Python producer,
   [capsule-emit](https://github.com/action-state-group/capsule-emit), keeps
   its log with this package. The substrate (`cll.log`, `cll.checkpoint` and
-  the other languages) is content-agnostic: it stores 32-byte digests of any
+  the other languages) is content-agnostic: it stores fixed-width digests (32 bytes, or 48 for an MMR_SHA384 log in Go) of any
   record type. The Python ledger layer verifies Agent Action Capsules today.
 - [scitt-cose](https://github.com/action-state-group/scitt-cose): the SCITT
   Signed Statement and COSE Receipt library the Python checkpoints are built

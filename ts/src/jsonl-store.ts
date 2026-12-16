@@ -100,7 +100,7 @@ export class JsonlStore implements CllBackend, EntryCounter {
               "unsupported",
               `this journal is a ${raw.hash} log; this library handles only sha256 logs`,
             );
-          if (raw.version === 4 && "hash" in raw)
+          if (!initialized && raw.version === 4 && "hash" in raw)
             throw new CllError(
               "corrupt",
               "a version 4 journal records no log hash",
