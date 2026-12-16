@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Deterministic generator for the MMR_SHA384 vectors of CLL -04.
+"""Deterministic generator for the MMR_SHA384 vectors of CLL -05.
 
     python3 mmr-sha384-vectors/generate.py            # rewrite vectors.json and SHA256SUMS
     python3 mmr-sha384-vectors/generate.py --check    # exit 1 if any committed byte differs
 
 MMR_SHA384 is the MMR of draft-ietf-scitt-receipts-mmr-profile-01 with H =
 SHA-384 (COSE algorithm -43) and 48-byte node values, as
-draft-mih-scitt-checkpointed-local-log-04 ("The Log Structure") registers it.
+draft-mih-scitt-checkpointed-local-log-05 ("The Log Structure") registers it.
 IANA has not assigned its value in the COSE Verifiable Data Structure
 Algorithms registry, so the vectors carry the draft's TBD2, not an integer.
 
@@ -28,7 +28,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 PROFILE01 = ROOT / "mmr-profile-01-vectors" / "mmr01_profile.py"
 
-# The name CLL -04 registers; IANA has not assigned the value (TBD2).
+# The name CLL -05 registers; IANA has not assigned the value (TBD2).
 IDENTIFIER = "MMR_SHA384"
 REGISTRY_VALUE = "TBD2"
 NODE_SIZE = {"SHA-256": 32, "SHA-384": 48}
@@ -236,7 +236,7 @@ def build() -> dict:
         assert c["expect"] == want.get(c["id"], "node-size"), c["id"]
 
     return {
-        "description": "MMR_SHA384 vectors for draft-mih-scitt-checkpointed-local-log-04: the MMR of "
+        "description": "MMR_SHA384 vectors for draft-mih-scitt-checkpointed-local-log-05: the MMR of "
                        "draft-ietf-scitt-receipts-mmr-profile-01 with H = SHA-384, and negatives that mix in "
                        "SHA-256 material.",
         "identifier": IDENTIFIER,

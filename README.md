@@ -216,6 +216,7 @@ when a consumer in another language needs it.
 | `checkpoint-conformance-vectors/` | `CheckpointRecord` signing bodies, digests and Ed25519 signatures, and COSE checkpoint vectors. | `rust/checkpointed-local-log/tests/`, the Python tests |
 | `commitment-conformance-vectors/` | The byte encoding of a checkpoint's MMR accumulator: a deterministic CBOR array of 32-byte peaks, tallest first. 7 positive and 5 must-fail cases, with a standalone `reference_verifier.py`. | `rust/checkpointed-local-log/tests/mmr_conformance_vectors.rs`, `python/tests/checkpoint/test_commitment_object.py`, CI (`rust.yml`) |
 | `receipt-continuity-vectors/` | The Receipts a verifier relying on continuity counts, per draft -04. | the Python, Go and TypeScript tests, `rust/checkpointed-local-log/tests/receipt_continuity.rs` |
+| `mmr-sha384-vectors/` | MMR_SHA384 (SHA-384 node values), the log hash of the CNSA 2.0 profile in the working draft -05: a 21-leaf log, its payload-binding digest, proofs and negatives that mix in SHA-256 material. No implementation builds such a log yet. | `generate.py --check` (the reference verifier); `cll-03-signature-vectors/` signs checkpoints over it |
 | `mmr-profile-vectors/` | 30 known-answer vectors for `draft-bryce-cose-receipts-mmr-profile-03`, derived from that draft's text alone. They are the draft's values, not this repository's: CLL uses a different leaf hash and proof format, so they do **not** test CLL; one test checks that CLL's node array equals the draft's tree when the leaf preimage is `0x00 || body_digest`. `STATUS-03.md` records which review findings -03 fixed. | `python/tests/checkpoint/test_mmr_profile_vectors.py`, CI (`research-vectors.yml`) |
 
 To run them, clone the repository and, from its root:
@@ -242,7 +243,7 @@ make DRAFT=draft-mih-scitt-checkpointed-local-log-04 \
      draft-mih-scitt-checkpointed-local-log-04.txt
 ```
 
-`spec/` holds `-00` to `-04` as posted; set `DRAFT` to the one you want.
+`spec/` holds `-00` to `-04` as posted and `-05` as a working copy; set `DRAFT` to the one you want.
 `spec/.refcache/` is committed so the build never depends on `bib.ietf.org`
 being reachable. See comments in `spec/Makefile` for `rebuild` and
 `refresh-refs` targets.

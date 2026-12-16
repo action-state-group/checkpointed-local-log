@@ -13,6 +13,25 @@ TypeScript) and its drafts are documented here. The format follows
   -04 and its Receipt Requirements and Counting Receipts sections as the text
   they follow, in place of the pull request that proposed it. No case changes
   (checkpointed-local-log#253).
+- **Draft -05 (working copy, `spec/draft-mih-scitt-checkpointed-local-log-05.*`)**
+  registers MMR_SHA384, the MMR of draft-ietf-scitt-receipts-mmr-profile-01 with
+  H = SHA-384 and 48-byte node values (value TBD2 until IANA assigns one), and
+  makes it the log hash of the CNSA 2.0 profile. The posted -04 is unchanged and
+  defines MMR_SHA256 logs only (checkpointed-local-log#217).
+- **`mmr-sha384-vectors/`**: MMR_SHA384 vectors for -05, for a 21-leaf log, with
+  its commitment's payload-binding digest, inclusion and consistency proofs, and
+  negatives that mix SHA-256 material into a SHA-384 check. No implementation
+  builds an MMR_SHA384 log yet.
+- `cll-03-signature-vectors/`: the CNSA 2.0 checkpoints are now over the
+  MMR_SHA384 log, with negatives for checkpoints that mix the two hashes, and Go
+  `checkpoint.CheckCommitmentLengths` applies -05 check 4 with each profile's
+  node value size.
+- **Go `MLDSASigner` under `checkpoint.ProfileCNSA2` no longer signs this
+  module's MMR_SHA256 trees**, and `Record.VerifySignatureWith` and
+  `MLDSASigner.VerifyCheckpoint` refuse a CNSA 2.0 checkpoint whose peaks are
+  not 48 bytes (`commitment-length`, `checkpoint.CheckNodeValues`). -05 makes a
+  CNSA 2.0 log MMR_SHA384, which Go does not build yet. Default-profile ML-DSA
+  and Ed25519 signing are unchanged.
 
 ## Python 0.16.0, TypeScript 0.9.0, Rust crate 0.10.0 and Go module 0.8.0 — 2026-12-15
 
