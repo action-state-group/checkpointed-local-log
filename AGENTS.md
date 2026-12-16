@@ -77,7 +77,7 @@ The conformance vector directories (`backend-conformance-vectors/`,
 `checkpoint-conformance-vectors/`, `commitment-conformance-vectors/`,
 `mmr-conformance-vectors/`, `runner-conformance-vectors/`, `cll-02-vectors/`,
 `mmr-profile-vectors/`, `cll-03-signature-vectors/`, `mmr-profile-01-vectors/`,
-`mmr-sha384-vectors/`,
+`mmr-sha384-vectors/`, `cnsa2-log-vectors/`,
 `receipt-continuity-vectors/`) are the contract the implementations test against, each for the features it
 supports.
 Change one only with every implementation agreeing, and regenerate and
@@ -96,6 +96,7 @@ python mmr-profile-01-vectors/generate.py --check
 python mmr-sha384-vectors/generate.py --check
 python receipt-continuity-vectors/generate.py --check
 go run cll-03-signature-vectors/generate.go -check  # Go 1.27 or later
+(cd go && go run ./test/cnsa2vectors -check)         # Go 1.27 or later
 ```
 
 `spec/` holds each draft revision as kramdown-rfc source (`.md`) with the
