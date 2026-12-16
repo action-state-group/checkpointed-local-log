@@ -113,6 +113,7 @@ impl MysqlStore {
     pub fn init(url: &str, log_id: &str) -> Result<()> {
         let pool = connect(url, log_id)?;
         let mut conn = pool.get_conn().map_err(classify)?;
+        refuse_sha384(&mut conn, log_id)?;
         provision(&mut conn, log_id, &SCHEMA)?;
         drop(conn);
         Self::checked(pool, log_id, true)?.close()
@@ -139,6 +140,7 @@ impl MysqlStore {
             owner: Owner::default(),
             log_id: log_id.to_owned(),
         };
+        store.read(refuse_sha384)?;
         store.read(|conn, _| check_schema(conn, true))?;
         if validate {
             store.read(validate_entries)?;
@@ -251,6 +253,32 @@ fn check_schema(conn: &mut impl Queryable, require_all: bool) -> Result<()> {
         }
         _ => Ok(()),
     }
+}
+
+/// A log kept in the `cll384_*` tables is a SHA-384 log, which this crate does
+/// not build: `unsupported`, naming the hash, before anything is written. A log
+/// ID that `cll_meta` also holds is the SHA-256 log, as before.
+fn refuse_sha384(conn: &mut impl Queryable, log_id: &str) -> Result<()> {
+    let mut holds = |table: &str| -> Result<bool> {
+        let tables: Option<u64> = first(
+            conn,
+            "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?",
+            (table,),
+        )?;
+        if tables.unwrap_or(0) == 0 {
+            return Ok(false);
+        }
+        let rows: Option<u64> = first(
+            conn,
+            &format!("SELECT COUNT(*) FROM {table} WHERE log_id=?"),
+            (log_id,),
+        )?;
+        Ok(rows.unwrap_or(0) > 0)
+    };
+    if holds("cll384_meta")? && !holds("cll_meta")? {
+        return Err(sql::sha384_log(log_id));
+    }
+    Ok(())
 }
 
 /// Creates the missing tables and the log's metadata row. A table of another
