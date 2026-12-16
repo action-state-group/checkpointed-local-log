@@ -3,10 +3,12 @@
 Known-answer vectors for MMR_SHA384, the log hash of the CNSA 2.0 profile of
 CLL -05 (section "The Log Structure"): the MMR of
 draft-ietf-scitt-receipts-mmr-profile-01 with H = SHA-384 and 48-byte node
-values. CLL -05 registers MMR_SHA384 in the COSE Verifiable Data Structure
-Algorithms registry, as Section 3 of the profile provides. IANA has not
-assigned the value, so `identifier` is the name and `registry_value` is the
-draft's `TBD2`, a string; replace it when IANA assigns the integer.
+values. The MMR profile registers MMR_SHA384 in the COSE Verifiable Data
+Structure Algorithms registry; CLL -05 uses it and makes no registration. IANA
+has not assigned the value, so `identifier` is the name and `registry_value` is
+the profile's `TBD_3` (profile commit
+`4bfcd0134723404bf4ae7adc9caf32aa5610d492`), a string; replace it when IANA
+assigns the integer.
 `log.commitment_sha256` is the payload-binding digest of the commitment,
 which stays SHA-256 for an MMR_SHA384 log. No implementation builds an MMR_SHA384 log
 yet. The CNSA 2.0 checkpoints over this log are in

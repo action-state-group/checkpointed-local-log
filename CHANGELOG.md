@@ -14,9 +14,10 @@ TypeScript) and its drafts are documented here. The format follows
   they follow, in place of the pull request that proposed it. No case changes
   (checkpointed-local-log#253).
 - **Draft -05 (working copy, `spec/draft-mih-scitt-checkpointed-local-log-05.*`)**
-  registers MMR_SHA384, the MMR of draft-ietf-scitt-receipts-mmr-profile-01 with
-  H = SHA-384 and 48-byte node values (value TBD2 until IANA assigns one), and
-  makes it the log hash of the CNSA 2.0 profile. The posted -04 is unchanged and
+  makes MMR_SHA384, which the MMR profile registers (H = SHA-384, 48-byte node
+  values), the log hash of the CNSA 2.0 profile; it makes no IANA registration
+  for it. A CNSA 2.0 checkpoint over an MMR_SHA256 log, which -04 allowed, is
+  rejected, and the producer starts a new log. The posted -04 is unchanged and
   defines MMR_SHA256 logs only (checkpointed-local-log#217).
 - **`mmr-sha384-vectors/`**: MMR_SHA384 vectors for -05, for a 21-leaf log, with
   its commitment's payload-binding digest, inclusion and consistency proofs, and
@@ -37,7 +38,7 @@ TypeScript) and its drafts are documented here. The format follows
   (`commitment-length`) instead of being retried. A log that 0.8.0 signed under
   `ProfileCNSA2` cannot continue; -05 treats a move to the CNSA 2.0 profile as a
   new log, so start a new log identity. A CNSA 2.0 checkpoint over SHA-256 peaks
-  does not meet CNSA 2.0, and no user of `ProfileCNSA2` outside this repository
+  is not an MMR_SHA384 log, which -05 requires under the profile, and no user of `ProfileCNSA2` outside this repository
   is known.
 
 ## Python 0.16.0, TypeScript 0.9.0, Rust crate 0.10.0 and Go module 0.8.0 — 2026-12-15

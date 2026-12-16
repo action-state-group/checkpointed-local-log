@@ -1,7 +1,7 @@
 {
  "description": "MMR_SHA384 vectors for draft-mih-scitt-checkpointed-local-log-05: the MMR of draft-ietf-scitt-receipts-mmr-profile-01 with H = SHA-384, and negatives that mix in SHA-256 material.",
  "identifier": "MMR_SHA384",
- "registry_value": "TBD2",
+ "registry_value": "TBD_3",
  "hash": {
   "name": "SHA-384",
   "cose_alg": -43,

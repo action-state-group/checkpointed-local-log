@@ -6,9 +6,11 @@
 
 MMR_SHA384 is the MMR of draft-ietf-scitt-receipts-mmr-profile-01 with H =
 SHA-384 (COSE algorithm -43) and 48-byte node values, as
-draft-mih-scitt-checkpointed-local-log-05 ("The Log Structure") registers it.
-IANA has not assigned its value in the COSE Verifiable Data Structure
-Algorithms registry, so the vectors carry the draft's TBD2, not an integer.
+the MMR profile registers it; draft-mih-scitt-checkpointed-local-log-05 ("The
+Log Structure") uses it and makes no registration. IANA has not assigned its
+value in the COSE Verifiable Data Structure Algorithms registry, so the vectors
+carry the profile's TBD_3 (profile commit 4bfcd0134723404bf4ae7adc9caf32aa5610d492),
+not an integer.
 
 Every value comes from the -01 python blocks as posted
 (``../mmr-profile-01-vectors/mmr01_profile.py``), loaded a second time with
@@ -28,9 +30,9 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 PROFILE01 = ROOT / "mmr-profile-01-vectors" / "mmr01_profile.py"
 
-# The name CLL -05 registers; IANA has not assigned the value (TBD2).
+# The name the MMR profile registers; IANA has not assigned the value (TBD_3).
 IDENTIFIER = "MMR_SHA384"
-REGISTRY_VALUE = "TBD2"
+REGISTRY_VALUE = "TBD_3"
 NODE_SIZE = {"SHA-256": 32, "SHA-384": 48}
 
 

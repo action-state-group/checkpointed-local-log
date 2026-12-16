@@ -39,7 +39,6 @@ normative:
   I-D.ietf-scitt-scrapi:
 
 informative:
-  RFC9054:
   RFC9162:
   I-D.mih-sokolov-scitt-payload-binding:
   I-D.mih-scitt-agent-action-capsule:
@@ -269,12 +268,7 @@ The log size is always a complete MMR size: `add_leaf_hash` returns one after
 every append, and a checkpoint is only ever taken between appends. The
 number of entries at log size `s` is `leaf_count(s - 1)` (0 when `s` is 0).
 
-**MMR_SHA384.** This document registers MMR_SHA384 ({{iana-vds}}), the MMR
-of {{I-D.ietf-scitt-receipts-mmr-profile}} with H = SHA-384 (COSE algorithm
--43, {{RFC9054}}) and a node value size of 48 bytes; SHA-384 meets the
-requirements of {{Section 3 of I-D.ietf-scitt-receipts-mmr-profile}}, and the
-encodings and algorithms of MMR_SHA384 are those of that document, by
-normative reference, with that H and node value size substituted.
+**MMR_SHA384.** MMR_SHA384 is registered by {{I-D.ietf-scitt-receipts-mmr-profile}}: the same MMR with H = SHA-384 and a node value size of 48 bytes. This document uses it unchanged and makes no registration for it.
 
 **One hash per log.** A log uses one hash for its lifetime
 ({{Section 12.4 of I-D.ietf-scitt-receipts-mmr-profile}}). Its entries, node
@@ -885,7 +879,7 @@ without losing what the local log already proved:
 3. **The log operated as a Transparency Service.** A producer that wants
    every record registered as it is produced can operate (or delegate) its
    log as a Transparency Service whose verifiable data structure is
-   MMR_SHA256, or MMR_SHA384 ({{iana-vds}}). Its Receipts of inclusion and
+   MMR_SHA256, or MMR_SHA384. Its Receipts of inclusion and
    of consistency then come directly from the MMR profile, and checkpoints become unnecessary for
    that log; the continuity a Consistency Registration Policy gave is then
    given by Receipts of consistency verified from trusted state. The log's
@@ -1179,30 +1173,6 @@ Description:
 Reference:
 : this document
 
-## COSE Verifiable Data Structure Algorithms {#iana-vds}
-
-IANA is requested to add the following value to the "COSE Verifiable Data
-Structure Algorithms" registry established by {{RFC9942}}, as
-{{Section 3 of I-D.ietf-scitt-receipts-mmr-profile}} describes:
-
-| Name | Value | Description | Change Controller | Reference |
-|---|---|---|---|---|
-| MMR_SHA384 | TBD2 | SHA-384 Merkle Mountain Range | IETF | this document |
-{: title="Addition to the COSE Verifiable Data Structure Algorithms registry"}
-
-## COSE Verifiable Data Structure Proofs {#iana-vds-proofs}
-
-{{Section 8.2.1 of RFC9942}} requires each entry in the "COSE Verifiable
-Data Structure Algorithms" registry to have corresponding entries in the
-"COSE Verifiable Data Structure Proofs" registry. IANA is requested to add
-the following entries for MMR_SHA384 to that registry:
-
-| Verifiable Data Structure | Name | Label | CBOR Type | Description | Change Controller | Reference |
-|---|---|---|---|---|---|---|
-| TBD2 | inclusion proofs | -1 | array (of bstr) | Proof of inclusion under an accumulator peak | IETF | this document |
-| TBD2 | consistency proofs | -2 | array (of bstr) | Proof of append-only property | IETF | this document |
-{: title="Additions to the COSE Verifiable Data Structure Proofs registry"}
-
 ## Artifact Type Declaration for Payload Binding
 
 This section declares, for use with
@@ -1245,22 +1215,23 @@ the MMR_SHA384 log.
 # Changes since -04
 {:removeinrfc="true"}
 
-* MMR_SHA384, the MMR of {{I-D.ietf-scitt-receipts-mmr-profile}} with
-  H = SHA-384 and 48-byte node values, is registered by this document
-  ({{iana-vds}}, {{iana-vds-proofs}}), as Section 3 of the profile provides,
-  and the CNSA 2.0 profile of {{signature}} uses it as the log's hash
-  ({{log-structure}}). Entries, node values and commitments of such a log
-  are 48 bytes per value, checks 4 and 8 of {{checkpoint-checks}} use that
-  size, and a log never mixes the two hashes. MMR_SHA256 stays the default,
-  and every MMR_SHA256 checkpoint is unchanged. The -04 statement that it defines
-  checkpoints for MMR_SHA256 logs only, and that under the CNSA 2.0 profile the
-  log's node values and commitment are SHA-256 values, is replaced: the
-  CNSA 2.0 profile fixes SHA-384 as the log's hash, and every other log stays
-  SHA-256. The payload-binding declaration
-  covers MMR_SHA384 logs, with the same SHA-256 digest.
-* Added {{RFC9054}} as an informative reference, and MMR_SHA384 vectors
-  {{MMR-SHA384-VECTORS}}; the checkpoint signature vectors
-  {{CLL03-SIG-VECTORS}} sign CNSA 2.0 checkpoints over an MMR_SHA384 log.
+* The CNSA 2.0 profile of {{signature}} uses MMR_SHA384, which
+  {{I-D.ietf-scitt-receipts-mmr-profile}} registers, as the log's hash
+  ({{log-structure}}); this document makes no registration for it. Entries,
+  node values and commitments of such a log are 48 bytes per value, checks 4
+  and 8 of {{checkpoint-checks}} use that size, and a log never mixes the two
+  hashes. MMR_SHA256 stays the default, and every MMR_SHA256 checkpoint is
+  unchanged. The -04 statement that it defines checkpoints for MMR_SHA256
+  logs only, and that under the CNSA 2.0 profile the log's node values and
+  commitment are SHA-256 values, is replaced: the CNSA 2.0 profile fixes
+  SHA-384 as the log's hash, and every other log stays SHA-256. A CNSA 2.0
+  checkpoint over an MMR_SHA256 log, which -04 allowed, is rejected under this
+  revision. Such a log cannot continue under the profile; the producer starts
+  a new log. The payload-binding declaration covers MMR_SHA384 logs, with the
+  same SHA-256 digest.
+* Added MMR_SHA384 vectors {{MMR-SHA384-VECTORS}}; the checkpoint signature
+  vectors {{CLL03-SIG-VECTORS}} sign CNSA 2.0 checkpoints over an MMR_SHA384
+  log.
 
 # Changes since -03
 {:removeinrfc="true"}
@@ -1293,7 +1264,8 @@ the MMR_SHA384 log.
   signed again is checked and registered like any other, and its Receipt
   carries no `cll-continuity`.
 * {{iana-continuity}} requests a COSE header parameter. -03 made no IANA
-  request.
+  request. The abstract no longer says the document changes nothing about
+  Receipts.
 
 # Changes since -02
 {:removeinrfc="true"}

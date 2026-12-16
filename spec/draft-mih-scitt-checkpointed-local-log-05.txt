@@ -102,10 +102,10 @@ Table of Contents
    10. Privacy Considerations  . . . . . . . . . . . . . . . . . . .  30
    11. IANA Considerations . . . . . . . . . . . . . . . . . . . . .  30
      11.1.  COSE Header Parameter  . . . . . . . . . . . . . . . . .  30
-     11.2.  COSE Verifiable Data Structure Algorithms  . . . . . . .  30
-     11.3.  COSE Verifiable Data Structure Proofs  . . . . . . . . .  31
-     11.4.  Artifact Type Declaration for Payload Binding  . . . . .  31
-   12. References  . . . . . . . . . . . . . . . . . . . . . . . . .  32
+     11.2.  Artifact Type Declaration for Payload Binding  . . . . .  31
+   12. References  . . . . . . . . . . . . . . . . . . . . . . . . .  31
+     12.1.  Normative References . . . . . . . . . . . . . . . . . .  31
+     12.2.  Informative References . . . . . . . . . . . . . . . . .  33
 
 
 
@@ -114,15 +114,13 @@ Mih                       Expires 18 June 2027                  [Page 2]
 Internet-Draft                     CLL                     December 2026
 
 
-     12.1.  Normative References . . . . . . . . . . . . . . . . . .  32
-     12.2.  Informative References . . . . . . . . . . . . . . . . .  34
-   Appendix A.  Changes since -04  . . . . . . . . . . . . . . . . .  35
+   Appendix A.  Changes since -04  . . . . . . . . . . . . . . . . .  34
    Appendix B.  Changes since -03  . . . . . . . . . . . . . . . . .  35
    Appendix C.  Changes since -02  . . . . . . . . . . . . . . . . .  36
-   Appendix D.  Changes since -01  . . . . . . . . . . . . . . . . .  38
+   Appendix D.  Changes since -01  . . . . . . . . . . . . . . . . .  37
    Appendix E.  Changes since -00  . . . . . . . . . . . . . . . . .  39
-   Acknowledgments . . . . . . . . . . . . . . . . . . . . . . . . .  40
-   Author's Address  . . . . . . . . . . . . . . . . . . . . . . . .  40
+   Acknowledgments . . . . . . . . . . . . . . . . . . . . . . . . .  39
+   Author's Address  . . . . . . . . . . . . . . . . . . . . . . . .  39
 
 1.  Introduction
 
@@ -161,6 +159,8 @@ Internet-Draft                     CLL                     December 2026
    Policy admits a checkpoint only when it is consistent with the one
    before is what removes "trust the producer" from existence and
    ordering claims.
+
+
 
 
 
@@ -360,13 +360,10 @@ Internet-Draft                     CLL                     December 2026
    appends.  The number of entries at log size s is leaf_count(s - 1) (0
    when s is 0).
 
-   *MMR_SHA384.* This document registers MMR_SHA384 (Section 11.2), the
-   MMR of [I-D.ietf-scitt-receipts-mmr-profile] with H = SHA-384 (COSE
-   algorithm -43, [RFC9054]) and a node value size of 48 bytes; SHA-384
-   meets the requirements of Section 3 of
-   [I-D.ietf-scitt-receipts-mmr-profile], and the encodings and
-   algorithms of MMR_SHA384 are those of that document, by normative
-   reference, with that H and node value size substituted.
+   *MMR_SHA384.* MMR_SHA384 is registered by
+   [I-D.ietf-scitt-receipts-mmr-profile]: the same MMR with H = SHA-384
+   and a node value size of 48 bytes.  This document uses it unchanged
+   and makes no registration for it.
 
    *One hash per log.* A log uses one hash for its lifetime
    (Section 12.4 of [I-D.ietf-scitt-receipts-mmr-profile]).  Its
@@ -385,6 +382,9 @@ Internet-Draft                     CLL                     December 2026
    payload is a CBOR map [RFC8949] with text-string keys, encoded
    deterministically (Section 4.2.1 of [RFC8949]), with the following
    claims:
+
+
+
 
 
 
@@ -1309,13 +1309,13 @@ Internet-Draft                     CLL                     December 2026
    3.  *The log operated as a Transparency Service.* A producer that
        wants every record registered as it is produced can operate (or
        delegate) its log as a Transparency Service whose verifiable data
-       structure is MMR_SHA256, or MMR_SHA384 (Section 11.2).  Its
-       Receipts of inclusion and of consistency then come directly from
-       the MMR profile, and checkpoints become unnecessary for that log;
-       the continuity a Consistency Registration Policy gave is then
-       given by Receipts of consistency verified from trusted state.
-       The log's existing nodes need no conversion, since they were
-       built with the profile's algorithms from the start.
+       structure is MMR_SHA256, or MMR_SHA384.  Its Receipts of
+       inclusion and of consistency then come directly from the MMR
+       profile, and checkpoints become unnecessary for that log; the
+       continuity a Consistency Registration Policy gave is then given
+       by Receipts of consistency verified from trusted state.  The
+       log's existing nodes need no conversion, since they were built
+       with the profile's algorithms from the start.
 
    Each step keeps the leaf values, node values, and accumulators of the
    step before it, so a relying party's earlier verification remains
@@ -1669,11 +1669,11 @@ Internet-Draft                     CLL                     December 2026
 
    Reference:  this document
 
-11.2.  COSE Verifiable Data Structure Algorithms
 
-   IANA is requested to add the following value to the "COSE Verifiable
-   Data Structure Algorithms" registry established by [RFC9942], as
-   Section 3 of [I-D.ietf-scitt-receipts-mmr-profile] describes:
+
+
+
+
 
 
 
@@ -1682,45 +1682,7 @@ Mih                       Expires 18 June 2027                 [Page 30]
 Internet-Draft                     CLL                     December 2026
 
 
-     +============+=======+================+============+===========+
-     | Name       | Value | Description    | Change     | Reference |
-     |            |       |                | Controller |           |
-     +============+=======+================+============+===========+
-     | MMR_SHA384 | TBD2  | SHA-384 Merkle | IETF       | this      |
-     |            |       | Mountain Range |            | document  |
-     +------------+-------+----------------+------------+-----------+
-
-         Table 5: Addition to the COSE Verifiable Data Structure
-                           Algorithms registry
-
-11.3.  COSE Verifiable Data Structure Proofs
-
-   Section 8.2.1 of [RFC9942] requires each entry in the "COSE
-   Verifiable Data Structure Algorithms" registry to have corresponding
-   entries in the "COSE Verifiable Data Structure Proofs" registry.
-   IANA is requested to add the following entries for MMR_SHA384 to that
-   registry:
-
-   +==========+===========+=====+=====+===========+==========+=========+
-   |Verifiable|Name       |Label|CBOR |Description|Change    |Reference|
-   |Data      |           |     |Type |           |Controller|         |
-   |Structure |           |     |     |           |          |         |
-   +==========+===========+=====+=====+===========+==========+=========+
-   |TBD2      |inclusion  |-1   |array|Proof of   |IETF      |this     |
-   |          |proofs     |     |(of  |inclusion  |          |document |
-   |          |           |     |bstr)|under an   |          |         |
-   |          |           |     |     |accumulator|          |         |
-   |          |           |     |     |peak       |          |         |
-   +----------+-----------+-----+-----+-----------+----------+---------+
-   |TBD2      |consistency|-2   |array|Proof of   |IETF      |this     |
-   |          |proofs     |     |(of  |append-only|          |document |
-   |          |           |     |bstr)|property   |          |         |
-   +----------+-----------+-----+-----+-----------+----------+---------+
-
-      Table 6: Additions to the COSE Verifiable Data Structure Proofs
-                                  registry
-
-11.4.  Artifact Type Declaration for Payload Binding
+11.2.  Artifact Type Declaration for Payload Binding
 
    This section declares, for use with
    [I-D.mih-sokolov-scitt-payload-binding], the digest context of the
@@ -1730,13 +1692,6 @@ Internet-Draft                     CLL                     December 2026
    Artifact type:  cll-checkpoint
 
    Digest context:  the log state a checkpoint commits to.
-
-
-
-Mih                       Expires 18 June 2027                 [Page 31]
-
-Internet-Draft                     CLL                     December 2026
-
 
    Canonicalization algorithm:  as-transmitted.
 
@@ -1770,6 +1725,19 @@ Internet-Draft                     CLL                     December 2026
               <https://datatracker.ietf.org/doc/html/draft-ietf-scitt-
               receipts-mmr-profile-01>.
 
+
+
+
+
+
+
+
+
+Mih                       Expires 18 June 2027                 [Page 31]
+
+Internet-Draft                     CLL                     December 2026
+
+
    [I-D.ietf-scitt-scrapi]
               Birkholz, H., Geater, J., and A. Delignat-Lavaud, "Supply
               Chain Integrity, Transparency, and Trust (SCITT) Reference
@@ -1786,13 +1754,6 @@ Internet-Draft                     CLL                     December 2026
    [RFC3339]  Klyne, G. and C. Newman, "Date and Time on the Internet:
               Timestamps", RFC 3339, DOI 10.17487/RFC3339, July 2002,
               <https://www.rfc-editor.org/rfc/rfc3339>.
-
-
-
-Mih                       Expires 18 June 2027                 [Page 32]
-
-Internet-Draft                     CLL                     December 2026
-
 
    [RFC8174]  Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC
               2119 Key Words", BCP 14, RFC 8174, DOI 10.17487/RFC8174,
@@ -1825,6 +1786,14 @@ Internet-Draft                     CLL                     December 2026
               DOI 10.17487/RFC9679, December 2024,
               <https://www.rfc-editor.org/rfc/rfc9679>.
 
+
+
+
+Mih                       Expires 18 June 2027                 [Page 32]
+
+Internet-Draft                     CLL                     December 2026
+
+
    [RFC9864]  Jones, M.B. and O. Steele, "Fully-Specified Algorithms for
               JSON Object Signing and Encryption (JOSE) and CBOR Object
               Signing and Encryption (COSE)", RFC 9864,
@@ -1841,14 +1810,6 @@ Internet-Draft                     CLL                     December 2026
               Transparent Digital Supply Chains", RFC 9943,
               DOI 10.17487/RFC9943, June 2026,
               <https://www.rfc-editor.org/rfc/rfc9943>.
-
-
-
-
-Mih                       Expires 18 June 2027                 [Page 33]
-
-Internet-Draft                     CLL                     December 2026
-
 
    [RFC9964]  Prorock, M. and O. Steele, "ML-DSA for JSON Object Signing
               and Encryption (JOSE) and CBOR Object Signing and
@@ -1880,6 +1841,15 @@ Internet-Draft                     CLL                     December 2026
               December 2024, <https://media.defense.gov/2022/
               Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF>.
 
+
+
+
+
+Mih                       Expires 18 June 2027                 [Page 33]
+
+Internet-Draft                     CLL                     December 2026
+
+
    [I-D.mih-scitt-agent-action-capsule]
               Mih, S., "An Agent Action Capsule Profile for SCITT", Work
               in Progress, Internet-Draft, draft-mih-scitt-agent-action-
@@ -1894,18 +1864,6 @@ Internet-Draft                     CLL                     December 2026
               September 2026, <https://datatracker.ietf.org/doc/html/
               draft-mih-sokolov-scitt-payload-binding-05>.
 
-
-
-
-
-
-
-
-Mih                       Expires 18 June 2027                 [Page 34]
-
-Internet-Draft                     CLL                     December 2026
-
-
    [MMR01-VECTORS]
               "draft-ietf-scitt-receipts-mmr-profile-01 leaf and root
               vectors", December 2026, <https://github.com/action-state-
@@ -1917,10 +1875,6 @@ Internet-Draft                     CLL                     December 2026
               <https://github.com/action-state-group/checkpointed-local-
               log/tree/main/mmr-sha384-vectors>.
 
-   [RFC9054]  Schaad, J., "CBOR Object Signing and Encryption (COSE):
-              Hash Algorithms", RFC 9054, DOI 10.17487/RFC9054, August
-              2022, <https://www.rfc-editor.org/rfc/rfc9054>.
-
    [RFC9162]  Laurie, B., Messeri, E., and R. Stradling, "Certificate
               Transparency Version 2.0", RFC 9162, DOI 10.17487/RFC9162,
               December 2021, <https://www.rfc-editor.org/rfc/rfc9162>.
@@ -1929,38 +1883,36 @@ Appendix A.  Changes since -04
 
    This section is to be removed before publishing as an RFC.
 
-   *  MMR_SHA384, the MMR of [I-D.ietf-scitt-receipts-mmr-profile] with
-      H = SHA-384 and 48-byte node values, is registered by this
-      document (Section 11.2, Section 11.3), as Section 3 of the profile
-      provides, and the CNSA 2.0 profile of Section 4.1 uses it as the
-      log's hash (Section 3).  Entries, node values and commitments of
-      such a log are 48 bytes per value, checks 4 and 8 of Section 4.4
-      use that size, and a log never mixes the two hashes.  MMR_SHA256
-      stays the default, and every MMR_SHA256 checkpoint is unchanged.
-      The -04 statement that it defines checkpoints for MMR_SHA256 logs
-      only, and that under the CNSA 2.0 profile the log's node values
-      and commitment are SHA-256 values, is replaced: the CNSA 2.0
-      profile fixes SHA-384 as the log's hash, and every other log stays
-      SHA-256.  The payload-binding declaration covers MMR_SHA384 logs,
-      with the same SHA-256 digest.
+   *  The CNSA 2.0 profile of Section 4.1 uses MMR_SHA384, which
+      [I-D.ietf-scitt-receipts-mmr-profile] registers, as the log's hash
+      (Section 3); this document makes no registration for it.  Entries,
+      node values and commitments of such a log are 48 bytes per value,
+      checks 4 and 8 of Section 4.4 use that size, and a log never mixes
+      the two hashes.  MMR_SHA256 stays the default, and every
+      MMR_SHA256 checkpoint is unchanged.  The -04 statement that it
+      defines checkpoints for MMR_SHA256 logs only, and that under the
+      CNSA 2.0 profile the log's node values and commitment are SHA-256
+      values, is replaced: the CNSA 2.0 profile fixes SHA-384 as the
+      log's hash, and every other log stays SHA-256.  A CNSA 2.0
+      checkpoint over an MMR_SHA256 log, which -04 allowed, is rejected
+      under this revision.  Such a log cannot continue under the
+      profile; the producer starts a new log.  The payload-binding
+      declaration covers MMR_SHA384 logs, with the same SHA-256 digest.
 
-   *  Added [RFC9054] as an informative reference, and MMR_SHA384
-      vectors [MMR-SHA384-VECTORS]; the checkpoint signature vectors
-      [CLL03-SIG-VECTORS] sign CNSA 2.0 checkpoints over an MMR_SHA384
-      log.
+
+
+Mih                       Expires 18 June 2027                 [Page 34]
+
+Internet-Draft                     CLL                     December 2026
+
+
+   *  Added MMR_SHA384 vectors [MMR-SHA384-VECTORS]; the checkpoint
+      signature vectors [CLL03-SIG-VECTORS] sign CNSA 2.0 checkpoints
+      over an MMR_SHA384 log.
 
 Appendix B.  Changes since -03
 
    This section is to be removed before publishing as an RFC.
-
-
-
-
-
-Mih                       Expires 18 June 2027                 [Page 35]
-
-Internet-Draft                     CLL                     December 2026
-
 
    *  Section 4.6 states what a Transparency Service applying a
       Consistency Registration Policy does with a resubmission, a Signed
@@ -1997,26 +1949,22 @@ Internet-Draft                     CLL                     December 2026
       Receipt carries no cll-continuity.
 
    *  Section 11.1 requests a COSE header parameter. -03 made no IANA
-      request.
+      request.  The abstract no longer says the document changes nothing
+      about Receipts.
+
+
+
+
+
+
+Mih                       Expires 18 June 2027                 [Page 35]
+
+Internet-Draft                     CLL                     December 2026
+
 
 Appendix C.  Changes since -02
 
    This section is to be removed before publishing as an RFC.
-
-
-
-
-
-
-
-
-
-
-
-Mih                       Expires 18 June 2027                 [Page 36]
-
-Internet-Draft                     CLL                     December 2026
-
 
    *  Section 4.6 names the registration endpoint of the SCITT Reference
       APIs (POST /entries) as the interoperable transport for
@@ -2063,16 +2011,16 @@ Internet-Draft                     CLL                     December 2026
       revision, in place of draft-bryce-cose-receipts-mmr-profile-03 and
       its editors' copy, which -01 supersedes.
 
-   *  Section 3 states both application inputs of leaf_value; Section 6
-      states that a verifier computes the leaf value itself; new
-      security consideration on leaf and interior values.
 
 
-
-Mih                       Expires 18 June 2027                 [Page 37]
+Mih                       Expires 18 June 2027                 [Page 36]
 
 Internet-Draft                     CLL                     December 2026
 
+
+   *  Section 3 states both application inputs of leaf_value; Section 6
+      states that a verifier computes the leaf value itself; new
+      security consideration on leaf and interior values.
 
    *  An inclusion proof follows Section 5 of
       [I-D.ietf-scitt-receipts-mmr-profile]; for a CLL leaf it never
@@ -2117,18 +2065,20 @@ Appendix D.  Changes since -01
       checkpoint. -01 required the proof to be "made available" without
       saying how.
 
+
+
+
+
+Mih                       Expires 18 June 2027                 [Page 37]
+
+Internet-Draft                     CLL                     December 2026
+
+
    *  sub is the log and MUST be the same in every checkpoint of a log,
       per Section 6.3 of [RFC9943].  A sub that varies per checkpoint
       defeats continuity.
 
    Other changes:
-
-
-
-Mih                       Expires 18 June 2027                 [Page 38]
-
-Internet-Draft                     CLL                     December 2026
-
 
    *  New Section 3: a CLL is an MMR_SHA256 MMR; the leaf value is SHA-
       256(0x00 || entry) with a 32-byte entry.
@@ -2172,19 +2122,17 @@ Internet-Draft                     CLL                     December 2026
 
    *  New test vectors [CLL-VECTORS].
 
-Appendix E.  Changes since -00
-
-   This section is to be removed before publishing as an RFC.
 
 
 
-
-
-
-Mih                       Expires 18 June 2027                 [Page 39]
+Mih                       Expires 18 June 2027                 [Page 38]
 
 Internet-Draft                     CLL                     December 2026
 
+
+Appendix E.  Changes since -00
+
+   This section is to be removed before publishing as an RFC.
 
    *  Clarified the commitment representation: named the bagged-root
       fold as an explicit, non-wire, implementation-internal alternative
@@ -2233,8 +2181,4 @@ Author's Address
 
 
 
-
-
-
-
-Mih                       Expires 18 June 2027                 [Page 40]
+Mih                       Expires 18 June 2027                 [Page 39]
