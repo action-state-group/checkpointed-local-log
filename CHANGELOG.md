@@ -7,12 +7,17 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+### Fixed
+
+- TypeScript: `countReceipts` rejects with `HashFailureError`, keeping its cause, when the platform hash throws while it checks a Receipt's proof, in place of refusing the Receipt as "receipt does not verify". A Receipt whose proof really is invalid is still refused (checkpointed-local-log#312).
+
 ### Changed
 
 - The Receipt continuity vectors (`receipt-continuity-vectors/`) name draft
   -04 and its Receipt Requirements and Counting Receipts sections as the text
   they follow, in place of the pull request that proposed it. No case changes
   (checkpointed-local-log#253).
+- The Rust crate README's install examples name `0.10`, the current release, in place of `0.8` (checkpointed-local-log#309).
 - **Draft -05 (working copy, `spec/draft-mih-scitt-checkpointed-local-log-05.*`)**
   makes MMR_SHA384, which the MMR profile registers (H = SHA-384, 48-byte node
   values), the log hash of the CNSA 2.0 profile; it makes no IANA registration
