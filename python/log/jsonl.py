@@ -33,6 +33,7 @@ from . import (
     CorruptError,
     Entry,
     InvalidError,
+    UnsupportedError,
     WitnessState,
 )
 from .engine import Engine, check_expected_attempts
@@ -129,6 +130,10 @@ class JsonlStore:
             if not isinstance(item, dict):
                 raise CorruptError(f"JSONL line at byte {start} is not an object")
             version = item.get("version")
+            if not initialized and type(version) is int and version == 5 and item.get("type") == "cll.init" and isinstance(item.get("hash"), str):
+                # A journal of another log hash: this library builds SHA-256
+                # logs only. Refused before any write or repair.
+                raise UnsupportedError(f"log hash {item['hash']!r}: this library handles only sha256 logs")
             if type(version) is not int or version != SCHEMA_VERSION:
                 if version == 3 or item.get("v") == 3:
                     raise CorruptError("legacy JSONL schema version 3 is unsupported")

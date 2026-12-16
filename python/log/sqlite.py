@@ -118,6 +118,7 @@ def open_read_only(path: str | os.PathLike, log_id: str, *, immutable: bool = Fa
     try:
         connection.execute(f"PRAGMA busy_timeout={int(BUSY_TIMEOUT * 1000)}")
         with store._read() as cursor:
+            _refuse_sha384(cursor, log_id)
             _require_log(cursor, log_id)
     except BaseException:
         connection.close()
@@ -167,6 +168,14 @@ def _refuse_text_value(cursor: sqlite3.Cursor, log_id: str, value: bytes) -> Non
     cursor.execute("SELECT 1 FROM cll_entries WHERE log_id=? AND value=CAST(? AS TEXT)", (log_id, value))
     if cursor.fetchone() is not None:
         raise CorruptError("stored entry value is not binary")
+
+
+def _refuse_sha384(cursor: sqlite3.Cursor, log_id: str) -> None:
+    def exists(name: str) -> bool:
+        cursor.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,))
+        return cursor.fetchone() is not None
+
+    sql.refuse_sha384_log(cursor, log_id, exists)
 
 
 def _require_log(cursor: sqlite3.Cursor, log_id: str) -> None:
@@ -233,6 +242,9 @@ class SqliteStore:
             connection.execute(f"PRAGMA busy_timeout={int(BUSY_TIMEOUT * 1000)}")
             if initialize:
                 with _classified():
+                    # Before any write: init never creates a log under an ID an
+                    # MMR_SHA384 log uses.
+                    _refuse_sha384(connection.cursor(), log_id)
                     connection.execute("PRAGMA journal_mode=WAL")
                     connection.executescript(SCHEMA)
                     connection.execute(
@@ -240,6 +252,7 @@ class SqliteStore:
                         (log_id, sql.metadata(CllState())),
                     )
             with store._transaction("BEGIN") as cursor:
+                _refuse_sha384(cursor, log_id)
                 if validate:
                     # SQLite stores TEXT in a BLOB column, and its length() counts characters.
                     sql.validate_entries(
