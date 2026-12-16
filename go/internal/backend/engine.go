@@ -14,6 +14,7 @@ import (
 // Engine owns the generic in-memory representation and transition rules.
 // Callers serialize access when using it from concurrent backends.
 type Engine struct {
+	hash    cll.Hash
 	entries []cll.Entry
 	byValue map[string]int
 	state   cll.State
@@ -26,7 +27,22 @@ type Snapshot struct {
 	state      cll.State
 }
 
+// New returns an engine for a SHA-256 log.
 func New() *Engine { return &Engine{byValue: make(map[string]int)} }
+
+// NewWithHash returns an engine for a log of the hash h. It panics for a hash
+// cll does not know, a programming error: use cll.ParseHash on input.
+func NewWithHash(h cll.Hash) *Engine {
+	if !h.Valid() {
+		panic(fmt.Sprintf("backend: unknown log hash %q", h))
+	}
+	return &Engine{hash: h.Canonical(), byValue: make(map[string]int), state: cll.State{Hash: h.Canonical()}}
+}
+
+// Hash is the log hash of the engine.
+func (e *Engine) Hash() cll.Hash { return e.hash.Normalize() }
+
+func (e *Engine) width() int { return e.hash.Width() }
 
 // Snapshot captures the current engine position for O(1) rollback.
 func (e *Engine) Snapshot() Snapshot {
@@ -85,9 +101,12 @@ func (e *Engine) State() cll.State   { return CloneState(e.state) }
 func (e *Engine) SharedState() cll.State { return e.state }
 
 func (e *Engine) Replace(entries []cll.Entry, state cll.State) error {
+	if state.LogHash() != e.Hash() {
+		return fmt.Errorf("%w: stored state is a %s log, this one is %s", cll.ErrCorrupt, state.LogHash(), e.Hash())
+	}
 	seen := make(map[string]struct{}, len(entries))
 	for index, entry := range entries {
-		if entry.Seq != uint64(index+1) || entry.Seq > cll.MaxPortableInteger || len(entry.Value) != cll.EntryBytes || portable.ValidateTime(entry.AppendedAt) != nil {
+		if entry.Seq != uint64(index+1) || entry.Seq > cll.MaxPortableInteger || len(entry.Value) != e.width() || portable.ValidateTime(entry.AppendedAt) != nil {
 			return fmt.Errorf("%w: stored CLL entries are not contiguous and valid", cll.ErrCorrupt)
 		}
 		key := string(entry.Value)
@@ -109,8 +128,8 @@ func (e *Engine) Replace(entries []cll.Entry, state cll.State) error {
 }
 
 func (e *Engine) Append(input cll.AppendInput) (cll.AppendResult, error) {
-	if len(input.Value) != cll.EntryBytes || portable.ValidateTime(input.AppendedAt) != nil {
-		return cll.AppendResult{}, fmt.Errorf("%w: entry value or append time is invalid", cll.ErrInvalid)
+	if len(input.Value) != e.width() || portable.ValidateTime(input.AppendedAt) != nil {
+		return cll.AppendResult{}, fmt.Errorf("%w: entry value or append time is invalid (a %s log takes %d-byte entries)", cll.ErrInvalid, e.Hash(), e.width())
 	}
 	key := string(input.Value)
 	if index, exists := e.byValue[key]; exists {
@@ -127,8 +146,8 @@ func (e *Engine) Append(input cll.AppendInput) (cll.AppendResult, error) {
 }
 
 func (e *Engine) GetEntry(value []byte) (cll.Entry, error) {
-	if len(value) != cll.EntryBytes {
-		return cll.Entry{}, fmt.Errorf("%w: entry value has wrong width", cll.ErrInvalid)
+	if len(value) != e.width() {
+		return cll.Entry{}, fmt.Errorf("%w: entry value has wrong width (a %s log takes %d-byte entries)", cll.ErrInvalid, e.Hash(), e.width())
 	}
 	index, exists := e.byValue[string(value)]
 	if !exists {
@@ -169,6 +188,9 @@ func (e *Engine) CommitCLLDelta(expectedSize uint64, expectedCheckpoint []byte, 
 	if current.Size != expectedSize || !sameOptional(current.Checkpoint, expectedCheckpoint) {
 		return fmt.Errorf("%w: CLL state changed", cll.ErrContention)
 	}
+	if delta.LogHash() != current.LogHash() {
+		return fmt.Errorf("%w: a commit cannot change the log hash (%s log, commit says %s)", cll.ErrInvalid, current.LogHash(), delta.LogHash())
+	}
 	addedCount := uint64(len(delta.Nodes))
 	if delta.Size < current.Size || current.Size+addedCount < current.Size || delta.Size != current.Size+addedCount {
 		return fmt.Errorf("%w: CLL node delta does not match size", cll.ErrInvalid)
@@ -177,8 +199,8 @@ func (e *Engine) CommitCLLDelta(expectedSize uint64, expectedCheckpoint []byte, 
 		return err
 	}
 	for _, node := range delta.Nodes {
-		if len(node) != cll.EntryBytes {
-			return fmt.Errorf("%w: node has wrong width", cll.ErrInvalid)
+		if len(node) != e.width() {
+			return fmt.Errorf("%w: node has wrong width (a %s log takes %d-byte nodes)", cll.ErrInvalid, e.Hash(), e.width())
 		}
 	}
 	addedWitnesses, err := validateCLLTransition(current, delta)
@@ -196,6 +218,9 @@ func (e *Engine) CommitCLLDelta(expectedSize uint64, expectedCheckpoint []byte, 
 func ApplyCLL(current cll.State, expectedSize uint64, expectedCheckpoint []byte, next cll.State) (cll.State, error) {
 	if current.Size != expectedSize || !sameOptional(current.Checkpoint, expectedCheckpoint) {
 		return cll.State{}, fmt.Errorf("%w: CLL state changed", cll.ErrContention)
+	}
+	if next.LogHash() != current.LogHash() {
+		return cll.State{}, fmt.Errorf("%w: a commit cannot change the log hash (%s log, commit says %s)", cll.ErrInvalid, current.LogHash(), next.LogHash())
 	}
 	if err := validateState(next, cll.ErrInvalid); err != nil {
 		return cll.State{}, err
@@ -349,8 +374,8 @@ func validateState(value cll.State, class error) error {
 		return err
 	}
 	for _, node := range value.Nodes {
-		if len(node) != cll.EntryBytes {
-			return fmt.Errorf("%w: node has wrong width", class)
+		if len(node) != value.Hash.Width() {
+			return fmt.Errorf("%w: node has wrong width (a %s log takes %d-byte nodes)", class, value.LogHash(), value.Hash.Width())
 		}
 	}
 	return nil
@@ -372,8 +397,8 @@ func validateStateMetadata(value cll.State, nodeCount uint64, class error) error
 			return fmt.Errorf("%w: checkpoint state is invalid", class)
 		}
 		for _, peak := range checkpoint.Peaks {
-			if len(peak) != cll.EntryBytes {
-				return fmt.Errorf("%w: checkpoint peak has wrong width", class)
+			if len(peak) != value.Hash.Width() {
+				return fmt.Errorf("%w: checkpoint peak has wrong width (a %s log takes %d-byte peaks)", class, value.LogHash(), value.Hash.Width())
 			}
 		}
 	}

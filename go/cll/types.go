@@ -96,6 +96,9 @@ type CheckpointState struct {
 
 // State is the complete restartable MMR, checkpoint, and witness state.
 type State struct {
+	// Hash is the log hash, SHA-256 when empty. It never changes for a log: a
+	// commit that carries another hash is refused.
+	Hash           Hash
 	Size           uint64
 	Nodes          [][]byte
 	IndexedSeq     uint64
