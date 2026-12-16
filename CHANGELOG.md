@@ -31,7 +31,14 @@ TypeScript) and its drafts are documented here. The format follows
   `MLDSASigner.VerifyCheckpoint` refuse a CNSA 2.0 checkpoint whose peaks are
   not 48 bytes (`commitment-length`, `checkpoint.CheckNodeValues`). -05 makes a
   CNSA 2.0 log MMR_SHA384, which Go does not build yet. Default-profile ML-DSA
-  and Ed25519 signing are unchanged.
+  and Ed25519 signing are unchanged. **Breaking for Go 0.8.0 data:** a CNSA 2.0
+  checkpoint that 0.8.0 signed over SHA-256 peaks no longer verifies, and a
+  pending witness record of that kind is sealed as a failure
+  (`commitment-length`) instead of being retried. A log that 0.8.0 signed under
+  `ProfileCNSA2` cannot continue; -05 treats a move to the CNSA 2.0 profile as a
+  new log, so start a new log identity. A CNSA 2.0 checkpoint over SHA-256 peaks
+  does not meet CNSA 2.0, and no user of `ProfileCNSA2` outside this repository
+  is known.
 
 ## Python 0.16.0, TypeScript 0.9.0, Rust crate 0.10.0 and Go module 0.8.0 — 2026-12-15
 
