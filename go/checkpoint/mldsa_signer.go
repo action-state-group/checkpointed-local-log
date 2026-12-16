@@ -144,8 +144,11 @@ func (s *MLDSASigner) signCheckpoint(ctx context.Context, payload []byte, newPea
 	return signCheckpointCOSE(ctx, s, payload, newPeaks, prevPeaks, proof, cadence, cose.Algorithm(s.alg), s.kid, mldsaCOSESigner{private: s.private, alg: cose.Algorithm(s.alg)})
 }
 
+// Hash is the log hash of the signer's profile: MMR_SHA384 under CNSA 2.0.
+func (s *MLDSASigner) Hash() mmr.Hash { return s.trusted.profile.Hash() }
+
 func (s *MLDSASigner) VerifyCheckpoint(payload, statement []byte) error {
-	record, err := ParseRecord(statement)
+	record, err := ParseRecordWith(s.Hash(), statement)
 	if err != nil {
 		return err
 	}

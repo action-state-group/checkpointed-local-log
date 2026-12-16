@@ -80,8 +80,8 @@ func NewWithHash(h Hash, nodes [][]byte) (*Tree, error) {
 		return nil, fmt.Errorf("invalid complete MMR size %d", len(tree.nodes))
 	}
 	for index, node := range tree.nodes {
-		if len(node) != h.size {
-			return nil, fmt.Errorf("node %d has length %d, a %s node is %d bytes", index, len(node), h, h.size)
+		if len(node) != h.Size() {
+			return nil, fmt.Errorf("node %d has length %d, a %s node is %d bytes", index, len(node), h, h.Size())
 		}
 		height := dtmmr.IndexHeight(uint64(index))
 		if height == 0 {
@@ -102,8 +102,8 @@ func (t *Tree) Hash() Hash { return t.hash }
 // AppendHexIdentity decodes and appends one lowercase hexadecimal identity.
 func (t *Tree) AppendHexIdentity(identity string) (uint64, error) {
 	id, err := hex.DecodeString(identity)
-	if err != nil || len(id) != t.hash.size || hex.EncodeToString(id) != identity {
-		return 0, fmt.Errorf("identity must be %d lowercase hexadecimal characters", 2*t.hash.size)
+	if err != nil || len(id) != t.hash.Size() || hex.EncodeToString(id) != identity {
+		return 0, fmt.Errorf("identity must be %d lowercase hexadecimal characters", 2*t.hash.Size())
 	}
 	return t.Append(id)
 }
@@ -114,8 +114,8 @@ func (t *Tree) AppendHexIdentity(identity string) (uint64, error) {
 // is H(0x00 || value) under MMR_SHA256 and the -01 positional leaf under
 // MMR_SHA384.
 func (t *Tree) Append(value []byte) (uint64, error) {
-	if len(value) != t.hash.size {
-		return 0, fmt.Errorf("CLL leaf value must be exactly %d bytes (%s)", t.hash.size, t.hash)
+	if len(value) != t.hash.Size() {
+		return 0, fmt.Errorf("CLL leaf value must be exactly %d bytes (%s)", t.hash.Size(), t.hash)
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -126,8 +126,8 @@ func (t *Tree) Append(value []byte) (uint64, error) {
 // leaf node, without hashing it again, and returns the new MMR size. It is
 // the append for profile -01 leaf values (see LeafValue).
 func (t *Tree) AppendLeafValue(leaf []byte) (uint64, error) {
-	if len(leaf) != t.hash.size {
-		return 0, fmt.Errorf("MMR leaf value must be exactly %d bytes (%s)", t.hash.size, t.hash)
+	if len(leaf) != t.hash.Size() {
+		return 0, fmt.Errorf("MMR leaf value must be exactly %d bytes (%s)", t.hash.Size(), t.hash)
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -158,7 +158,7 @@ func (t *Tree) Root() ([]byte, error) {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 	if len(t.nodes) == 0 {
-		return make([]byte, t.hash.size), nil
+		return make([]byte, t.hash.Size()), nil
 	}
 	peaks, err := t.peakHashesAtLocked(uint64(len(t.nodes)))
 	if err != nil {
@@ -339,7 +339,7 @@ func VerifyConsistency(oldRoot, newRoot []byte, proof ConsistencyProof) bool {
 
 // VerifyConsistencyWith is VerifyConsistency for a log of the hash h.
 func VerifyConsistencyWith(h Hash, oldRoot, newRoot []byte, proof ConsistencyProof) bool {
-	if !h.Valid() || len(oldRoot) != h.size || len(newRoot) != h.size || proof.V != 1 || proof.Kind != "consistency" || proof.OldSize > proof.NewSize || !validMMRSize(proof.OldSize) || !validMMRSize(proof.NewSize) {
+	if !h.Valid() || len(oldRoot) != h.Size() || len(newRoot) != h.Size() || proof.V != 1 || proof.Kind != "consistency" || proof.OldSize > proof.NewSize || !validMMRSize(proof.OldSize) || !validMMRSize(proof.NewSize) {
 		return false
 	}
 	oldPositions := peakPositions(proof.OldSize)
@@ -349,7 +349,7 @@ func VerifyConsistencyWith(h Hash, oldRoot, newRoot []byte, proof ConsistencyPro
 	}
 	for _, collection := range [][][]byte{proof.OldPeaks, proof.NewPeaks} {
 		for _, node := range collection {
-			if len(node) != h.size {
+			if len(node) != h.Size() {
 				return false
 			}
 		}
@@ -369,7 +369,7 @@ func VerifyConsistencyWith(h Hash, oldRoot, newRoot []byte, proof ConsistencyPro
 		accumulator := append([]byte(nil), proof.OldPeaks[index]...)
 		for stepIndex, step := range steps {
 			sibling := proof.Witness[index][stepIndex]
-			if len(sibling) != h.size {
+			if len(sibling) != h.Size() {
 				return false
 			}
 			if step.targetIsRight {
@@ -393,7 +393,7 @@ func VerifyInclusion(root []byte, size, leafIndex uint64, value []byte, proof In
 // VerifyInclusionWith validates a CLL identity of the width of h against an
 // inclusion proof of a log of the hash h.
 func VerifyInclusionWith(h Hash, root []byte, size, leafIndex uint64, value []byte, proof InclusionProof) bool {
-	if !h.Valid() || len(root) != h.size || len(value) != h.size || proof.V != 1 || proof.Kind != "inclusion" || proof.Size != size || proof.LeafIndex != leafIndex || !validMMRSize(size) || leafIndex >= dtmmr.LeafCount(size) {
+	if !h.Valid() || len(root) != h.Size() || len(value) != h.Size() || proof.V != 1 || proof.Kind != "inclusion" || proof.Size != size || proof.LeafIndex != leafIndex || !validMMRSize(size) || leafIndex >= dtmmr.LeafCount(size) {
 		return false
 	}
 	positions := peakPositions(size)
@@ -409,7 +409,7 @@ func VerifyInclusionWith(h Hash, root []byte, size, leafIndex uint64, value []by
 	accumulator := h.entryLeaf(leafPosition, value)
 	for index, step := range steps {
 		sibling := proof.Witness[index]
-		if len(sibling) != h.size {
+		if len(sibling) != h.Size() {
 			return false
 		}
 		if step.targetIsRight {
@@ -421,7 +421,7 @@ func VerifyInclusionWith(h Hash, root []byte, size, leafIndex uint64, value []by
 	peaks := make([][]byte, 0, len(positions))
 	for _, collection := range [][][]byte{proof.PeaksLeft, [][]byte{accumulator}, proof.PeaksRight} {
 		for _, peak := range collection {
-			if len(peak) != h.size {
+			if len(peak) != h.Size() {
 				return false
 			}
 			peaks = append(peaks, peak)
@@ -441,7 +441,7 @@ func VerifyRange(root []byte, size, fromIndex, toIndex uint64, bodyDigests [][]b
 
 // VerifyRangeWith is VerifyRange for a log of the hash h.
 func VerifyRangeWith(h Hash, root []byte, size, fromIndex, toIndex uint64, bodyDigests [][]byte, proof RangeProof) bool {
-	if !h.Valid() || len(root) != h.size || proof.V != 1 || proof.Kind != "range" {
+	if !h.Valid() || len(root) != h.Size() || proof.V != 1 || proof.Kind != "range" {
 		return false
 	}
 	if size >= maxMMRSize {
@@ -458,12 +458,12 @@ func VerifyRangeWith(h Hash, root []byte, size, fromIndex, toIndex uint64, bodyD
 		return false
 	}
 	for _, digest := range bodyDigests {
-		if len(digest) != h.size {
+		if len(digest) != h.Size() {
 			return false
 		}
 	}
 	for _, node := range proof.Witness {
-		if len(node) != h.size {
+		if len(node) != h.Size() {
 			return false
 		}
 	}
@@ -534,7 +534,7 @@ func RootFromPeaks(peaks [][]byte) []byte {
 // RootFromPeaksWith is RootFromPeaks for a log of the hash h.
 func RootFromPeaksWith(h Hash, peaks [][]byte) []byte {
 	if len(peaks) == 0 {
-		return make([]byte, h.size)
+		return make([]byte, h.Size())
 	}
 	return dtmmr.HashPeaksRHS(h.newHash(), cloneProof(peaks))
 }
@@ -552,8 +552,8 @@ func CommitmentObjectWith(h Hash, peaks [][]byte) ([]byte, error) {
 		peaks = [][]byte{}
 	}
 	for _, peak := range peaks {
-		if len(peak) != h.size {
-			return nil, fmt.Errorf("MMR peaks of a %s log must be %d bytes", h, h.size)
+		if len(peak) != h.Size() {
+			return nil, fmt.Errorf("MMR peaks of a %s log must be %d bytes", h, h.Size())
 		}
 	}
 	mode, err := cbor.CanonicalEncOptions().EncMode()
@@ -631,7 +631,7 @@ func VerifyHexInclusion(root []byte, mmrSize, leafIndex uint64, identity string,
 // VerifyHexInclusionWith is VerifyHexInclusion for a log of the hash h.
 func VerifyHexInclusionWith(h Hash, root []byte, mmrSize, leafIndex uint64, identity string, proof InclusionProof) bool {
 	id, err := hex.DecodeString(identity)
-	if err != nil || !h.Valid() || len(id) != h.size || hex.EncodeToString(id) != identity {
+	if err != nil || !h.Valid() || len(id) != h.Size() || hex.EncodeToString(id) != identity {
 		return false
 	}
 	return VerifyInclusionWith(h, root, mmrSize, leafIndex, id, proof)

@@ -5,6 +5,7 @@ package checkpoint
 import (
 	"slices"
 
+	"github.com/action-state-group/checkpointed-local-log/go/mmr"
 	"github.com/veraison/go-cose"
 )
 
@@ -58,7 +59,7 @@ func statementOutcome(statement []byte, trusted []TrustedSigner) (outcome Outcom
 	record, err := ParseRecord(statement)
 	if err != nil {
 		// Fails only for the order of its claims when it reads without it.
-		if record, err = parseRecord(statement, false); err != nil {
+		if record, err = parseRecord(mmr.SHA256, statement, false); err != nil {
 			return OutcomeMalformed, false
 		}
 		orderOnly = true
@@ -144,7 +145,7 @@ func StatementOutcomeDetail(statement []byte, trusted []TrustedSigner) OutcomeDe
 	if detail.Outcome != OutcomeClaimsNotDeterministic {
 		return detail
 	}
-	if record, err := parseRecord(statement, false); err == nil {
+	if record, err := parseRecord(mmr.SHA256, statement, false); err == nil {
 		detail.Claims, detail.ClaimsIssuedAt = &record, record.issuedAt
 	}
 	var message cose.Sign1Message

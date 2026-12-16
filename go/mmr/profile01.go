@@ -66,8 +66,8 @@ func LeafValueWith(h Hash, index uint64, tsLeafData, entryDigest []byte) ([]byte
 	if err := requireProfileIndex(index); err != nil {
 		return nil, err
 	}
-	if len(entryDigest) != h.size {
-		return nil, fmt.Errorf("entry digest must be %d bytes (%s)", h.size, h)
+	if len(entryDigest) != h.Size() {
+		return nil, fmt.Errorf("entry digest must be %d bytes (%s)", h.Size(), h)
 	}
 	var position [8]byte
 	binary.BigEndian.PutUint64(position[:], index+1)
@@ -89,8 +89,8 @@ func IncludedPeakWith(h Hash, index uint64, nodeValue []byte, path [][]byte) ([]
 	if err := requireProfileIndex(index); err != nil {
 		return nil, err
 	}
-	if len(nodeValue) != h.size {
-		return nil, fmt.Errorf("node value must be %d bytes (%s)", h.size, h)
+	if len(nodeValue) != h.Size() {
+		return nil, fmt.Errorf("node value must be %d bytes (%s)", h.Size(), h)
 	}
 	g := profileIndexHeight(index)
 	if g+uint64(len(path)) > MaxPeakHeight {
@@ -99,8 +99,8 @@ func IncludedPeakWith(h Hash, index uint64, nodeValue []byte, path [][]byte) ([]
 	i := index
 	root := append([]byte(nil), nodeValue...)
 	for _, sibling := range path {
-		if len(sibling) != h.size {
-			return nil, fmt.Errorf("inclusion path element must be %d bytes (%s)", h.size, h)
+		if len(sibling) != h.Size() {
+			return nil, fmt.Errorf("inclusion path element must be %d bytes (%s)", h.Size(), h)
 		}
 		step := uint64(2) << g // the parent of a left sibling follows its right sibling
 		rightSibling := profileIndexHeight(i+1) > g
@@ -138,8 +138,8 @@ func EncodeInclusionProofWith(h Hash, index uint64, path [][]byte, tsLeafData []
 	}
 	elems := make([][]byte, len(path))
 	for n, sibling := range path {
-		if len(sibling) != h.size {
-			return nil, fmt.Errorf("inclusion path element must be %d bytes (%s)", h.size, h)
+		if len(sibling) != h.Size() {
+			return nil, fmt.Errorf("inclusion path element must be %d bytes (%s)", h.Size(), h)
 		}
 		elems[n] = sibling
 	}
@@ -194,8 +194,8 @@ func DecodeInclusionProofWith(h Hash, blob []byte) (uint64, [][]byte, []byte, er
 		if err != nil {
 			return 0, nil, nil, fmt.Errorf("inclusion-path element: %w", err)
 		}
-		if len(sibling) != h.size {
-			return 0, nil, nil, fmt.Errorf("every inclusion-path element must be %d bytes (%s)", h.size, h)
+		if len(sibling) != h.Size() {
+			return 0, nil, nil, fmt.Errorf("every inclusion-path element must be %d bytes (%s)", h.Size(), h)
 		}
 		path[n] = sibling
 	}

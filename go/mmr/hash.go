@@ -13,20 +13,16 @@ import (
 // MMR_SHA256, 48 for MMR_SHA384). It is chosen when a log is created and
 // read from its store, never guessed. The zero Hash is not valid.
 type Hash struct {
-	name    string
-	size    int
-	newHash func() hash.Hash
-	// positional is whether a leaf is the -01 positional leaf
-	// H(0x00 || be64(index+1) || H("") || entry), which MMR_SHA384 uses
-	// alone. MMR_SHA256 logs keep their leaf H(0x00 || entry).
-	positional bool
+	// name is "sha256" or "sha384"; everything else follows from it, so a Hash
+	// compares with == and reflect.DeepEqual.
+	name string
 }
 
 var (
 	// SHA256 is MMR_SHA256, the default log hash.
-	SHA256 = Hash{name: "sha256", size: sha256.Size, newHash: sha256.New}
+	SHA256 = Hash{name: "sha256"}
 	// SHA384 is MMR_SHA384, the log hash of the CNSA 2.0 profile.
-	SHA384 = Hash{name: "sha384", size: sha512.Size384, newHash: sha512.New384, positional: true}
+	SHA384 = Hash{name: "sha384"}
 )
 
 // ParseHash returns the Hash with the given name ("sha256" or "sha384").
@@ -44,10 +40,18 @@ func ParseHash(name string) (Hash, error) {
 func (h Hash) Name() string { return h.name }
 
 // Size is the width of a node value, an entry and a peak, in bytes.
-func (h Hash) Size() int { return h.size }
+func (h Hash) Size() int {
+	switch h.name {
+	case SHA256.name:
+		return sha256.Size
+	case SHA384.name:
+		return sha512.Size384
+	}
+	return 0
+}
 
 // Valid reports whether h is SHA256 or SHA384.
-func (h Hash) Valid() bool { return h.newHash != nil }
+func (h Hash) Valid() bool { return h.name == SHA256.name || h.name == SHA384.name }
 
 func (h Hash) String() string {
 	if !h.Valid() {
@@ -55,6 +59,18 @@ func (h Hash) String() string {
 	}
 	return h.name
 }
+
+func (h Hash) newHash() hash.Hash {
+	if h.name == SHA384.name {
+		return sha512.New384()
+	}
+	return sha256.New()
+}
+
+// positional is whether a leaf is the -01 positional leaf
+// H(0x00 || be64(index+1) || H("") || entry), which MMR_SHA384 uses alone.
+// MMR_SHA256 logs keep their leaf H(0x00 || entry).
+func (h Hash) positional() bool { return h.name == SHA384.name }
 
 func (h Hash) sum(parts ...[]byte) []byte {
 	hasher := h.newHash()
@@ -68,7 +84,7 @@ func (h Hash) sum(parts ...[]byte) []byte {
 // leaf: the -01 positional leaf for MMR_SHA384, H(0x00 || entry) for
 // MMR_SHA256.
 func (h Hash) entryLeaf(index uint64, entry []byte) []byte {
-	if !h.positional {
+	if !h.positional() {
 		return h.sum([]byte{0}, entry)
 	}
 	var position [8]byte
