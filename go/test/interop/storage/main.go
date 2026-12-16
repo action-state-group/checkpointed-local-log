@@ -37,6 +37,12 @@ func run(ctx context.Context, args []string) (runErr error) {
 		return fmt.Errorf("usage: storage <advance|verify|summary|hold|expect-contention> <jsonl|sqlite|mysql|postgres> <target> <log-id> [argument]")
 	}
 	mode, backendName, target, logID := args[0], args[1], args[2], args[3]
+	switch mode {
+	case "create-sha384":
+		return createSHA384(ctx, args)
+	case "verify-sha384":
+		return verifySHA384(ctx, args)
+	}
 	if mode == "advance" || mode == "hold" {
 		var err error
 		switch backendName {

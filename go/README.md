@@ -246,9 +246,8 @@ signatures literally.
 
 `checkpoint.NewMLDSASigner` signs with ML-DSA-65 (COSE `-49`) or ML-DSA-87
 (`-50`). `checkpoint.ProfileCNSA2` takes ML-DSA-87 only, and its log is
-MMR_SHA384 (48-byte node values, CLL -05), which this module does not build
-yet: a CNSA 2.0 signer refuses this module's MMR_SHA256 trees, and the read
-paths refuse a CNSA 2.0 checkpoint over one. An ML-DSA checkpoint
+MMR_SHA384 (48-byte node values, CLL -05). See
+[CNSA 2.0 and SHA-384 logs](#cnsa-20-and-sha-384-logs). An ML-DSA checkpoint
 names its key by thumbprint, so every reader needs the public key from you, as
 a trusted signer bound to the log ID. Continuing the Ed25519 log above under an
 ML-DSA key keeps its log ID and MMR, and the runner needs the old public key in
@@ -256,6 +255,39 @@ ML-DSA key keeps its log ID and MMR, and the runner needs the old public key in
 
 Move a log you witness to ML-DSA only if its witness accepts ML-DSA
 checkpoints.
+
+### CNSA 2.0 and SHA-384 logs
+
+A log has one hash, chosen when it is created and read from its store, never
+inferred from a value's width: SHA-256 (the default, 32-byte entries, nodes
+and peaks) or SHA-384 (48 bytes, the MMR_SHA384 log of the CNSA 2.0 profile).
+Create a SHA-384 log with `NewWithHash(cll.HashSHA384)` on the memory store or
+`InitWithHash` on the JSONL, SQLite, MySQL and PostgreSQL stores, then run the
+checkpoint runner with an ML-DSA-87 signer built with `checkpoint.ProfileCNSA2`:
+
+```go
+store, err := memory.NewWithHash(cll.HashSHA384)
+signer, err := checkpoint.NewMLDSASigner(key, checkpoint.ProfileCNSA2)
+runner, err := checkpoint.NewRunner(checkpoint.DefaultRunnerConfig("my-log"), store, signer)
+```
+
+Entries are 48-byte SHA-384 digests, and the log uses the -01 positional leaf
+only. `mmr.NewWithHash(mmr.SHA384, nodes)` builds the tree directly, and
+`checkpoint.ParseRecordWith(mmr.SHA384, statement)` reads its checkpoints. A
+SHA-384 log is stored in its own place: version 5 JSONL journals, and
+`cll384_*` tables in SQLite, MySQL and PostgreSQL. SHA-256 journals, tables and
+bytes are unchanged. `Open` reads the hash from the store; `OpenWithHash` asks
+for one when an ID is in both sets of tables.
+
+A log is never converted: a runner refuses a store of the other hash with
+`cll.ErrUnsupported`, naming the hash it found, before it signs or writes
+anything, so moving to CNSA 2.0 is a new log with a new log identity. The
+runner refuses `WitnessIDs` on a SHA-384 log, since this module's witness
+client reads only SHA-256 checkpoints. The TypeScript, Python and Rust
+libraries do not handle SHA-384 logs and refuse them as `unsupported` without
+changing them. Python verifies the checkpoints Go writes
+(`cnsa2-log-vectors/` at the repository root). The storage rules are in
+[docs/backend-contract.md](../docs/backend-contract.md#log-hash).
 
 This example delivers the Ed25519 checkpoints first, with the first example
 under [External witnesses](#external-witnesses). Then append enough new

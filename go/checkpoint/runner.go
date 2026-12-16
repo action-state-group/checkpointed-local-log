@@ -152,6 +152,11 @@ func (r *Runner) loadRunnerState(ctx context.Context) (*runnerState, error) {
 	if signerHash := SignerHash(r.signer); signerHash != logHash {
 		return nil, cll.UnsupportedHash(state.LogHash(), fmt.Sprintf("the runner's signer writes %s logs", signerHash))
 	}
+	if logHash != mmr.SHA256 && len(r.config.WitnessIDs) > 0 {
+		// The Go witness client reads only SHA-256 checkpoints, so a row queued
+		// for it could never be delivered.
+		return nil, cll.UnsupportedHash(state.LogHash(), "witness delivery reads only sha256 checkpoints in this library")
+	}
 	tree, err := mmr.NewWithHash(logHash, state.Nodes)
 	if err != nil {
 		return nil, fmt.Errorf("%w: restore MMR: %v", cll.ErrCorrupt, err)

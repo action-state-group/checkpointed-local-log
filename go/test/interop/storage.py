@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Python storage interop driver for go/scripts/check-storage-interop.sh.
 
-    storage.py <advance|verify|summary|hold|expect-contention> <jsonl|sqlite|mysql|postgres> <target> <log-id> [argument...]
+    storage.py <advance|verify|summary|hold|expect-contention|expect-unsupported> <jsonl|sqlite|mysql|postgres> <target> <log-id> [argument...]
 
 Reproduces the deterministic fixture of storage.mjs and the Go driver exactly
 (identities, times, checkpoints, witness receipts), so a log any language
@@ -260,6 +260,20 @@ def main(argv: list) -> int:
             return 0
         store.close()
         raise SystemExit("second writer unexpectedly opened")
+    if mode == "expect-unsupported":
+        # A SHA-384 log, which only Go builds: both init and open refuse it,
+        # naming the hash, and neither changes it.
+        from cll.log import UnsupportedError
+
+        for call in (module.init, module.open):
+            try:
+                call(*target_args)
+            except UnsupportedError as error:
+                if "sha384" not in str(error):
+                    raise SystemExit(f"{call.__name__} refused without naming sha384: {error}")
+            else:
+                raise SystemExit(f"{call.__name__} unexpectedly accepted a sha384 log")
+        return 0
     store = module.open(*target_args)
     try:
         if mode == "advance":

@@ -12,7 +12,7 @@ if (
   logId === undefined
 )
   throw new Error(
-    "usage: storage.mjs <advance|verify|summary|hold|expect-contention> <jsonl|sqlite|mysql|postgres> <target> <log-id> [argument]",
+    "usage: storage.mjs <advance|verify|summary|hold|expect-contention|expect-unsupported> <jsonl|sqlite|mysql|postgres> <target> <log-id> [argument]",
   );
 
 const dist = process.env.CLL_TS_DIST;
@@ -49,6 +49,19 @@ if (mode === "expect-contention") {
   } catch (error) {
     if (error?.code !== "contention") throw error;
   }
+} else if (mode === "expect-unsupported") {
+  // A SHA-384 log, which only Go builds: open refuses it, naming the hash,
+  // and does not change it.
+  let accepted = false;
+  try {
+    const store = await openBackend();
+    accepted = true;
+    await store.close();
+  } catch (error) {
+    if (error?.code !== "unsupported" || !String(error.message).includes("sha384"))
+      throw error;
+  }
+  if (accepted) throw new Error("open unexpectedly accepted a sha384 log");
 } else {
   const store = await openBackend();
   let failure;

@@ -78,3 +78,24 @@ func TestRunnerWritesReloadsAndExtendsAnMMRSHA384Log(t *testing.T) {
 	require.ErrorIs(t, err, cll.ErrInvalid)
 	require.ErrorContains(t, err, "sha384")
 }
+
+// Witness delivery reads only SHA-256 checkpoints, so a SHA-384 log's runner
+// refuses witnesses instead of queueing rows that could never be delivered.
+func TestRunnerRefusesWitnessesOnAnMMRSHA384Log(t *testing.T) {
+	store, err := memory.NewWithHash(cll.HashSHA384)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	config := checkpoint.DefaultRunnerConfig("cnsa-log")
+	config.Cadence.CadenceEntries = 1
+	config.WitnessIDs = []string{"anchor"}
+	runner, err := checkpoint.NewRunner(config, store, mldsaSigner(t, mldsa.MLDSA87(), checkpoint.ProfileCNSA2))
+	require.NoError(t, err)
+	started := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	appendSHA384Entries(t, store, started, 0, 1)
+	_, err = runner.RunOnce(t.Context(), started)
+	require.ErrorIs(t, err, cll.ErrUnsupported)
+	require.ErrorContains(t, err, `"sha384"`)
+	state, err := store.LoadCLL(t.Context())
+	require.NoError(t, err)
+	require.Nil(t, state.Checkpoint)
+}
