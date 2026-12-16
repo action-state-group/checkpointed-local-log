@@ -620,15 +620,30 @@ export function coveringKey(
  */
 export function isMlDsaStatement(cose: Uint8Array): boolean {
   try {
-    // Only the protected header is read, whatever the rest of the statement
-    // holds, so a malformed unprotected header does not hide the algorithm.
-    const body = cose.subarray(1);
-    if (body[0] !== 0x84) return false;
-    const protectedEnd = { end: 0, opaque: false };
-    readStrictCbor(body.subarray(1), false, false, false, 1, protectedEnd);
-    const header = decode(body.subarray(1, 1 + protectedEnd.end), {
-      useMaps: true,
-    }) as Uint8Array;
+    // The protected header is read whatever the rest holds: the statement as
+    // a whole when the decoder reads it, else its first element alone, so a
+    // malformed or tagged unprotected header does not hide the algorithm.
+    let header: Uint8Array;
+    try {
+      [header] = decode(cose.subarray(1), { useMaps: true }) as [Uint8Array];
+    } catch {
+      const body = cose.subarray(1);
+      if (body[0]! >>> 5 !== 4) return false;
+      const head = 1 << ((body[0]! & 31) - 24);
+      const protectedEnd = { end: 0, opaque: false };
+      const start = (body[0]! & 31) < 24 ? 1 : 1 + head;
+      readStrictCbor(
+        body.subarray(start),
+        false,
+        false,
+        false,
+        1,
+        protectedEnd,
+      );
+      header = decode(body.subarray(start, start + protectedEnd.end), {
+        useMaps: true,
+      }) as Uint8Array;
+    }
     const alg = (
       decode(header, { useMaps: true }) as Map<unknown, unknown>
     ).get(1);
