@@ -244,6 +244,18 @@ func unmarshalSign1(statement []byte, message *cose.Sign1Message) error {
 	return message.UnmarshalCBOR(cosed)
 }
 
+// EntryStatement is a signed checkpoint as a log entry: the statement with tag
+// 18 kept, its unprotected header replaced by an empty map, and its protected
+// header, payload and signature as received. The signature covers none of the
+// unprotected header, so a witness countersignature or a Receipt added after
+// registration does not change the entry. Its SHA-256 is the entry hash a
+// Receipt binds (CCF profile -07 data-hash; MMR profile -01 section 4.1). It
+// refuses a statement whose unprotected header is not well formed
+// (checkUnprotectedHeader).
+func EntryStatement(statement []byte) ([]byte, error) {
+	return withEmptyUnprotected(statement)
+}
+
 // withEmptyUnprotected is the statement with its unprotected header replaced by
 // an empty map, after checking that header as sent.
 func withEmptyUnprotected(data []byte) ([]byte, error) {

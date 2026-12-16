@@ -90,7 +90,7 @@ func (v continuityVectors) policy(p *continuityPolicy) witness.ContinuityPolicy 
 
 func TestCountingVectors(t *testing.T) {
 	v, producer, services := continuityFixture(t)
-	require.Len(t, v.Counting, 42)
+	require.Len(t, v.Counting, 48)
 	for _, c := range v.Counting {
 		t.Run(c.ID, func(t *testing.T) {
 			result, err := witness.CountReceipts(unhex(t, v.Checkpoints[c.Checkpoint].COSE),

@@ -1,6 +1,7 @@
 // "Counting Receipts" of draft-mih-scitt-checkpointed-local-log-04.
 import { createHash } from "node:crypto";
 import { CborMap } from "./cbor-strict.js";
+import { entryStatement } from "./checkpoint-verify.js";
 import { HashFailureError } from "./errors.js";
 import { verifyReceiptInclusion } from "./receipt.js";
 import { keyAlgs, verifySignature } from "./signature.js";
@@ -63,7 +64,7 @@ const seconds = (value: number, name: string): bigint => {
  * form, as of `now` (integer seconds). `producerKey` is the raw Ed25519 or
  * ML-DSA key the verifier trusts for the log. A checkpoint that fails the checkpoint checks
  * counts nothing. A service's log entry for a checkpoint is taken to be the
- * SHA-256 of its signed COSE_Sign1 bytes. Throws for a bad policy or a
+ * SHA-256 of its signed COSE_Sign1 with the unprotected header emptied. Throws for a bad policy or a
  * service key of another length.
  */
 export async function countReceipts(
@@ -114,7 +115,11 @@ export async function countReceipts(
       refused: receipts.map(({ serviceId }) => ({ serviceId, reason })),
     };
   }
-  const entry = createHash("sha256").update(statement).digest();
+  // The log entry is the statement with its unprotected header emptied: that
+  // header is not signed and may grow after registration.
+  const entry = createHash("sha256")
+    .update(entryStatement(statement)!)
+    .digest();
 
   const refusal = (
     receipt: Uint8Array,

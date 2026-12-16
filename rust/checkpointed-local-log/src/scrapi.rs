@@ -5,7 +5,8 @@
 //! [`ScrapiClient`] is a [`Submitter`], so a
 //! [`DeliveryRunner`](crate::witness_delivery::DeliveryRunner) delivers to a
 //! SCRAPI service exactly as it delivers to a witness's `/checkpoints` route.
-//! It sends the checkpoint's COSE statement octets exactly as signed, so the
+//! It sends the checkpoint's COSE statement with its unprotected header emptied
+//! (the protected header, payload and signature as signed), so the
 //! service's leaf entry is SHA-256 of those octets: the anchor digest that
 //! agent-action-capsule interop profile v1 section 6.2.2 checks. The returned
 //! [`Receipt`] has an empty `entry_hash_scheme`; the host tells it apart from
@@ -248,13 +249,22 @@ impl Submitter for ScrapiClient {
                 SubmitError::Rejected(message)
             });
         }
+        // The registered entry is the statement with its unprotected header
+        // emptied: that header is not signed and may grow after registration,
+        // so neither the service's leaf nor the Receipt's entry hash may
+        // depend on it. `verify_cose` accepted the header, so this holds.
+        let Some(entry_statement) = crate::checkpoint::with_empty_unprotected(checkpoint) else {
+            return Err(SubmitError::Rejected(
+                "signed checkpoint has no well-formed unprotected header".into(),
+            ));
+        };
         let deadline = Instant::now() + self.timeout;
         let agent = self.agent();
         let mut current = self.entries.clone();
         let (mut status, mut location, mut raw) = self.send(
             &agent,
             &current,
-            Some(checkpoint),
+            Some(&entry_statement),
             outcome.ml_dsa_key.as_deref(),
             deadline,
         )?;
@@ -293,7 +303,7 @@ impl Submitter for ScrapiClient {
         let (leaf_index, tree_size) = receipt_position(&raw)?;
         Ok(Receipt {
             bytes: raw,
-            entry_hash: hex::encode(Sha256::digest(checkpoint)),
+            entry_hash: hex::encode(Sha256::digest(&entry_statement)),
             entry_hash_scheme: String::new(),
             leaf_index,
             tree_size,

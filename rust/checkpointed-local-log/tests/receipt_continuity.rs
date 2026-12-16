@@ -59,7 +59,7 @@ fn counting_vectors() {
     let v = vectors();
     let producer = key(&v["conventions"]["producer_key"]);
     let cases = v["counting"].as_array().unwrap();
-    assert_eq!(cases.len(), 42);
+    assert_eq!(cases.len(), 48);
     for case in cases {
         let (service, receipt) = (text(&case["service"]), unhex(&case["receipt_hex"]));
         let result = count_receipts(

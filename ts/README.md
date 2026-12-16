@@ -273,7 +273,10 @@ code applies that number.
   array elements and map entries in each separately encoded object. These are
   this library's limits, not rules of the draft.
 - A service's log entry for a checkpoint is taken to be the SHA-256 of the
-  signed COSE_Sign1 bytes (the draft leaves this to the service).
+  signed COSE_Sign1 with its unprotected header replaced by an empty map (tag
+  18, protected header, payload and signature as received; the draft leaves
+  this to the service). A header added after registration, such as a witness
+  countersignature or Receipts, does not change what a Receipt binds.
 - `cll-continuity` is read under label -65538, a private-use stand-in for the
   draft's `TBD1`, to be replaced once IANA assigns a label. Do not pin it.
 - The checkpoint must be in the form introduced in draft -02 and still current

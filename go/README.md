@@ -407,9 +407,11 @@ not read.
 
 `witness.NewSCRAPIClient` is a `Submitter` for a SCITT Transparency Service
 (`POST /entries`, draft-ietf-scitt-scrapi). It sends the checkpoint's COSE
-statement octets exactly as signed, so its Receipt's leaf entry is SHA-256 of
-those octets, the anchor digest that agent-action-capsule interop profile v1
-§6.2.2 checks. It follows `202`, `302` and `303` answers only within the
+statement with its unprotected header emptied (`checkpoint.EntryStatement`; the
+protected header, payload and signature as signed), so its Receipt's leaf entry
+is SHA-256 of those octets, and `Receipt.EntryHash` is the same, whatever the
+unprotected header holds. For a statement whose header is empty that is the
+anchor digest that agent-action-capsule interop profile v1 §6.2.2 checks. It follows `202`, `302` and `303` answers only within the
 service's origin, reads the Location again after a `204`, and one
 registration, its polls included, takes at most the client's request timeout.
 It accepts a Receipt whose protected alg is EdDSA (-8), Ed25519 (-19) or ES256
@@ -450,7 +452,10 @@ code applies that number.
   array elements and map entries in each separately encoded object. These are
   this library's limits, not rules of the draft.
 - A service's log entry for a checkpoint is taken to be the SHA-256 of the
-  signed COSE_Sign1 bytes (the draft leaves this to the service).
+  signed COSE_Sign1 with its unprotected header replaced by an empty map (tag
+  18, protected header, payload and signature as received; the draft leaves
+  this to the service). A header added after registration, such as a witness
+  countersignature or Receipts, does not change what a Receipt binds.
 - `cll-continuity` is read under label -65538, a private-use stand-in for the
   draft's `TBD1`, to be replaced once IANA assigns a label. Do not pin it.
 - The checkpoint must be in the form introduced in draft -02 and still current

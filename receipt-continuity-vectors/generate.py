@@ -176,6 +176,12 @@ def load_checkpoints() -> dict[str, bytes]:
     # cp4's signed bytes in an envelope whose unprotected header is not empty.
     protected, payload, sig = split(cps["cp4"])
     cps["cp4-other-unprotected"] = b"\xd2" + c.cbor([protected, {99: b"retry"}, payload, sig])
+    # cp2's signed bytes in an envelope whose unprotected header gained a header
+    # after registration: label 99, a Receipts label (394) and a countersignature
+    # label (11). None changes the entry.
+    protected2, payload2, sig2 = split(cps["cp2"])
+    for label, value in ((99, 0), (394, []), (11, [])):
+        cps[f"cp2-unprotected-{label}"] = b"\xd2" + c.cbor([protected2, {label: value}, payload2, sig2])
     cps["cp2-long-cadence"] = resign(cps["cp2"], cadence=10**9)
     cps["cp2-no-cadence"] = resign(cps["cp2"], cadence=None)
     cps["cp2-text-cadence"] = resign(cps["cp2"], cadence="3600")
@@ -269,8 +275,18 @@ def receipt(service: str, protected: bytes, leaves: list[bytes], index: int,
     return b"\xd2\x84" + c.cbor(protected) + unprotected + NIL + c.cbor(sig)
 
 
+def entry_statement(cose: bytes) -> bytes:
+    """The statement as a log entry: tag 18 kept, the unprotected header replaced
+    by an empty map, the protected header, payload and signature as received
+    (CCF profile -07 data-hash; MMR profile -01 section 4.1;
+    checkpointed-local-log#348). The signature covers none of the unprotected
+    header, so a header added after registration does not change the entry."""
+    protected, payload, sig = split(cose)
+    return b"\xd2" + c.cbor([protected, {}, payload, sig])
+
+
 def entry_leaf(cose: bytes) -> bytes:
-    return leaf_hash(sha(cose))
+    return leaf_hash(sha(entry_statement(cose)))
 
 
 # -- Receipt Requirements: what the service does ----------------------------------
@@ -468,6 +484,9 @@ EXPECTED_REASON = {
     "neg-other-policy-maximum": "iat-stale",
     "neg-other-policy-future": "iat-future",
     "neg-proof-for-another-entry": "receipt-not-verified",
+    "neg-receipt-for-signed-again": "receipt-not-verified",
+    "neg-receipt-for-other-payload": "receipt-not-verified",
+    "neg-receipt-for-other-protected-header": "receipt-not-verified",
     "neg-assertion-only-unprotected": "no-assertion",
     "neg-status-true": "receipt-encoding",
     "neg-status-float": "receipt-encoding",
@@ -542,6 +561,18 @@ def counting_cases(cps: dict[str, bytes]) -> list[dict]:
     case("pos-other-policy-maximum", "declared cadence above the maximum, at the maximum plus the allowance",
          "cp2-long-cadence", one("cp2-long-cadence", "ts-a", std("cp2-long-cadence")),
          now=iat + 7200 + 60, policy=OTHER_POLICY)
+    # The Receipt for cp2 as registered with an empty unprotected header counts
+    # for the same checkpoint after a header is added (checkpointed-local-log#348).
+    for label, why in ((99, "label 99"), (394, "the Receipts label 394"), (11, "the countersignature label 11")):
+        case(f"pos-header-added-{label}", f"the Receipt for cp2 still counts after {why} is added to its unprotected header",
+             f"cp2-unprotected-{label}", one("cp2", "ts-a", std("cp2")))
+    case("neg-receipt-for-signed-again", "the Receipt for cp2, presented for cp2 under another valid signature",
+         "cp2-signed-again", one("cp2", "ts-a", std("cp2")))
+    case("neg-receipt-for-other-payload", "the Receipt for cp2, presented for cp2 with another cadence claim",
+         "cp2-cadence-7200", one("cp2", "ts-a", std("cp2")))
+    case("neg-receipt-for-other-protected-header",
+         "the Receipt for cp1, presented for the same payload under another log identity",
+         "log2-cp1", one("cp1", "ts-a", std("cp1", 0)))
     case("neg-no-assertion", "a later checkpoint whose Receipt has no cll-continuity",
          "cp2", one("cp2", "ts-a", protected_header(iat=iat)))
     case("neg-first-status-on-later-checkpoint", "status 0 for a checkpoint whose prev_size is greater than 0",
@@ -722,8 +753,9 @@ def manifest() -> dict:
             "receipt": "COSE_Sign1, alg -8, vds 1 (RFC9162_SHA256), detached payload, "
                        "one inclusion proof [tree_size, leaf_index, path] under vdp (396) key -1; "
                        "CWT_Claims (15) {6: iat}",
-            "entry": "the service's log entry for a checkpoint is SHA-256 of its COSE_Sign1 bytes; "
-                     "a convention of these vectors, not of the draft",
+            "entry": "the service's log entry for a checkpoint is SHA-256 of its COSE_Sign1 with tag 18 "
+                     "kept and the unprotected header replaced by an empty map (the protected header, "
+                     "payload and signature as received); a convention of these vectors, not of the draft",
             "checkpoints": "cp1..cp4 are ../cll-02-vectors' chain; the others are those claims "
                            "with one change, signed by the same producer key",
             "producer_key": hx(c.raw_public(c.signing_key(PRODUCER_SEED))),

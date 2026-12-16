@@ -63,8 +63,14 @@ general Receipt rules are pinned by `../checkpoint-conformance-vectors/`
   payload, one inclusion proof `[tree_size, leaf_index, path]`, and
   `iat` in CWT_Claims (label 15, claim 6).
 - The service's log entry for a checkpoint is the SHA-256 of its COSE_Sign1
-  bytes. That is a convention of these vectors; the draft leaves it to the
-  service.
+  with tag 18 kept and the unprotected header replaced by an empty map, the
+  protected header, payload and signature as received (CCF profile -07
+  data-hash; MMR profile -01 section 4.1; checkpointed-local-log#348). That is a
+  convention of these vectors; the draft leaves it to the service. A Receipt
+  issued for a checkpoint with an empty header still counts after a header
+  (label 99, 394 or 11) is added (`pos-header-added-*`), and is refused for
+  the same checkpoint under another signature, payload or protected header
+  (`neg-receipt-for-*`).
 - `cp1` to `cp4` are the chain of `../cll-02-vectors/`. The other
   checkpoints are those claims with one change, signed by the same producer
   key (seed `0x07` repeated). Service keys are fixed seeds, and Ed25519 is

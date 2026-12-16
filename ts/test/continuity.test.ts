@@ -66,7 +66,7 @@ const cose = (name: string): Uint8Array => hex(v.checkpoints[name]!.cose_hex);
 
 describe("counting Receipts", () => {
   it("has the vectors' cases", () => {
-    expect(v.counting).toHaveLength(42);
+    expect(v.counting).toHaveLength(48);
     expect(v.sets.length).toBeGreaterThan(0);
     expect(v.conventions.label).toContain(String(CLL_CONTINUITY_LABEL));
   });

@@ -413,9 +413,24 @@ const understandsCritical = (headers: Map<unknown, unknown>): boolean => {
 // map key rule and every encoding rule. The rest is decoded as before.
 const UNPROTECTED_DEPTH = 2;
 
-export const withEmptyUnprotected = (
-  cose: Uint8Array,
-): Uint8Array | undefined => {
+/**
+ * A signed checkpoint as a log entry: tag 18 kept, the unprotected header
+ * replaced by an empty map, the protected header, payload and signature as
+ * received. The signature covers none of the unprotected header, so a header
+ * added after registration does not change the entry. Its SHA-256 is the entry
+ * hash a Receipt binds. Undefined when the unprotected header is not well formed.
+ */
+export const entryStatement = (cose: Uint8Array): Uint8Array | undefined => {
+  if (cose[0] !== 0xd2) return undefined;
+  const body = withEmptyUnprotected(cose);
+  if (body === undefined) return undefined;
+  const out = new Uint8Array(body.length + 1);
+  out[0] = 0xd2;
+  out.set(body, 1);
+  return out;
+};
+
+const withEmptyUnprotected = (cose: Uint8Array): Uint8Array | undefined => {
   const body = cose.subarray(1);
   try {
     if (body[0] !== 0x84) return undefined;

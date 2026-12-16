@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A Receipt's entry hash covers the statement with its unprotected header emptied** (checkpointed-local-log#348): `continuity::count_receipts` and `ScrapiClient::submit` hash, and `ScrapiClient` POSTs, the statement with tag 18 kept and an empty unprotected header, so a header added after registration (a witness countersignature, Receipts) does not change what a Receipt binds. Receipts issued for an empty header keep counting.
+- **The -04 checkpoint form reads its unprotected header as the -01 form does** (checkpointed-local-log#346): `verify_wire02_checkpoint` accepts a tag, a simple value, an integer below -2^63 and a held `crit` there, and refuses a float not in shortest form and a NaN with a payload.
 - **`ScrapiClient` sends `Checkpoint-Key`** (checkpointed-local-log#344): `ScrapiClient::with_trusted_keys` verifies a checkpoint under keys the caller trusts and sends an ML-DSA checkpoint's public key in the `Checkpoint-Key` header of `POST /entries`, never on a poll; an uncovered ML-DSA checkpoint is `SubmitError::Untrusted` and is not sent. Comments and the README point to draft -05, section "The Checkpoint-Key Header Field".
 - **The COSE checkpoint verifiers read a -01 checkpoint's unprotected header as an unknown claim's value is read** (checkpointed-local-log#341): a simple value 0 or 32, a `crit` it holds and a tag are accepted and ignored, and an integer, key or float not in its shortest form is refused. The header is not signed, so nothing in it is read or reported; Go and TypeScript now accept it as Python and this crate already did.
 

@@ -57,7 +57,9 @@ type ContinuityResult struct {
 // current wire form, as of now (seconds). producer is the raw Ed25519,
 // ML-DSA-65 or ML-DSA-87 key the verifier trusts for the log. A checkpoint that fails the checkpoint checks
 // counts nothing. A service's log entry for a checkpoint is taken to be the
-// SHA-256 of its signed COSE_Sign1 bytes. An error reports a service key that
+// SHA-256 of its signed COSE_Sign1 with the unprotected header emptied
+// (checkpoint.EntryStatement), so a header added after registration does not
+// change what its Receipts bind. An error reports a service key that
 // is none of those.
 func CountReceipts(statement []byte, receipts []ContinuityReceipt, services []ContinuityService, policy ContinuityPolicy, producer []byte, now int64) (ContinuityResult, error) {
 	result := ContinuityResult{Counted: map[string]bool{}}
@@ -80,7 +82,11 @@ func CountReceipts(statement []byte, receipts []ContinuityReceipt, services []Co
 		}
 		return result, nil
 	}
-	entry := sha256.Sum256(statement)
+	entryStatement, err := checkpoint.EntryStatement(statement)
+	if err != nil {
+		return result, err
+	}
+	entry := sha256.Sum256(entryStatement)
 	for _, r := range receipts {
 		reason := "service not configured"
 		for i, service := range services {
