@@ -854,13 +854,15 @@ def _decode_claims(
     try:
         expected_peaks = len(mmr_peaks(mmr_size))
     except Exception as exc:  # noqa: BLE001 -- any invalid size is the same refusal
-        raise ValueError(f"checkpoint log_size {mmr_size} is not a complete MMR size") from exc
+        raise ValueError(f"checkpoint sizes ({prev_size}, {mmr_size}) are not complete MMR sizes") from exc
     proof_claim = claims.get("consistency_proof")
     if "consistency_proof" in claims:
         legacy = not isinstance(proof_claim, (bytes, bytearray))
     else:
         try:
-            legacy = len(_decode_commitment(commitment, what="commitment", profile=profile)) == expected_peaks
+            array = _decode_commitment(commitment, what="commitment", profile=profile)
+            # A wrong count is still the -01 fault unless the bytes are whole nodes.
+            legacy = len(array) == expected_peaks or len(commitment) % node_size(profile) != 0
         except ValueError:
             # Not a -01 array. Whole nodes can still be -04's concatenation;
             # anything else is reported as the -01 fault.
