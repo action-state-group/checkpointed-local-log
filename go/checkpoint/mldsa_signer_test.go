@@ -443,4 +443,7 @@ func TestCheckCommitmentLengthsRequiresByteStrings(t *testing.T) {
 	}
 	bad := map[string]any{"log_size": uint64(1), "prev_size": uint64(0), "commitment": ints, "prev_commitment": []byte{}}
 	require.True(t, IsSignatureError(CheckCommitmentLengths(enc(bad), ProfileCNSA2), "payload-malformed"))
+
+	wrongCase := map[string]any{"log_size": uint64(1), "prev_size": uint64(0), "COMMITMENT": bytes.Repeat([]byte{1}, 48), "prev_commitment": []byte{}}
+	require.True(t, IsSignatureError(CheckCommitmentLengths(enc(wrongCase), ProfileCNSA2), "payload-malformed"))
 }

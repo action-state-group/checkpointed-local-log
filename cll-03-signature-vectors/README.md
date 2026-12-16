@@ -46,7 +46,8 @@ case's `expect`.
 - Checkpoints are COSE_Sign1 (tag 18) with an empty unprotected header and
   empty external_aad. The protected header is
   `{1: alg, 4: kid, 15: {1: iss, 2: sub}}`, with the log identity of
-  `../cll-02-vectors/`. CBOR is deterministic (RFC 8949 Section 4.2.1).
+  `../cll-02-vectors/` (the MMR_SHA384 chain uses the same `iss` and a separate
+  `sub`, `https://producer.example/logs/1-sha384`). CBOR is deterministic (RFC 8949 Section 4.2.1).
 - Every key comes from the 32-byte seed `0x07` repeated, as in
   `../cll-02-vectors/`: Ed25519 per RFC 8032, ML-DSA by FIPS 204 key
   generation from the seed.

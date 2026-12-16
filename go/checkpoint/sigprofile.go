@@ -164,6 +164,16 @@ var strictDecode = func() cbor.DecMode {
 	return mode
 }()
 
+// claimsDecode reads the claims of check 4 with exact field names: the
+// default decoder would also match "COMMITMENT" to `commitment`.
+var claimsDecode = func() cbor.DecMode {
+	mode, err := cbor.DecOptions{DupMapKey: cbor.DupMapKeyEnforcedAPF, IndefLength: cbor.IndefLengthForbidden, FieldNameMatching: cbor.FieldNameMatchingCaseSensitive}.DecMode()
+	if err != nil {
+		panic(err)
+	}
+	return mode
+}()
+
 // VerifySignatureProfile checks a checkpoint COSE_Sign1 against key under
 // profile, in the order -03 gives: the algorithm is accepted, the key fits the
 // algorithm, the kid is the key's identifier, the signature has the
@@ -354,7 +364,7 @@ func CheckCommitmentLengths(payload []byte, profile SignatureProfile) error {
 		Commitment     cbor.RawMessage `cbor:"commitment"`
 		PrevCommitment cbor.RawMessage `cbor:"prev_commitment"`
 	}
-	if err := strictDecode.Unmarshal(payload, &claims); err != nil || claims.LogSize == nil || claims.PrevSize == nil {
+	if err := claimsDecode.Unmarshal(payload, &claims); err != nil || claims.LogSize == nil || claims.PrevSize == nil {
 		return sigErr("payload-malformed")
 	}
 	commitment, ok := byteString(claims.Commitment)
