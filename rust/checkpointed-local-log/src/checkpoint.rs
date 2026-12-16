@@ -2195,8 +2195,10 @@ fn check_claims_with(sign1: &CoseSign1, kid: &[u8], ordered: bool) -> CoseCheckp
     // value that is not that unsigned integer fails the checkpoint.
     if let Some(&(_, raw)) = entries.iter().find(|&&(name, _)| name == "leaf_count") {
         let leaves = crate::mmr::leaf_count(decoded.mmr_size).ok();
-        let stated = coset::cbor::de::from_reader::<CborValue, _>(raw)
-            .ok()
+        // Major type 0 only: a tag (a bignum) is not an unsigned integer.
+        let stated = Some(raw)
+            .filter(|raw| raw.first().is_some_and(|byte| byte >> 5 == 0))
+            .and_then(|raw| coset::cbor::de::from_reader::<CborValue, _>(raw).ok())
             .and_then(|value| value.as_integer().map(i128::from));
         if stated.is_none() || stated != leaves.map(i128::from) {
             result

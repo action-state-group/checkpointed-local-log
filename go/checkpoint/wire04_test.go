@@ -387,3 +387,29 @@ func TestWire04CommitmentThatIsAlsoAValid01Array(t *testing.T) {
 	legacy := f.sign01(t, 11, 0, "")
 	require.False(t, isForm04(mmr.SHA256, mustSign1Payload(t, legacy)))
 }
+
+// A -01 statement is held to the same leaf_count rule as -04.
+func TestWire01LeafCountIsChecked(t *testing.T) {
+	f := newWire04Fixture(t)
+	f.grow(t, 4)
+	size := uint64(7)
+	leaves, ok := mmr.LeafCount(size)
+	require.True(t, ok)
+	peaks, err := f.tree.PeakHashesAt(size)
+	require.NoError(t, err)
+	commitment, err := mmr.CommitmentObject(peaks)
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		count uint64
+		ok    bool
+	}{{leaves, true}, {leaves + 1, false}, {0, false}} {
+		count := tc.count
+		claims := wireClaims01{Kind: wireKind, LogSize: size, Commitment: commitment, PrevCommitment: []byte{}, IssuedAt: "2026-12-16T12:00:00Z", LeafCount: &count}
+		_, err := ParseRecord(signClaims(t, f.private, "wire04-log", claims))
+		if tc.ok {
+			require.NoError(t, err)
+		} else {
+			require.ErrorContains(t, err, "leaf_count")
+		}
+	}
+}

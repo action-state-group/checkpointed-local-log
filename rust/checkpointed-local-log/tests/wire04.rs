@@ -333,6 +333,15 @@ fn a_leaf_count_is_checked_when_present() {
             &with_added_claim(&statement, "leaf_count", CborValue::Text("7".into())),
             "carries a leaf_count that is not an integer",
         );
+        // A tagged bignum holding the right number is not a CBOR uint.
+        refused(
+            &with_added_claim(
+                &statement,
+                "leaf_count",
+                CborValue::Tag(2, Box::new(CborValue::Bytes(vec![leaves as u8]))),
+            ),
+            "carries a leaf_count that is not an integer",
+        );
     }
 }
 

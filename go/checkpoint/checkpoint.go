@@ -673,6 +673,7 @@ type wireClaims01 struct {
 	PrevSize         uint64  `cbor:"prev_size"`
 	PrevCommitment   []byte  `cbor:"prev_commitment"`
 	IssuedAt         string  `cbor:"issued_at"`
+	LeafCount        *uint64 `cbor:"leaf_count,omitempty"`
 	Cadence          *uint64 `cbor:"cadence,omitempty"`
 	cadenceInvalid   bool
 	ConsistencyProof *wireConsistencyProof `cbor:"consistency_proof,omitempty"`
@@ -758,7 +759,7 @@ func encodeWireClaims(payload Payload, newPeaks, prevPeaks [][]byte, proof *mmr.
 
 // knownClaims are the claims this library reads. -04 says a verifier ignores
 // any other.
-var knownClaims = []string{"kind", "log_size", "commitment", "prev_size", "prev_commitment", "issued_at", "consistency_proof"}
+var knownClaims = []string{"kind", "log_size", "commitment", "prev_size", "prev_commitment", "issued_at", "leaf_count", "consistency_proof"}
 
 // claimSet is the claims the reader treats as known (knownClaims and cadence):
 // their values keep the strict encoding, while the value of any other claim
@@ -1085,6 +1086,12 @@ func readClaims01(h mmr.Hash, data []byte, ordered bool) (wireClaims, [][]byte, 
 		prevPeaks, err = decodeCommitment(h, wire.PrevCommitment, "previous commitment")
 		if err != nil {
 			return wireClaims{}, nil, nil, nil, err
+		}
+	}
+	// A leaf_count, when present, is the leaf count of log_size, as in -04.
+	if wire.LeafCount != nil {
+		if leaves, _ := mmr.LeafCount(wire.LogSize); *wire.LeafCount != leaves {
+			return wireClaims{}, nil, nil, nil, fmt.Errorf("checkpoint leaf_count is invalid")
 		}
 	}
 	var proof *mmr.ConsistencyProof
