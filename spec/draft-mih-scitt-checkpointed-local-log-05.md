@@ -629,7 +629,12 @@ header's CWT_Claims and the claims of {{checkpoint}} from the payload. This
 document does not copy those claims into the protected header. Because the
 consistency proof is carried in the checkpoint, the Signed Statement itself
 is the material {{Section 5.1.1.2 of RFC9943}} requires the service to make
-available for Auditors to reproduce its check.
+available for Auditors to reproduce its continuity check. That section also
+requires the collateral data needed to authenticate the Signed Statement.
+An ML-DSA checkpoint carries only its key's identifier ({{signature}}), so
+for one the service also makes available the public key it verified the
+checkpoint under, whether that key came from its configuration or from the
+`Checkpoint-Key` field ({{checkpoint-key}}).
 
 Registering the same checkpoint with more than one Transparency Service
 ({{Section 6.3 of RFC9943}}) strengthens the log against equivocation
@@ -674,9 +679,11 @@ carries the field, the service MUST refuse the registration when:
 
 1. the field occurs more than once, in separate field lines or combined in
    one;
-2. the value does not match the syntax above, or decodes to a number of
-   bytes other than the public key length {{Section 5 of RFC9964}} gives for
-   the checkpoint's `alg` (1952 for -49, 2592 for -50);
+2. the value does not match the syntax above, does not decode under
+   {{Section 5 of RFC4648}}, or does not have the length of the unpadded
+   encoding of a public key of the length {{Section 5 of RFC9964}} gives for
+   the checkpoint's `alg` (1952 bytes, 2603 characters, for -49; 2592 bytes,
+   3456 characters, for -50);
 3. the checkpoint's `alg` is not -49 or -50; or
 4. the identifier of the AKP key formed from the checkpoint's `alg` and the
    decoded key, computed as {{signature}} specifies for the profile that
@@ -701,7 +708,9 @@ MAY authorize, for a log identity the service holds no state for, the key
 received with that identity's first registration at the service;
 {{security}} says what that establishes. When the service holds no
 authorized key for the checkpoint, whether or not the field was sent, it
-MUST refuse the registration.
+MUST refuse the registration. A service that verifies a checkpoint under a
+key received in the field makes that key available to Auditors
+({{registration}}).
 
 ## Receipt Requirements {#receipt-requirements}
 
@@ -1088,8 +1097,8 @@ checkpoints with ML-DSA-65 or ML-DSA-87 under the default profile; its CNSA
 checkpoints with Ed25519 under -8 only.
 
 The witness client of each of the four sends the `Checkpoint-Key` field of
-{{checkpoint-key}} with an ML-DSA checkpoint, and no field with an Ed25519
-one, on the registration request of a witness interface of their own, not on
+{{checkpoint-key}} with an ML-DSA checkpoint when its caller supplies the
+checkpoint's public key, and no field with an Ed25519 one, on the registration request of a witness interface of their own, not on
 the registration endpoint of {{I-D.ietf-scitt-scrapi}}. The Go and Rust
 clients for that endpoint do not send the field yet. A Transparency Service
 implementation applies the receiver checks of {{checkpoint-key}} and accepts
@@ -1202,7 +1211,8 @@ register first under a chosen (`iss`, `sub`) with a key of their own; the
 legitimate producer's checkpoints for that identity are then refused at
 that service as signed by another key. Such a binding shows that later
 checkpoints registered there were signed with the same key as the first,
-and nothing about who holds the key. A relying party authenticates the producer with the key it trusts for
+until a change of key its Registration Policy authorizes, and nothing about
+who holds the key. A relying party authenticates the producer with the key it trusts for
 the log identity: {{counting}} counts Receipts only for a checkpoint that
 passes {{checkpoint-checks}} under that key, so a Receipt for a checkpoint
 an impostor registered is not counted. A service that must authenticate
@@ -1343,7 +1353,8 @@ the MMR_SHA384 log.
   and `kid`, never with Ed25519, and never read for a resubmission. The field
   supplies a key; the service's Registration Policy decides whether the key
   is trusted for the log identity, and {{security}} describes first-use
-  acceptance. The field is registered in the HTTP Field Name Registry.
+  acceptance. This document requests the field's registration in the HTTP
+  Field Name Registry.
   -04 left the key's discovery entirely outside the document.
 
 * {{checkpoint}} states the map key rule for every map in the checkpoint: the
