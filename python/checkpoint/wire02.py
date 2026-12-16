@@ -210,9 +210,13 @@ def _check_encoding(data: bytes, spans: Sequence[tuple[int, int]] = ()) -> bytes
     out = bytearray()
     i = 0
     spans = sorted(spans)
+    cursor = 0
     while i < len(data):
         start = i
-        opaque = any(a <= i < b for a, b in spans)
+        # Offsets only grow, so one cursor walks the sorted spans once.
+        while cursor < len(spans) and spans[cursor][1] <= i:
+            cursor += 1
+        opaque = cursor < len(spans) and spans[cursor][0] <= i
         major, info = data[i] >> 5, data[i] & 31
         width = 1 << (info - 24) if 24 <= info <= 27 else 0
         arg = int.from_bytes(data[i + 1 : i + 1 + width], "big") if width else info

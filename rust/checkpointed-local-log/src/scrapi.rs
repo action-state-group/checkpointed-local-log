@@ -652,8 +652,8 @@ impl ReceiptReader<'_> {
                     }
                     let was_opaque = self.opaque;
                     if depth == 0 && self.claims {
-                        self.opaque = !matches!(&key, ReceiptItem::Text(t)
-                            if crate::checkpoint::is_known_claim(t));
+                        self.opaque = matches!(&key, ReceiptItem::Text(t)
+                            if !crate::checkpoint::is_known_claim(t));
                     }
                     let value = self.item(depth + 1)?;
                     self.opaque = was_opaque;
