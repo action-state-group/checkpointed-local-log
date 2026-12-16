@@ -135,6 +135,15 @@ encoding, and the signed checkpoint record that wraps a root.
   `go/witness/testdata/checkpoint_key.json`, `cose-vectors.json` and
   `mldsa-unordered-header.json`; `--check` fails when the file is out of date.
 
+  Every CBOR map of a statement has integer or text keys and repeats none
+  (the map key rule of #338, pending in draft -05): cases put a byte string, float, boolean or
+  array key and a repeated integer or text key in the protected header, the
+  unprotected header, the CWT claims and a map nested in a header value the
+  verifier does not read (directly or in an array), each `malformed`; the
+  protected-header controls (an integer key and the same text key) verify. Go and
+  TypeScript refuse any unprotected header that is not empty on this `-01`
+  form, so the unprotected cases have no control.
+
   The cases pin one rule in all four libraries for what draft -04 leaves open
   or what they used to read differently:
 

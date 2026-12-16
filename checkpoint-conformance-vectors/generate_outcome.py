@@ -154,6 +154,14 @@ def sign_header_19(seed: bytes, protected: bytes, payload: bytes) -> bytes:
     return cbor2.dumps(cbor2.CBORTag(18, [protected, {}, payload, signature]), canonical=True)
 
 
+def sign_with_unprotected(seed: bytes, protected: bytes, unprotected: bytes, payload: bytes) -> bytes:
+    """``payload`` signed under exactly the header bytes given, with the encoded
+    unprotected header ``unprotected`` (which the signature does not cover)."""
+    to_sign = canonical(["Signature1", protected, b"", payload])
+    signature = Ed25519PrivateKey.from_private_bytes(seed).sign(to_sign)
+    return b"\xd2\x84" + canonical(protected) + unprotected + canonical(payload) + canonical(signature)
+
+
 def sign_minus_19(
     seed: bytes, log_id: str, payload: bytes, *, ordered: bool = True, extra: dict | None = None
 ) -> bytes:
@@ -729,6 +737,73 @@ def build() -> dict:
 
     signed_cwt("extra CWT claim iat", {6: 946684800})
     signed_cwt("extra CWT claim with a text key", {"x": "y"})
+
+    # Every CBOR map of a statement (the protected and unprotected header, the
+    # CWT claims, a map nested in a header value the verifier does not read)
+    # has integer or text keys and repeats none (the map key rule of #338).
+    bad_keys = (
+        ("a byte string key", canonical(b"\x00")),
+        ("a float key", bytes.fromhex("f93e00")),
+        ("a boolean key", bytes.fromhex("f4")),
+        ("an array key", bytes.fromhex("80")),
+    )
+    repeats = (
+        ("a repeated integer key", [(canonical(99), canonical(0)), (canonical(99), canonical(1))]),
+        ("a repeated text key", [(canonical("x"), canonical(0)), (canonical("x"), canonical(1))]),
+    )
+    # An integer and the text of the same digits are two keys.
+    distinct = [(canonical(99), canonical(0)), (canonical(-99), canonical(1)), (canonical("99"), canonical(2))]
+
+    def map_faults(where: str, build, control: bool = True) -> None:
+        """``build(entries)`` is a statement whose map at ``where`` holds the extra
+        entries. The control is left out where the statement has an unprotected
+        header, which Go and TypeScript refuse whatever it holds."""
+        for label, key in bad_keys:
+            three(f"ed25519 {where} with {label}", build([(key, canonical(0))]), "ed25519", self_keyed=True, expected=MALFORMED)
+        for label, entries in repeats:
+            three(f"ed25519 {where} with {label}", build(entries), "ed25519", self_keyed=True, expected=MALFORMED)
+        if control:
+            three(f"ed25519 {where} with an integer key and the same text key", build(distinct), "ed25519", self_keyed=True)
+
+    def in_protected(entries: list) -> bytes:
+        return sign_header_19(seed_19, raw_map(pairs + entries), payload_19)
+
+    def in_unprotected(entries: list) -> bytes:
+        return sign_with_unprotected(seed_19, header_19, raw_map(entries), payload_19)
+
+    def in_cwt(entries: list) -> bytes:
+        return sign_header_19(seed_19, header_with(15, raw_map([cwt_pair, (canonical(2), canonical(log_19))] + entries)), payload_19)
+
+    def in_unprotected_cwt(entries: list) -> bytes:
+        return sign_with_unprotected(seed_19, header_19, raw_map([(canonical(15), raw_map(entries))]), payload_19)
+
+    map_faults("protected header", in_protected)
+    map_faults("unprotected header", in_unprotected, control=False)
+    map_faults("CWT claims", in_cwt)
+    map_faults("unprotected CWT claims", in_unprotected_cwt, control=False)
+    # A map inside a header value the verifier does not read, directly or in an array.
+    for where, nest in (("unknown header value", lambda m: m), ("unknown header value array", lambda m: head(4, 1) + m)):
+        map_faults(
+            f"protected {where}",
+            lambda entries, nest=nest: sign_header_19(seed_19, raw_map(pairs + [(canonical(99), nest(raw_map(entries)))]), payload_19),
+        )
+        map_faults(
+            f"unprotected {where}",
+            lambda entries, nest=nest: sign_with_unprotected(seed_19, header_19, raw_map([(canonical(99), nest(raw_map(entries)))]), payload_19),
+            control=False,
+        )
+    # Two levels down: a valid map around the faulty one.
+    def deep(inner: bytes) -> bytes:
+        return head(4, 1) + raw_map([(canonical("a"), inner)])
+
+    for label, key in bad_keys[:3]:
+        three(
+            f"ed25519 protected unknown header value holding {label} two levels down",
+            sign_header_19(seed_19, raw_map(pairs + [(canonical(99), deep(raw_map([(key, canonical(0))])))]), payload_19),
+            "ed25519",
+            self_keyed=True,
+            expected=MALFORMED,
+        )
 
     # The protected header is strictly encoded, with or without a key list.
     for label, protected in (
