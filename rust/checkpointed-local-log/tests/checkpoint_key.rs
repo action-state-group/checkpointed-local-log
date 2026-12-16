@@ -11,6 +11,7 @@ use cll::checkpoint::{
     CLL_CHECKPOINT_CONTENT_TYPE,
 };
 use cll::log::{Result, Timestamp, WitnessState, WitnessStateStore};
+use cll::scrapi::ScrapiClient;
 use cll::witness_delivery::{
     DeliveryConfig, DeliveryRunner, HttpWitnessClient, Receipt, SubmitError, Submitter, Verifier,
     VerifyError,
@@ -477,5 +478,95 @@ fn an_ml_dsa_statement_no_key_could_cover_is_refused_for_good() {
                 assert!(matches!(error, SubmitError::Rejected(_)), "{error}");
             }
         }
+    }
+}
+
+/// A SCRAPI service that answers the POST with a 303 to `/r` and the read of
+/// `/r` with a 500, and records each request's method and `Checkpoint-Key`.
+fn scrapi_service() -> (String, Arc<Mutex<Vec<(String, Option<String>)>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let record = seen.clone();
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut request = Vec::new();
+            let mut chunk = [0u8; 4096];
+            let head = loop {
+                let read = stream.read(&mut chunk).unwrap();
+                request.extend_from_slice(&chunk[..read]);
+                if let Some(end) = request.windows(4).position(|w| w == b"\r\n\r\n") {
+                    break String::from_utf8_lossy(&request[..end]).into_owned();
+                }
+            };
+            let method = head.split(' ').next().unwrap().to_string();
+            let length: usize = head
+                .lines()
+                .filter_map(|line| line.split_once(':'))
+                .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+                .map_or(0, |(_, value)| value.trim().parse().unwrap());
+            let mut body = request.len() - (head.len() + 4);
+            while body < length {
+                body += stream.read(&mut chunk).unwrap();
+            }
+            record.lock().unwrap().push((
+                method.clone(),
+                head.lines()
+                    .filter_map(|line| line.split_once(':'))
+                    .find(|(name, _)| name.eq_ignore_ascii_case("checkpoint-key"))
+                    .map(|(_, value)| value.trim().to_string()),
+            ));
+            let response = if method == "POST" {
+                "HTTP/1.1 303 See Other\r\nLocation: /r\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            } else {
+                "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            };
+            stream.write_all(response.as_bytes()).unwrap();
+        }
+    });
+    (url, seen)
+}
+
+#[test]
+fn scrapi_sends_checkpoint_key_for_ml_dsa_on_the_post_only() {
+    for log in logs() {
+        let keys = vec![key(&log, &log.log_id)];
+        for statement in &log.statements {
+            let (url, seen) = scrapi_service();
+            let error = ScrapiClient::new(&url)
+                .unwrap()
+                .with_trusted_keys(keys.clone())
+                .submit(statement)
+                .unwrap_err();
+            assert!(
+                matches!(error, SubmitError::Http { status: 500, .. }),
+                "{error}"
+            );
+            let expected = (log.alg != -8).then(|| URL_SAFE_NO_PAD.encode(&log.public_key));
+            assert_eq!(
+                *seen.lock().unwrap(),
+                vec![("POST".to_string(), expected), ("GET".to_string(), None)],
+                "{}",
+                log.log_id
+            );
+        }
+    }
+}
+
+#[test]
+fn scrapi_without_a_covering_key_sends_nothing_for_ml_dsa() {
+    for log in logs().into_iter().filter(|log| log.alg != -8) {
+        let (url, seen) = scrapi_service();
+        for trusted in [None, Some(vec![key(&log, "another-log")])] {
+            let client = ScrapiClient::new(&url).unwrap();
+            let client = match trusted {
+                Some(keys) => client.with_trusted_keys(keys),
+                None => client,
+            };
+            let error = client.submit(&log.statements[0]).unwrap_err();
+            assert!(matches!(error, SubmitError::Untrusted(_)), "{error}");
+            assert!(error.is_retryable());
+        }
+        assert!(seen.lock().unwrap().is_empty());
     }
 }

@@ -51,7 +51,8 @@ func verifyCheckpointSignature(statement []byte, record checkpoint.Record, trust
 // KeyHeader is an optional witness request header: the ML-DSA public key of
 // the checkpoint being submitted, in unpadded base64url. An ML-DSA kid is a
 // thumbprint, so a witness holding no key for the log needs it to check the
-// statement. Any witness may read it; it is not part of the CLL draft.
+// statement. It is defined by draft -05, section "The Checkpoint-Key Header
+// Field"; any witness may read it.
 const KeyHeader = "Checkpoint-Key"
 
 // checkpointKey is the KeyHeader value for record, a checkpoint

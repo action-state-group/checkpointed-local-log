@@ -113,6 +113,9 @@ func (c *SCRAPIClient) Submit(ctx context.Context, signedCheckpoint []byte) (Rec
 		return Receipt{}, err
 	}
 	request.Header.Set("Content-Type", SCRAPIContentType)
+	if key := checkpointKey(record, c.trusted); key != "" {
+		request.Header.Set(KeyHeader, key)
+	}
 	status, location, raw, err := c.do(request)
 	// A 204 means "still running" only on a read of the Location.
 	for polls := 0; err == nil && (status == http.StatusAccepted || status == http.StatusFound || status == http.StatusSeeOther || status == http.StatusNoContent && polls > 0); polls++ {

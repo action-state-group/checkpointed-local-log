@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **`ScrapiClient` sends `Checkpoint-Key`** (checkpointed-local-log#344): `ScrapiClient::with_trusted_keys` verifies a checkpoint under keys the caller trusts and sends an ML-DSA checkpoint's public key in the `Checkpoint-Key` header of `POST /entries`, never on a poll; an uncovered ML-DSA checkpoint is `SubmitError::Untrusted` and is not sent. Comments and the README point to draft -05, section "The Checkpoint-Key Header Field".
 - **The COSE checkpoint verifiers read a -01 checkpoint's unprotected header as an unknown claim's value is read** (checkpointed-local-log#341): a simple value 0 or 32, a `crit` it holds and a tag are accepted and ignored, and an integer, key or float not in its shortest form is refused. The header is not signed, so nothing in it is read or reported; Go and TypeScript now accept it as Python and this crate already did.
 
 ## 0.11.0 — 2026-12-16

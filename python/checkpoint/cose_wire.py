@@ -179,7 +179,8 @@ CLL_CHECKPOINT_CONTENT_TYPE = "application/cll-checkpoint+cbor"
 #: An optional witness request header: the ML-DSA public key of the statement
 #: being submitted, in unpadded base64url. An ML-DSA ``kid`` is a thumbprint,
 #: so a witness holding no key for the log needs it to check the statement.
-#: Any witness may read it; it is not part of the CLL draft.
+#: Defined by draft -05, section "The Checkpoint-Key Header Field"; any
+#: witness may read it.
 CHECKPOINT_KEY_HEADER = "Checkpoint-Key"
 
 #: The CBOR claims map's ``kind`` value -- the CLL I-D §3 spec name, always

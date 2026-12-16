@@ -15,12 +15,14 @@
 //! This client checks the receipt's form but not its signature, which needs
 //! the relying party's key for the service.
 
-use crate::checkpoint::verify_checkpoint_cose_offline;
+use crate::checkpoint::{verify_cose, TrustedKey};
 use crate::log::{Result, MAX_PORTABLE_INTEGER, MAX_WITNESS_RESPONSE_BYTES};
 use crate::witness_delivery::{
     bounded_text, client_config, read_bounded, request_url, validate_client_options, Receipt,
-    SubmitError, Submitter, DEFAULT_REQUEST_TIMEOUT,
+    SubmitError, Submitter, CHECKPOINT_KEY_HEADER, DEFAULT_REQUEST_TIMEOUT,
 };
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine as _;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
@@ -51,6 +53,7 @@ pub struct ScrapiClient {
     timeout: Duration,
     max_polls: u32,
     poll_interval: Duration,
+    trusted: Option<Vec<TrustedKey>>,
     /// A name lookup and trust anchors only the unit tests replace.
     #[cfg(test)]
     test_hooks: tests::Hooks,
@@ -103,6 +106,7 @@ impl ScrapiClient {
             timeout,
             max_polls: DEFAULT_SCRAPI_MAX_POLLS,
             poll_interval: DEFAULT_SCRAPI_POLL_INTERVAL,
+            trusted: None,
             #[cfg(test)]
             test_hooks: Default::default(),
         })
@@ -114,6 +118,15 @@ impl ScrapiClient {
     pub fn with_polling(mut self, max_polls: u32, poll_interval: Duration) -> Self {
         self.max_polls = max_polls;
         self.poll_interval = poll_interval;
+        self
+    }
+
+    /// Verifies each checkpoint under these keys before sending it, so an
+    /// ML-DSA checkpoint can be sent; its public key then goes in the
+    /// `Checkpoint-Key` request header of the `POST /entries` (draft -05,
+    /// section "The Checkpoint-Key Header Field"). Go `WithTrustedSigners`.
+    pub fn with_trusted_keys(mut self, keys: Vec<TrustedKey>) -> Self {
+        self.trusted = Some(keys);
         self
     }
 
@@ -142,18 +155,24 @@ impl ScrapiClient {
         agent: &ureq::Agent,
         url: &str,
         body: Option<&[u8]>,
+        key: Option<&[u8]>,
         deadline: Instant,
     ) -> std::result::Result<(u16, String, Vec<u8>), SubmitError> {
         let left = Some(time_left(deadline)?);
         let result = match body {
-            Some(body) => agent
-                .post(url)
-                .config()
-                .timeout_global(left)
-                .build()
-                .header("Accept", SCRAPI_CONTENT_TYPE)
-                .header("Content-Type", SCRAPI_CONTENT_TYPE)
-                .send(body),
+            Some(body) => {
+                let mut request = agent
+                    .post(url)
+                    .config()
+                    .timeout_global(left)
+                    .build()
+                    .header("Accept", SCRAPI_CONTENT_TYPE)
+                    .header("Content-Type", SCRAPI_CONTENT_TYPE);
+                if let Some(key) = key {
+                    request = request.header(CHECKPOINT_KEY_HEADER, URL_SAFE_NO_PAD.encode(key));
+                }
+                request.send(body)
+            }
             None => agent
                 .get(url)
                 .config()
@@ -217,18 +236,28 @@ impl Submitter for ScrapiClient {
     /// (draft-ietf-scitt-scrapi-11 section 2.4.2), and the same `Location`
     /// is read again after the poll interval.
     fn submit(&self, checkpoint: &[u8]) -> std::result::Result<Receipt, SubmitError> {
-        let verified = verify_checkpoint_cose_offline(checkpoint);
-        if !verified.ok {
-            return Err(SubmitError::Rejected(format!(
+        let outcome = verify_cose(checkpoint, self.trusted.as_deref());
+        if !outcome.result.ok {
+            let message = format!(
                 "signed checkpoint failed verification: {}",
-                verified.errors.join("; ")
-            )));
+                outcome.result.errors.join("; ")
+            );
+            return Err(if outcome.uncovered {
+                SubmitError::Untrusted(message)
+            } else {
+                SubmitError::Rejected(message)
+            });
         }
         let deadline = Instant::now() + self.timeout;
         let agent = self.agent();
         let mut current = self.entries.clone();
-        let (mut status, mut location, mut raw) =
-            self.send(&agent, &current, Some(checkpoint), deadline)?;
+        let (mut status, mut location, mut raw) = self.send(
+            &agent,
+            &current,
+            Some(checkpoint),
+            outcome.ml_dsa_key.as_deref(),
+            deadline,
+        )?;
         let mut polls = 0;
         // A 204 means "still running" only on a read of the Location; to the
         // POST it is an unexpected answer.
@@ -251,7 +280,7 @@ impl Submitter for ScrapiClient {
                 }
                 std::thread::sleep(self.poll_interval);
             }
-            (status, location, raw) = self.send(&agent, &next, None, deadline)?;
+            (status, location, raw) = self.send(&agent, &next, None, None, deadline)?;
             current = next;
             polls += 1;
         }

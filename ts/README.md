@@ -184,9 +184,9 @@ deterministic CBOR key order and nothing else is wrong; it is still refused).
 
 For an ML-DSA checkpoint the client also sends the public key, in unpadded
 base64url, in an optional `Checkpoint-Key` request header, which a witness
-holding no key for the log needs. Any witness may read it. It is a convention of
-these libraries, not part of the CLL draft, and says nothing about whether the
-key should be trusted: that is the witness's decision.
+holding no key for the log needs. Any witness may read it. It is defined by
+draft -05, section "The Checkpoint-Key Header Field", and says nothing about
+whether the key should be trusted: that is the witness's decision.
 
 After correcting an external condition that caused a permanent failure, an
 operator may load the row with `getWitness` and reset it with `commitWitness`
