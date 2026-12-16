@@ -620,9 +620,10 @@ export function coveringKey(
  */
 export function isMlDsaStatement(cose: Uint8Array): boolean {
   try {
-    const [header] = decode(cose.subarray(1), { useMaps: true }) as [
-      Uint8Array,
-    ];
+    // The unprotected header is not signed; the decoder sees it empty.
+    const emptied = withEmptyUnprotected(cose);
+    if (emptied === undefined) return false;
+    const [header] = decode(emptied, { useMaps: true }) as [Uint8Array];
     const alg = (
       decode(header, { useMaps: true }) as Map<unknown, unknown>
     ).get(1);

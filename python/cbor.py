@@ -55,7 +55,11 @@ _MAX_ITEMS = 10_000
 
 
 def check_structure(
-    data: bytes, top_tag: int | None = None, *, known: frozenset[str] | None = None
+    data: bytes,
+    top_tag: int | None = None,
+    *,
+    known: frozenset[str] | None = None,
+    unprotected_opaque: bool = False,
 ) -> list[tuple[int, int]]:
     """Raise ``ValueError`` unless ``data`` is one CBOR item that is safe to
     hand to a decoder. Run it on untrusted bytes *before* any decoder:
@@ -69,11 +73,16 @@ def check_structure(
     ``known`` names the claims of a claims map that the caller reads. The value
     of any other text-keyed entry of that top-level map is opaque: it may hold
     tags, whose content counts one level deeper. The ``(start, end)`` offsets
-    of those values are returned; nothing else changes."""
+    of those values are returned; nothing else changes.
+
+    ``unprotected_opaque`` reads the unprotected header of a COSE_Sign1 (the
+    ``top_tag`` 18 item's second element) as the draft -01 form does: as sent,
+    in any key order, as an unknown claim's value is read, with every encoding
+    rule and the map key rule, and with an element budget of its own."""
     data = bytes(data)
     spans: list[tuple[int, int]] = []
     try:
-        end = _structure_walk(data, 0, 0, top_tag, [_MAX_ITEMS], False, known, spans)
+        end = _structure_walk(data, 0, 0, top_tag, [_MAX_ITEMS], False, known, spans, unprotected_opaque)
     except IndexError:
         raise ValueError("CBOR item is truncated") from None
     if end != len(data):
@@ -103,7 +112,7 @@ def _structure_walk(
     if major == 6:
         if not opaque and (depth != 0 or arg != top_tag):
             raise ValueError(f"CBOR tag {arg} is not allowed here")
-        return _structure_walk(data, i, depth + 1, None, left, opaque, None, None, cose or (depth == 0 and arg == top_tag == 18), shortest)
+        return _structure_walk(data, i, depth + 1, None, left, opaque, None, None, cose, shortest)
     # A string byte, array element or map entry takes at least one input byte.
     if arg > len(data) - i:
         raise ValueError("CBOR item is truncated")
@@ -137,9 +146,10 @@ def _structure_walk(
                 raise ValueError("a CBOR map key repeats")
             seen_keys.add(data[key_start:i])
         value_start = i
+        unprotected = cose and depth == 1 and major == 4 and index == 1
         i = _structure_walk(
-            data, i, depth + 1, None, left, value_opaque, None, None, False,
-            shortest or (cose and depth == 1 and major == 4 and index == 1),
+            data, i, depth + 1, None, [_MAX_ITEMS] if unprotected else left, value_opaque, None, None, False,
+            shortest or unprotected,
         )
         if value_opaque and not opaque and spans is not None:
             spans.append((value_start, i))

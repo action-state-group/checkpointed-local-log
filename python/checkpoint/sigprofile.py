@@ -282,7 +282,7 @@ def _verify(statement: bytes, key: TrustedKey, profile: str) -> tuple[bytes | No
         return None, "cose-malformed"
     statement = bytes(statement)
     try:
-        check_structure(statement, top_tag=18)
+        check_structure(statement, top_tag=18, unprotected_opaque=True)
         # The unprotected header is not signed and was read as sent above; the
         # decoders, which refuse or act on a tag, see it empty.
         statement = strip_unprotected(statement)

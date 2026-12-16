@@ -807,6 +807,11 @@ def build() -> dict:
         ("simple value 0", bytes.fromhex("e0")),
         ("simple value 32", bytes.fromhex("f820")),
         ("a tag around a tag", bytes.fromhex("d903e8d903e900")),
+        ("a negative big integer", bytes.fromhex("c34101")),
+        ("null and true in an array", bytes.fromhex("82f6f5")),
+        ("the NaN in its shortest form", bytes.fromhex("f97e00")),
+        ("a single float with no half form", bytes.fromhex("fa47c35000")),
+        ("undefined inside an array", bytes.fromhex("81f7")),
     ):
         three(f"ed25519 unprotected header with {label}", in_unprotected([(canonical(99), value)]), "ed25519", self_keyed=True)
     three("ed25519 unprotected header with a crit naming a label it holds", in_unprotected([(canonical(2), canonical([99])), (canonical(99), canonical(0))]), "ed25519", self_keyed=True)
@@ -816,8 +821,17 @@ def build() -> dict:
         ("a float value not in shortest form", [(canonical(99), bytes.fromhex("fa3f800000"))]),
         ("an indefinite length value", [(canonical(99), bytes.fromhex("9fff"))]),
         ("a text value that is not UTF-8", [(canonical(99), bytes.fromhex("61ff"))]),
+        ("an extended simple value below 32", [(canonical(99), bytes.fromhex("f800"))]),
+        ("a double float that a single holds", [(canonical(99), bytes.fromhex("fb3ff0000000000000"))]),
+        ("a NaN with a payload", [(canonical(99), bytes.fromhex("f97e01"))]),
+        ("a key that is a byte string", [(bytes.fromhex("4100"), canonical(0))]),
+        ("a repeated key", [(canonical(99), canonical(0)), (canonical(99), canonical(1))]),
     ):
         three(f"ed25519 unprotected header with {label}", in_unprotected(entries), "ed25519", self_keyed=True, expected=MALFORMED)
+    # The unprotected header has an element budget of its own, 10,000 array
+    # elements and map entries: the map's one entry and an array of 9,999 fit.
+    three("ed25519 unprotected header with 10000 elements", in_unprotected([(canonical(99), head(4, 9999) + b"\x00" * 9999)]), "ed25519", self_keyed=True)
+    three("ed25519 unprotected header with 10001 elements", in_unprotected([(canonical(99), head(4, 10000) + b"\x00" * 10000)]), "ed25519", self_keyed=True, expected=MALFORMED)
     # A map inside a header value the verifier does not read, directly or in an array.
     for where, nest in (("unknown header value", lambda m: m), ("unknown header value array", lambda m: head(4, 1) + m)):
         map_faults(

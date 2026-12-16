@@ -183,6 +183,12 @@ func VerifySignatureProfile(statement []byte, key TrustedKey, profile SignatureP
 	if len(statement) == 0 || len(statement) > MaxEncodedBytes {
 		return nil, sigErr("cose-malformed")
 	}
+	// The unprotected header is not signed and is checked as sent; the decoders
+	// below see it empty (see withEmptyUnprotected).
+	statement, err := withEmptyUnprotected(statement)
+	if err != nil {
+		return nil, sigErr("cose-malformed")
+	}
 	var tag cbor.RawTag
 	if err := strictDecode.Unmarshal(statement, &tag); err != nil || tag.Number != 18 {
 		return nil, sigErr("cose-malformed")
