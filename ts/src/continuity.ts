@@ -1,6 +1,7 @@
 // "Counting Receipts" of draft-mih-scitt-checkpointed-local-log-04.
 import { createHash } from "node:crypto";
 import { CborMap } from "./cbor-strict.js";
+import { HashFailureError } from "./errors.js";
 import { verifyReceiptInclusion } from "./receipt.js";
 import { keyAlgs, verifySignature } from "./signature.js";
 import { limits } from "./types.js";
@@ -126,7 +127,9 @@ export async function countReceipts(
           algs: keyAlgs(key)!,
           verify: verifySignature,
         })?.headers;
-    } catch {
+    } catch (error) {
+      // A failed platform hash cannot say the receipt is invalid.
+      if (error instanceof HashFailureError) throw error;
       headers = undefined;
     }
     if (headers === undefined) return "receipt does not verify";
