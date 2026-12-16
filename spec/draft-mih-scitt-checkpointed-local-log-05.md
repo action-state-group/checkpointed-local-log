@@ -1098,11 +1098,13 @@ checkpoints with Ed25519 under -8 only.
 
 The witness client of each of the four sends the `Checkpoint-Key` field of
 {{checkpoint-key}} with an ML-DSA checkpoint when its caller supplies the
-checkpoint's public key, and no field with an Ed25519 one, on the registration request of a witness interface of their own, not on
-the registration endpoint of {{I-D.ietf-scitt-scrapi}}. The Go and Rust
+checkpoint's public key, and no field with an Ed25519 one. It sends the
+field on the registration request of a witness interface of their own, not
+on the registration endpoint of {{I-D.ietf-scitt-scrapi}}; the Go and Rust
 clients for that endpoint do not send the field yet. A Transparency Service
 implementation applies the receiver checks of {{checkpoint-key}} and accepts
-the first key for a log identity it holds no state for.
+the first key for a log identity it holds no state for. It keeps only the
+key's thumbprint and does not yet make the key available to Auditors.
 
 As of this revision, all four still append with the leaf value of -02
 (`SHA-256(0x00 || entry)`) by default, and still emit the checkpoint wire
