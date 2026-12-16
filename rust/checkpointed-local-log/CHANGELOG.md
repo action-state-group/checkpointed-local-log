@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`checkpoint_outcome` and the COSE checkpoint verifiers refuse a map key that is not an integer or a text string, at any depth of the statement's headers** (checkpointed-local-log#338). A byte string, float, boolean or array key inside the CWT claims or a header value in the unprotected header was accepted before; the statement is now `Malformed`, as draft -05 says of every CBOR map in a checkpoint.
+
 - **The SCRAPI client's receipt structure check accepts COSE alg -19** (Ed25519, RFC 9864) beside -8 and ES256 (checkpointed-local-log#334). It checks the Receipt's form only and verifies no signature; the keyed verification of a Receipt under -19 is the host's, as it is under -8.
 
 ## 0.10.0 — 2026-12-15

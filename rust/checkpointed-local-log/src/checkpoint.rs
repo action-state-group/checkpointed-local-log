@@ -1151,8 +1151,9 @@ fn acceptable_labels(headers: &Item) -> bool {
 }
 
 /// Whether no length in `data` is indefinite and no map in it, at any depth,
-/// repeats a key. The COSE decoder joins an indefinite-length string and keeps
-/// the first of two equal CWT claims, so this reads the bytes themselves.
+/// has a key that is not an integer or a text string or repeats a key. The
+/// COSE decoder joins an indefinite-length string and keeps the first of two
+/// equal CWT claims, so this reads the bytes themselves.
 fn is_well_formed(data: &[u8]) -> bool {
     walk_well_formed(data, &mut 0, 0).is_some()
 }
@@ -1196,6 +1197,9 @@ fn walk_well_formed<'a>(
             let mut seen = BTreeSet::new();
             for _ in 0..argument {
                 let (kind, number, text) = walk_well_formed(data, offset, depth + 1)?;
+                if !matches!(kind, 0 | 1 | 3) {
+                    return None;
+                }
                 // A string key is its content; any other key its number.
                 let key = (kind, if matches!(kind, 2 | 3) { 0 } else { number }, text);
                 if !seen.insert(key) {

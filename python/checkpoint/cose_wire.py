@@ -624,15 +624,20 @@ def _check_text_fields(protected) -> None:
 
 
 def _check_labels(header: object, what: str) -> None:
-    """Refuse a header map (or the CWT claims map) with a label that is not
-    an integer or a text string (RFC 9052 §3 ``label = int / tstr``; RFC 8392
-    §3 claim keys). Without this, a ``true`` label is found by a lookup of
-    label 1 (``alg``, or ``iss`` among the CWT claims), since ``True == 1``."""
-    if not hasattr(header, "keys"):
-        return
-    for label in header.keys():
-        if isinstance(label, bool) or not isinstance(label, (int, str)):
-            raise ValueError(f"{what} has a label that is not an integer or a text string")
+    """Refuse a header map (or the CWT claims map), or any map nested in one,
+    with a label that is not an integer or a text string (RFC 9052 §3
+    ``label = int / tstr``; RFC 8392 §3 claim keys). Without this, a ``true``
+    label is found by a lookup of label 1 (``alg``, or ``iss`` among the CWT
+    claims), since ``True == 1``. :func:`cll.cbor.loads` has already refused a
+    repeated key."""
+    if isinstance(header, (list, tuple)):
+        for item in header:
+            _check_labels(item, what)
+    elif hasattr(header, "keys"):
+        for label, value in header.items():
+            if isinstance(label, bool) or not isinstance(label, (int, str)):
+                raise ValueError(f"{what} has a label that is not an integer or a text string")
+            _check_labels(value, what)
 
 
 def _ed25519_pubkey_pem(raw: bytes) -> bytes:
