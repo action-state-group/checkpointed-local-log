@@ -118,7 +118,7 @@ valid signatures, so only the log hash is wrong.
 | implementation | verifier | test |
 |---|---|---|
 | Go | `checkpoint.VerifySignatureProfile`, `checkpoint.KeyID`, `checkpoint.CheckCommitmentLengths` | `go/checkpoint/sigprofile_vectors_test.go` |
-| Python | `cll.checkpoint.sigprofile.verify_signature_profile`, `key_id` (default profile only; the `cnsa2` cases run through the same functions but the checkpoint verifiers do not take that profile; the `commitment-length` cases are checked as valid signatures only, since Python does not apply check 4 with each profile's node value size) | `python/tests/checkpoint/test_sigprofile.py` |
+| Python | `cll.checkpoint.sigprofile.verify_signature_profile`, `key_id` (both profiles: the checkpoint verifiers take `profile="cnsa2"`; the `commitment-length` cases are checked as valid signatures here, and check 4 with each profile's node value size is tested at the checkpoint level in `python/tests/checkpoint/test_cnsa2_profile.py`) | `python/tests/checkpoint/test_sigprofile.py` |
 
 The Rust and TypeScript implementations do not yet verify ML-DSA
 checkpoints. Go's checkpoint writer can sign with ML-DSA (`MLDSASigner`); the

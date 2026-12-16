@@ -55,6 +55,7 @@ from ..log import (
 from ..log.wire import normalize_time
 from .errors import HashFailureError, sha256
 from .cose_wire import CLL_CHECKPOINT_CONTENT_TYPE, checkpoint_key_header, verify_checkpoint_cose_offline
+from .sigprofile import check_profile
 
 __all__ = [
     "ENTRY_HASH_SCHEME_CHECKPOINT_DIGEST",
@@ -96,11 +97,12 @@ class _UntrustedError(RejectedError):
 _UNCHECKED = (_UntrustedError, HashFailureError)
 
 
-def _verified_checkpoint(checkpoint: bytes, keys=None):
+def _verified_checkpoint(checkpoint: bytes, keys=None, profile: str = "default"):
     """The decoded checkpoint of a statement that verifies, under ``keys``
     (:class:`~cll.checkpoint.sigprofile.TrustedKey` values) when given, else
-    under its own Ed25519 ``kid``. Raises ``RejectedError`` if it does not."""
-    verified = verify_checkpoint_cose_offline(checkpoint, trusted_keys=keys)
+    under its own Ed25519 ``kid``, and the signature ``profile``. Raises
+    ``RejectedError`` if it does not."""
+    verified = verify_checkpoint_cose_offline(checkpoint, trusted_keys=keys, profile=profile)
     if not verified.ok or verified.decoded is None:
         # scitt-cose, inside the verifier, reads a failing hash as a negative.
         sha256(b"")
@@ -109,11 +111,11 @@ def _verified_checkpoint(checkpoint: bytes, keys=None):
     return verified.decoded
 
 
-def _checkpoint_entry_hash(checkpoint: bytes, keys=None) -> str:
+def _checkpoint_entry_hash(checkpoint: bytes, keys=None, profile: str = "default") -> str:
     """The witness log's entry hash for a verified checkpoint statement:
-    SHA-256 of the checkpoint digest's bytes. Raises ``RejectedError`` if
-    the statement does not verify."""
-    record = _verified_checkpoint(checkpoint, keys).to_checkpoint_record()
+    SHA-256 of the checkpoint digest's bytes, under every profile. Raises
+    ``RejectedError`` if the statement does not verify."""
+    record = _verified_checkpoint(checkpoint, keys, profile).to_checkpoint_record()
     # The body is built outside sha256: only the hash may become a HashFailureError.
     body = record.signing_body().encode()
     return sha256(sha256(body)).hex()
@@ -132,7 +134,10 @@ class HttpWitnessClient:
     :class:`~cll.checkpoint.sigprofile.TrustedKey` values it is submitted under,
     so an ML-DSA checkpoint can be sent. For one, the matching public key also
     goes in the optional ``Checkpoint-Key`` request header, which a witness
-    holding no key for the log needs to check the statement."""
+    holding no key for the log needs to check the statement. ``profile``
+    (default ``"default"``; ``"cnsa2"`` for CNSA 2.0, anything else
+    ``ValueError`` at construction) is the signature profile the checkpoint
+    must verify under."""
 
     def __init__(
         self,
@@ -141,7 +146,9 @@ class HttpWitnessClient:
         timeout: float = 30.0,
         max_response_bytes: int = MAX_WITNESS_RESPONSE_BYTES,
         checkpoint_keys=None,
+        profile: str = "default",
     ) -> None:
+        self._profile = check_profile(profile)
         self._checkpoint_keys = None if checkpoint_keys is None else tuple(checkpoint_keys)
         parsed = urllib.parse.urlsplit(base_url)
         if (
@@ -161,8 +168,8 @@ class HttpWitnessClient:
         self._opener = urllib.request.build_opener(_NoRedirect)
 
     def submit(self, checkpoint: bytes) -> WitnessReceipt:
-        _checkpoint_entry_hash(checkpoint, self._checkpoint_keys)
-        key_header = checkpoint_key_header(checkpoint, self._checkpoint_keys)
+        _checkpoint_entry_hash(checkpoint, self._checkpoint_keys, self._profile)
+        key_header = checkpoint_key_header(checkpoint, self._checkpoint_keys, self._profile)
         request = urllib.request.Request(
             self._endpoint,
             data=checkpoint,
@@ -245,9 +252,12 @@ class ReceiptVerifier:
 
     ``checkpoint_keys`` (default ``None``) are the
     :class:`~cll.checkpoint.sigprofile.TrustedKey` values the checkpoint the
-    receipt covers must verify under, as for ``HttpWitnessClient``."""
+    receipt covers must verify under, and ``profile`` the signature profile,
+    as for ``HttpWitnessClient``. The receipt itself is an RFC 9162 (SHA-256)
+    receipt under every profile."""
 
-    def __init__(self, public_key: bytes, *, checkpoint_keys=None) -> None:
+    def __init__(self, public_key: bytes, *, checkpoint_keys=None, profile: str = "default") -> None:
+        self._profile = check_profile(profile)
         self._checkpoint_keys = None if checkpoint_keys is None else tuple(checkpoint_keys)
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
         from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
@@ -265,7 +275,7 @@ class ReceiptVerifier:
         _check_receipt_rules(receipt.bytes)
         if receipt.entry_hash_scheme != ENTRY_HASH_SCHEME_CHECKPOINT_DIGEST:
             raise RejectedError(f"unsupported receipt entry hash scheme {receipt.entry_hash_scheme!r}")
-        entry_hash = _checkpoint_entry_hash(checkpoint, self._checkpoint_keys)
+        entry_hash = _checkpoint_entry_hash(checkpoint, self._checkpoint_keys, self._profile)
         if receipt.entry_hash != entry_hash:
             raise RejectedError("entry hash does not bind signed checkpoint")
         result = verify_receipt(receipt.bytes, leaf_entry_hex=entry_hash, log_public_key_pem=self._pem)
@@ -354,7 +364,9 @@ class WitnessDeliveryRunner:
     whose predecessor row (its ``prev_size``) has no receipt, permanent or not,
     is held, so a permanent row stops all later checkpoints for that witness.
     ``checkpoint_keys`` (default ``None``) verifies each stored checkpoint under
-    those :class:`~cll.checkpoint.sigprofile.TrustedKey` values.
+    those :class:`~cll.checkpoint.sigprofile.TrustedKey` values, and ``profile``
+    (default ``"default"``; ``"cnsa2"`` for CNSA 2.0, anything else
+    ``ValueError`` at construction) under that signature profile.
     """
 
     def __init__(
@@ -368,7 +380,9 @@ class WitnessDeliveryRunner:
         max_backoff: timedelta = timedelta(hours=1),
         jitter: bool = True,
         checkpoint_keys=None,
+        profile: str = "default",
     ) -> None:
+        self._profile = check_profile(profile)
         self._checkpoint_keys = None if checkpoint_keys is None else tuple(checkpoint_keys)
         if (
             store is None
@@ -448,7 +462,7 @@ class WitnessDeliveryRunner:
         if client is None or verifier is None:
             raise InvalidError(f"no configured client and verifier for witness {item.witness_id!r}")
         try:
-            prev_size = _verified_checkpoint(item.checkpoint, self._checkpoint_keys).prev_size
+            prev_size = _verified_checkpoint(item.checkpoint, self._checkpoint_keys, self._profile).prev_size
         except _UNCHECKED as exc:
             # No configured key covers it, or SHA-256 failed: correcting that and
             # restarting delivers it.

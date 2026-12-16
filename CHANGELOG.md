@@ -10,6 +10,7 @@ TypeScript) and its drafts are documented here. The format follows
 ### Added
 
 - Go, TypeScript and Rust: receipt verification and the SCRAPI client's receipt structure check accept COSE alg -19 (Ed25519, RFC 9864) beside -8; the strict Ed25519 check that ran for -8 runs for -19, receipts under -8 verify as before, and an ML-DSA alg under the pinned Ed25519 key is still refused. The receipt vectors (`checkpoint-conformance-vectors/receipt-vectors.json`) gain -19 cases. AAC Producer Envelopes stay at -8 (checkpointed-local-log#334).
+- Python: every public checkpoint verification path takes an explicit `profile` (`"default"` or `"cnsa2"`): the COSE and draft-form verifiers, the record signature, the bundle, the witness client, receipt verifier and delivery runner, receipt counting and the checkpoint runner, with SHA-384 trees (MMR_SHA384: 48-byte nodes, positional SHA-384 leaves, checks 4 and 8 per draft -05) and ML-DSA-87 only under `"cnsa2"`. An unknown profile name raises `ValueError`, never the default, and default behavior is unchanged. `CheckpointRunner(profile="cnsa2")` is verification-only: it refuses to build or persist a SHA-384 tree, because Python's log storage holds 32-byte values. Witness entry hashes, the continuity digest and record digests stay SHA-256 (checkpointed-local-log#273).
 
 ### Fixed
 

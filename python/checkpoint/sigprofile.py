@@ -13,9 +13,13 @@ the log the key is trusted for, the signature length and the canonical
 protected header, and the Ed25519 checks OpenSSL leaves out
 (:mod:`cll.ed25519`).
 
-Only the default profile (-19, -8, -49, -50, AKP identifiers hashed with
-SHA-256) is reachable from the checkpoint verifiers; ``"cnsa2"`` exists for the
-vectors and is not wired into them.
+Two profiles exist. ``"default"`` (the default of every ``profile`` argument)
+accepts -19, -8, -49 and -50, hashes AKP identifiers with SHA-256 and has an
+MMR_SHA256 log (32-byte nodes). ``"cnsa2"`` accepts -50 only, hashes AKP
+identifiers with SHA-384 and has an MMR_SHA384 log (48-byte nodes; CLL -05,
+"The Log Structure"). A profile name that is neither is a ``ValueError``,
+never the default: :func:`check_profile` runs before anything else in every
+function that takes one.
 """
 from __future__ import annotations
 
@@ -25,12 +29,17 @@ from typing import Sequence
 from .errors import HashFailureError, sha256, sha384
 
 __all__ = [
+    "PROFILES",
+    "accepted",
     "ALG_ED25519",
     "ALG_EDDSA",
     "ALG_ML_DSA_65",
     "ALG_ML_DSA_87",
     "TrustedKey",
+    "check_profile",
     "key_id",
+    "log_hash",
+    "node_size",
     "select_key",
     "signature_length",
     "verify_record_signature",
@@ -42,6 +51,9 @@ ALG_ED25519 = -19  # Ed25519, fully specified (RFC 9864)
 ALG_ML_DSA_65 = -49  # RFC 9964
 ALG_ML_DSA_87 = -50  # RFC 9964
 
+#: The profile names, ``"default"`` first.
+PROFILES = ("default", "cnsa2")
+
 _ED25519_ALGS = (ALG_ED25519, ALG_EDDSA)
 _MLDSA_PUBLIC_LENGTH = {ALG_ML_DSA_65: 1952, ALG_ML_DSA_87: 2592}
 _SIGNATURE_LENGTH = {ALG_EDDSA: 64, ALG_ED25519: 64, ALG_ML_DSA_65: 3309, ALG_ML_DSA_87: 4627}
@@ -51,6 +63,25 @@ _HDR_KID = 4
 #: content type, kid, CWT claims), so a header marked critical among them is
 #: accepted and any other critical header is refused (RFC 9052 Section 3.1).
 _UNDERSTOOD_LABELS = frozenset({1, 2, 3, 4, 15})
+
+
+def check_profile(profile: object) -> str:
+    """``profile`` itself when it is a known profile name, else ``ValueError``."""
+    if type(profile) is not str or profile not in PROFILES:
+        raise ValueError(f"unknown signature profile {profile!r}: use one of {', '.join(PROFILES)}")
+    return profile
+
+
+def log_hash(profile: str = "default") -> str:
+    """The MMR hash the profile fixes, as :mod:`cll.checkpoint.core` names it:
+    ``"sha256"`` (MMR_SHA256) by default, ``"sha384"`` (MMR_SHA384) under CNSA 2.0."""
+    return "sha384" if check_profile(profile) == "cnsa2" else "sha256"
+
+
+def node_size(profile: str = "default") -> int:
+    """The node value size of the profile's log hash: 32 bytes, or 48 under
+    CNSA 2.0 (checks 4 and 8 of "Checking a Checkpoint" use it)."""
+    return 48 if check_profile(profile) == "cnsa2" else 32
 
 
 @dataclass(frozen=True)
@@ -95,6 +126,7 @@ class TrustedKey:
 
 
 def key_id(key: TrustedKey, profile: str = "default") -> bytes:
+    check_profile(profile)
     if key.alg in _ED25519_ALGS:
         return bytes(key.public_key)
     import cbor2
@@ -113,9 +145,11 @@ def raw_trusted_key(public_key: object) -> TrustedKey | None:
     return None if alg is None else TrustedKey("", alg, bytes(public_key))
 
 
-def key_fits_alg(key: TrustedKey, alg: object) -> bool:
-    """Whether ``key`` signs checkpoints and Receipts under COSE ``alg``."""
-    return type(alg) is int and _accepted(alg, "default") and _key_fits_alg(key, alg)
+def key_fits_alg(key: TrustedKey, alg: object, profile: str = "default") -> bool:
+    """Whether ``key`` signs checkpoints and Receipts under COSE ``alg``, which
+    ``profile`` accepts."""
+    check_profile(profile)
+    return type(alg) is int and _accepted(alg, profile) and _key_fits_alg(key, alg)
 
 
 def verify_raw_signature(key: TrustedKey, message: bytes, signature: bytes) -> bool:
@@ -141,13 +175,22 @@ def signature_length(alg: int) -> int:
 def select_key(
     keys: Sequence[TrustedKey] | None, log_id: str, kid_hex: str, profile: str = "default"
 ) -> TrustedKey | None:
-    """The trusted key for ``log_id`` whose identifier is ``kid_hex``, or
-    ``None``. ``keys`` of ``None`` or empty selects nothing."""
+    """The trusted key for ``log_id`` whose identifier under ``profile`` is
+    ``kid_hex``, or ``None``: a key the profile does not accept (ML-DSA-65
+    under ``"cnsa2"``) is never selected. ``keys`` of ``None`` or empty selects
+    nothing."""
+    check_profile(profile)
     for key in keys or ():
-        if isinstance(key, TrustedKey) and key.log_id == log_id and key.fits():
+        if isinstance(key, TrustedKey) and key.log_id == log_id and key.fits() and _accepted(key.alg, profile):
             if key_id(key, profile).hex() == kid_hex:
                 return key
     return None
+
+
+def accepted(alg: object, profile: str = "default") -> bool:
+    """Whether ``profile`` accepts COSE algorithm ``alg``: -19, -8, -49 and -50
+    by default, -50 only under ``"cnsa2"``."""
+    return _accepted(alg, check_profile(profile))
 
 
 def _accepted(alg: object, profile: str) -> bool:
@@ -189,11 +232,13 @@ def verify_signature_profile(
     ``alg-key-mismatch``, ``kid-mismatch``, ``signature-length``,
     ``signature-invalid``, or ``backend-unavailable`` (this runtime's
     cryptography cannot verify the algorithm: not a verdict on the signature).
-    Raises only HashFailureError, when the platform hash fails.
+    Raises only HashFailureError, when the platform hash fails, and
+    ``ValueError`` for an unknown ``profile``.
 
     The caller still owns the checks that are not about the signature: the
     log identity, the content type and the claims.
     """
+    check_profile(profile)
     try:
         return _verify(statement, key, profile)
     except HashFailureError:
@@ -283,17 +328,23 @@ def _verify(statement: bytes, key: TrustedKey, profile: str) -> tuple[bytes | No
     return payload, None
 
 
-def verify_record_signature(record: object, key: TrustedKey) -> bool:
+def verify_record_signature(record: object, key: TrustedKey, profile: str = "default") -> bool:
     """Whether the JSON checkpoint record's ``signature`` verifies under
     ``key``: the record is of the log ``key`` is trusted for, its ``key_id`` is
-    the key's identifier (hex), and ``signature`` (hex) is the key's
-    algorithm's signature over the ASCII checkpoint digest -- the bytes a
-    producer's signer signs (``record.digest()``). Raises only HashFailureError, when the
-    platform hash fails."""
+    the key's identifier (hex) under ``profile``, and ``signature`` (hex) is the
+    key's algorithm's signature over the ASCII checkpoint digest -- the bytes a
+    producer's signer signs (``record.digest()``). Under ``"cnsa2"`` the key
+    must be ML-DSA-87 and the record's ``root`` and ``prev_root`` (when it has
+    one) the SHA-384 log's 48 bytes: a record over a SHA-256 tree is refused.
+    Raises only HashFailureError, when the platform hash fails, and
+    ``ValueError`` for an unknown ``profile``."""
+    check_profile(profile)
     try:
         if not key.fits() or getattr(record, "log_id", None) != key.log_id:
             return False
-        if record.key_id != key_id(key).hex():
+        if not _accepted(key.alg, profile) or not _tree_fits(record, profile):
+            return False
+        if record.key_id != key_id(key, profile).hex():
             return False
         signature = bytes.fromhex(record.signature)
         alg = key.alg
@@ -309,3 +360,12 @@ def verify_record_signature(record: object, key: TrustedKey) -> bool:
         raise
     except Exception:
         return False
+
+
+def _tree_fits(record: object, profile: str) -> bool:
+    """Whether the record's roots are the profile's node size. The default
+    profile reads them as it always has; CNSA 2.0 refuses another log hash."""
+    if profile == "default":
+        return True
+    width = 2 * node_size(profile)
+    return len(record.root) == width and len(record.prev_root) in (0, width)

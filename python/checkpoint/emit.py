@@ -575,7 +575,7 @@ def verify_checkpoint_signature(cp: CheckpointRecord, signer: Signer) -> bool:
         return False
 
 
-def verify_checkpoint_signature_offline(cp: CheckpointRecord, *, trusted_keys=None) -> bool:
+def verify_checkpoint_signature_offline(cp: CheckpointRecord, *, trusted_keys=None, profile: str = "default") -> bool:
     """Verify ``cp.signature`` using ONLY ``cp`` itself -- no ``Signer``
     object, no private key, no network.
 
@@ -605,17 +605,29 @@ def verify_checkpoint_signature_offline(cp: CheckpointRecord, *, trusted_keys=No
     ``cp.log_id``, has ``cp.key_id`` as its identifier (the raw key for
     Ed25519, the COSE Key Thumbprint for ML-DSA) and its algorithm's signature
     over ``cp.digest()`` is ``cp.signature``. An empty sequence trusts nothing.
+
+    **``profile``** (default ``"default"``; ``"cnsa2"`` for CNSA 2.0, anything
+    else ``ValueError``, checked first) is the -03 signature profile. Under
+    ``"cnsa2"`` only an ML-DSA-87 key in ``trusted_keys`` verifies a record,
+    named by its SHA-384 thumbprint, over a SHA-384 tree (``root`` and
+    ``prev_root`` 48 bytes); with ``trusted_keys`` left as ``None`` nothing
+    verifies, since the Ed25519 key a ``key_id`` carries is not a CNSA 2.0 key.
     """
+    from .sigprofile import check_profile
+
+    check_profile(profile)
     if trusted_keys is not None:
         from .sigprofile import select_key, verify_record_signature
 
         try:
-            key = select_key(trusted_keys, cp.log_id, cp.key_id)
-            return key is not None and verify_record_signature(cp, key)
+            key = select_key(trusted_keys, cp.log_id, cp.key_id, profile)
+            return key is not None and verify_record_signature(cp, key, profile)
         except HashFailureError:
             raise
         except Exception:
             return False
+    if profile != "default":
+        return False
 
     from ..ed25519 import verify
 

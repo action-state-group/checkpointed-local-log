@@ -114,11 +114,50 @@ The trusted-key path accepts `-8`, `-19`, `-49` and `-50` (the -03 default
 profile) and refuses the others, ECDSA included. It also requires the protected
 header in deterministic CBOR (RFC 8949 Section 4.2.1), as Go's and the
 vectors' signers write it; a statement whose header another encoder ordered
-differently verifies only without keys. The CNSA 2.0 profile (ML-DSA-87 only,
-SHA-384 thumbprints) is not covered. Verifying ML-DSA needs `cryptography>=48`.
+differently verifies only without keys. Verifying ML-DSA needs `cryptography>=48`.
 Python has no ML-DSA checkpoint producer: a record's JSON signature is checked
 as the bare signature over the ASCII checkpoint digest, the bytes capsule-emit's
 signer signs.
+
+### The CNSA 2.0 profile
+
+Every checkpoint verifier takes `profile="default"` (the -03 default profile,
+with an MMR_SHA256 log of 32-byte nodes) or `profile="cnsa2"` (CLL -05: ML-DSA-87
+only, SHA-384 key thumbprints for `kid` and `key_id`, and an MMR_SHA384 log of
+48-byte nodes). Any other name is a `ValueError`, checked before anything else,
+never the default. The argument is on
+`verify_checkpoint_cose_offline`, `checkpoint_outcome`,
+`checkpoint_outcome_detail`, `checkpoint_key_header`,
+`verify_checkpoint_signature_offline`, `verify_bundle_log_integrity` and its
+`_detailed` form, `HttpWitnessClient`, `ReceiptVerifier` and
+`WitnessDeliveryRunner` (constructor), `CheckpointRunner` (constructor),
+`wire02.verify_wire02_checkpoint` and `continuity.count_receipts`. The
+`sigprofile` functions `key_id`, `select_key`, `key_fits_alg`,
+`verify_signature_profile` and `verify_record_signature` take it too, and the
+MMR verifiers `verify_inclusion`, `verify_consistency` and `verify_range`
+(`core` and `index`) take the log hash as `algo="sha384"`.
+
+```python
+from cll.checkpoint import TrustedKey, verify_checkpoint_cose_offline
+
+key = TrustedKey("my-log", -50, ml_dsa_87_public_key_bytes)
+result = verify_checkpoint_cose_offline(statement, trusted_keys=[key], profile="cnsa2")
+```
+
+Under `"cnsa2"` a statement needs `trusted_keys` (Ed25519 and ML-DSA-65 are
+refused, and a SHA-384 `kid` is a thumbprint, not a key), its commitments and
+consistency-proof nodes must be 48 bytes (checks 4 and 8 of "Checking a
+Checkpoint"), and a checkpoint over a SHA-256 tree, or one that mixes the two
+widths, is refused. A bundle then carries 48-byte proofs and roots and a
+48-byte `capsule_id` (the SHA-384 entry digest, whose leaf is the -01 positional
+leaf). Digests that are not tree nodes stay SHA-256: the witness entry hash, a
+receipt's entry, the checkpoint digest `cll-continuity` names, and a service's
+Receipt signature policy.
+
+The writers and the runner stay SHA-256: Python builds no MMR_SHA384 log, so a
+`CheckpointRunner(profile="cnsa2")` only loads and verifies its stored state and
+then raises `InvalidError` from `run_once` and `run`, without touching the
+store.
 
 ### The `Checkpoint-Key` request header
 
@@ -149,10 +188,11 @@ code applies that number.
 - The producer's key and each service's key are raw public keys: Ed25519
   (32 bytes), ML-DSA-65 (1952) or ML-DSA-87 (2592), told apart by length. An
   ML-DSA checkpoint's `kid` is the key's SHA-256 COSE Key Thumbprint
-  (RFC 9679). A service signs Receipts under COSE `-8` or `-19` (Ed25519),
+  (RFC 9679), or its SHA-384 one with `profile="cnsa2"`. A service signs Receipts under COSE `-8` or `-19` (Ed25519),
   `-49` or `-50`, matching its key. The posted draft -03 does not
-  report this ML-DSA support; the posted -04 does. The CNSA 2.0 profile, whose
-  `kid` is a SHA-384 thumbprint, is not supported here yet (checkpointed-local-log#273).
+  report this ML-DSA support; the posted -04 does. Pass `profile="cnsa2"` to
+  `count_receipts` for a CNSA 2.0 checkpoint (see "The CNSA 2.0 profile"); the
+  Receipts are checked as before.
 - The checkpoint verifier takes at most 16 levels of CBOR nesting and 10,000
   array elements and map entries in each separately encoded object. These are
   this library's limits, not rules of the draft.

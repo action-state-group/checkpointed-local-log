@@ -52,7 +52,7 @@ from dataclasses import dataclass
 from typing import Any, Sequence
 
 from .errors import HashFailureError
-from .sigprofile import TrustedKey
+from .sigprofile import TrustedKey, log_hash
 
 __all__ = [
     "Bundle",
@@ -309,12 +309,13 @@ def verify_bundle_log_integrity(
     *,
     trust_anchor: dict[str, bytes | str] | None = None,
     checkpoint_keys: Sequence[TrustedKey] | None = None,
+    profile: str = "default",
 ) -> tuple[bool, list[str]]:
     """:func:`verify_bundle_log_integrity_detailed` with its two lists joined:
     ``(ok, errors + notices)``. The list holds non-fatal notices too, so it is
     not empty on plenty of fully-passing bundles."""
     ok, errors, notices = verify_bundle_log_integrity_detailed(
-        b, trust_anchor=trust_anchor, checkpoint_keys=checkpoint_keys
+        b, trust_anchor=trust_anchor, checkpoint_keys=checkpoint_keys, profile=profile
     )
     return ok, errors + notices
 
@@ -324,6 +325,7 @@ def verify_bundle_log_integrity_detailed(
     *,
     trust_anchor: dict[str, bytes | str] | None = None,
     checkpoint_keys: Sequence[TrustedKey] | None = None,
+    profile: str = "default",
 ) -> tuple[bool, list[str], list[str]]:
     """Pure, offline verification of everything the LOG itself proves about
     a standalone :class:`Bundle` — no reader, no network, and raises only HashFailureError
@@ -395,6 +397,15 @@ def verify_bundle_log_integrity_detailed(
     key trusted for another log vouches for none of them. An empty sequence
     trusts nothing, so nothing verifies.
 
+    ``profile`` (default ``"default"``; ``"cnsa2"`` for CNSA 2.0, anything else
+    ``ValueError``, checked first) is the -03 signature profile and the log
+    hash it fixes. Under ``"cnsa2"`` the bundle is of an MMR_SHA384 log: the
+    inclusion and consistency proofs and the checkpoints' roots are 48-byte
+    nodes (``capsule_id`` the 48-byte entry digest, the leaf the -01
+    positional one), every checkpoint verifies under an ML-DSA-87 key in
+    ``checkpoint_keys`` (a bundle with none verifies nothing), and a bundle
+    over a SHA-256 tree fails. Witness stamps stay SHA-256 receipts.
+
     Returns ``(ok, errors, notices)``: ``errors`` holds the FATAL problems,
     and ``ok`` is true iff there is none; ``notices`` holds everything else, so
     it is not empty on plenty of fully-passing bundles, not just the
@@ -404,21 +415,24 @@ def verify_bundle_log_integrity_detailed(
     from .cose_wire import verify_checkpoint_cose_offline
     from .emit import StampVerdict, verify_checkpoint_signature_offline, verify_witness_stamp_tristate
 
+    algo = log_hash(profile)  # also refuses an unknown profile, before anything is judged
     errors: list[str] = []
     notices: list[str] = []
     try:
         body_digest = bytes.fromhex(b.capsule_id)
         root = bytes.fromhex(b.checkpoint.root)
         if not mmr_core.verify_inclusion(
-            root, b.checkpoint.mmr_size, b.seq - 1, body_digest, b.inclusion_proof
+            root, b.checkpoint.mmr_size, b.seq - 1, body_digest, b.inclusion_proof, algo
         ):
             errors.append("inclusion proof does not verify against the covering checkpoint's root")
 
-        if not verify_checkpoint_signature_offline(b.checkpoint, trusted_keys=checkpoint_keys):
+        if not verify_checkpoint_signature_offline(b.checkpoint, trusted_keys=checkpoint_keys, profile=profile):
             errors.append("covering checkpoint signature does not verify")
 
         if b.prior_checkpoint is not None:
-            if not verify_checkpoint_signature_offline(b.prior_checkpoint, trusted_keys=checkpoint_keys):
+            if not verify_checkpoint_signature_offline(
+                b.prior_checkpoint, trusted_keys=checkpoint_keys, profile=profile
+            ):
                 errors.append("prior checkpoint signature does not verify")
             if checkpoint_keys is not None and b.prior_checkpoint.log_id != b.checkpoint.log_id:
                 # Each key is trusted for its own log, so two logs' checkpoints can
@@ -438,6 +452,7 @@ def verify_bundle_log_integrity_detailed(
                     root,
                     b.checkpoint.mmr_size,
                     b.consistency_proof,
+                    algo,
                 ):
                     errors.append("consistency proof does not bridge prior_checkpoint to checkpoint")
                 else:
@@ -461,7 +476,9 @@ def verify_bundle_log_integrity_detailed(
                 )
 
         if b.checkpoint_cose is not None:
-            cose_result = verify_checkpoint_cose_offline(b.checkpoint_cose, trusted_keys=checkpoint_keys)
+            cose_result = verify_checkpoint_cose_offline(
+                b.checkpoint_cose, trusted_keys=checkpoint_keys, profile=profile
+            )
             if not cose_result.ok:
                 errors.append(
                     "checkpoint COSE-wire statement failed to verify: "
