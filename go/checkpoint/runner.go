@@ -141,7 +141,23 @@ func (r *Runner) loadRunnerState(ctx context.Context) (*runnerState, error) {
 	if err != nil {
 		return nil, err
 	}
-	tree, err := mmr.New(state.Nodes)
+	// The log's hash is read from the store and must be the signer's: a CNSA
+	// 2.0 signer refuses a SHA-256 log and the default profile a SHA-384 log,
+	// before anything is signed or written. Moving a log to CNSA 2.0 is a new
+	// log with a new identity, never a conversion.
+	logHash, err := mmr.ParseHash(string(state.LogHash()))
+	if err != nil {
+		return nil, cll.UnsupportedHash(state.LogHash(), "this library builds only sha256 and sha384 logs")
+	}
+	if signerHash := SignerHash(r.signer); signerHash != logHash {
+		return nil, cll.UnsupportedHash(state.LogHash(), fmt.Sprintf("the runner's signer writes %s logs", signerHash))
+	}
+	if logHash != mmr.SHA256 && len(r.config.WitnessIDs) > 0 {
+		// The Go witness client reads only SHA-256 checkpoints, so a row queued
+		// for it could never be delivered.
+		return nil, cll.UnsupportedHash(state.LogHash(), "witness delivery reads only sha256 checkpoints in this library")
+	}
+	tree, err := mmr.NewWithHash(logHash, state.Nodes)
 	if err != nil {
 		return nil, fmt.Errorf("%w: restore MMR: %v", cll.ErrCorrupt, err)
 	}
@@ -189,13 +205,13 @@ func (r *Runner) advanceOnce(ctx context.Context, now time.Time, current *runner
 	}
 	uncheckpointed := indexed - lastCheckpointed
 	due := firstPending != nil && r.config.Cadence.Due(uncheckpointed, *firstPending, now)
-	next := cll.State{Size: tree.Size(), Nodes: tree.Nodes(), IndexedSeq: indexed, FirstPendingAt: firstPending, Checkpoint: state.Checkpoint, Witnesses: state.Witnesses}
+	next := cll.State{Hash: state.Hash, Size: tree.Size(), Nodes: tree.Nodes(), IndexedSeq: indexed, FirstPendingAt: firstPending, Checkpoint: state.Checkpoint, Witnesses: state.Witnesses}
 	if due {
 		root, err := tree.Root()
 		if err != nil {
 			return false, err
 		}
-		payload := Payload{LogID: r.config.LogID, KeyID: r.signer.KeyID(), MMRSize: tree.Size(), Root: hex.EncodeToString(root), Timestamp: now}
+		payload := Payload{LogID: r.config.LogID, KeyID: r.signer.KeyID(), MMRSize: tree.Size(), Root: hex.EncodeToString(root), Timestamp: now}.WithHash(tree.Hash())
 		var previousPeaks [][]byte
 		var proof *mmr.ConsistencyProof
 		if state.Checkpoint != nil {
@@ -255,12 +271,12 @@ func (r *Runner) verifyCheckpoint(state cll.State, tree *mmr.Tree) (Record, erro
 	if err != nil || !samePeaks(expectedPeaks, checkpoint.Peaks) {
 		return Record{}, fmt.Errorf("%w: stored checkpoint peaks mismatch", cll.ErrCorrupt)
 	}
-	record, err := ParseRecord(checkpoint.Bytes)
+	record, err := ParseRecordWith(tree.Hash(), checkpoint.Bytes)
 	if err != nil || record.LogID != r.config.LogID || record.MMRSize != checkpoint.Size || !samePeaks(record.NewPeaks, checkpoint.Peaks) {
 		return Record{}, fmt.Errorf("%w: stored checkpoint metadata mismatch", cll.ErrCorrupt)
 	}
 	root, err := treeRootAt(tree, checkpoint.Size)
-	if err != nil || !bytes.Equal(root, mmr.RootFromPeaks(checkpoint.Peaks)) || record.Root != hex.EncodeToString(root) {
+	if err != nil || !bytes.Equal(root, mmr.RootFromPeaksWith(tree.Hash(), checkpoint.Peaks)) || record.Root != hex.EncodeToString(root) {
 		return Record{}, fmt.Errorf("%w: stored checkpoint root mismatch", cll.ErrCorrupt)
 	}
 	payload, err := record.Payload().CanonicalJSON()
@@ -290,7 +306,7 @@ func treeRootAt(tree *mmr.Tree, size uint64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return mmr.RootFromPeaks(peaks), nil
+	return mmr.RootFromPeaksWith(tree.Hash(), peaks), nil
 }
 
 func samePeaks(left, right [][]byte) bool {

@@ -180,6 +180,31 @@ fn check_schema(client: &mut impl GenericClient) -> Result<usize> {
     Ok(rows.len())
 }
 
+/// A log kept in the `cll384_*` tables is a SHA-384 log, which this crate does
+/// not build: `unsupported`, naming the hash, before anything is written. A log
+/// ID that `cll_meta` also holds is the SHA-256 log, as before.
+fn refuse_sha384(client: &mut impl GenericClient, log_id: &str) -> Result<()> {
+    let mut holds = |table: &str| -> Result<bool> {
+        let present = client
+            .query_one("SELECT to_regclass($1) IS NOT NULL", &[&table])
+            .map_err(classify)?;
+        if !column::<bool>(&present, 0)? {
+            return Ok(false);
+        }
+        let rows = client
+            .query_one(
+                &format!("SELECT COUNT(*) FROM {table} WHERE log_id=$1"),
+                &[&log_id],
+            )
+            .map_err(classify)?;
+        Ok(column::<i64>(&rows, 0)? > 0)
+    };
+    if holds("cll384_meta")? && !holds("cll_meta")? {
+        return Err(sql::sha384_log(log_id));
+    }
+    Ok(())
+}
+
 /// Bounds the transaction's lock waits and locks the log's row, returning its
 /// metadata.
 fn lock_log(client: &mut impl GenericClient, log_id: &str) -> Result<Vec<u8>> {
@@ -475,6 +500,7 @@ impl PostgresStore {
             log_id: log_id.to_owned(),
         };
         store.with(|client, log_id| {
+            refuse_sha384(client, log_id)?;
             if check_schema(client)? != SCHEMA.len() {
                 return Err(Error::corrupt("missing CLL schema; call init"));
             }
@@ -540,6 +566,7 @@ fn provision(client: &mut Client, log_id: &str) -> Result<()> {
     tx.execute(LOCK_TIMEOUT, &[]).map_err(classify)?;
     tx.execute("SELECT pg_advisory_xact_lock($1)", &[&SCHEMA_LOCK])
         .map_err(classify)?;
+    refuse_sha384(&mut tx, log_id)?;
     match check_schema(&mut tx)? {
         0 => {
             for statement in SCHEMA {

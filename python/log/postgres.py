@@ -138,6 +138,14 @@ def database_identity(connection: Any) -> tuple:
     return sql.DatabaseIdentity("postgres", system, address or connection.info.host, port, database)
 
 
+def _refuse_sha384(cursor: Any, log_id: str) -> None:
+    def exists(name: str) -> bool:
+        cursor.execute("SELECT to_regclass(?) IS NOT NULL", (name,))
+        return bool(cursor.fetchone()[0])
+
+    sql.refuse_sha384_log(cursor, log_id, exists)
+
+
 def _check_schema(cursor: Any) -> int:
     """How many cll_* tables the search path resolves. A view has no row to
     lock and PostgreSQL empties an unlogged table after a crash, so either is
@@ -257,6 +265,7 @@ class PostgresStore:
             if initialize:
                 store._provision()
             with store._transaction(_SNAPSHOT) as cursor:
+                _refuse_sha384(cursor, log_id)
                 if _check_schema(cursor) != len(SCHEMA_STATEMENTS):
                     raise CorruptError("missing CLL tables")
                 if validate:
@@ -277,6 +286,7 @@ class PostgresStore:
         with self._transaction(_BEGIN) as cursor:
             cursor.execute(_LOCK_TIMEOUT)
             cursor.execute("SELECT pg_advisory_xact_lock(?)", (_SCHEMA_LOCK,))
+            _refuse_sha384(cursor, self._log_id)
             found = _check_schema(cursor)
             if found == 0:
                 for statement in SCHEMA_STATEMENTS:

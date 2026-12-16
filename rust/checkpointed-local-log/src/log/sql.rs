@@ -7,7 +7,8 @@
 
 use super::wire::{self, WireState, WireWitness};
 use super::{
-    Entry, Error, Result, State, Timestamp, WitnessState, ENTRY_BYTES, MAX_PORTABLE_INTEGER,
+    Entry, Error, ErrorCode, Result, State, Timestamp, WitnessState, ENTRY_BYTES,
+    MAX_PORTABLE_INTEGER,
 };
 use std::collections::HashSet;
 
@@ -161,6 +162,14 @@ pub(crate) fn entry_count(last: Option<i128>) -> Result<u64> {
             "stored entry sequence is outside the portable range",
         )),
     }
+}
+
+/// The refusal of a log found in the `cll384_*` tables (a SHA-384 log).
+pub(crate) fn sha384_log(log_id: &str) -> Error {
+    Error::new(
+        ErrorCode::Unsupported,
+        format!("log hash \"sha384\": log \"{log_id}\" is a sha384 log; this library builds only sha256 logs"),
+    )
 }
 
 #[cfg(test)]

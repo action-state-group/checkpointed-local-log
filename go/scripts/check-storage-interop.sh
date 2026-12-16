@@ -127,6 +127,26 @@ for first in "${languages[@]}"; do
   done
 done
 
+# A SHA-384 log, which only Go builds: Go writes it, empty and after a
+# checkpoint, and reads it back; every other language refuses it as
+# `unsupported`, naming sha384. A JSONL journal is byte for byte what Go wrote.
+for variant in "0 none" "5 checkpoint"; do
+  read -r count checkpointed <<<"$variant"
+  name="interop-sha384-$count-$suffix"
+  driver go create-sha384 "$backend" "$(target go "$name")" "$name" "$count" "$checkpointed"
+  driver go verify-sha384 "$backend" "$(target go "$name")" "$name" "$count" "$checkpointed"
+  [[ "$backend" == "jsonl" ]] && cp "$(target go "$name")" "$work_dir/$name.before"
+  for refuser in "${languages[@]}"; do
+    [[ "$refuser" == go ]] && continue
+    driver "$refuser" expect-unsupported "$backend" "$(target "$refuser" "$name")" "$name"
+  done
+  if [[ "$backend" == "jsonl" ]]; then
+    cmp "$work_dir/$name.before" "$(target go "$name")"
+  fi
+  driver go verify-sha384 "$backend" "$(target go "$name")" "$name" "$count" "$checkpointed"
+  echo "$backend: sha384 log ($count entries, $checkpointed) read by go, refused by the others"
+done
+
 if [[ "$backend" == "jsonl" ]]; then
   wait_ready() {
     local ready=$1

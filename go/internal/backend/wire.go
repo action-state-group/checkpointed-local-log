@@ -52,14 +52,16 @@ func EntryToWire(entry cll.Entry) (WireEntry, error) {
 	return WireEntry{Seq: strconv.FormatUint(entry.Seq, 10), Value: base64.StdEncoding.EncodeToString(entry.Value), AppendedAt: timestamp}, nil
 }
 
-func EntryFromWire(wire WireEntry) (cll.Entry, error) {
+// EntryFromWire decodes an entry of a log of the hash h, so its value must be
+// h.Width() bytes.
+func EntryFromWire(h cll.Hash, wire WireEntry) (cll.Entry, error) {
 	seq, err := parseDecimal(wire.Seq)
 	if err != nil || seq == 0 || seq > cll.MaxPortableInteger {
 		return cll.Entry{}, fmt.Errorf("%w: stored entry sequence is invalid", cll.ErrCorrupt)
 	}
 	value, err := base64.StdEncoding.Strict().DecodeString(wire.Value)
-	if err != nil || len(value) != cll.EntryBytes {
-		return cll.Entry{}, fmt.Errorf("%w: stored entry value is invalid", cll.ErrCorrupt)
+	if err != nil || len(value) != h.Width() {
+		return cll.Entry{}, fmt.Errorf("%w: stored entry value is invalid (a %s log takes %d-byte entries)", cll.ErrCorrupt, h.Normalize(), h.Width())
 	}
 	appendedAt, err := portable.ParseTime(wire.AppendedAt)
 	if err != nil {
@@ -151,8 +153,10 @@ func StateToWire(value cll.State) (WireState, error) {
 	return wire, nil
 }
 
-func StateFromWire(wire WireState) (cll.State, error) {
-	value, err := stateFromWire(wire)
+// StateFromWire decodes the state of a log of the hash h. The wire form does
+// not carry the hash: it is the log's, read from its store.
+func StateFromWire(h cll.Hash, wire WireState) (cll.State, error) {
+	value, err := stateFromWire(h, wire)
 	if err != nil {
 		return cll.State{}, err
 	}
@@ -164,11 +168,11 @@ func StateFromWire(wire WireState) (cll.State, error) {
 
 // StateDeltaFromWire decodes one cll.commit event. Engine validates the final
 // counters against its current state before appending these delta rows.
-func StateDeltaFromWire(wire WireState) (cll.State, error) {
-	return stateFromWire(wire)
+func StateDeltaFromWire(h cll.Hash, wire WireState) (cll.State, error) {
+	return stateFromWire(h, wire)
 }
 
-func stateFromWire(wire WireState) (cll.State, error) {
+func stateFromWire(h cll.Hash, wire WireState) (cll.State, error) {
 	size, err := parseDecimal(wire.Size)
 	if err != nil {
 		return cll.State{}, fmt.Errorf("%w: stored CLL size is invalid", cll.ErrCorrupt)
@@ -177,7 +181,7 @@ func stateFromWire(wire WireState) (cll.State, error) {
 	if err != nil {
 		return cll.State{}, fmt.Errorf("%w: stored indexed sequence is invalid", cll.ErrCorrupt)
 	}
-	value := cll.State{Size: size, IndexedSeq: indexed, Nodes: make([][]byte, 0, len(wire.Nodes)), Witnesses: make([]cll.WitnessState, len(wire.Witnesses))}
+	value := cll.State{Hash: h.Canonical(), Size: size, IndexedSeq: indexed, Nodes: make([][]byte, 0, len(wire.Nodes)), Witnesses: make([]cll.WitnessState, len(wire.Witnesses))}
 	for _, encoded := range wire.Nodes {
 		node, decodeErr := base64.StdEncoding.Strict().DecodeString(encoded)
 		if decodeErr != nil {

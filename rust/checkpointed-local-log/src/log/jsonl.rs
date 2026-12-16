@@ -163,6 +163,7 @@ fn open(path: &Path, initialize: bool) -> Result<JsonlStore> {
 fn replay(file: &mut File, engine: &mut Engine, repair: bool) -> Result<()> {
     let mut data = Vec::new();
     file.read_to_end(&mut data)?;
+    refuse_other_hash(&data)?;
     let mut valid_end = 0;
     let mut start = 0;
     while let Some(relative) = data[start..].iter().position(|&b| b == b'\n') {
@@ -185,6 +186,39 @@ fn replay(file: &mut File, engine: &mut Engine, repair: bool) -> Result<()> {
         file.sync_all()?;
     }
     file.seek(SeekFrom::End(0))?;
+    Ok(())
+}
+
+/// A journal of a log hash this crate does not build is `unsupported`, naming
+/// the hash, before anything is applied or repaired: version 5 with a string
+/// `hash` in its first line. The file is never written.
+fn refuse_other_hash(data: &[u8]) -> Result<()> {
+    let Some(end) = data.iter().position(|&b| b == b'\n') else {
+        return Ok(());
+    };
+    let Ok(header) = serde_json::from_slice::<serde_json::Value>(&data[..end]) else {
+        return Ok(());
+    };
+    if header.get("version").and_then(serde_json::Value::as_i64) == Some(4)
+        && header.get("hash").is_some()
+    {
+        return Err(Error::new(
+            ErrorCode::Corrupt,
+            "a version 4 journal records no log hash",
+        ));
+    }
+    if header.get("version").and_then(serde_json::Value::as_i64) == Some(5) {
+        if let Some(hash) = header
+            .get("hash")
+            .and_then(serde_json::Value::as_str)
+            .filter(|hash| *hash != "sha256")
+        {
+            return Err(Error::new(
+                ErrorCode::Unsupported,
+                format!("log hash \"{hash}\": this library builds only sha256 logs"),
+            ));
+        }
+    }
     Ok(())
 }
 

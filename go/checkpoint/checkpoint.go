@@ -34,6 +34,23 @@ type Payload struct {
 	PrevSize  uint64
 	PrevRoot  string
 	Timestamp time.Time
+	// hash is the log hash whose root widths the payload follows; the zero
+	// value is MMR_SHA256. Set it with WithHash.
+	hash mmr.Hash
+}
+
+// WithHash returns p as the payload of a log of the hash h: its root and
+// prev_root are h.Size() bytes of hex. A Payload is MMR_SHA256 by default.
+func (p Payload) WithHash(h mmr.Hash) Payload {
+	p.hash = h
+	return p
+}
+
+func (p Payload) hashOrDefault() mmr.Hash {
+	if !p.hash.Valid() {
+		return mmr.SHA256
+	}
+	return p.hash
 }
 
 // recordWire is the exact JSON developer projection authenticated by the COSE
@@ -52,6 +69,11 @@ type recordWire struct {
 
 // ParsePayload accepts only this profile's exact canonical JSON projection.
 func ParsePayload(data []byte) (Payload, error) {
+	return ParsePayloadWith(mmr.SHA256, data)
+}
+
+// ParsePayloadWith is ParsePayload for a log of the hash h.
+func ParsePayloadWith(h mmr.Hash, data []byte) (Payload, error) {
 	if len(data) == 0 || len(data) > MaxEncodedBytes {
 		return Payload{}, fmt.Errorf("checkpoint payload size is invalid")
 	}
@@ -68,7 +90,7 @@ func ParsePayload(data []byte) (Payload, error) {
 	if err != nil {
 		return Payload{}, fmt.Errorf("checkpoint timestamp is invalid: %w", err)
 	}
-	payload := Payload{LogID: wire.LogID, KeyID: wire.KeyID, MMRSize: wire.MMRSize, Root: wire.Root, PrevSize: wire.PrevSize, PrevRoot: wire.PrevRoot, Timestamp: timestamp}
+	payload := Payload{LogID: wire.LogID, KeyID: wire.KeyID, MMRSize: wire.MMRSize, Root: wire.Root, PrevSize: wire.PrevSize, PrevRoot: wire.PrevRoot, Timestamp: timestamp, hash: h}
 	canonical, err := payload.CanonicalJSON()
 	if err != nil || !bytes.Equal(canonical, data) {
 		return Payload{}, fmt.Errorf("checkpoint payload is not canonical")
@@ -97,8 +119,9 @@ type canonicalProjection struct {
 }
 
 func (p Payload) canonicalFields() (canonicalProjection, error) {
+	h := p.hashOrDefault()
 	key, keyErr := hex.DecodeString(p.KeyID)
-	if cll.ValidateIdentifier(p.LogID) != nil || keyErr != nil || (len(key) != sha256.Size && len(key) != sha512.Size384) || hex.EncodeToString(key) != p.KeyID || p.MMRSize == 0 || p.MMRSize > cll.MaxPortableInteger || p.PrevSize > cll.MaxPortableInteger || len(p.Root) != 64 {
+	if cll.ValidateIdentifier(p.LogID) != nil || keyErr != nil || (len(key) != sha256.Size && len(key) != sha512.Size384) || hex.EncodeToString(key) != p.KeyID || p.MMRSize == 0 || p.MMRSize > cll.MaxPortableInteger || p.PrevSize > cll.MaxPortableInteger || len(p.Root) != 2*h.Size() {
 		return canonicalProjection{}, fmt.Errorf("invalid checkpoint payload")
 	}
 	// CLL -02 check 7: a checkpoint whose log did not grow (prev_size ==
@@ -110,7 +133,7 @@ func (p Payload) canonicalFields() (canonicalProjection, error) {
 		return canonicalProjection{}, fmt.Errorf("invalid checkpoint root")
 	}
 	if p.PrevRoot != "" {
-		if decoded, err := hex.DecodeString(p.PrevRoot); err != nil || len(decoded) != 32 || p.PrevRoot != string(bytes.ToLower([]byte(p.PrevRoot))) {
+		if decoded, err := hex.DecodeString(p.PrevRoot); err != nil || len(decoded) != h.Size() || p.PrevRoot != string(bytes.ToLower([]byte(p.PrevRoot))) {
 			return canonicalProjection{}, fmt.Errorf("invalid previous checkpoint root")
 		}
 	}
@@ -178,6 +201,9 @@ type Record struct {
 	PrevPeaks        [][]byte
 	ConsistencyProof *mmr.ConsistencyProof
 	statement        []byte
+	// hash is the log hash the statement was read as (MMR_SHA256 unless
+	// ParseRecordWith said otherwise).
+	hash mmr.Hash
 	// issuedAt is the signed issued_at text, which Timestamp may not keep:
 	// the offset, trailing zeros and digits past the ninth.
 	issuedAt string
@@ -189,13 +215,22 @@ type Record struct {
 // Payload returns the JSON developer projection authenticated by the COSE
 // statement's corresponding CLL claims.
 func (r Record) Payload() Payload {
-	return Payload{LogID: r.LogID, KeyID: r.KeyID, MMRSize: r.MMRSize, Root: r.Root, PrevSize: r.PrevSize, PrevRoot: r.PrevRoot, Timestamp: r.Timestamp}
+	return Payload{LogID: r.LogID, KeyID: r.KeyID, MMRSize: r.MMRSize, Root: r.Root, PrevSize: r.PrevSize, PrevRoot: r.PrevRoot, Timestamp: r.Timestamp, hash: r.hash}
 }
 
 // ParseRecord accepts only the canonical raw COSE_Sign1 checkpoint profile
 // consumed by POST /checkpoints.
 func ParseRecord(data []byte) (Record, error) {
-	return parseRecord(data, true)
+	return parseRecord(mmr.SHA256, data, true)
+}
+
+// ParseRecordWith is ParseRecord for a checkpoint of a log of the hash h: its
+// commitments hold h.Size()-byte peaks and its roots are bagged with h.
+func ParseRecordWith(h mmr.Hash, data []byte) (Record, error) {
+	if !h.Valid() {
+		return Record{}, fmt.Errorf("checkpoint log hash is not set")
+	}
+	return parseRecord(h, data, true)
 }
 
 // unmarshalSign1 decodes a statement with the COSE library, which would
@@ -227,7 +262,7 @@ func withEmptyUnprotected(data []byte) ([]byte, error) {
 
 // parseRecord is ParseRecord; ordered false drops only the key order of the
 // claims map (StatementOutcome uses it to name that fault).
-func parseRecord(data []byte, ordered bool) (Record, error) {
+func parseRecord(h mmr.Hash, data []byte, ordered bool) (Record, error) {
 	if len(data) == 0 || len(data) > MaxEncodedBytes {
 		return Record{}, fmt.Errorf("signed checkpoint size is invalid")
 	}
@@ -308,13 +343,13 @@ func parseRecord(data []byte, ordered bool) (Record, error) {
 	if subject != issuer && (!isEdDSA || subject != legacySubject) {
 		return Record{}, fmt.Errorf("checkpoint CWT subject must be the log id (or the pre-02 \"<log>#<size>\" with this checkpoint's size)")
 	}
-	newPeaks, err := decodeCommitment(wire.Commitment, "commitment")
+	newPeaks, err := decodeCommitment(h, wire.Commitment, "commitment")
 	if err != nil {
 		return Record{}, err
 	}
 	prevPeaks := [][]byte{}
 	if len(wire.PrevCommitment) > 0 {
-		prevPeaks, err = decodeCommitment(wire.PrevCommitment, "previous commitment")
+		prevPeaks, err = decodeCommitment(h, wire.PrevCommitment, "previous commitment")
 		if err != nil {
 			return Record{}, err
 		}
@@ -325,10 +360,10 @@ func parseRecord(data []byte, ordered bool) (Record, error) {
 	}
 	record := Record{
 		Version: 1, Kind: "mmr_checkpoint", LogID: issuer, MMRSize: wire.LogSize,
-		Root: hex.EncodeToString(rootFromPeaks(newPeaks)), PrevSize: wire.PrevSize,
-		PrevRoot: hex.EncodeToString(rootFromPeaks(prevPeaks)), KeyID: hex.EncodeToString(kid), Alg: int64(algorithm),
+		Root: hex.EncodeToString(rootFromPeaks(h, newPeaks)), PrevSize: wire.PrevSize,
+		PrevRoot: hex.EncodeToString(rootFromPeaks(h, prevPeaks)), KeyID: hex.EncodeToString(kid), Alg: int64(algorithm),
 		Timestamp: timestamp, issuedAt: wire.IssuedAt, NewPeaks: clonePeaks(newPeaks), PrevPeaks: clonePeaks(prevPeaks),
-		statement: append([]byte(nil), data...), signedLog: issuer,
+		statement: append([]byte(nil), data...), signedLog: issuer, hash: h,
 	}
 	record.Cadence, record.CadenceInvalid = wire.Cadence, wire.cadenceInvalid
 	if wire.ConsistencyProof != nil {
@@ -373,8 +408,8 @@ func parseRecord(data []byte, ordered bool) (Record, error) {
 		}
 	case record.ConsistencyProof == nil ||
 		record.ConsistencyProof.OldSize != record.PrevSize || record.ConsistencyProof.NewSize != record.MMRSize ||
-		!mmr.VerifyConsistency(
-			rootFromPeaks(record.PrevPeaks), rootFromPeaks(record.NewPeaks), *record.ConsistencyProof,
+		!mmr.VerifyConsistencyWith(
+			h, rootFromPeaks(h, record.PrevPeaks), rootFromPeaks(h, record.NewPeaks), *record.ConsistencyProof,
 		):
 		return Record{}, fmt.Errorf("checkpoint consistency proof is invalid")
 	}
@@ -460,6 +495,10 @@ func (r Record) VerifySignature() error {
 	if !isEd25519(r.Alg) {
 		return fmt.Errorf("checkpoint signature algorithm %d needs a trusted key", r.Alg)
 	}
+	// Ed25519 is the default profile's: its log is MMR_SHA256.
+	if r.Payload().hashOrDefault() != mmr.SHA256 {
+		return &SignatureError{Code: "commitment-length", Detail: "an Ed25519 key signs sha256 logs only"}
+	}
 	public, err := hex.DecodeString(r.KeyID)
 	if err != nil || len(public) != ed25519.PublicKeySize {
 		return fmt.Errorf("invalid checkpoint public key")
@@ -489,10 +528,15 @@ func (r Record) VerifySignatureWith(signer TrustedSigner) error {
 	// MMR_SHA384 log, so its peaks are 48 bytes (-05 check 4). The widths are
 	// read from the signed statement, not from the exported peak fields a
 	// caller may have changed.
+	// A record read as one log hash is verified only under that hash's profile:
+	// a default-profile key does not vouch for a 48-byte (CNSA 2.0) checkpoint.
+	if r.Payload().hashOrDefault() != signer.profile.Hash() {
+		return &SignatureError{Code: "commitment-length", Detail: fmt.Sprintf("the statement was read as a %s log, the signer's profile is %s", r.Payload().hashOrDefault(), signer.profile.Hash())}
+	}
 	if signer.profile != ProfileCNSA2 {
 		return nil
 	}
-	signed, err := ParseRecord(r.statement)
+	signed, err := ParseRecordWith(signer.profile.Hash(), r.statement)
 	if err != nil {
 		return err
 	}
@@ -548,7 +592,18 @@ func signCheckpointCOSE(ctx context.Context, verifier Signer, payload []byte, ne
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	parsed, err := ParsePayload(payload)
+	// The signer's profile fixes the log hash: peaks of the other hash are
+	// refused before the payload is read, as the signature profile's own
+	// commitment-length check does for a statement.
+	h := SignerHash(verifier)
+	for _, peaks := range [][][]byte{newPeaks, prevPeaks} {
+		for _, peak := range peaks {
+			if len(peak) != h.Size() {
+				return nil, &SignatureError{Code: "commitment-length", Detail: fmt.Sprintf("%s log peaks are %d bytes", h, h.Size())}
+			}
+		}
+	}
+	parsed, err := ParsePayloadWith(h, payload)
 	if err != nil || parsed.KeyID != verifier.KeyID() {
 		return nil, fmt.Errorf("checkpoint payload key does not match signer")
 	}
@@ -578,6 +633,9 @@ func signCheckpointCOSE(ctx context.Context, verifier Signer, payload []byte, ne
 	}
 	return encoded, nil
 }
+
+// Hash is MMR_SHA256: an Ed25519 signer is the default profile's.
+func (s *Ed25519Signer) Hash() mmr.Hash { return mmr.SHA256 }
 
 func (s *Ed25519Signer) VerifyCheckpoint(payload, statement []byte) error {
 	record, err := ParseRecord(statement)
@@ -622,6 +680,7 @@ var canonicalCBOR = func() cbor.EncMode {
 }()
 
 func encodeWireClaims(payload Payload, newPeaks, prevPeaks [][]byte, proof *mmr.ConsistencyProof, cadence *uint64) ([]byte, error) {
+	h := payload.hashOrDefault()
 	if err := validatePeakCommitments(payload, newPeaks, prevPeaks); err != nil {
 		return nil, err
 	}
@@ -642,19 +701,19 @@ func encodeWireClaims(payload Payload, newPeaks, prevPeaks [][]byte, proof *mmr.
 			return nil, fmt.Errorf("checkpoint whose log did not grow must repeat its previous peaks")
 		}
 	} else if payload.PrevSize > 0 {
-		if proof == nil || proof.OldSize != payload.PrevSize || proof.NewSize != payload.MMRSize || !mmr.VerifyConsistency(
-			rootFromPeaks(prevPeaks), rootFromPeaks(newPeaks), *proof,
+		if proof == nil || proof.OldSize != payload.PrevSize || proof.NewSize != payload.MMRSize || !mmr.VerifyConsistencyWith(
+			h, rootFromPeaks(h, prevPeaks), rootFromPeaks(h, newPeaks), *proof,
 		) {
 			return nil, fmt.Errorf("checkpoint consistency proof is required and must bridge the declared checkpoints")
 		}
 	}
-	newCommitment, err := mmr.CommitmentObject(newPeaks)
+	newCommitment, err := mmr.CommitmentObjectWith(h, newPeaks)
 	if err != nil {
 		return nil, err
 	}
 	previousCommitment := []byte{}
 	if payload.PrevSize > 0 {
-		previousCommitment, err = mmr.CommitmentObject(prevPeaks)
+		previousCommitment, err = mmr.CommitmentObjectWith(h, prevPeaks)
 		if err != nil {
 			return nil, err
 		}
@@ -761,7 +820,7 @@ func knownProofMembers(proof []byte, ordered bool) (cbor.RawMessage, error) {
 	return canonicalCBOR.Marshal(known)
 }
 
-func decodeCommitment(data []byte, name string) ([][]byte, error) {
+func decodeCommitment(h mmr.Hash, data []byte, name string) ([][]byte, error) {
 	var peaks [][]byte
 	options := cbor.DecOptions{DupMapKey: cbor.DupMapKeyEnforcedAPF, IndefLength: cbor.IndefLengthForbidden}
 	mode, err := options.DecMode()
@@ -771,7 +830,12 @@ func decodeCommitment(data []byte, name string) ([][]byte, error) {
 	if err := mode.Unmarshal(data, &peaks); err != nil {
 		return nil, fmt.Errorf("decode checkpoint %s: %w", name, err)
 	}
-	encoded, err := mmr.CommitmentObject(peaks)
+	for _, peak := range peaks {
+		if len(peak) != h.Size() {
+			return nil, &SignatureError{Code: "commitment-length", Detail: fmt.Sprintf("%s log peaks are %d bytes", h, h.Size())}
+		}
+	}
+	encoded, err := mmr.CommitmentObjectWith(h, peaks)
 	if err != nil || !bytes.Equal(encoded, data) {
 		return nil, fmt.Errorf("checkpoint %s is not canonical", name)
 	}
@@ -779,7 +843,8 @@ func decodeCommitment(data []byte, name string) ([][]byte, error) {
 }
 
 func validatePeakCommitments(payload Payload, newPeaks, prevPeaks [][]byte) error {
-	if len(newPeaks) == 0 || hex.EncodeToString(rootFromPeaks(newPeaks)) != payload.Root {
+	h := payload.hashOrDefault()
+	if len(newPeaks) == 0 || hex.EncodeToString(rootFromPeaks(h, newPeaks)) != payload.Root {
 		return fmt.Errorf("checkpoint peaks do not match root")
 	}
 	if payload.PrevSize == 0 {
@@ -788,7 +853,7 @@ func validatePeakCommitments(payload Payload, newPeaks, prevPeaks [][]byte) erro
 		}
 		return nil
 	}
-	if len(prevPeaks) == 0 || hex.EncodeToString(rootFromPeaks(prevPeaks)) != payload.PrevRoot {
+	if len(prevPeaks) == 0 || hex.EncodeToString(rootFromPeaks(h, prevPeaks)) != payload.PrevRoot {
 		return fmt.Errorf("checkpoint previous peaks do not match root")
 	}
 	return nil
@@ -825,8 +890,17 @@ func equalPeaks(a, b [][]byte) bool {
 	return true
 }
 
-func rootFromPeaks(peaks [][]byte) []byte {
-	return mmr.RootFromPeaks(peaks)
+func rootFromPeaks(h mmr.Hash, peaks [][]byte) []byte {
+	return mmr.RootFromPeaksWith(h, peaks)
+}
+
+// SignerHash is the log hash a signer writes checkpoints for: its own Hash()
+// when it has one, MMR_SHA256 otherwise.
+func SignerHash(signer Signer) mmr.Hash {
+	if hashed, ok := signer.(interface{ Hash() mmr.Hash }); ok {
+		return hashed.Hash()
+	}
+	return mmr.SHA256
 }
 
 func clonePeaks(peaks [][]byte) [][]byte {

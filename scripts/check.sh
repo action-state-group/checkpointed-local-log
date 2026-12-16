@@ -425,6 +425,8 @@ research_vectors() (
     python receipt-continuity-vectors/generate.py --check &&
     python mmr-sha384-vectors/generate.py --check &&
     go run cll-03-signature-vectors/generate.go -check &&
+    (cd go && go run ./test/cnsa2vectors -check) &&
+    (cd python && python -m pytest -q tests/checkpoint/test_cnsa2_go_log.py) &&
     python backend-conformance-vectors/generate.py --check &&
     python checkpoint-conformance-vectors/generate_ed25519.py --check &&
     python checkpoint-conformance-vectors/generate_receipts.py --check &&

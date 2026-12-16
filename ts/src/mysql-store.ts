@@ -100,6 +100,7 @@ export class MysqlStore
         : mysql.createPool(options);
     try {
       const backend = new MysqlStore(pool, logId);
+      await MysqlStore.refuseOtherHash(pool, logId);
       if (openOptions.validate === false) {
         await MysqlStore.checkSchema(pool, true);
         await backend.requireLog();
@@ -112,6 +113,41 @@ export class MysqlStore
       await pool.end();
       throw error;
     }
+  }
+
+  /**
+   * A SHA-384 log lives in the cll384_* tables, which this library does not
+   * read: refuse it before anything is created or written. An ID that also
+   * has a cll_meta row is the SHA-256 log, handled as ever.
+   */
+  private static async refuseOtherHash(
+    pool: Pool,
+    logId: string,
+  ): Promise<void> {
+    const exists = async (table: string): Promise<boolean> => {
+      const [rows] = await pool.execute({
+        sql: "SELECT 1 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?",
+        values: [table],
+        rowsAsArray: true,
+        nestTables: false,
+      });
+      return (rows as unknown[]).length > 0;
+    };
+    const has = async (table: string): Promise<boolean> => {
+      const [rows] = await pool.execute({
+        sql: `SELECT 1 FROM ${table} WHERE log_id=?`,
+        values: [logId],
+        rowsAsArray: true,
+        nestTables: false,
+      });
+      return (rows as unknown[]).length > 0;
+    };
+    if (!(await exists("cll384_meta")) || !(await has("cll384_meta"))) return;
+    if (await exists("cll_meta").then((e) => e && has("cll_meta"))) return;
+    throw new CllError(
+      "unsupported",
+      `log ${logId} is a sha384 log; this library handles only sha256 logs`,
+    );
   }
 
   /** The shared MySQL DDL (docs/backend-contract.md, "Relational schema"). */

@@ -70,9 +70,9 @@ func (t TrustedSigner) KeyID() (string, error) {
 // Like Ed25519Signer it is a reference Signer (runner.go); under
 // ProfileDefault the log identity, MMR_SHA256 and the claims are the same, so
 // a key or algorithm change continues the log. Under ProfileCNSA2 the log is
-// MMR_SHA384 (-05 "The Log Structure"), which this package does not build, so
-// the check of every newly signed checkpoint (VerifyCheckpoint) refuses every
-// tree it is given (commitment-length).
+// MMR_SHA384 (-05 "The Log Structure"), so a CNSA 2.0 signer signs only
+// 48-byte peaks and the check of every newly signed checkpoint
+// (VerifyCheckpoint) refuses a 32-byte tree (commitment-length).
 var _ Signer = (*MLDSASigner)(nil)
 
 type MLDSASigner struct {
@@ -144,8 +144,11 @@ func (s *MLDSASigner) signCheckpoint(ctx context.Context, payload []byte, newPea
 	return signCheckpointCOSE(ctx, s, payload, newPeaks, prevPeaks, proof, cadence, cose.Algorithm(s.alg), s.kid, mldsaCOSESigner{private: s.private, alg: cose.Algorithm(s.alg)})
 }
 
+// Hash is the log hash of the signer's profile: MMR_SHA384 under CNSA 2.0.
+func (s *MLDSASigner) Hash() mmr.Hash { return s.trusted.profile.Hash() }
+
 func (s *MLDSASigner) VerifyCheckpoint(payload, statement []byte) error {
-	record, err := ParseRecord(statement)
+	record, err := ParseRecordWith(s.Hash(), statement)
 	if err != nil {
 		return err
 	}

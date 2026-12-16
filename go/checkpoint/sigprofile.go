@@ -97,9 +97,18 @@ func (k TrustedKey) Verify(alg int64, message, signature []byte) bool {
 // cose-malformed, alg-not-accepted, alg-key-mismatch, kid-mismatch,
 // signature-length, signature-invalid, and, from CheckCommitmentLengths,
 // payload-malformed and commitment-length.
-type SignatureError struct{ Code string }
+type SignatureError struct {
+	Code string
+	// Detail says more, such as the log hash a width refusal was against.
+	Detail string
+}
 
-func (e *SignatureError) Error() string { return "checkpoint signature: " + e.Code }
+func (e *SignatureError) Error() string {
+	if e.Detail != "" {
+		return "checkpoint signature: " + e.Code + ": " + e.Detail
+	}
+	return "checkpoint signature: " + e.Code
+}
 
 func sigErr(code string) error { return &SignatureError{Code: code} }
 
@@ -329,6 +338,15 @@ func verifyAlg(alg int64, pub, message, signature []byte) bool {
 func IsSignatureError(err error, code string) bool {
 	var e *SignatureError
 	return errors.As(err, &e) && e.Code == code
+}
+
+// Hash is the log hash the profile fixes: MMR_SHA384 under CNSA 2.0,
+// MMR_SHA256 otherwise.
+func (p SignatureProfile) Hash() mmr.Hash {
+	if p == ProfileCNSA2 {
+		return mmr.SHA384
+	}
+	return mmr.SHA256
 }
 
 // NodeSize is the node value size of the log hash profile fixes: 32 bytes

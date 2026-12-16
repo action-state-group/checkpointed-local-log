@@ -42,7 +42,7 @@ fn main() {
 
 fn run(args: &[String]) -> Result<(), Failure> {
     let [mode, backend, target, log_id, rest @ ..] = args else {
-        return Err("usage: storage_interop <advance|verify|summary|hold|expect-contention> <jsonl|sqlite|mysql|postgres> <target> <log-id> [argument...]".into());
+        return Err("usage: storage_interop <advance|verify|summary|hold|expect-contention|expect-unsupported> <jsonl|sqlite|mysql|postgres> <target> <log-id> [argument...]".into());
     };
     if mode == "advance" || mode == "hold" {
         match backend.as_str() {
@@ -62,6 +62,39 @@ fn run(args: &[String]) -> Result<(), Failure> {
             }
             Err(error) if error.code() == ErrorCode::Contention => Ok(()),
             Err(error) => Err(format!("expected contention, got {error}").into()),
+        };
+    }
+    if mode == "expect-unsupported" {
+        // A SHA-384 log, which only Go builds: both init and open refuse it,
+        // naming the hash, and neither changes it.
+        let refused = |what: &str, error: cll::log::Error| -> Result<(), Failure> {
+            if error.code() == ErrorCode::Unsupported && error.to_string().contains("sha384") {
+                Ok(())
+            } else {
+                Err(
+                    format!("{what} refused with {error}, expected unsupported naming sha384")
+                        .into(),
+                )
+            }
+        };
+        let initialized = match backend.as_str() {
+            #[cfg(unix)]
+            "jsonl" => JsonlStore::init(target),
+            "sqlite" => SqliteStore::init(target, log_id),
+            "mysql" => MysqlStore::init(target, log_id),
+            "postgres" => PostgresStore::init(target, log_id),
+            other => return Err(format!("unsupported backend {other}").into()),
+        };
+        match initialized {
+            Ok(()) => return Err("init unexpectedly accepted a sha384 log".into()),
+            Err(error) => refused("init", error)?,
+        }
+        return match open(backend, target, log_id) {
+            Ok(store) => {
+                store.close()?;
+                Err("open unexpectedly accepted a sha384 log".into())
+            }
+            Err(error) => refused("open", error),
         };
     }
     let store = open(backend, target, log_id)?;

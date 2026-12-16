@@ -201,22 +201,42 @@ func TestRunnerCutsSignsPersistsAndRereadsMLDSACheckpoints(t *testing.T) {
 	}
 }
 
-// The runner's trees are MMR_SHA256, and a CNSA 2.0 log is MMR_SHA384, so a
-// runner with a CNSA 2.0 signer cuts no checkpoint and stores nothing.
-func TestRunnerWithCNSA2SignerCutsNoCheckpointOverMMRSHA256(t *testing.T) {
-	store := memory.New()
-	t.Cleanup(func() { require.NoError(t, store.Close()) })
+// A CNSA 2.0 signer writes MMR_SHA384 logs: a runner whose signer's hash is
+// not the store's refuses before it signs or writes anything, and names the
+// hash it found.
+func TestRunnerRefusesASignerOfAnotherLogHash(t *testing.T) {
 	started := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
-	config := checkpoint.DefaultRunnerConfig("cnsa-log")
-	config.Cadence.CadenceEntries = 1
-	runner, err := checkpoint.NewRunner(config, store, mldsaSigner(t, mldsa.MLDSA87(), checkpoint.ProfileCNSA2))
-	require.NoError(t, err)
-	appendEntries(t, store, started, 1)
-	_, err = runner.RunOnce(t.Context(), started)
-	require.True(t, checkpoint.IsSignatureError(err, "commitment-length"), "got %v", err)
-	state, err := store.LoadCLL(t.Context())
-	require.NoError(t, err)
-	require.Nil(t, state.Checkpoint, "no checkpoint is stored")
+	cnsa := mldsaSigner(t, mldsa.MLDSA87(), checkpoint.ProfileCNSA2)
+	_, defaultSigner := runnerFixture(t)
+	for _, test := range []struct {
+		name   string
+		hash   cll.Hash
+		signer checkpoint.Signer
+		found  string
+	}{
+		{"cnsa signer on a sha256 log", cll.HashSHA256, cnsa, `"sha256"`},
+		{"default signer on a sha384 log", cll.HashSHA384, defaultSigner, `"sha384"`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			store, err := memory.NewWithHash(test.hash)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, store.Close()) })
+			config := checkpoint.DefaultRunnerConfig("cnsa-log")
+			config.Cadence.CadenceEntries = 1
+			runner, err := checkpoint.NewRunner(config, store, test.signer)
+			require.NoError(t, err)
+			value := bytes.Repeat([]byte{1}, test.hash.Width())
+			_, err = store.Append(t.Context(), cll.AppendInput{Value: value, AppendedAt: started})
+			require.NoError(t, err)
+			_, err = runner.RunOnce(t.Context(), started)
+			require.ErrorIs(t, err, cll.ErrUnsupported)
+			require.ErrorContains(t, err, test.found)
+			state, err := store.LoadCLL(t.Context())
+			require.NoError(t, err)
+			require.Nil(t, state.Checkpoint, "no checkpoint is stored")
+			require.Empty(t, state.Nodes, "nothing is written")
+		})
+	}
 }
 
 // A log's signing key and algorithm may change: the identity (LogID) and the

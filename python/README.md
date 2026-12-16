@@ -154,10 +154,15 @@ leaf). Digests that are not tree nodes stay SHA-256: the witness entry hash, a
 receipt's entry, the checkpoint digest `cll-continuity` names, and a service's
 Receipt signature policy.
 
-The writers and the runner stay SHA-256: Python builds no MMR_SHA384 log, so a
-`CheckpointRunner(profile="cnsa2")` only loads and verifies its stored state and
-then raises `InvalidError` from `run_once` and `run`, without touching the
-store.
+The writers and the runner stay SHA-256: Python is verification-only for
+SHA-384 and builds no MMR_SHA384 log, so a `CheckpointRunner(profile="cnsa2")`
+only loads and verifies its stored state and then raises `InvalidError` from
+`run_once` and `run`, without touching the store. Python's log stores hold
+32-byte values, and a store that holds a SHA-384 log (the Go library writes
+them: a version 5 JSONL journal or `cll384_*` tables) is refused with
+`UnsupportedError`, whose message names `sha384`, without changing it. Python
+verifies the CNSA 2.0 checkpoints Go writes over such a log
+(`cnsa2-log-vectors/`).
 
 ### The `Checkpoint-Key` request header
 

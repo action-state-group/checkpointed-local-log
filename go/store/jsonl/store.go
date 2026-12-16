@@ -19,11 +19,25 @@ import (
 	"github.com/action-state-group/checkpointed-local-log/go/internal/backend"
 )
 
-const schemaVersion = 4
+// A SHA-256 journal is version 4, byte for byte as before log hashes existed.
+// A journal of any other hash is version 5 and its cll.init names the hash, so
+// every reader that knows only version 4 refuses it before changing the file.
+const (
+	schemaVersion       = 4
+	schemaVersionHashed = 5
+)
+
+func versionFor(h cll.Hash) int {
+	if h.Normalize() == cll.HashSHA256 {
+		return schemaVersion
+	}
+	return schemaVersionHashed
+}
 
 type event struct {
 	Version            int                  `json:"version"`
 	Type               string               `json:"type"`
+	Hash               string               `json:"hash,omitempty"`
 	Entry              *backend.WireEntry   `json:"entry,omitempty"`
 	ExpectedSize       string               `json:"expected_size,omitempty"`
 	ExpectedCheckpoint *string              `json:"expected_checkpoint,omitempty"`
@@ -37,6 +51,13 @@ type Store struct {
 	mu     sync.RWMutex
 	file   *os.File
 	engine *backend.Engine
+	// version is the journal's schema version, fixed by its cll.init.
+	version     int
+	initialized bool
+	// want is the hash the caller asked for ("" for any): a journal of another
+	// hash is refused as soon as its header is read, before replay repairs
+	// anything.
+	want   cll.Hash
 	closed bool
 	// published is the CLL state after the last successful commit, or nil once
 	// the store is closed. The engine replaces its state on every commit and never
@@ -48,21 +69,30 @@ type Store struct {
 // Open validates an existing journal under a non-blocking exclusive writer
 // lock. Missing initialization or a torn tail is rejected without file writes.
 func Open(path string) (*Store, error) {
-	return open(path, false)
+	return open(path, false, "")
 }
 
 // Init creates the format header for a new journal. For an existing journal it
 // validates state and repairs only an incomplete final line, under writer lock.
 // Complete corrupt records are never removed. Repeated Init is idempotent.
-func Init(path string) error {
-	store, err := open(path, true)
+func Init(path string) error { return InitWithHash(path, "") }
+
+// InitWithHash is Init for a log of the hash h, which a new journal records
+// and an existing one must already have; the empty Hash is SHA-256 for a new
+// journal and "whatever it has" for an existing one. A SHA-256 journal is
+// version 4; any other is version 5 with the hash in its cll.init.
+func InitWithHash(path string, h cll.Hash) error {
+	if h != "" && !h.Valid() {
+		return fmt.Errorf("%w: unknown log hash %q", cll.ErrInvalid, h)
+	}
+	store, err := open(path, true, h)
 	if err != nil {
 		return err
 	}
 	return store.Close()
 }
 
-func open(path string, initialize bool) (*Store, error) {
+func open(path string, initialize bool, want cll.Hash) (*Store, error) {
 	if path == "" {
 		return nil, fmt.Errorf("%w: journal path is required", cll.ErrInvalid)
 	}
@@ -76,7 +106,7 @@ func open(path string, initialize bool) (*Store, error) {
 			file.Close(),
 		)
 	}
-	store := &Store{file: file, engine: backend.New()}
+	store := &Store{file: file, engine: backend.New(), version: schemaVersion, want: want}
 	if err := store.replay(initialize); err != nil {
 		return nil, errors.Join(err, store.closeFile())
 	}
@@ -89,7 +119,14 @@ func open(path string, initialize bool) (*Store, error) {
 		if !initialize {
 			return nil, errors.Join(fmt.Errorf("%w: missing JSONL initialization; call Init", cll.ErrCorrupt), store.closeFile())
 		}
-		if err := store.appendEvent(event{Version: schemaVersion, Type: "cll.init"}); err != nil {
+		created := want.Normalize()
+		store.engine = backend.NewWithHash(created)
+		store.version = versionFor(created)
+		header := event{Version: store.version, Type: "cll.init"}
+		if store.version != schemaVersion {
+			header.Hash = string(created)
+		}
+		if err := store.appendEvent(header); err != nil {
 			return nil, errors.Join(err, store.closeFile())
 		}
 	}
@@ -111,6 +148,7 @@ func (s *Store) replay(repair bool) error {
 	}
 	validEnd := 0
 	initialized := false
+	defer func() { s.initialized = initialized }()
 	for start := 0; start < len(data); {
 		relative := bytes.IndexByte(data[start:], '\n')
 		if relative < 0 {
@@ -132,14 +170,21 @@ func (s *Store) replay(repair bool) error {
 		if err := json.Unmarshal(line, &header); err != nil {
 			return fmt.Errorf("%w: corrupt complete JSONL line at byte %d: %v", cll.ErrCorrupt, start, err)
 		}
-		if header.Version != schemaVersion {
-			if header.Version == 3 || header.V == 3 {
-				return fmt.Errorf("%w: legacy JSONL schema version 3 is unsupported", cll.ErrCorrupt)
+		if !initialized {
+			if header.Type != "cll.init" {
+				if header.Version != schemaVersion && header.Version != schemaVersionHashed {
+					return unsupportedVersion(header.Version, header.V)
+				}
+				return fmt.Errorf("%w: JSONL journal does not begin with cll.init", cll.ErrCorrupt)
 			}
-			return fmt.Errorf("%w: unsupported JSONL schema version", cll.ErrCorrupt)
-		}
-		if !initialized && header.Type != "cll.init" {
-			return fmt.Errorf("%w: JSONL journal does not begin with cll.init", cll.ErrCorrupt)
+			if err := s.adoptHeader(line, header.Version, header.V); err != nil {
+				return err
+			}
+			if s.want != "" && s.engine.Hash() != s.want.Normalize() {
+				return cll.UnsupportedHash(s.engine.Hash(), fmt.Sprintf("this journal was created as a %s log, not %s", s.engine.Hash(), s.want.Normalize()))
+			}
+		} else if header.Version != s.version {
+			return unsupportedVersion(header.Version, header.V)
 		}
 		var item event
 		if err := json.Unmarshal(line, &item); err != nil {
@@ -167,13 +212,56 @@ func (s *Store) replay(repair bool) error {
 	return err
 }
 
+func unsupportedVersion(version, legacy int) error {
+	if version == 3 || legacy == 3 {
+		return fmt.Errorf("%w: legacy JSONL schema version 3 is unsupported", cll.ErrCorrupt)
+	}
+	return fmt.Errorf("%w: unsupported JSONL schema version", cll.ErrCorrupt)
+}
+
+// adoptHeader reads the log hash from the journal's first line and gives the
+// store an engine for it. Version 4 is a SHA-256 journal and carries no hash;
+// version 5 must name a hash other than SHA-256, which a library that does not
+// build it refuses as unsupported, naming it.
+func (s *Store) adoptHeader(line []byte, version, legacy int) error {
+	switch version {
+	case schemaVersion:
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(line, &fields); err != nil {
+			return fmt.Errorf("%w: a version 4 journal records no log hash", cll.ErrCorrupt)
+		}
+		if _, present := fields["hash"]; present {
+			return fmt.Errorf("%w: a version 4 journal records no log hash", cll.ErrCorrupt)
+		}
+		s.engine, s.version = backend.New(), schemaVersion
+		return nil
+	case schemaVersionHashed:
+		var named struct {
+			Hash string `json:"hash"`
+		}
+		if err := json.Unmarshal(line, &named); err != nil || named.Hash == "" {
+			return fmt.Errorf("%w: a version 5 journal must name its log hash", cll.ErrCorrupt)
+		}
+		h := cll.Hash(named.Hash)
+		if h == cll.HashSHA256 {
+			return fmt.Errorf("%w: a sha256 journal is version 4", cll.ErrCorrupt)
+		}
+		if h != cll.HashSHA384 {
+			return cll.UnsupportedHash(h, "this library does not build that log hash")
+		}
+		s.engine, s.version = backend.NewWithHash(h), schemaVersionHashed
+		return nil
+	}
+	return unsupportedVersion(version, legacy)
+}
+
 func (s *Store) applyEvent(item event) error {
 	switch item.Type {
 	case "cll.init":
 		if len(s.engine.Entries()) != 0 || s.engine.State().Size != 0 {
 			return fmt.Errorf("duplicate CLL initialization after state")
 		}
-		if item.Entry != nil || item.State != nil || item.Witness != nil {
+		if item.Entry != nil || item.State != nil || item.Witness != nil || (s.version == schemaVersion && item.Hash != "") {
 			return fmt.Errorf("invalid CLL initialization")
 		}
 		return nil
@@ -181,7 +269,7 @@ func (s *Store) applyEvent(item event) error {
 		if item.Entry == nil {
 			return fmt.Errorf("missing entry")
 		}
-		entry, err := backend.EntryFromWire(*item.Entry)
+		entry, err := backend.EntryFromWire(s.engine.Hash(), *item.Entry)
 		if err != nil {
 			return err
 		}
@@ -205,7 +293,7 @@ func (s *Store) applyEvent(item event) error {
 				return fmt.Errorf("invalid expected checkpoint")
 			}
 		}
-		next, err := backend.StateDeltaFromWire(*item.State)
+		next, err := backend.StateDeltaFromWire(s.engine.Hash(), *item.State)
 		if err != nil {
 			return err
 		}
@@ -286,7 +374,7 @@ func (s *Store) Append(ctx context.Context, input cll.AppendInput) (cll.AppendRe
 	}
 	wire, err := backend.EntryToWire(result.Entry)
 	if err == nil {
-		err = s.appendEvent(event{Version: schemaVersion, Type: "entry.append", Entry: &wire})
+		err = s.appendEvent(event{Version: s.version, Type: "entry.append", Entry: &wire})
 	}
 	if err != nil {
 		return cll.AppendResult{}, s.restore(snapshot, err)
@@ -373,7 +461,7 @@ func (s *Store) CommitCLL(ctx context.Context, expectedSize uint64, expectedChec
 		checkpoint = &encoded
 	}
 	if err == nil {
-		err = s.appendEvent(event{Version: schemaVersion, Type: "cll.commit", ExpectedSize: fmt.Sprintf("%d", expectedSize), ExpectedCheckpoint: checkpoint, State: &wire})
+		err = s.appendEvent(event{Version: s.version, Type: "cll.commit", ExpectedSize: fmt.Sprintf("%d", expectedSize), ExpectedCheckpoint: checkpoint, State: &wire})
 	}
 	if err != nil {
 		return s.restore(snapshot, err)
@@ -434,7 +522,7 @@ func (s *Store) CommitWitness(ctx context.Context, expectedAttempts uint32, next
 	wire, err := backend.WitnessToWire(next)
 	if err == nil {
 		expected := expectedAttempts
-		err = s.appendEvent(event{Version: schemaVersion, Type: "witness.commit", ExpectedAttempts: &expected, Witness: &wire})
+		err = s.appendEvent(event{Version: s.version, Type: "witness.commit", ExpectedAttempts: &expected, Witness: &wire})
 	}
 	if err != nil {
 		return s.restore(snapshot, err)
