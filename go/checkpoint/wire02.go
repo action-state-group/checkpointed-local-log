@@ -117,7 +117,11 @@ func VerifyWire02(statement, producer []byte) (Wire02, error) {
 	if !issuerOK || !subjectOK {
 		return out, fmt.Errorf("checkpoint CWT claims lack a text iss and sub")
 	}
-	claims, err := wire02Map(payload, "payload")
+	known, err := wire02KnownClaims(payload)
+	if err != nil {
+		return out, err
+	}
+	claims, err := wire02Map(known, "payload")
 	if err != nil {
 		return out, err
 	}
@@ -147,6 +151,8 @@ func wire02Map(data []byte, name string) (map[any]any, error) {
 // as the other libraries do.
 func wire02Keys(item any) error {
 	switch v := item.(type) {
+	case cbor.Tag:
+		return wire02Keys(v.Content)
 	case []any:
 		for _, child := range v {
 			if err := wire02Keys(child); err != nil {
@@ -332,4 +338,88 @@ func wire02Nodes(value any) ([][]byte, error) {
 		nodes[i] = node
 	}
 	return nodes, nil
+}
+
+// wire02ClaimSet is the claims the reader treats as known; the value of any
+// other top-level claim may hold tags and simple values.
+var wire02ClaimSet = map[string]bool{
+	"kind": true, "log_size": true, "commitment": true, "prev_size": true, "prev_commitment": true,
+	"issued_at": true, "consistency_proof": true, "leaf_count": true, "cadence": true,
+}
+
+// wire02OpaqueDecoding decodes the value of an unknown claim, where a tag is
+// kept as a cbor.Tag and not interpreted.
+var wire02OpaqueDecoding = func() cbor.DecMode {
+	mode, err := cbor.DecOptions{
+		DupMapKey:        cbor.DupMapKeyEnforcedAPF,
+		IndefLength:      cbor.IndefLengthForbidden,
+		BignumTag:        cbor.BignumTagForbidden,
+		MaxNestedLevels:  32,
+		MaxArrayElements: wire02MaxItems,
+		MaxMapPairs:      wire02MaxItems,
+	}.DecMode()
+	if err != nil {
+		panic(err)
+	}
+	return mode
+}()
+
+// wire02KnownClaims checks each unknown claim of the payload map with its
+// value read in opaque mode (any tag, content one level deeper and not
+// interpreted, and any simple value from the second byte up) and every other
+// encoding rule kept, and returns the map holding only the known claims,
+// which keep the rules of wire02Check. A payload that is not a well-formed
+// map is returned as it is, for wire02Map to refuse.
+func wire02KnownClaims(payload []byte) ([]byte, error) {
+	if len(payload) == 0 || payload[0]>>5 != 5 || payload[0]&31 >= 23 {
+		return payload, nil
+	}
+	count := int(payload[0] & 31)
+	rest := payload[1:]
+	left := uint64(wire02MaxItems) - uint64(count)
+	var kept []byte
+	n := 0
+	for range count {
+		keyStart := rest
+		var err error
+		if len(rest) == 0 || rest[0]>>5 > 3 || rest[0]>>5 == 2 {
+			return payload, nil
+		}
+		if rest, err = wire02Item(rest, 1, false, false, &left); err != nil {
+			return payload, nil
+		}
+		key := keyStart[:len(keyStart)-len(rest)]
+		unknown := false
+		if key[0]>>5 == 3 {
+			var name string
+			if err := wire02Decoding.Unmarshal(key, &name); err != nil {
+				return payload, nil
+			}
+			unknown = !wire02ClaimSet[name]
+		}
+		valueStart := rest
+		if rest, err = wire02Item(rest, 1, false, unknown, &left); err != nil {
+			if unknown {
+				return nil, fmt.Errorf("decode checkpoint payload: %w", err)
+			}
+			return payload, nil
+		}
+		value := valueStart[:len(valueStart)-len(rest)]
+		if unknown {
+			var decoded any
+			if err := wire02OpaqueDecoding.Unmarshal(value, &decoded); err != nil {
+				return nil, fmt.Errorf("decode checkpoint payload: %w", err)
+			}
+			if err := wire02Keys(decoded); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		kept = append(append(kept, key...), value...)
+		n++
+	}
+	if len(rest) != 0 {
+		return payload, nil
+	}
+	return append([]byte{0xa0 + byte(n)}, kept...), nil
 }

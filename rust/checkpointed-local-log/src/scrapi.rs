@@ -549,6 +549,9 @@ pub(crate) enum ReceiptItem {
     Null,
     /// A float, read only where [`checkpoint_item`] allows one; never used.
     Float,
+    /// A simple value other than false, true and null, read only inside an
+    /// unknown claim of [`checkpoint_claims_item`]; never used.
+    Simple,
 }
 
 impl ReceiptItem {
@@ -568,6 +571,13 @@ struct ReceiptReader<'a> {
     floats: bool,
     /// Array elements plus map entries still allowed, all levels together.
     items: u64,
+    /// Whether this is a claims map, whose entries named by no claim the
+    /// library reads are read opaque.
+    claims: bool,
+    /// Whether the item being read is inside such an entry: any tag and any
+    /// simple value of 0 to 255 but 24 to 31 is accepted and a tag's content
+    /// is not interpreted; every other encoding rule still applies.
+    opaque: bool,
 }
 
 impl ReceiptReader<'_> {
@@ -604,6 +614,11 @@ impl ReceiptReader<'_> {
             self.take(width)?;
             return Some(ReceiptItem::Float);
         }
+        if self.opaque && self.data.get(self.offset) == Some(&0xf8) {
+            // An extended simple value below 32 is not allowed.
+            self.take(1)?;
+            return (self.take(1)?[0] >= 32).then_some(ReceiptItem::Simple);
+        }
         let (major, arg) = self.head()?;
         Some(match major {
             0 => ReceiptItem::Int(i128::from(arg)),
@@ -635,18 +650,25 @@ impl ReceiptReader<'_> {
                     if !fresh {
                         return None;
                     }
+                    let was_opaque = self.opaque;
+                    if depth == 0 && self.claims {
+                        self.opaque = !matches!(&key, ReceiptItem::Text(t)
+                            if crate::checkpoint::is_known_claim(t));
+                    }
                     let value = self.item(depth + 1)?;
+                    self.opaque = was_opaque;
                     pairs.push((key, value));
                 }
                 ReceiptItem::Map(pairs)
             }
-            6 if depth == 0 && self.top_tag && arg == 18 => {
+            6 if self.opaque || (depth == 0 && self.top_tag && arg == 18) => {
                 ReceiptItem::Tag(arg, Box::new(self.item(depth + 1)?))
             }
             7 => match arg {
                 20 => ReceiptItem::Bool(false),
                 21 => ReceiptItem::Bool(true),
                 22 => ReceiptItem::Null,
+                _ if self.opaque && arg < 24 => ReceiptItem::Simple,
                 _ => return None,
             },
             _ => return None,
@@ -661,23 +683,37 @@ impl ReceiptReader<'_> {
 /// levels. Map order is not checked, so a validly signed header whose keys
 /// are not in canonical order is accepted.
 fn strict_receipt_item(data: &[u8], top_tag: bool) -> Option<ReceiptItem> {
-    read_item(data, top_tag, false, u64::MAX)
+    read_item(data, top_tag, false, u64::MAX, false)
 }
 
 /// [`strict_receipt_item`] for a checkpoint, which may carry claims a
 /// verifier must ignore, floats among them, and holds at most 10,000 array
 /// elements and map entries in all, in every library.
 pub(crate) fn checkpoint_item(data: &[u8], top_tag: bool) -> Option<ReceiptItem> {
-    read_item(data, top_tag, true, 10_000)
+    read_item(data, top_tag, true, 10_000, false)
 }
 
-fn read_item(data: &[u8], top_tag: bool, floats: bool, items: u64) -> Option<ReceiptItem> {
+/// [`checkpoint_item`] for a claims map: the value of a top-level claim the
+/// library does not read may hold any tag and any simple value.
+pub(crate) fn checkpoint_claims_item(data: &[u8]) -> Option<ReceiptItem> {
+    read_item(data, false, true, 10_000, true)
+}
+
+fn read_item(
+    data: &[u8],
+    top_tag: bool,
+    floats: bool,
+    items: u64,
+    claims: bool,
+) -> Option<ReceiptItem> {
     let mut reader = ReceiptReader {
         data,
         offset: 0,
         top_tag,
         floats,
         items,
+        claims,
+        opaque: false,
     };
     let item = reader.item(0)?;
     (reader.offset == data.len()).then_some(item)

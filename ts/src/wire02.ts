@@ -42,8 +42,24 @@ export interface Wire02Checkpoint {
 }
 
 /** One separately encoded CBOR object of a checkpoint, under every library's limits. */
-const decode = (data: Uint8Array, topTag = false): CborValue =>
-  decodeReceiptItem(data, topTag, true, 10_000);
+const decode = (
+  data: Uint8Array,
+  topTag = false,
+  opaqueValue?: (key: string) => boolean,
+): CborValue => decodeReceiptItem(data, topTag, true, 10_000, opaqueValue);
+
+// The claims this form reads; the value of any other is opaque.
+const READ_CLAIMS = new Set([
+  "kind",
+  "log_size",
+  "commitment",
+  "prev_size",
+  "prev_commitment",
+  "issued_at",
+  "consistency_proof",
+  "leaf_count",
+  "cadence",
+]);
 
 const fail = (reason: string): never => {
   throw new SyntaxError(`checkpoint ${reason}`);
@@ -137,7 +153,10 @@ export async function verifyWire02Checkpoint(
   if (typeof iss !== "string" || typeof sub !== "string")
     fail("CWT claims lack a text iss and sub");
 
-  const claims = asMap(decode(payload), "payload");
+  const claims = asMap(
+    decode(payload, false, (key) => !READ_CLAIMS.has(key)),
+    "payload",
+  );
   if (claims.get("kind") !== "cll-checkpoint") fail("kind");
   const logSize = uint(claims.get("log_size"), "log_size");
   const previousSize = uint(claims.get("prev_size"), "prev_size");

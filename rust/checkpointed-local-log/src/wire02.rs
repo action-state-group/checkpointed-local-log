@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 
 use crate::checkpoint::verify_ed25519;
 use crate::mmr::{leaf_count, root_from_peaks, verify_consistency, ConsistencyProof, Hash};
-use crate::scrapi::{checkpoint_item, ReceiptItem as Item};
+use crate::scrapi::{checkpoint_claims_item, checkpoint_item, ReceiptItem as Item};
 
 const MAX_BYTES: usize = 1 << 20;
 
@@ -237,7 +237,7 @@ pub fn verify_wire02_checkpoint(
         return fail("CWT claims lack a text iss and sub");
     };
 
-    let Some(claims @ Item::Map(_)) = checkpoint_item(payload, false) else {
+    let Some(claims @ Item::Map(_)) = checkpoint_claims_item(payload) else {
         return fail("payload is not a map");
     };
     if claims.get(&text("kind")) != Some(&text("cll-checkpoint")) {

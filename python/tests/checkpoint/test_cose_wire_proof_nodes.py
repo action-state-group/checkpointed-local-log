@@ -149,8 +149,24 @@ def test_a_shared_value_in_a_header_is_refused(statement: bytes) -> None:
     _refused(statement, "CBOR tag 28 is not allowed")
 
 
-def test_a_shared_value_in_the_claims_is_refused(cose_signer) -> None:
-    _refused(_signed(cose_signer, payload=b"\xa1\x61x" + SHARED), "CBOR tag is not allowed")
+def test_a_shared_value_in_a_claim_the_reader_knows_is_refused(cose_signer) -> None:
+    _refused(_signed(cose_signer, payload=b"\xa1\x64kind" + SHARED), "CBOR tag is not allowed")
+
+
+def test_a_shared_value_in_an_unknown_claim_is_opaque(cose_signer) -> None:
+    # An unknown claim's tags are accepted and never acted on, so the shared
+    # reference inside it does not expand.
+    def add(claims: dict) -> None:
+        claims["x"] = None
+
+    spliced = _signed(cose_signer, claims_edit=add)
+    protected, _, payload, _ = cbor2.loads(spliced).value
+    payload = payload.replace(b"\x61x\xf6", b"\x61x" + SHARED)
+    assert b"\x61x" + SHARED in payload
+    signature = cose_signer._private_key.sign(cbor2.dumps(["Signature1", protected, b"", payload]))
+    statement = b"\xd2\x84" + cbor2.dumps(protected) + b"\xa0" + cbor2.dumps(payload) + cbor2.dumps(signature)
+    result = verify_checkpoint_cose_offline(statement)
+    assert result.ok, result.errors
 
 
 @pytest.mark.parametrize("name", ["commitment", "prev_commitment"])

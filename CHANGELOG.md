@@ -9,6 +9,7 @@ TypeScript) and its drafts are documented here. The format follows
 
 ### Fixed
 
+- Python, Rust, Go and TypeScript: a checkpoint whose claims map holds an unknown claim with a CBOR tag or a simple value inside its value (an unassigned simple value, `undefined`, an extended simple value from 32) verifies, as draft -04 says to ignore an unknown claim. The last releases refused it as malformed. The tag's number and content are not interpreted; the unknown claim's bytes still have to be deterministic CBOR (RFC 8949 Section 4.2.1), so a repeated or non-integer-or-text map key, a non-shortest argument or an unordered map inside a tag is still refused, and a tag counts as a nesting level. Known claims, `cadence` and the protected header keep their rules. The current-form and `-01` wire decoders agree. Vectors in `checkpoint-conformance-vectors/` change with it (`unknown tagged value` is now `verified`) (Fixes #294).
 - TypeScript: `countReceipts` rejects with `HashFailureError`, keeping its cause, when the platform hash throws while it checks a Receipt's proof, in place of refusing the Receipt as "receipt does not verify". A Receipt whose proof really is invalid is still refused (checkpointed-local-log#312).
 
 ### Changed
