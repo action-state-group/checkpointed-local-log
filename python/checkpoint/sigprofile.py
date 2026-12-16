@@ -23,6 +23,7 @@ function that takes one.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Sequence
 
@@ -194,6 +195,8 @@ def accepted(alg: object, profile: str = "default") -> bool:
 
 
 def _accepted(alg: object, profile: str) -> bool:
+    if type(alg) is not int:  # not a bool or a float that equals an algorithm
+        return False
     if profile == "cnsa2":
         return alg == ALG_ML_DSA_87
     return alg in (ALG_ED25519, ALG_EDDSA, ALG_ML_DSA_65, ALG_ML_DSA_87)
@@ -368,4 +371,13 @@ def _tree_fits(record: object, profile: str) -> bool:
     if profile == "default":
         return True
     width = 2 * node_size(profile)
-    return len(record.root) == width and len(record.prev_root) in (0, width)
+
+    def node(text: object) -> bool:
+        # Exactly the node size in hex digits: no padding, whitespace or non-hex.
+        return isinstance(text, str) and re.fullmatch("[0-9a-fA-F]{%d}" % width, text) is not None
+
+    prev_size = getattr(record, "prev_size", None)
+    if type(prev_size) is not int or prev_size < 0:
+        return False
+    # A first checkpoint has no previous root; every later one has one.
+    return node(record.root) and (node(record.prev_root) if prev_size > 0 else record.prev_root == "")

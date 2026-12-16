@@ -112,9 +112,9 @@ every function behaves as before: Ed25519 under the key the checkpoint carries.
 
 The trusted-key path accepts `-8`, `-19`, `-49` and `-50` (the -03 default
 profile) and refuses the others, ECDSA included. It also requires the protected
-header in deterministic CBOR (RFC 8949 Section 4.2.1), as Go's and the
-vectors' signers write it; a statement whose header another encoder ordered
-differently verifies only without keys. Verifying ML-DSA needs `cryptography>=48`.
+header strictly encoded (shortest-form integers, definite lengths), as Go's and
+the vectors' signers write it; the order of its labels is not judged, since the
+signature covers the bytes as sent. Verifying ML-DSA needs `cryptography>=48`.
 Python has no ML-DSA checkpoint producer: a record's JSON signature is checked
 as the bare signature over the ASCII checkpoint digest, the bytes capsule-emit's
 signer signs.
@@ -163,7 +163,8 @@ store.
 
 A witness holding no key for a log cannot check that log's ML-DSA checkpoint
 from its thumbprint `kid`. `HttpWitnessClient` (from its `checkpoint_keys`) and
-`register_checkpoint(..., checkpoint_keys=[...])` therefore send the matching
+`register_checkpoint(..., checkpoint_keys=[...])` (with `profile="cnsa2"` for a
+CNSA 2.0 statement, whose `kid` is a SHA-384 thumbprint) therefore send the matching
 public key, in unpadded base64url, in an optional `Checkpoint-Key` request
 header on `POST /checkpoints`. Any witness may read it. It is a convention of
 these libraries, not part of the CLL draft, and says nothing about whether the

@@ -711,6 +711,7 @@ def register_checkpoint(
     *,
     timeout: float = 30.0,
     checkpoint_keys: Sequence[TrustedKey] | None = None,
+    profile: str = "default",
 ) -> WitnessRecord:
     """POST a COSE-wire checkpoint statement to ``ts_url/checkpoints`` and
     return a WitnessRecord.
@@ -742,9 +743,16 @@ def register_checkpoint(
     holding no key for the log needs; the header is not forwarded across a
     redirect. An Ed25519 statement, or no matching key, sends no header. The
     statement itself is not verified here.
+
+    ``profile`` (default ``"default"``; ``"cnsa2"`` for CNSA 2.0, anything else
+    ``ValueError`` before any request) names the signature profile the key's
+    ``kid`` is matched under: a CNSA 2.0 statement's SHA-384 thumbprint only
+    matches under ``"cnsa2"``.
     """
     from .cose_wire import CLL_CHECKPOINT_CONTENT_TYPE, checkpoint_key_header
+    from .sigprofile import check_profile
 
+    check_profile(profile)
     url = ts_url.rstrip("/") + _CHECKPOINT_ROUTE
     req = urllib.request.Request(
         url,
@@ -753,7 +761,7 @@ def register_checkpoint(
         headers={"Content-Type": CLL_CHECKPOINT_CONTENT_TYPE, "Accept": "application/json"},
     )
     keys = None if checkpoint_keys is None else tuple(checkpoint_keys)
-    for name, value in checkpoint_key_header(checkpoint_cose, keys).items():
+    for name, value in checkpoint_key_header(checkpoint_cose, keys, profile).items():
         req.add_unredirected_header(name, value)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:

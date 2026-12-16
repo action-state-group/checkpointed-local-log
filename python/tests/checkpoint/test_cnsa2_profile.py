@@ -502,18 +502,124 @@ def test_a_tampered_cnsa2_bundle_does_not_verify(signer):
     forged = dataclasses.replace(bundle.consistency_proof, new_peaks=(node.hex(), *bundle.consistency_proof.new_peaks[1:]))
     bad = verify_bundle_log_integrity(dataclasses.replace(bundle, consistency_proof=forged), checkpoint_keys=[signer.key], profile="cnsa2")
     assert not bad[0]
-    # A bundle over a SHA-256 tree is refused under cnsa2 with every signature intact.
+
+
+def _bundle256(signer: Signer) -> Bundle:
+    """A coherent, fully signed bundle over a real SHA-256 log: roots, proofs,
+    prior checkpoint and COSE statement all agree, as they would for MMR_SHA256."""
     store = _nodes256(21)
-    covering = dataclasses.replace(bundle.checkpoint, root=core.root_from_peaks(_peaks256(store, SIZE_B)).hex(), signature="")
-    covering = dataclasses.replace(covering, signature=signer.sign(covering.digest()))
-    sha256_bundle = dataclasses.replace(
-        bundle,
-        capsule_id=hashlib.sha256(b"entry-5").hexdigest(),
-        inclusion_proof=core.inclusion_proof(store, 5, SIZE_B),
-        checkpoint=covering,
-        consistency_proof=core.consistency_proof(store, SIZE_A, SIZE_B),
+    root = lambda size: core.root_from_peaks(_peaks256(store, size)).hex()  # noqa: E731
+    covering = dataclasses.replace(_record(signer, SIZE_B, SIZE_A, root=root(SIZE_B), prev_root=root(SIZE_A)))
+    claims = _claims(
+        SIZE_B, SIZE_A, peaks=_peaks256(store, SIZE_B), prev_peaks=_peaks256(store, SIZE_A), algo="sha256",
+        proof=_consistency_proof_to_cbor(core.consistency_proof(store, SIZE_A, SIZE_B)),
     )
-    assert not verify_bundle_log_integrity(sha256_bundle, checkpoint_keys=[signer.key], profile="cnsa2")[0]
+    return Bundle(
+        v=1, capsule_id=hashlib.sha256(b"entry-5").hexdigest(), seq=6, receipt={},
+        inclusion_proof=core.inclusion_proof(store, 5, SIZE_B), checkpoint=covering,
+        prior_checkpoint=_record(signer, SIZE_A, root=root(SIZE_A), prev_root=""),
+        consistency_proof=core.consistency_proof(store, SIZE_A, SIZE_B),
+        checkpoint_cose=signer.statement(claims),
+    )
+
+
+def test_a_sha256_bundle_is_refused_for_its_tree_alone(signer):
+    # Under the default profile (a SHA-256 kid) the same construction is a sound bundle...
+    default = Signer(profile="default")
+    ok, errors, _ = verify_bundle_log_integrity_detailed(
+        _bundle256(default), checkpoint_keys=[default.key], profile="default"
+    )
+    assert ok, errors
+    # ...and with a correct SHA-384 kid and ML-DSA-87 key, only its 32-byte tree is wrong under cnsa2.
+    bundle = _bundle256(signer)
+    ok, errors, _ = verify_bundle_log_integrity_detailed(bundle, checkpoint_keys=[signer.key], profile="cnsa2")
+    assert not ok
+    assert any("inclusion proof does not verify" in e for e in errors)
+    assert any("covering checkpoint signature does not verify" in e for e in errors)
+    assert any("COSE-wire statement failed to verify" in e and "48-byte" in e for e in errors)
+    # Its signatures are good: the record and the statement each verify as SHA-256 once their kid fits.
+    assert not any("kid" in e for e in errors)
+
+
+def test_a_record_over_a_malformed_root_is_refused_under_cnsa2(signer):
+    good = _record(signer, SIZE_B, SIZE_A)
+    assert verify_checkpoint_signature_offline(good, trusted_keys=[signer.key], profile="cnsa2")
+    root256 = core.root_from_peaks(_peaks256(_nodes256(21), SIZE_B)).hex()
+    for fields in (
+        {"root": root256 + " " * 32},  # a 32-byte root padded to 96 characters
+        {"root": "zz" * 48},  # 96 characters that are not hex
+        {"root": good.root.upper().replace("A", " ")} if any(c in "abcdef" for c in good.root) else {"root": " " * 96},
+        {"prev_root": ""},  # a later checkpoint with no previous root
+        {"prev_root": root256 + " " * 32},
+        {"prev_root": "zz" * 48},
+    ):
+        cp = dataclasses.replace(good, **fields, signature="")
+        cp = dataclasses.replace(cp, signature=signer.sign(cp.digest()))
+        assert not verify_checkpoint_signature_offline(cp, trusted_keys=[signer.key], profile="cnsa2"), fields
+    # A first checkpoint must have none, and the default profile reads roots as before.
+    first = _record(signer, SIZE_A, prev_root=_root(SIZE_A).hex())
+    assert not verify_checkpoint_signature_offline(first, trusted_keys=[signer.key], profile="cnsa2")
+    default = Signer(profile="default")
+    odd = dataclasses.replace(_record(default, SIZE_A, root="ab"), signature="")
+    odd = dataclasses.replace(odd, signature=default.sign(odd.digest()))
+    assert verify_checkpoint_signature_offline(odd, trusted_keys=[default.key])
+
+
+def test_algorithm_must_be_an_int_not_a_float_or_bool():
+    for profile in sigprofile.PROFILES:
+        assert not sigprofile.accepted(-50.0, profile)
+        assert not sigprofile.accepted(True, profile)
+    assert sigprofile.accepted(-50, "cnsa2") and not sigprofile.accepted(-49, "cnsa2")
+    assert sigprofile.accepted(-8) and not sigprofile.accepted(-8.0)
+
+
+def test_an_unknown_hash_is_refused_with_an_empty_path_too():
+    for call in (
+        lambda: profile01.encode_inclusion_proof(0, [], b"", "typo"),
+        lambda: profile01.decode_inclusion_proof(cbor2.dumps([0, []]), "typo"),
+        lambda: profile01.decode_inclusion_proof(b"", "typo"),
+        lambda: profile01.included_peak(0, bytes(32), [], "typo"),
+    ):
+        with pytest.raises(core.InvalidArgumentError, match="unknown MMR hash"):
+            call()
+    assert profile01.encode_inclusion_proof(0, [], b"", "sha384") == cbor2.dumps([0, []])
+    assert profile01.decode_inclusion_proof(cbor2.dumps([0, []]), "sha384") == (0, [], b"")
+
+
+def test_register_checkpoint_sends_the_key_header_for_a_cnsa2_statement(signer):
+    from cll.checkpoint.emit import register_checkpoint
+
+    statement = signer.statement(_claims(SIZE_A))
+    body = json.dumps({"entry_hash": "ab" * 32, "receipt_b64": "cg==", "leaf_index": 0, "tree_size": 1}).encode()
+    expected = base64.urlsafe_b64encode(signer.public_key).rstrip(b"=").decode()
+    seen = []
+
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    import threading
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            seen.append(self.headers.get(CHECKPOINT_KEY_HEADER))
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_port}"
+    try:
+        register_checkpoint(statement, url, checkpoint_keys=[signer.key], profile="cnsa2")
+        register_checkpoint(statement, url, checkpoint_keys=[signer.key])
+        with pytest.raises(ValueError, match="unknown signature profile"):
+            register_checkpoint(statement, url, checkpoint_keys=[signer.key], profile="bogus")
+    finally:
+        server.shutdown()
+    assert seen == [expected, None]
 
 
 # -- witness, continuity and the runner ------------------------------------------------
@@ -763,19 +869,28 @@ def test_an_unknown_mmr_hash_is_an_error_not_the_default(algo):
 def test_a_failing_sha384_is_a_hash_failure_not_a_negative(signer, monkeypatch):
     from cll.checkpoint.errors import HashFailureError
 
+    # Every input is built before SHA-384 is made to fail, so only the verifier hashes.
     statement = signer.statement(_claims(SIZE_B, SIZE_A))
     proof = core.inclusion_proof(_Reader(), 5, SIZE_B)
-    real = hashlib.sha384
+    root, record = _root(SIZE_B), _record(signer, SIZE_A)
+    verifiers = {
+        "cose": lambda: verify_checkpoint_cose_offline(statement, trusted_keys=[signer.key], profile="cnsa2").ok,
+        "inclusion": lambda: core.verify_inclusion(root, SIZE_B, 5, ENTRY_DIGESTS[5], proof, "sha384"),
+        "record": lambda: verify_checkpoint_signature_offline(record, trusted_keys=[signer.key], profile="cnsa2"),
+    }
+    for name, verify in verifiers.items():
+        assert verify() is True, name  # each passes unpatched
+    failure = RuntimeError("platform SHA-384 down")
+    calls = []
 
     def failing(*args, **kwargs):
-        raise RuntimeError("platform SHA-384 down")
+        calls.append(args)
+        raise failure
 
     monkeypatch.setattr(hashlib, "sha384", failing)
-    with pytest.raises(HashFailureError):
-        verify_checkpoint_cose_offline(statement, trusted_keys=[signer.key], profile="cnsa2")
-    with pytest.raises(HashFailureError):
-        core.verify_inclusion(_root(SIZE_B), SIZE_B, 5, ENTRY_DIGESTS[5], proof, "sha384")
-    with pytest.raises(HashFailureError):
-        verify_checkpoint_signature_offline(_record(signer, SIZE_A), trusted_keys=[signer.key], profile="cnsa2")
-    monkeypatch.setattr(hashlib, "sha384", real)
-    assert core.verify_inclusion(_root(SIZE_B), SIZE_B, 5, ENTRY_DIGESTS[5], proof, "sha384")
+    for name, verify in verifiers.items():
+        before = len(calls)
+        with pytest.raises(HashFailureError) as raised:
+            verify()
+        # The verifier itself reached the failing hash, and its error is the cause.
+        assert len(calls) > before and raised.value.__cause__ is failure, name

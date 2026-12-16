@@ -92,6 +92,7 @@ def encode_inclusion_proof(index: int, path: list[bytes], ts_leaf_data: bytes = 
     ts-leaf-data is omitted when empty, so the proof has one encoding
     (Section 5). A receipt carries these bytes wrapped in a CBOR byte string.
     """
+    node_size(algo)  # an unknown hash is an error even when the path is empty
     _require_index(index)
     elems = [_require_value(x, "inclusion path element", algo) for x in path]
     content: list = [index, elems]
@@ -110,6 +111,7 @@ def decode_inclusion_proof(blob: bytes, algo: str = "sha256") -> tuple[int, list
     ts-leaf-data element is refused because the profile requires it to be
     omitted, which gives a proof one encoding.
     """
+    size = node_size(algo)  # an unknown hash is an error whatever the blob holds
     try:
         item = receipt_item(blob)
     except ReceiptEncodingError as exc:
@@ -121,7 +123,6 @@ def decode_inclusion_proof(blob: bytes, algo: str = "sha256") -> tuple[int, list
         raise InvalidArgumentError("inclusion proof index must be an unsigned integer")
     if not isinstance(path, list):
         raise InvalidArgumentError("inclusion-path must be an array")
-    size = node_size(algo)
     if not all(isinstance(x, bytes) and len(x) == size for x in path):
         raise InvalidArgumentError(f"every inclusion-path element must be {size} bytes")
     ts = b""
