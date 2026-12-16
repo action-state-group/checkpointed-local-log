@@ -395,6 +395,15 @@ const understandsCritical = (headers: Map<unknown, unknown>): boolean => {
   );
 };
 
+const isStrictUnprotected = (unprotected: Map<unknown, unknown>): boolean => {
+  try {
+    readStrictCbor(encodeCanonical(unprotected), false, true);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 // The rule every library applies to the headers it does not read: no IV,
 // Partial IV or countersignature header, and a `typ` (RFC 9596) that is an
 // unsigned integer or a `type/subtype` text.
@@ -495,7 +504,10 @@ function decodeCheckpointStatement(
     items.length !== 4 ||
     !(items[0] instanceof Uint8Array) ||
     !(items[1] instanceof Map) ||
-    items[1].size !== 0 ||
+    // The unprotected header is not signed, so nothing in it is read or
+    // reported; the draft lets it carry a witness countersignature. It is
+    // held to the strict encoding and map key rule of the protected header.
+    !isStrictUnprotected(items[1]) ||
     !(items[2] instanceof Uint8Array) ||
     !(items[3] instanceof Uint8Array) ||
     // Every head of the envelope is in its shortest form; cose[0] is the tag.

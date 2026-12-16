@@ -228,8 +228,12 @@ func parseRecord(data []byte, ordered bool) (Record, error) {
 	if err != nil || !bytes.Equal(shortest, message.Headers.RawProtected) {
 		return Record{}, fmt.Errorf("signed checkpoint COSE is not canonical")
 	}
-	if !bytes.Equal(message.Headers.RawUnprotected, []byte{0xa0}) {
-		return Record{}, fmt.Errorf("checkpoint COSE headers are invalid")
+	// The unprotected header is not signed, so nothing in it is read or
+	// reported, and the draft lets it carry a witness countersignature. It
+	// still has to be a map held to the same encoding rule as the protected
+	// header, map key rule included.
+	if err := checkUnprotectedHeader(message.Headers.RawUnprotected); err != nil {
+		return Record{}, fmt.Errorf("checkpoint unprotected header: %w", err)
 	}
 	// alg, content type, kid and CWT claims are read, each checked below, and
 	// optionally a crit that names only those. A header this verifier does not

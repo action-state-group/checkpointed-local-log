@@ -50,6 +50,15 @@ func checkProtectedHeader(data []byte) error {
 	return readStrictItem(strictReader{data: data, left: strictMaxItems, int64Only: true})
 }
 
+// checkUnprotectedHeader is the rule for a checkpoint's unprotected header: a
+// map, strict as the protected header is, in any map order.
+func checkUnprotectedHeader(data []byte) error {
+	if len(data) == 0 || data[0]>>5 != 5 {
+		return fmt.Errorf("not a map")
+	}
+	return checkProtectedHeader(data)
+}
+
 func readStrictItem(reader strictReader) error {
 	if err := reader.item(0); err != nil {
 		return err

@@ -756,8 +756,7 @@ def build() -> dict:
 
     def map_faults(where: str, build, control: bool = True) -> None:
         """``build(entries)`` is a statement whose map at ``where`` holds the extra
-        entries. The control is left out where the statement has an unprotected
-        header, which Go and TypeScript refuse whatever it holds."""
+        entries, with a control of valid keys that every verifier accepts."""
         for label, key in bad_keys:
             three(f"ed25519 {where} with {label}", build([(key, canonical(0))]), "ed25519", self_keyed=True, expected=MALFORMED)
         for label, entries in repeats:
@@ -778,9 +777,14 @@ def build() -> dict:
         return sign_with_unprotected(seed_19, header_19, raw_map([(canonical(15), raw_map(entries))]), payload_19)
 
     map_faults("protected header", in_protected)
-    map_faults("unprotected header", in_unprotected, control=False)
+    map_faults("unprotected header", in_unprotected)
     map_faults("CWT claims", in_cwt)
-    map_faults("unprotected CWT claims", in_unprotected_cwt, control=False)
+    map_faults("unprotected CWT claims", in_unprotected_cwt)
+    # The unprotected header is not signed and its contents never change the
+    # verdict: a label this verifier does not read, a receipts label (394) and a
+    # witness countersignature (11, draft -01 Witnessing) are accepted.
+    for label, value in (("label 99", canonical(0)), ("receipts label 394", canonical([b"r"])), ("countersignature label 11", canonical([canonical({1: -8}), {}, bytes(64)]))):
+        three(f"ed25519 unprotected header with {label}", in_unprotected([(canonical(int(label.split()[-1])), value)]), "ed25519", self_keyed=True)
     # A map inside a header value the verifier does not read, directly or in an array.
     for where, nest in (("unknown header value", lambda m: m), ("unknown header value array", lambda m: head(4, 1) + m)):
         map_faults(
@@ -790,7 +794,6 @@ def build() -> dict:
         map_faults(
             f"unprotected {where}",
             lambda entries, nest=nest: sign_with_unprotected(seed_19, header_19, raw_map([(canonical(99), nest(raw_map(entries)))]), payload_19),
-            control=False,
         )
     # Two levels down: a valid map around the faulty one.
     def deep(inner: bytes) -> bytes:
