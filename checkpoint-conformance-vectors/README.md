@@ -85,7 +85,7 @@ encoding, and the signed checkpoint record that wraps a root.
   shortest arguments, no repeated key, integer or text keys, valid UTF-8,
   integers from -2^63, no float, no simple value but false, true and null,
   no tag but the outer 18, at most 16 levels; map order is not checked),
-  with a detached (null) payload, protected `vds` 1 and `alg` EdDSA, `crit`
+  with a detached (null) payload, protected `vds` 1 and `alg` EdDSA (-8) or Ed25519 (-19), `crit`
   naming only present, understood labels, and 1 to 16 inclusion proofs that
   all decode and fit their tree, one of which rebuilds the root the
   signature covers. A holder also refuses a receipt whose stored position is
