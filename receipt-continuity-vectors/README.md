@@ -7,6 +7,14 @@ Requirements**, what a Transparency Service applying a Consistency
 Registration Policy puts in a Receipt for a checkpoint, and **Counting
 Receipts**, which Receipts a verifier relying on continuity counts.
 
+The cases were written from an earlier text of those two sections, as the
+draft's Implementation Status says. The posted -04 (15 December 2026) differs
+from that text in two clarifications: the checkpoint digest is SHA-256 whatever
+the checkpoint's signature profile, and a producer that signs a checkpoint
+again after a registration whose response it did not receive gets a Receipt
+that is not counted, or a refusal. Both agree with the cases
+(`cp3-signed-again`, `cp2-signed-again`), so none changed.
+
 They are generated **without importing any of this repository's
 implementations**. The `counting` and `sets` cases are also run
 by the Python, Go, TypeScript and Rust test suites against each library's

@@ -242,8 +242,7 @@ make DRAFT=draft-mih-scitt-checkpointed-local-log-04 \
      draft-mih-scitt-checkpointed-local-log-04.txt
 ```
 
-`spec/` holds `-00` to `-03` as posted and `-04` in progress; set `DRAFT` to
-the one you want.
+`spec/` holds `-00` to `-04` as posted; set `DRAFT` to the one you want.
 `spec/.refcache/` is committed so the build never depends on `bib.ietf.org`
 being reachable. See comments in `spec/Makefile` for `rebuild` and
 `refresh-refs` targets.
