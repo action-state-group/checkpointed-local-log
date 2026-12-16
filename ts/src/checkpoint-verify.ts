@@ -203,6 +203,7 @@ function readStrictCbor(
   ordered: boolean,
   int64Only = false,
   claims = false,
+  startDepth = 0,
 ): [key: Uint8Array, value: Uint8Array][] {
   let offset = 0;
   let left = MAX_ITEMS;
@@ -273,12 +274,16 @@ function readStrictCbor(
         seen.add(identity);
         previous = key;
         const valueStart = offset;
-        item(depth + 1, opaque || (claims && depth === 0 && unknownClaim(key)));
-        if (depth === 0) top.push([key, data.subarray(valueStart, offset)]);
+        item(
+          depth + 1,
+          opaque || (claims && depth === startDepth && unknownClaim(key)),
+        );
+        if (depth === startDepth)
+          top.push([key, data.subarray(valueStart, offset)]);
       }
     }
   };
-  item(0);
+  item(startDepth);
   if (offset !== data.length) bad();
   return top;
 }
@@ -395,12 +400,36 @@ const understandsCritical = (headers: Map<unknown, unknown>): boolean => {
   );
 };
 
-const isStrictUnprotected = (unprotected: Map<unknown, unknown>): boolean => {
+// The unprotected header as sent, strictly encoded and read from the tag's
+// depth as the other libraries count it, or undefined when the statement's
+// own parts are not canonical. The header is not signed, so its map order and
+// values are not otherwise judged: the other parts are compared with their
+// canonical form around it.
+const UNPROTECTED_DEPTH = 2;
+
+const unprotectedBytes = (
+  cose: Uint8Array,
+  items: readonly [Uint8Array, unknown, Uint8Array, Uint8Array],
+): Uint8Array | undefined => {
+  const head = encodeCanonical(items[0]);
+  const tail = encodeCanonical([items[2], items[3]]).subarray(1);
+  const body = cose.subarray(1);
+  const start = 1 + head.length;
+  const end = body.length - tail.length;
+  if (
+    body[0] !== 0x84 ||
+    end <= start ||
+    !bytesEqual(body.subarray(1, start), head) ||
+    !bytesEqual(body.subarray(end), tail)
+  )
+    return undefined;
+  const unprotected = body.subarray(start, end);
   try {
-    readStrictCbor(encodeCanonical(unprotected), false, true);
-    return true;
+    if (unprotected[0]! >>> 5 !== 5) return undefined;
+    readStrictCbor(unprotected, false, true, false, UNPROTECTED_DEPTH);
+    return unprotected;
   } catch {
-    return false;
+    return undefined;
   }
 };
 
@@ -504,14 +533,16 @@ function decodeCheckpointStatement(
     items.length !== 4 ||
     !(items[0] instanceof Uint8Array) ||
     !(items[1] instanceof Map) ||
-    // The unprotected header is not signed, so nothing in it is read or
-    // reported; the draft lets it carry a witness countersignature. It is
-    // held to the strict encoding and map key rule of the protected header.
-    !isStrictUnprotected(items[1]) ||
     !(items[2] instanceof Uint8Array) ||
     !(items[3] instanceof Uint8Array) ||
     // Every head of the envelope is in its shortest form; cose[0] is the tag.
-    !bytesEqual(encodeCanonical(items), cose.subarray(1))
+    // The unprotected header is not signed, so nothing in it is read or
+    // reported (the draft lets it carry a witness countersignature); it is
+    // held to the strict encoding and map key rule as sent.
+    unprotectedBytes(
+      cose,
+      items as [Uint8Array, unknown, Uint8Array, Uint8Array],
+    ) === undefined
   )
     return undefined;
   const headers = decode(items[0], {

@@ -785,6 +785,15 @@ def build() -> dict:
     # witness countersignature (11, draft -01 Witnessing) are accepted.
     for label, value in (("label 99", canonical(0)), ("receipts label 394", canonical([b"r"])), ("countersignature label 11", canonical([canonical({1: -8}), {}, bytes(64)]))):
         three(f"ed25519 unprotected header with {label}", in_unprotected([(canonical(int(label.split()[-1])), value)]), "ed25519", self_keyed=True)
+    # The unprotected header is judged as sent: its map order, a value another
+    # library would interpret (label 11 holding an integer) and a half float
+    # are all accepted, and it counts nesting from the tag (the map is at
+    # depth 2, so 13 arrays around a value fit and 14 do not).
+    three("ed25519 unprotected header out of key order", in_unprotected([(canonical(100), canonical(0)), (canonical(99), canonical(0))]), "ed25519", self_keyed=True)
+    three("ed25519 unprotected header with label 11 holding an integer", in_unprotected([(canonical(11), canonical(0))]), "ed25519", self_keyed=True)
+    three("ed25519 unprotected header with a half float value", in_unprotected([(canonical(99), bytes.fromhex("f93c00"))]), "ed25519", self_keyed=True)
+    three("ed25519 unprotected header nested 13 levels", in_unprotected([(canonical(99), head(4, 1) * 12 + canonical([0]))]), "ed25519", self_keyed=True)
+    three("ed25519 unprotected header nested 14 levels", in_unprotected([(canonical(99), head(4, 1) * 13 + canonical([0]))]), "ed25519", self_keyed=True, expected=MALFORMED)
     # A map inside a header value the verifier does not read, directly or in an array.
     for where, nest in (("unknown header value", lambda m: m), ("unknown header value array", lambda m: head(4, 1) + m)):
         map_faults(

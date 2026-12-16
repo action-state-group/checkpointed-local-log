@@ -64,7 +64,7 @@ func statementOutcome(statement []byte, trusted []TrustedSigner) (outcome Outcom
 		orderOnly = true
 	}
 	var message cose.Sign1Message
-	if err := message.UnmarshalCBOR(statement); err != nil || len(message.Signature) != SignatureLength(record.Alg) {
+	if err := unmarshalSign1(statement, &message); err != nil || len(message.Signature) != SignatureLength(record.Alg) {
 		return OutcomeMalformed, orderOnly
 	}
 	// Only a key list can verify ML-DSA, so its rules apply to such a
@@ -148,7 +148,7 @@ func StatementOutcomeDetail(statement []byte, trusted []TrustedSigner) OutcomeDe
 		detail.Claims, detail.ClaimsIssuedAt = &record, record.issuedAt
 	}
 	var message cose.Sign1Message
-	if err := message.UnmarshalCBOR(statement); err != nil {
+	if err := unmarshalSign1(statement, &message); err != nil {
 		return detail
 	}
 	names, err := claimNames(message.Payload)
