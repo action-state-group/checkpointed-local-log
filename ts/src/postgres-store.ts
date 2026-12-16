@@ -199,15 +199,17 @@ export class PostgresStore
    * read: refuse it before anything is created or written. An ID that also
    * has a cll_meta row is the SHA-256 log, handled as ever.
    */
-  private async refuseOtherHash(): Promise<void> {
+  private async refuseOtherHash(
+    queryable: Pool | PoolClient = this.pool,
+  ): Promise<void> {
     const has = async (table: string): Promise<boolean> => {
-      const found = await this.pool.query(
+      const found = await queryable.query(
         "SELECT to_regclass($1)::text AS name",
         [table],
       );
       if ((found.rows[0] as { name: string | null }).name === null)
         return false;
-      const { rows } = await this.pool.query(
+      const { rows } = await queryable.query(
         `SELECT 1 FROM ${table} WHERE log_id=$1`,
         [this.logId],
       );
@@ -239,6 +241,9 @@ export class PostgresStore
     await this.withClient(readCommitted, async (client) => {
       await client.query(lockTimeout);
       await client.query("SELECT pg_advisory_xact_lock($1)", [schemaLock]);
+      // Checked again under the lock every language's init takes, so two
+      // initializers cannot give one ID both hashes.
+      await this.refuseOtherHash(client);
       const found = await checkSchema(client);
       if (found === 0)
         for (const statement of schema) await client.query(statement);

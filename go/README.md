@@ -283,7 +283,7 @@ A log is never converted: a runner refuses a store of the other hash with
 `cll.ErrUnsupported`, naming the hash it found, before it signs or writes
 anything, so moving to CNSA 2.0 is a new log with a new log identity. The
 runner refuses `WitnessIDs` on a SHA-384 log, since this module's witness
-client reads only SHA-256 checkpoints. The TypeScript, Python and Rust
+client and `checkpoint.StatementOutcome` read only SHA-256 checkpoints. The TypeScript, Python and Rust
 libraries do not handle SHA-384 logs and refuse them as `unsupported` without
 changing them. Python verifies the checkpoints Go writes
 (`cnsa2-log-vectors/` at the repository root). The storage rules are in

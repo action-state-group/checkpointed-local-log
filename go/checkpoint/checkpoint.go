@@ -495,6 +495,10 @@ func (r Record) VerifySignature() error {
 	if !isEd25519(r.Alg) {
 		return fmt.Errorf("checkpoint signature algorithm %d needs a trusted key", r.Alg)
 	}
+	// Ed25519 is the default profile's: its log is MMR_SHA256.
+	if r.Payload().hashOrDefault() != mmr.SHA256 {
+		return &SignatureError{Code: "commitment-length", Detail: "an Ed25519 key signs sha256 logs only"}
+	}
 	public, err := hex.DecodeString(r.KeyID)
 	if err != nil || len(public) != ed25519.PublicKeySize {
 		return fmt.Errorf("invalid checkpoint public key")

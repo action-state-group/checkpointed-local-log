@@ -96,3 +96,10 @@ func TestDefaultProfileKeyDoesNotVerifyAnMMRSHA384Record(t *testing.T) {
 	require.Error(t, record.VerifySignatureWith(defaultTrusted), "kid or width refuses it")
 	require.NoError(t, record.VerifySignatureWith(trustedFor(t, signer, "cnsa-log")))
 }
+
+// The self-contained Ed25519 check is the default profile's: a record read as
+// an MMR_SHA384 log is refused there.
+func TestEd25519SelfVerificationRefusesAnMMRSHA384Record(t *testing.T) {
+	record := Record{Alg: AlgEd25519, hash: mmr.SHA384}
+	require.True(t, IsSignatureError(record.VerifySignature(), "commitment-length"))
+}

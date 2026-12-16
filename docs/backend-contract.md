@@ -688,8 +688,11 @@ hash of a log is the set of tables that holds its ID.
   of tables holds it: it never creates a `sha384` log under an ID a `sha256`
   log has, or the reverse. The attempt is `unsupported`, names the hash found
   and creates nothing.
-- If an ID is in both sets, which only a release that does not know `cll384_*`
-  can cause (it sees only `cll_*`), a library opens only the hash the caller
+- If an ID is in both sets, which a release that does not know `cll384_*` (it
+  sees only `cll_*`) can cause, and so can two initializers that pick different
+  hashes for one ID at the same moment on MySQL or SQLite (PostgreSQL
+  serializes initializers on its advisory lock, and each checks under it), a
+  library opens only the hash the caller
   asked for. Go's `Open` without a hash refuses it as `unsupported`, naming
   both; use `OpenWithHash`. A library that handles only `sha256` opens the
   `cll_*` log and does not touch the other.
