@@ -20,6 +20,7 @@ TypeScript) and its drafts are documented here. The format follows
 
 ### Changed
 
+- Draft -05 (`spec/`) defines the `Checkpoint-Key` HTTP request header field that the four witness clients send with an ML-DSA checkpoint: one field line holding the raw public key in unpadded base64url, never with Ed25519; a Transparency Service checks its length and that its thumbprint is the `kid`, never reads it for a resubmission, and trusts the key only as its Registration Policy authorizes (first-use acceptance is a policy it may apply, with the risk stated in Security Considerations). The field is registered in the HTTP Field Name Registry. -04 left key discovery outside the document (checkpointed-local-log#276).
 - Draft -05 (`spec/`) states the map key rule for every map in a checkpoint: the protected and unprotected header maps, the CWT_Claims map, the payload and any map nested within them (an ignored claim's value included) have only integer or text-string keys and repeat none, and the payload's own keys are text strings. -04 said only that the payload has text-string keys (checkpointed-local-log#294).
 - The Receipt continuity vectors (`receipt-continuity-vectors/`) name draft
   -04 and its Receipt Requirements and Counting Receipts sections as the text
