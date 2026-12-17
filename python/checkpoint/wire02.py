@@ -71,6 +71,14 @@ def verify_wire02_checkpoint(statement: bytes, producer_key: bytes, profile: str
     statement = bytes(statement)
     if len(statement) > _MAX_CHECKPOINT_BYTES:
         raise Wire02Error("checkpoint is too large")
+    # The unprotected header is not signed. It is judged as the -01 form's is
+    # (as an unknown claim's value is read, in any key order), and the rest of
+    # the statement is checked with it empty.
+    try:
+        cll_cbor.check_structure(statement, top_tag=18, unprotected_opaque=True)
+        statement = cll_cbor.strip_unprotected(statement)
+    except Exception as exc:  # noqa: BLE001 -- any decode failure is a refusal
+        raise Wire02Error(f"not valid CBOR: {exc}") from exc
     parts = _decode(statement, top_tag=18)
     if getattr(parts, "tag", None) != 18:
         raise Wire02Error("not a tagged COSE_Sign1")

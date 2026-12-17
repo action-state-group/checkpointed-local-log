@@ -171,8 +171,8 @@ from its thumbprint `kid`. `HttpWitnessClient` (from its `checkpoint_keys`) and
 `register_checkpoint(..., checkpoint_keys=[...])` (with `profile="cnsa2"` for a
 CNSA 2.0 statement, whose `kid` is a SHA-384 thumbprint) therefore send the matching
 public key, in unpadded base64url, in an optional `Checkpoint-Key` request
-header on `POST /checkpoints`. Any witness may read it. It is a convention of
-these libraries, not part of the CLL draft, and says nothing about whether the
+header on `POST /checkpoints`. Any witness may read it. It is defined by the working draft -05 (not yet posted; -04 is the latest posted),
+section "The Checkpoint-Key Header Field", and says nothing about whether the
 key should be trusted: that is the witness's decision. An Ed25519 statement
 sends no header.
 
@@ -203,14 +203,17 @@ code applies that number.
   array elements and map entries in each separately encoded object. These are
   this library's limits, not rules of the draft.
 - A service's log entry for a checkpoint is taken to be the SHA-256 of the
-  signed COSE_Sign1 bytes (the draft leaves this to the service).
+  signed COSE_Sign1 with its unprotected header replaced by an empty map (tag
+  18, protected header, payload and signature as received; the draft leaves
+  this to the service). A header added after registration, such as a witness
+  countersignature or Receipts, does not change what a Receipt binds.
 - `cll-continuity` is read under label -65538, a private-use stand-in for the
   draft's `TBD1`, to be replaced once IANA assigns a label. Do not pin it.
 - The checkpoint must be in the form introduced in draft -02 and still current
   in -04 (the one `cll-02-vectors/` tests; "Wire02" in the names refers to it).
-  This library verifies that form but does not yet emit it
-  (checkpointed-local-log#261). Checkpoints in the -01 form this library emits
-  count nothing.
+  This library emits that form and verifies it. A checkpoint in the older -01
+  form (a CBOR array of peaks, a map-shaped proof) is still read as a
+  checkpoint but counts nothing here.
 
 ## CLL storage backends
 

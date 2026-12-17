@@ -5,6 +5,7 @@
 import { decode, encode, rfc8949EncodeOptions } from "cborg";
 import { guardHash, HashFailureError } from "./errors.js";
 import {
+  coveredPeaks,
   leafCount,
   rootFromPeaks,
   verifyConsistency,
@@ -300,6 +301,7 @@ const KNOWN_CLAIMS = [
   "prev_size",
   "prev_commitment",
   "issued_at",
+  "leaf_count",
   "consistency_proof",
 ] as const;
 
@@ -412,6 +414,23 @@ const understandsCritical = (headers: Map<unknown, unknown>): boolean => {
 // integers of any size are accepted and ignored), in any map order, with the
 // map key rule and every encoding rule. The rest is decoded as before.
 const UNPROTECTED_DEPTH = 2;
+
+/**
+ * A signed checkpoint as a log entry: tag 18 kept, the unprotected header
+ * replaced by an empty map, the protected header, payload and signature as
+ * received. The signature covers none of the unprotected header, so a header
+ * added after registration does not change the entry. Its SHA-256 is the entry
+ * hash a Receipt binds. Undefined when the unprotected header is not well formed.
+ */
+export const entryStatement = (cose: Uint8Array): Uint8Array | undefined => {
+  if (cose[0] !== 0xd2) return undefined;
+  const body = withEmptyUnprotected(cose);
+  if (body === undefined) return undefined;
+  const out = new Uint8Array(body.length + 1);
+  out[0] = 0xd2;
+  out.set(body, 1);
+  return out;
+};
 
 const withEmptyUnprotected = (cose: Uint8Array): Uint8Array | undefined => {
   const body = cose.subarray(1);
@@ -709,6 +728,82 @@ export async function checkpointRejectionFieldWith(
 // (MAX_MMR_SIZE). prev_size is at most log_size, so one bound covers both.
 const MAX_LOG_SIZE = 2 ** 50;
 
+// The draft -01 commitment is a canonical array of 32-byte nodes; the draft
+// -04 one is the nodes concatenated. A commitment that reads as the first is
+// the first form, any other the second, and the whole claims set must then
+// keep to that form: the consistency proof is a map in -01 and a byte
+// string in -04.
+const decodePeaks01 = (value: unknown): Uint8Array[] | undefined => {
+  if (!(value instanceof Uint8Array)) return undefined;
+  let decoded: unknown;
+  try {
+    decoded = decode(value, {
+      allowIndefinite: false,
+      coerceUndefinedToNull: false,
+    });
+  } catch {
+    return undefined;
+  }
+  if (
+    !Array.isArray(decoded) ||
+    decoded.some(
+      (peak) => !(peak instanceof Uint8Array) || peak.length !== 32,
+    ) ||
+    !bytesEqual(encodeCanonical(decoded), value)
+  )
+    return undefined;
+  return decoded as Uint8Array[];
+};
+const decodePeaks04 = (value: unknown): Uint8Array[] | undefined => {
+  if (!(value instanceof Uint8Array) || value.length % 32 !== 0)
+    return undefined;
+  const out: Uint8Array[] = [];
+  for (let i = 0; i < value.length; i += 32)
+    out.push(value.subarray(i, i + 32));
+  return out;
+};
+
+/**
+ * The wire form of a statement's claims and the peaks its commitments hold, or
+ * undefined when they are neither form. The two forms can read the same bytes
+ * (a canonical array of 31 peaks is also 33 concatenated ones), so the form is
+ * chosen by what the claims say and then held to: a consistency proof that is
+ * a map is -01 and a byte string is -04; with no proof, the commitment is -01
+ * when it reads as an array of exactly the peaks `log_size` has, else -04.
+ * Every commitment and the proof must keep to that one form.
+ */
+function claimPeaks(claims: Map<string, unknown>):
+  | {
+      form01: boolean;
+      peaks: Uint8Array[];
+      previousPeaks: Uint8Array[];
+    }
+  | undefined {
+  const logSize = claims.get("log_size");
+  const previousSize = claims.get("prev_size");
+  if (!Number.isSafeInteger(logSize) || !Number.isSafeInteger(previousSize))
+    return undefined;
+  const commitment = claims.get("commitment");
+  const previousCommitment = claims.get("prev_commitment");
+  const proof = claims.get("consistency_proof");
+  const form01 =
+    proof instanceof Map
+      ? true
+      : proof instanceof Uint8Array
+        ? false
+        : decodePeaks01(commitment)?.length ===
+          peakCount(BigInt(logSize as number));
+  const decodePeaks = form01 ? decodePeaks01 : decodePeaks04;
+  const peaks = decodePeaks(commitment);
+  if (peaks === undefined || !(previousCommitment instanceof Uint8Array))
+    return undefined;
+  // Empty is the first checkpoint's (or the empty log's) commitment in both forms.
+  const previousPeaks =
+    previousCommitment.length === 0 ? [] : decodePeaks(previousCommitment);
+  if (previousPeaks === undefined) return undefined;
+  return { form01, peaks, previousPeaks };
+}
+
 /**
  * The checks on a decoded statement's claims, which need no key: sizes, the
  * subject, `issued_at`, the commitments and the consistency proof.
@@ -723,7 +818,7 @@ async function checkpointClaimsHold(
   const issuedAt = claims.get("issued_at");
   if (
     !Number.isSafeInteger(logSize) ||
-    (logSize as number) < 1 ||
+    (logSize as number) < 0 ||
     (logSize as number) >= MAX_LOG_SIZE ||
     !Number.isSafeInteger(previousSize) ||
     (previousSize as number) < 0 ||
@@ -738,25 +833,18 @@ async function checkpointClaimsHold(
       ))
   )
     return false;
-  const decodePeaks = (value: unknown): Uint8Array[] | undefined => {
-    if (!(value instanceof Uint8Array)) return undefined;
-    const decoded = decode(value, {
-      allowIndefinite: false,
-      coerceUndefinedToNull: false,
-    }) as unknown;
-    if (
-      !Array.isArray(decoded) ||
-      decoded.some(
-        (peak) => !(peak instanceof Uint8Array) || peak.length !== 32,
-      ) ||
-      !bytesEqual(encodeCanonical(decoded), value)
-    )
-      return undefined;
-    return decoded as Uint8Array[];
-  };
-  const peaks = decodePeaks(claims.get("commitment"));
-  if (peaks === undefined) return false;
-  if (peaks.length !== peakCount(BigInt(logSize as number))) return false;
+  const logSizeBig = BigInt(logSize as number);
+  const previousSizeBig = BigInt(previousSize as number);
+  const commitmentClaim = claims.get("commitment");
+  const leaves = claims.get("leaf_count");
+  // CLL -04 check 5: an entry count that is stated must be the log size's.
+  if (leaves !== undefined && leaves !== Number(leafCount(logSizeBig)))
+    return false;
+  const selected = claimPeaks(claims);
+  if (selected === undefined) return false;
+  const { form01, peaks } = selected;
+  const decodePeaks = form01 ? decodePeaks01 : decodePeaks04;
+  if (peaks.length !== peakCount(logSizeBig)) return false;
 
   const previousCommitment = claims.get("prev_commitment");
   if (!(previousCommitment instanceof Uint8Array)) return false;
@@ -768,54 +856,110 @@ async function checkpointClaimsHold(
     // repeats its previous commitment.
     if (
       claims.has("consistency_proof") ||
-      !bytesEqual(previousCommitment, claims.get("commitment") as Uint8Array)
+      !bytesEqual(previousCommitment, commitmentClaim as Uint8Array)
     )
       return false;
   } else {
     const previousPeaks = decodePeaks(previousCommitment);
     if (
       previousPeaks === undefined ||
-      previousPeaks.length !== peakCount(BigInt(previousSize as number))
+      previousPeaks.length !== peakCount(previousSizeBig)
     )
       return false;
     const proof = claims.get("consistency_proof");
-    if (previousPeaks === undefined || !(proof instanceof Map)) return false;
-    const sizeA = proof.get("size_a");
-    const sizeB = proof.get("size_b");
-    const oldPeaks = proof.get("old_peaks");
-    const witness = proof.get("witness");
-    const newPeaks = proof.get("new_peaks");
+    let witness: Uint8Array[][];
+    if (form01) {
+      if (!(proof instanceof Map)) return false;
+      const sizeA = proof.get("size_a");
+      const sizeB = proof.get("size_b");
+      const oldPeaks = proof.get("old_peaks");
+      const wit = proof.get("witness");
+      const newPeaks = proof.get("new_peaks");
+      if (
+        sizeA !== previousSize ||
+        sizeB !== logSize ||
+        !Array.isArray(oldPeaks) ||
+        !Array.isArray(newPeaks) ||
+        !Array.isArray(wit) ||
+        oldPeaks.some(
+          (peak) => !(peak instanceof Uint8Array) || peak.length !== 32,
+        ) ||
+        newPeaks.some(
+          (peak) => !(peak instanceof Uint8Array) || peak.length !== 32,
+        ) ||
+        wit.some(
+          (path) =>
+            !Array.isArray(path) ||
+            path.some(
+              (hash) => !(hash instanceof Uint8Array) || hash.length !== 32,
+            ),
+        ) ||
+        !bytesEqual(
+          encodeCanonical(oldPeaks),
+          encodeCanonical(previousPeaks),
+        ) ||
+        !bytesEqual(encodeCanonical(newPeaks), encodeCanonical(peaks))
+      )
+        return false;
+      witness = wit as Uint8Array[][];
+    } else {
+      // [size-1, size-2, consistency-paths, right-peaks], canonically encoded.
+      if (!(proof instanceof Uint8Array)) return false;
+      let content: unknown;
+      try {
+        content = decode(proof, {
+          allowIndefinite: false,
+          coerceUndefinedToNull: false,
+        });
+      } catch {
+        return false;
+      }
+      const isNode = (node: unknown): boolean =>
+        node instanceof Uint8Array && node.length === 32;
+      if (
+        !Array.isArray(content) ||
+        content.length !== 4 ||
+        !bytesEqual(encodeCanonical(content), proof) ||
+        content[0] !== previousSize ||
+        content[1] !== logSize
+      )
+        return false;
+      const [, , paths, right] = content as [
+        unknown,
+        unknown,
+        unknown,
+        unknown,
+      ];
+      if (
+        !Array.isArray(paths) ||
+        !Array.isArray(right) ||
+        paths.some((path) => !Array.isArray(path) || !path.every(isNode)) ||
+        !right.every(isNode)
+      )
+        return false;
+      // The right peaks are the new peaks no path reaches: the tail of them.
+      const covered = coveredPeaks(previousSizeBig, logSizeBig);
+      if (
+        covered === undefined ||
+        right.length !== peaks.length - covered ||
+        !right.every((node, i) =>
+          bytesEqual(node as Uint8Array, peaks[covered + i]!),
+        )
+      )
+        return false;
+      witness = paths as Uint8Array[][];
+    }
     if (
-      sizeA !== previousSize ||
-      sizeB !== logSize ||
-      !Array.isArray(oldPeaks) ||
-      !Array.isArray(newPeaks) ||
-      !Array.isArray(witness) ||
-      oldPeaks.some(
-        (peak) => !(peak instanceof Uint8Array) || peak.length !== 32,
-      ) ||
-      newPeaks.some(
-        (peak) => !(peak instanceof Uint8Array) || peak.length !== 32,
-      ) ||
-      witness.some(
-        (path) =>
-          !Array.isArray(path) ||
-          path.some(
-            (hash) => !(hash instanceof Uint8Array) || hash.length !== 32,
-          ),
-      ) ||
-      !bytesEqual(encodeCanonical(oldPeaks), encodeCanonical(previousPeaks)) ||
-      !bytesEqual(encodeCanonical(newPeaks), encodeCanonical(peaks)) ||
       !(await verifyConsistency(
         crypto.hash,
         await rootFromPeaks(crypto.hash, previousPeaks),
         await rootFromPeaks(crypto.hash, peaks),
         {
-          oldSize: BigInt(previousSize as number),
-          newSize: BigInt(logSize as number),
-          oldPeaks: oldPeaks as Uint8Array[],
-          witness: witness as Uint8Array[][],
-          newPeaks: newPeaks as Uint8Array[],
+          oldSize: previousSizeBig,
+          newSize: logSizeBig,
+          oldPeaks: previousPeaks,
+          witness,
+          newPeaks: peaks,
         },
       ))
     )
@@ -1082,16 +1226,8 @@ async function metadataOf(
   decoded: NonNullable<ReturnType<typeof decodeCheckpointStatement>>,
 ): Promise<CheckpointMetadata> {
   const { claims, kid, logId } = decoded;
-  const decodeCommittedPeaks = (value: Uint8Array): Uint8Array[] =>
-    decode(value, {
-      allowIndefinite: false,
-      coerceUndefinedToNull: false,
-    }) as Uint8Array[];
   const previousSize = BigInt(claims.get("prev_size") as number);
-  const previousCommitment = claims.get("prev_commitment") as Uint8Array;
-  const peaks = decodeCommittedPeaks(claims.get("commitment") as Uint8Array);
-  const previousPeaks =
-    previousSize === 0n ? [] : decodeCommittedPeaks(previousCommitment);
+  const { peaks, previousPeaks } = claimPeaks(claims)!;
   return {
     logId,
     size: BigInt(claims.get("log_size") as number),

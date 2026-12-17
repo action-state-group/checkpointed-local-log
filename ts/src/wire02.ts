@@ -8,6 +8,7 @@ import {
   decodeReceiptItem,
 } from "./cbor-strict.js";
 import { encode, rfc8949EncodeOptions } from "cborg";
+import { entryStatement } from "./checkpoint-verify.js";
 import { sha256 } from "./sha256.js";
 import { keyAlgs, keyId, verifySignature } from "./signature.js";
 import { leafCount, rootFromPeaks, verifyConsistency } from "./mmr.js";
@@ -104,7 +105,13 @@ export async function verifyWire02Checkpoint(
   // Copies: the caller may reuse its buffers while this awaits.
   statement = new Uint8Array(statement);
   producerKey = new Uint8Array(producerKey);
-  const message = decode(statement, true);
+  // The unprotected header is not signed. It is judged as the -01 form's is
+  // (as an unknown claim's value is read, in any key order), and the rest of
+  // the statement is checked with it empty.
+  const emptied = entryStatement(statement);
+  if (emptied === undefined)
+    fail("is not a tagged COSE_Sign1 with a well-formed unprotected header");
+  const message = decode(emptied!, true);
   if (!(message instanceof CborTag) || message.tag !== 18n)
     fail("is not a tagged COSE_Sign1");
   const items = (message as CborTag).value;

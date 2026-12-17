@@ -1,8 +1,8 @@
 package checkpoint
 
-// Verify-only support for the checkpoint wire form of draft-mih-scitt-checkpointed-local-log-04,
-// "Checking a Checkpoint". This package still emits and parses the -01 form
-// (ParseRecord).
+// Support for the checkpoint wire form of draft-mih-scitt-checkpointed-local-log-04,
+// "Checking a Checkpoint". VerifyWire02 verifies it against a trusted key;
+// this package emits it and ParseRecord reads it, and the -01 form too.
 
 import (
 	"bytes"
@@ -63,6 +63,13 @@ func VerifyWire02(statement, producer []byte) (Wire02, error) {
 	}
 	if len(statement) == 0 || len(statement) > wire02MaxBytes || statement[0] != wire02TagSign1 {
 		return out, fmt.Errorf("checkpoint is not a tagged COSE_Sign1 within the size limit")
+	}
+	// The unprotected header is not signed and is judged as the -01 form's is
+	// (checkUnprotectedHeader, as an unknown claim's value is read, in any key
+	// order); the rest of the statement is checked with its header empty.
+	statement, err = withEmptyUnprotected(statement)
+	if err != nil {
+		return out, fmt.Errorf("decode checkpoint: %w", err)
 	}
 	if err := wire02Check(statement, true); err != nil {
 		return out, fmt.Errorf("decode checkpoint: %w", err)
@@ -268,43 +275,48 @@ func splitPeaks(commitment []byte) ([][]byte, error) {
 	return peaks, nil
 }
 
-// checkWire02Consistency verifies the MMR profile's consistency proof,
-// [tree-size-1, tree-size-2, consistency-paths, right-peaks].
-func checkWire02Consistency(raw any, prevSize, logSize uint64, prevPeaks, newPeaks [][]byte) error {
-	data, ok := raw.([]byte)
-	if !ok {
-		return fmt.Errorf("checkpoint consistency_proof is not a byte string")
-	}
+// parseWire02Proof reads the MMR profile's consistency proof,
+// [tree-size-1, tree-size-2, consistency-paths, right-peaks], whose nodes are
+// width bytes: the paths (one per old peak) and the right peaks.
+func parseWire02Proof(data []byte, prevSize, logSize uint64, width int) ([][][]byte, [][]byte, error) {
 	var content []any
 	if err := wire02Check(data, false); err != nil {
-		return fmt.Errorf("decode consistency proof: %w", err)
+		return nil, nil, fmt.Errorf("decode consistency proof: %w", err)
 	}
 	if err := wire02Decoding.Unmarshal(data, &content); err != nil || len(content) != 4 {
-		return fmt.Errorf("checkpoint consistency_proof shape is invalid")
+		return nil, nil, fmt.Errorf("checkpoint consistency_proof shape is invalid")
 	}
 	size1, ok1 := content[0].(uint64)
 	size2, ok2 := content[1].(uint64)
 	if !ok1 || !ok2 || size1 != prevSize || size2 != logSize {
-		return fmt.Errorf("checkpoint consistency_proof sizes are invalid")
+		return nil, nil, fmt.Errorf("checkpoint consistency_proof sizes are invalid")
 	}
 	paths, ok := content[2].([]any)
 	if !ok {
-		return fmt.Errorf("checkpoint consistency_proof paths are not an array")
+		return nil, nil, fmt.Errorf("checkpoint consistency_proof paths are not an array")
 	}
 	witness := make([][][]byte, len(paths))
 	for i, path := range paths {
-		nodes, err := wire02Nodes(path)
+		nodes, err := wire02Nodes(path, width)
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
 		witness[i] = nodes
 	}
-	right, err := wire02Nodes(content[3])
+	right, err := wire02Nodes(content[3], width)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	// The right peaks are the new peaks no path reaches. The paths cover a
-	// prefix of the new accumulator, so they are its tail.
+	return witness, right, nil
+}
+
+// wire02Covered is the number of new peaks that hold at least one old peak:
+// the paths reach exactly these, so the right peaks are the new peaks after
+// them. prevSize and logSize are complete MMR sizes with 0 < prevSize < logSize.
+func wire02Covered(prevSize, logSize uint64) int {
+	if prevSize == 0 || logSize == 0 {
+		return 0
+	}
 	newPositions := dtmmr.Peaks(logSize - 1)
 	covered := map[int]bool{}
 	for _, old := range dtmmr.Peaks(prevSize - 1) {
@@ -315,8 +327,31 @@ func checkWire02Consistency(raw any, prevSize, logSize uint64, prevPeaks, newPea
 			}
 		}
 	}
-	if len(right) != len(newPeaks)-len(covered) || !equalPeaks(right, newPeaks[len(newPeaks)-len(right):]) {
+	return len(covered)
+}
+
+// checkRightPeaks requires right to be the new peaks no path reaches: the tail
+// of the new accumulator after the covered ones.
+func checkRightPeaks(right, newPeaks [][]byte, prevSize, logSize uint64) error {
+	if len(right) != len(newPeaks)-wire02Covered(prevSize, logSize) || !equalPeaks(right, newPeaks[len(newPeaks)-len(right):]) {
 		return fmt.Errorf("checkpoint consistency_proof right-peaks are invalid")
+	}
+	return nil
+}
+
+// checkWire02Consistency verifies the MMR profile's consistency proof,
+// [tree-size-1, tree-size-2, consistency-paths, right-peaks].
+func checkWire02Consistency(raw any, prevSize, logSize uint64, prevPeaks, newPeaks [][]byte) error {
+	data, ok := raw.([]byte)
+	if !ok {
+		return fmt.Errorf("checkpoint consistency_proof is not a byte string")
+	}
+	witness, right, err := parseWire02Proof(data, prevSize, logSize, sha256.Size)
+	if err != nil {
+		return err
+	}
+	if err := checkRightPeaks(right, newPeaks, prevSize, logSize); err != nil {
+		return err
 	}
 	proof := mmr.ConsistencyProof{
 		V: 1, Kind: "consistency", OldSize: prevSize, NewSize: logSize,
@@ -328,7 +363,7 @@ func checkWire02Consistency(raw any, prevSize, logSize uint64, prevPeaks, newPea
 	return nil
 }
 
-func wire02Nodes(value any) ([][]byte, error) {
+func wire02Nodes(value any, width int) ([][]byte, error) {
 	items, ok := value.([]any)
 	if !ok {
 		return nil, fmt.Errorf("checkpoint consistency_proof path is not an array")
@@ -336,8 +371,8 @@ func wire02Nodes(value any) ([][]byte, error) {
 	nodes := make([][]byte, len(items))
 	for i, item := range items {
 		node, ok := item.([]byte)
-		if !ok || len(node) != sha256.Size {
-			return nil, fmt.Errorf("checkpoint consistency_proof node is not 32 bytes")
+		if !ok || len(node) != width {
+			return nil, fmt.Errorf("checkpoint consistency_proof node is not %d bytes", width)
 		}
 		nodes[i] = node
 	}

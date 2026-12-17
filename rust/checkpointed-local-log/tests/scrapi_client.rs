@@ -461,6 +461,44 @@ fn statement() -> Vec<u8> {
 
 // --- tests ----------------------------------------------------------------
 
+/// `statement` with its unprotected header replaced by `{99: 0}`: a header
+/// the signature does not cover, as a witness might add after registration.
+fn with_unprotected_header(statement: &[u8]) -> Vec<u8> {
+    let CborValue::Tag(18, body) = coset::cbor::de::from_reader(statement).unwrap() else {
+        panic!("not a COSE_Sign1");
+    };
+    let mut parts = body.into_array().unwrap();
+    parts[1] = CborValue::Map(vec![(CborValue::from(99), CborValue::from(0))]);
+    cbor(CborValue::Tag(18, Box::new(CborValue::Array(parts))))
+}
+
+/// A statement whose unprotected header is not empty is registered with it
+/// emptied, and the Receipt's entry hash is that statement's, so the same
+/// Receipt covers the checkpoint before and after a header is added
+/// (checkpointed-local-log#348). The service here hashes the request body.
+#[test]
+fn a_nonempty_unprotected_header_is_not_part_of_the_entry() {
+    let plain = statement();
+    let headed = with_unprotected_header(&plain);
+    assert_ne!(plain, headed);
+    let service = service("created");
+    let receipt = service.client().submit(&headed).unwrap();
+
+    assert_eq!(service.received(), vec![plain.clone()]);
+    let anchor = sha(&[&plain]);
+    assert_eq!(receipt.entry_hash, hex::encode(anchor));
+    assert!(receipt_verifies(
+        &service.key.verifying_key(),
+        &anchor,
+        &receipt.bytes
+    ));
+    assert!(!receipt_verifies(
+        &service.key.verifying_key(),
+        &sha(&[&headed]),
+        &receipt.bytes
+    ));
+}
+
 /// The Receipt covers SHA-256 of the statement octets, the anchor digest,
 /// and verifies offline under the service key, and only for that statement.
 #[test]

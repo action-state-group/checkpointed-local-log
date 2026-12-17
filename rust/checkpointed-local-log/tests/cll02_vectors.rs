@@ -1,7 +1,6 @@
 //! Runs `cll-02-vectors/vectors.json` (draft-mih-scitt-checkpointed-local-log-02)
-//! against this crate. The log layer must match today; the wire layer is ahead
-//! of the crate, so those tests pin the gap and fail the day the crate emits
-//! the -02 form, at which point they become plain equality tests.
+//! against this crate: the log layer and the wire layer (the claims bytes and
+//! the CWT subject) both match.
 
 use cll::checkpoint::{checkpoint_to_cose, encode_checkpoint_claims, CheckpointRecord};
 use cll::mmr::{
@@ -143,7 +142,7 @@ fn record(v: &Value, store: &MemoryNodeStore, claims: &Value) -> CheckpointRecor
 }
 
 #[test]
-fn wire_claims_still_differ_from_02() {
+fn wire_claims_match_02() {
     let v = vectors();
     let (store, _) = build(&v);
     for cp in v["checkpoints"].as_array().unwrap() {
@@ -160,12 +159,20 @@ fn wire_claims_still_differ_from_02() {
             claims["cadence"].as_i64(),
         )
         .unwrap();
-        assert_ne!(
-            hex::encode(got),
-            cp["claims_hex"].as_str().unwrap(),
-            "{}: the crate now emits -02 claims; make this an equality test",
-            cp["id"]
-        );
+        // The vectors carry the OPTIONAL leaf_count claim on the checkpoints
+        // that grew; the crate does not emit it, so compare without it.
+        let mut want: coset::cbor::value::Value = coset::cbor::de::from_reader(
+            hex::decode(cp["claims_hex"].as_str().unwrap())
+                .unwrap()
+                .as_slice(),
+        )
+        .unwrap();
+        want.as_map_mut()
+            .unwrap()
+            .retain(|(k, _)| k.as_text() != Some("leaf_count"));
+        let mut want_bytes = Vec::new();
+        coset::cbor::ser::into_writer(&want, &mut want_bytes).unwrap();
+        assert_eq!(hex::encode(got), hex::encode(want_bytes), "{}", cp["id"]);
     }
 }
 

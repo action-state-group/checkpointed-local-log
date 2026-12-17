@@ -188,7 +188,13 @@ pub fn verify_wire02_checkpoint(
     let Some(algs) = key_algs(producer_key) else {
         return fail("producer key is not an Ed25519 or ML-DSA public key");
     };
-    let Some(Item::Tag(18, body)) = checkpoint_item(statement, true) else {
+    // The unprotected header is not signed. It is judged as the -01 form's is
+    // (as an unknown claim's value is read, in any key order), and the rest of
+    // the statement is checked with it empty.
+    let Some(emptied) = crate::checkpoint::with_empty_unprotected(statement) else {
+        return fail("is not a tagged COSE_Sign1 with a well-formed unprotected header");
+    };
+    let Some(Item::Tag(18, body)) = checkpoint_item(&emptied, true) else {
         return fail("is not a tagged COSE_Sign1");
     };
     let Item::Array(parts) = *body else {

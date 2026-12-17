@@ -42,6 +42,11 @@ type continuityVectors struct {
 		Counted                 bool
 		Policy                  *continuityPolicy
 	} `json:"counting"`
+	Unprotected []struct {
+		ID        string
+		Statement string `json:"statement_hex"`
+		Accepted  bool
+	} `json:"unprotected_header"`
 	Sets []struct {
 		ID, Checkpoint string
 		Now            int64
@@ -85,7 +90,7 @@ func (v continuityVectors) policy(p *continuityPolicy) witness.ContinuityPolicy 
 
 func TestCountingVectors(t *testing.T) {
 	v, producer, services := continuityFixture(t)
-	require.Len(t, v.Counting, 42)
+	require.Len(t, v.Counting, 48)
 	for _, c := range v.Counting {
 		t.Run(c.ID, func(t *testing.T) {
 			result, err := witness.CountReceipts(unhex(t, v.Checkpoints[c.Checkpoint].COSE),
@@ -256,5 +261,22 @@ func TestCountReceiptsIatAboveInt64(t *testing.T) {
 			witness.ContinuityPolicy{Allowance: 1}, producer, c.now)
 		require.NoError(t, err)
 		assert.Equal(t, c.counted, result.Counted["ts-a"], "%d at %d: %v", iat, c.now, result.Refused)
+	}
+}
+
+// The -04 form judges the unprotected header as the -01 form does
+// (checkpointed-local-log#346); the statement verifies whatever it holds.
+func TestWire02UnprotectedHeaderVectors(t *testing.T) {
+	v, producer, _ := continuityFixture(t)
+	require.NotEmpty(t, v.Unprotected)
+	for _, c := range v.Unprotected {
+		t.Run(c.ID, func(t *testing.T) {
+			_, err := checkpoint.VerifyWire02(unhex(t, c.Statement), producer)
+			if c.Accepted {
+				assert.NoError(t, err)
+			} else {
+				assert.Error(t, err)
+			}
+		})
 	}
 }

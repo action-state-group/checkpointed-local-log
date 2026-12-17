@@ -211,6 +211,33 @@ func TestSCRAPIClientReceiptCoversTheAnchorDigest(t *testing.T) {
 	}
 }
 
+// A statement whose unprotected header is not empty is registered with it
+// emptied, and the Receipt's EntryHash is that statement's, so the same
+// Receipt covers the checkpoint before and after a header is added
+// (checkpointed-local-log#348). The service hashes the request body.
+func TestSCRAPIClientRegistersTheStatementWithItsUnprotectedHeaderEmptied(t *testing.T) {
+	plain := checkpointStatement(t)
+	var parts []cbor.RawMessage
+	require.NoError(t, cbor.Unmarshal(plain[1:], &parts))
+	require.Len(t, parts, 4)
+	parts[1] = cbor.RawMessage{0xa1, 0x18, 0x63, 0x00} // {99: 0}
+	body, err := cbor.Marshal(parts)
+	require.NoError(t, err)
+	headed := append([]byte{0xd2}, body...)
+	require.NotEqual(t, plain, headed)
+
+	service := newSCRAPIService(t, "created")
+	receipt, err := service.client(t).Submit(t.Context(), headed)
+	require.NoError(t, err)
+
+	require.Equal(t, [][]byte{plain}, service.received)
+	anchor := sha256.Sum256(plain)
+	require.Equal(t, hex.EncodeToString(anchor[:]), receipt.EntryHash)
+	require.True(t, scrapiReceiptVerifies(t, service, anchor[:], receipt))
+	other := sha256.Sum256(headed)
+	require.False(t, scrapiReceiptVerifies(t, service, other[:], receipt))
+}
+
 func TestSCRAPIClientRefusesBeforeSendingAnUnsignedOrAlteredStatement(t *testing.T) {
 	service := newSCRAPIService(t, "created")
 	client := service.client(t)

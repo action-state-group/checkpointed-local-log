@@ -1,0 +1,399 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The draft -04 claims form: the crate emits it and reads it, and still
+//! reads the -01 form (commitment as a CBOR array, proof as a map) that
+//! earlier releases stored. Each form is read strictly as itself.
+
+use cll::checkpoint::{
+    cut_checkpoint, encode_checkpoint_claims_v01, verify_checkpoint_cose_offline, CheckpointRecord,
+    CoseCheckpointVerification,
+};
+use cll::mmr::{add_leaf, leaf_hash, peaks, Hash, MemoryNodeStore, NodeReader};
+use coset::cbor::value::Value as CborValue;
+use coset::{CoseSign1, CoseSign1Builder, TaggedCborSerializable};
+use ed25519_dalek::SigningKey;
+
+const AT: &str = "2026-12-01T00:00:00Z";
+
+fn key() -> SigningKey {
+    SigningKey::from_bytes(&[7; 32])
+}
+
+fn store(leaves: u64) -> MemoryNodeStore {
+    let mut nodes = MemoryNodeStore::default();
+    for i in 0..leaves {
+        add_leaf(&mut nodes, leaf_hash(&[i as u8; 32])).unwrap();
+    }
+    nodes
+}
+
+fn peak_hashes(nodes: &MemoryNodeStore, size: u64) -> Vec<Hash> {
+    peaks(size)
+        .unwrap()
+        .into_iter()
+        .map(|p| nodes.node(p))
+        .collect()
+}
+
+/// (record, -04 statement) for the log of `leaves` entries cut at `size` over `prev`.
+fn cut(nodes: &MemoryNodeStore, size: u64, prev: u64) -> (CheckpointRecord, Vec<u8>) {
+    let cut = cut_checkpoint(nodes, size, prev, "log-a", AT, &key()).unwrap();
+    (cut.record, cut.statement.unwrap())
+}
+
+fn resign(statement: &[u8], payload: Vec<u8>) -> Vec<u8> {
+    let sign1 = CoseSign1::from_tagged_slice(statement).unwrap();
+    CoseSign1Builder::new()
+        .protected(sign1.protected.header)
+        .payload(payload)
+        .create_signature(b"", |tbs| {
+            ed25519_dalek::Signer::sign(&key(), tbs).to_bytes().to_vec()
+        })
+        .build()
+        .to_tagged_vec()
+        .unwrap()
+}
+
+fn claims(statement: &[u8]) -> Vec<(CborValue, CborValue)> {
+    let payload = CoseSign1::from_tagged_slice(statement)
+        .unwrap()
+        .payload
+        .unwrap();
+    coset::cbor::de::from_reader::<CborValue, _>(payload.as_slice())
+        .unwrap()
+        .into_map()
+        .unwrap()
+}
+
+/// `statement` with one claim's value replaced in place (the order stays
+/// deterministic), then signed again.
+fn with_claim(statement: &[u8], name: &str, value: CborValue) -> Vec<u8> {
+    let mut map = claims(statement);
+    for (k, v) in map.iter_mut() {
+        if k.as_text() == Some(name) {
+            *v = value.clone();
+        }
+    }
+    let mut payload = Vec::new();
+    coset::cbor::ser::into_writer(&CborValue::Map(map), &mut payload).unwrap();
+    resign(statement, payload)
+}
+
+fn claim(statement: &[u8], name: &str) -> CborValue {
+    claims(statement)
+        .into_iter()
+        .find_map(|(k, v)| (k.as_text() == Some(name)).then_some(v))
+        .unwrap()
+}
+
+fn ok(statement: &[u8]) -> CoseCheckpointVerification {
+    let result = verify_checkpoint_cose_offline(statement);
+    assert!(result.ok, "{:?}", result.errors);
+    result
+}
+
+fn refused(statement: &[u8], why: &str) {
+    let result = verify_checkpoint_cose_offline(statement);
+    assert!(!result.ok, "accepted a checkpoint that {why}");
+    assert!(result.decoded.is_none());
+}
+
+/// The same checkpoint as a -01 statement, from what the -04 one decodes to.
+fn as_v01(record: &CheckpointRecord, statement: &[u8]) -> Vec<u8> {
+    let decoded = ok(statement).decoded.unwrap();
+    let prev = (decoded.prev_size > 0).then_some(decoded.prev_peak_hashes.as_slice());
+    let payload = encode_checkpoint_claims_v01(
+        record,
+        &decoded.new_peak_hashes,
+        prev,
+        decoded.consistency_proof.as_ref(),
+        decoded.cadence_seconds,
+    )
+    .unwrap();
+    resign(statement, payload)
+}
+
+fn bytes(statement: &[u8], name: &str) -> Vec<u8> {
+    claim(statement, name).into_bytes().unwrap()
+}
+
+#[test]
+fn the_crate_emits_concatenated_peaks_and_a_byte_string_proof() {
+    let nodes = store(7); // MMR(11) over MMR(4): the proof carries right peaks
+    let (_, statement) = cut(&nodes, 11, 4);
+    assert_eq!(bytes(&statement, "commitment").len(), 32 * 3);
+    assert_eq!(bytes(&statement, "prev_commitment").len(), 32 * 2);
+    let proof = bytes(&statement, "consistency_proof");
+    let CborValue::Array(parts) = coset::cbor::de::from_reader(proof.as_slice()).unwrap() else {
+        panic!("proof is not an array");
+    };
+    assert_eq!(parts.len(), 4);
+    // Two old peaks, two paths, one covered new peak, two right peaks.
+    assert_eq!(parts[2].as_array().unwrap().len(), 2);
+    assert_eq!(parts[3].as_array().unwrap().len(), 2);
+    let decoded = ok(&statement).decoded.unwrap();
+    let p = decoded.consistency_proof.unwrap();
+    assert_eq!(p.new_peaks.len(), 3);
+    assert_eq!(p.old_peaks.len(), 2);
+}
+
+#[test]
+fn first_idle_and_grown_checkpoints_verify_in_the_current_form() {
+    let nodes = store(7);
+    for (size, prev) in [(4, 0), (11, 4), (11, 11), (7, 4)] {
+        let (_, statement) = cut(&nodes, size, prev);
+        let decoded = ok(&statement).decoded.unwrap();
+        assert_eq!((decoded.mmr_size, decoded.prev_size), (size, prev));
+        assert_eq!(decoded.new_peak_hashes, peak_hashes(&nodes, size));
+        assert_eq!(decoded.prev_peak_hashes, peak_hashes(&nodes, prev));
+        assert_eq!(decoded.consistency_proof.is_some(), 0 < prev && prev < size);
+    }
+}
+
+#[test]
+fn a_stored_01_statement_still_verifies_and_reads_the_same() {
+    let nodes = store(7);
+    for (size, prev) in [(4, 0), (11, 4), (11, 11)] {
+        let (record, current) = cut(&nodes, size, prev);
+        let old = as_v01(&record, &current);
+        assert_ne!(old, current);
+        // The -01 form: an array commitment and, when it grew, a map proof.
+        assert_eq!(bytes(&old, "commitment")[0] >> 5, 4);
+        let (a, b) = (ok(&current).decoded.unwrap(), ok(&old).decoded.unwrap());
+        assert_eq!(a.new_peak_hashes, b.new_peak_hashes);
+        assert_eq!(a.prev_peak_hashes, b.prev_peak_hashes);
+        assert_eq!(a.root, b.root);
+        assert_eq!(a.consistency_proof, b.consistency_proof);
+    }
+}
+
+#[test]
+fn a_log_written_in_01_continues_in_the_current_form() {
+    let nodes = store(7);
+    let (record, first) = cut(&nodes, 4, 0);
+    let old_first = as_v01(&record, &first);
+    let (_, next) = cut(&nodes, 11, 4);
+    let (old, new) = (ok(&old_first).decoded.unwrap(), ok(&next).decoded.unwrap());
+    // The new checkpoint extends what the stored one committed to.
+    assert_eq!(new.prev_size, old.mmr_size);
+    assert_eq!(new.prev_root, old.root);
+    assert_eq!(new.prev_peak_hashes, old.new_peak_hashes);
+}
+
+#[test]
+fn a_current_form_commitment_that_is_not_whole_peaks_is_refused() {
+    let nodes = store(7);
+    let (_, statement) = cut(&nodes, 11, 4);
+    let mut commitment = bytes(&statement, "commitment");
+    commitment.pop();
+    refused(
+        &with_claim(&statement, "commitment", CborValue::Bytes(commitment)),
+        "has a commitment of 95 bytes",
+    );
+    let mut commitment = bytes(&statement, "commitment");
+    commitment.truncate(64); // two peaks where size 11 has three
+    refused(
+        &with_claim(&statement, "commitment", CborValue::Bytes(commitment)),
+        "has too few peaks",
+    );
+}
+
+fn proof_parts(statement: &[u8]) -> Vec<CborValue> {
+    let raw = bytes(statement, "consistency_proof");
+    coset::cbor::de::from_reader::<CborValue, _>(raw.as_slice())
+        .unwrap()
+        .into_array()
+        .unwrap()
+}
+
+fn with_proof(statement: &[u8], parts: Vec<CborValue>) -> Vec<u8> {
+    let mut out = Vec::new();
+    coset::cbor::ser::into_writer(&CborValue::Array(parts), &mut out).unwrap();
+    with_claim(statement, "consistency_proof", CborValue::Bytes(out))
+}
+
+#[test]
+fn a_current_form_proof_with_wrong_right_peaks_or_sizes_is_refused() {
+    let nodes = store(7);
+    let (_, statement) = cut(&nodes, 11, 4);
+
+    // Untouched parts rebuild the statement unchanged.
+    ok(&with_proof(&statement, proof_parts(&statement)));
+
+    // A right peak that is not the new accumulator's.
+    let mut parts = proof_parts(&statement);
+    let CborValue::Array(right) = &mut parts[3] else {
+        panic!()
+    };
+    right.swap(0, 1);
+    refused(
+        &with_proof(&statement, parts),
+        "has its right peaks swapped",
+    );
+
+    // One right peak too few (the paths reach one peak, not two).
+    let mut parts = proof_parts(&statement);
+    let CborValue::Array(right) = &mut parts[3] else {
+        panic!()
+    };
+    right.remove(0);
+    refused(&with_proof(&statement, parts), "has too few right peaks");
+
+    // A proof for other sizes.
+    let mut parts = proof_parts(&statement);
+    parts[1] = CborValue::from(15u64);
+    refused(&with_proof(&statement, parts), "bridges other sizes");
+    let mut parts = proof_parts(&statement);
+    parts[0] = CborValue::from(3u64);
+    refused(&with_proof(&statement, parts), "starts at another size");
+
+    // A path node altered: the proof no longer verifies.
+    let mut parts = proof_parts(&statement);
+    let CborValue::Array(paths) = &mut parts[2] else {
+        panic!()
+    };
+    let CborValue::Array(path) = &mut paths[0] else {
+        panic!()
+    };
+    path[0] = CborValue::Bytes(vec![9; 32]);
+    refused(&with_proof(&statement, parts), "has a wrong path node");
+
+    // Bytes after the array are not the one deterministic encoding.
+    let mut raw = bytes(&statement, "consistency_proof");
+    raw.push(0);
+    refused(
+        &with_claim(&statement, "consistency_proof", CborValue::Bytes(raw)),
+        "has trailing bytes in its proof",
+    );
+}
+
+#[test]
+fn the_forms_are_not_mixed() {
+    let nodes = store(7);
+    let (record, statement) = cut(&nodes, 11, 4);
+    let old = as_v01(&record, &statement);
+    // A -01 map proof beside a -04 commitment, and a -04 proof beside a -01
+    // commitment, are neither form.
+    refused(
+        &with_claim(
+            &statement,
+            "consistency_proof",
+            claim(&old, "consistency_proof"),
+        ),
+        "mixes a map proof with concatenated peaks",
+    );
+    refused(
+        &with_claim(
+            &old,
+            "consistency_proof",
+            claim(&statement, "consistency_proof"),
+        ),
+        "mixes a byte-string proof with an array commitment",
+    );
+    refused(
+        &with_claim(&old, "commitment", claim(&statement, "commitment")),
+        "mixes concatenated peaks with a map proof",
+    );
+}
+
+/// `statement` with one claim added (or its value replaced) and the map put
+/// back in deterministic order, then signed again.
+fn with_added_claim(statement: &[u8], name: &str, value: CborValue) -> Vec<u8> {
+    let mut map = claims(statement);
+    map.retain(|(k, _)| k.as_text() != Some(name));
+    map.push((CborValue::Text(name.to_string()), value));
+    map.sort_by_key(|(k, _)| {
+        let text = k.as_text().unwrap().to_string();
+        (text.len(), text)
+    });
+    let mut payload = Vec::new();
+    coset::cbor::ser::into_writer(&CborValue::Map(map), &mut payload).unwrap();
+    resign(statement, payload)
+}
+
+#[test]
+fn a_leaf_count_is_checked_when_present() {
+    let nodes = store(7);
+    for (size, prev) in [(4, 0), (11, 4), (11, 11)] {
+        let (_, statement) = cut(&nodes, size, prev);
+        let leaves = cll::mmr::leaf_count(size).unwrap();
+        ok(&with_added_claim(
+            &statement,
+            "leaf_count",
+            CborValue::Integer(leaves.into()),
+        ));
+        for wrong in [leaves + 1, 0, 11] {
+            if wrong != leaves {
+                refused(
+                    &with_added_claim(&statement, "leaf_count", CborValue::Integer(wrong.into())),
+                    "carries a wrong leaf_count",
+                );
+            }
+        }
+        refused(
+            &with_added_claim(&statement, "leaf_count", CborValue::Text("7".into())),
+            "carries a leaf_count that is not an integer",
+        );
+        // A tagged bignum holding the right number is not a CBOR uint.
+        refused(
+            &with_added_claim(
+                &statement,
+                "leaf_count",
+                CborValue::Tag(2, Box::new(CborValue::Bytes(vec![leaves as u8]))),
+            ),
+            "carries a leaf_count that is not an integer",
+        );
+    }
+}
+
+#[test]
+fn the_empty_log_has_a_zero_length_commitment() {
+    let nodes = store(0);
+    let (_, statement) = cut(&nodes, 0, 0);
+    assert!(bytes(&statement, "commitment").is_empty());
+    let decoded = ok(&statement).decoded.unwrap();
+    assert_eq!((decoded.mmr_size, decoded.prev_size), (0, 0));
+    assert!(decoded.new_peak_hashes.is_empty());
+    ok(&with_added_claim(
+        &statement,
+        "leaf_count",
+        CborValue::Integer(0.into()),
+    ));
+    refused(
+        &with_added_claim(&statement, "leaf_count", CborValue::Integer(1.into())),
+        "carries a leaf_count for an empty log",
+    );
+    // A positive size needs its peaks.
+    let (_, other) = cut(&store(3), 4, 0);
+    refused(
+        &with_claim(&other, "commitment", CborValue::Bytes(Vec::new())),
+        "has an empty commitment at size 4",
+    );
+}
+
+#[test]
+fn a_concatenation_that_is_also_a_cbor_array_of_peaks_is_read_by_its_size() {
+    // 31 peaks as a canonical CBOR array are 1056 bytes: 33 peaks of 32.
+    let mut array = vec![0x98, 31];
+    for i in 0..31u8 {
+        array.extend_from_slice(&[0x58, 32]);
+        array.extend_from_slice(&[i; 32]);
+    }
+    assert_eq!(array.len(), 33 * 32);
+    let leaves: u64 = (1 << 33) - 1; // 33 peaks
+    let size = 2 * leaves - 33;
+    assert_eq!(peaks(size).unwrap().len(), 33);
+    let (_, statement) = cut(&store(3), 4, 0);
+    let statement = with_claim(&statement, "log_size", CborValue::Integer(size.into()));
+    let statement = with_claim(&statement, "commitment", CborValue::Bytes(array.clone()));
+    let decoded = ok(&statement).decoded.unwrap();
+    assert_eq!(decoded.new_peak_hashes.len(), 33);
+    assert_eq!(decoded.new_peak_hashes[0].to_vec(), array[..32].to_vec());
+    // The same bytes at a size with 31 peaks are the -01 array.
+    let leaves: u64 = (1 << 31) - 1;
+    let size = 2 * leaves - 31;
+    assert_eq!(peaks(size).unwrap().len(), 31);
+    let statement = with_claim(&statement, "log_size", CborValue::Integer(size.into()));
+    let decoded = ok(&statement).decoded.unwrap();
+    assert_eq!(decoded.new_peak_hashes.len(), 31);
+    assert_eq!(decoded.new_peak_hashes[0], [0u8; 32]);
+}

@@ -5,7 +5,7 @@ counts: "Counting Receipts" of draft-mih-scitt-checkpointed-local-log-04.
 Configure only services known to apply a Consistency Registration Policy;
 ``cll-continuity`` from any other service means nothing. Receipt keys are raw
 Ed25519, ML-DSA-65 or ML-DSA-87 public keys, and a service's log entry for a checkpoint is taken to be the
-SHA-256 of the checkpoint's signed COSE_Sign1 bytes. Those, and the checkpoint
+SHA-256 of the checkpoint's signed COSE_Sign1 with its unprotected header emptied. Those, and the checkpoint
 digest a Receipt's ``cll-continuity`` names, are SHA-256 under every profile;
 only the checkpoint's own tree and signature follow the profile.
 """
@@ -15,7 +15,7 @@ import hashlib
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
-from ..cbor import receipt_item
+from ..cbor import receipt_item, strip_unprotected
 from ..log import RejectedError
 from .sigprofile import ALG_ML_DSA_65, ALG_ML_DSA_87, TrustedKey, check_profile, key_fits_alg, raw_trusted_key
 from .witness import MAX_WITNESS_RESPONSE_BYTES, _check_receipt_rules
@@ -106,7 +106,9 @@ def count_receipts(
         cadence = _cadence(decoded, policy)
     except Wire02Error as exc:
         return ContinuityResult(frozenset(), tuple((sid, f"checkpoint: {exc}") for sid, _ in receipts))
-    entry = hashlib.sha256(checkpoint).hexdigest()
+    # The log entry is the statement with its unprotected header emptied: that
+    # header is not signed and may grow after registration (#348).
+    entry = hashlib.sha256(strip_unprotected(checkpoint)).hexdigest()
     counted, refused = set(), []
     for service_id, receipt in receipts:
         keys = [s.public_key for s in services if s.service_id == service_id]

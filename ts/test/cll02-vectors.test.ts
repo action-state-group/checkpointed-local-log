@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { decode } from "cborg";
+import { decode, encode, rfc8949EncodeOptions } from "cborg";
 import { describe, expect, it } from "vitest";
 import * as node from "../src/mmr-node.js";
 import * as browser from "../src/browser.js";
@@ -88,21 +88,18 @@ describe.each([
   });
 });
 
-// The -02 wire form is ahead of this package, which still emits the -01 form.
-// These pin the gap: each fails the day the package emits -02, and must then
-// become a plain equality test.
-describe("cll -02 wire layer (pending the CLL 0.2 wire release)", () => {
-  it("claims bytes still differ from -02", async () => {
+// The package emits the draft -04 wire form (#261): its claims are the vectors'
+// claims, except for the OPTIONAL leaf_count the package does not write.
+describe("cll -02 wire layer", () => {
+  it("claims bytes equal the vectors' claims without leaf_count", async () => {
     const { tree } = await build(node);
     const identity = createCheckpointIdentity(new Uint8Array(32).fill(7));
     expect(hex(identity.publicKey)).toBe(v.kid);
     let compared = 0;
     for (const cp of v.checkpoints) {
       const c = cp.claims;
-      // signCheckpoint refuses log_size == prev_size (cp3); -02 permits it.
-      if (c.prev_size === c.log_size) continue;
       const proof =
-        c.prev_size > 0
+        c.prev_size > 0 && c.prev_size < c.log_size
           ? await new node.MmrTree(
               tree.nodes().slice(0, c.log_size),
             ).consistencyProof(BigInt(c.prev_size))
@@ -133,7 +130,11 @@ describe("cll -02 wire layer (pending the CLL 0.2 wire release)", () => {
         unknown,
         Uint8Array,
       ];
-      expect(hex(payload)).not.toBe(cp.claims_hex);
+      const want = decode(Buffer.from(cp.claims_hex, "hex"), {
+        useMaps: true,
+      }) as Map<string, unknown>;
+      want.delete("leaf_count");
+      expect(hex(payload)).toBe(hex(encode(want, rfc8949EncodeOptions)));
       const header = decode(protectedBytes, { useMaps: true }) as Map<
         number,
         unknown
@@ -142,6 +143,6 @@ describe("cll -02 wire layer (pending the CLL 0.2 wire release)", () => {
       expect(cwt.get(2)).toBe(v.conventions.log_identity.sub);
       compared += 1;
     }
-    expect(compared).toBe(3);
+    expect(compared).toBe(4);
   });
 });

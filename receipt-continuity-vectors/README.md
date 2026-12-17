@@ -63,8 +63,16 @@ general Receipt rules are pinned by `../checkpoint-conformance-vectors/`
   payload, one inclusion proof `[tree_size, leaf_index, path]`, and
   `iat` in CWT_Claims (label 15, claim 6).
 - The service's log entry for a checkpoint is the SHA-256 of its COSE_Sign1
-  bytes. That is a convention of these vectors; the draft leaves it to the
-  service.
+  with tag 18 kept and the unprotected header replaced by an empty map, the
+  protected header, payload and signature as received (CCF profile -07
+  data-hash; MMR profile -01 section 4.1; checkpointed-local-log#348). That is a
+  convention of these vectors; the draft leaves it to the service. A Receipt
+  issued for a checkpoint with an empty header still counts after a header
+  (label 99, 394 or 11) is added (`pos-header-added-*`), and is refused for
+  the same checkpoint under another signature, payload or protected header
+  (`neg-receipt-for-*`). A Receipt issued for a statement that already
+  carried an unprotected header was bound to the hash of the whole statement
+  and no longer counts.
 - `cp1` to `cp4` are the chain of `../cll-02-vectors/`. The other
   checkpoints are those claims with one change, signed by the same producer
   key (seed `0x07` repeated). Service keys are fixed seeds, and Ed25519 is
@@ -101,6 +109,17 @@ valid signature is not one.
 | `cp4-fork`: `cp4`'s sizes over a different history: the expected `prev_size`, a different `prev_commitment` | not continuous: refused; `cp4` is then registered |
 | `cp3-again`: a different idle checkpoint | continuity checked, a new registration |
 | `cp2` to a service that has not seen this log before | start of history: registered, no assertion; the same on resubmission |
+
+`unprotected_header` is cp2 with its unprotected header replaced by raw CBOR
+(`header_hex`), as a whole statement (`statement_hex`), and whether each
+library's -04 checkpoint verifier accepts it (`accepted`). The signature does
+not cover that header, so every statement verifies alike. The -04 form judges
+the header as the -01 form does (checkpointed-local-log#346, the ruling
+recorded on the issue): as sent, in any key order, as an unknown claim's value is read. A tag,
+a simple value, an integer of any size and a `crit` it holds are accepted and
+ignored; a non-map, a bad or repeated key at any depth, a non-shortest integer
+or float, a NaN with a payload, an indefinite length, bad UTF-8 and nesting
+past 16 levels from the tag are refused. All four suites run every case.
 
 `counting` gives one Receipt, the checkpoint it is presented for, the time
 of evaluation and the verdict. Positive cases: status 1 on a later
@@ -145,6 +164,7 @@ that nothing is registered and no new registration time or assertion is
 issued.
 
 For `cp4-other-unprotected` that Receipt is for the entry registered
-originally. Under the entry convention above (the hash of the whole
-COSE_Sign1) it proves inclusion of the original `cp4` bytes, not of the
-resubmitted envelope, whose unprotected header differs.
+originally. Under the entry convention above (the hash of the statement with its
+unprotected header emptied) the resubmitted envelope has the same entry, so
+the Receipt proves inclusion of that entry whichever unprotected header it
+carries.

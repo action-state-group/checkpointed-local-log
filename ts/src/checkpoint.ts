@@ -22,7 +22,8 @@ import {
 } from "./checkpoint-verify.js";
 import type { TrustedKey } from "./signature.js";
 import { verifyEd25519 } from "./ed25519.js";
-import { commitmentObject, rootFromPeaks } from "./mmr-node.js";
+import { rootFromPeaks } from "./mmr-node.js";
+import { coveredPeaks } from "./mmr.js";
 import {
   CllError,
   limits,
@@ -103,20 +104,26 @@ export function createCheckpointIdentity(
 
 const taggedSign1 = (items: unknown[]): Uint8Array =>
   Buffer.concat([Uint8Array.of(0xd2), encodeCanonical(items)]);
+// The draft -04 commitment: the peaks concatenated, tallest first.
 const commitment = (peaks: readonly Uint8Array[]): Uint8Array => {
-  try {
-    return commitmentObject(peaks);
-  } catch {
+  if (peaks.some((peak) => peak.length !== 32))
     throw new CllError("invalid", "checkpoint peak must be 32 bytes");
-  }
+  return Buffer.concat(peaks);
 };
-const proofWire = (proof: ConsistencyProof) => ({
-  size_a: Number(proof.sizeA),
-  size_b: Number(proof.sizeB),
-  old_peaks: proof.oldPeaks,
-  witness: proof.witness,
-  new_peaks: proof.newPeaks,
-});
+// The draft -04 consistency_proof: a byte string holding
+// [size-1, size-2, consistency-paths, right-peaks]. The paths are the proof's
+// per-old-peak witness; the right peaks are the new peaks no path reaches.
+const proofWire = (proof: ConsistencyProof): Uint8Array => {
+  const covered = coveredPeaks(proof.sizeA, proof.sizeB);
+  if (covered === undefined || covered > proof.newPeaks.length)
+    throw new CllError("invalid", "invalid consistency proof sizes");
+  return encodeCanonical([
+    Number(proof.sizeA),
+    Number(proof.sizeB),
+    proof.witness,
+    proof.newPeaks.slice(covered),
+  ]);
+};
 
 /** Canonical JSON projection whose double hash is the legacy witness entry. */
 export async function checkpointProjection(input: CheckpointProjectionInput) {

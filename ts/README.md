@@ -184,9 +184,9 @@ deterministic CBOR key order and nothing else is wrong; it is still refused).
 
 For an ML-DSA checkpoint the client also sends the public key, in unpadded
 base64url, in an optional `Checkpoint-Key` request header, which a witness
-holding no key for the log needs. Any witness may read it. It is a convention of
-these libraries, not part of the CLL draft, and says nothing about whether the
-key should be trusted: that is the witness's decision.
+holding no key for the log needs. Any witness may read it. It is defined by
+the working draft -05 (not yet posted; -04 is the latest posted), section "The Checkpoint-Key Header Field", and says nothing about
+whether the key should be trusted: that is the witness's decision.
 
 After correcting an external condition that caused a permanent failure, an
 operator may load the row with `getWitness` and reset it with `commitWitness`
@@ -273,14 +273,17 @@ code applies that number.
   array elements and map entries in each separately encoded object. These are
   this library's limits, not rules of the draft.
 - A service's log entry for a checkpoint is taken to be the SHA-256 of the
-  signed COSE_Sign1 bytes (the draft leaves this to the service).
+  signed COSE_Sign1 with its unprotected header replaced by an empty map (tag
+  18, protected header, payload and signature as received; the draft leaves
+  this to the service). A header added after registration, such as a witness
+  countersignature or Receipts, does not change what a Receipt binds.
 - `cll-continuity` is read under label -65538, a private-use stand-in for the
   draft's `TBD1`, to be replaced once IANA assigns a label. Do not pin it.
 - The checkpoint must be in the form introduced in draft -02 and still current
   in -04 (the one `cll-02-vectors/` tests; "Wire02" in the names refers to it).
-  This library verifies that form but does not yet emit it
-  (checkpointed-local-log#261). Checkpoints in the -01 form this library emits
-  count nothing.
+  This library emits that form and verifies it. A checkpoint in the older -01
+  form (a CBOR array of peaks, a map-shaped proof) is still read as a
+  checkpoint but counts nothing here.
 
 ## MMR and checkpoint inspection
 
