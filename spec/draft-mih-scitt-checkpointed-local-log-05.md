@@ -1112,7 +1112,8 @@ specified here, with the commitment of {{commitment}} and the consistency
 proof of {{consistency}}; each still reads the
 form of -01, a CBOR array of node values with an implementation-specific
 consistency proof. The tests of each implementation compare the checkpoint
-claims it emits byte for byte with the checkpoint vectors {{CLL-VECTORS}}. Every
+claims it emits byte for byte with the checkpoint vectors {{CLL-VECTORS}}, apart
+from the optional `leaf_count` claim, which none writes. Every
 check of {{checkpoint-checks}} reads only accumulators and proofs, never a
 leaf, so those vectors apply to this revision; their logs were built with
 the -02 leaf value, so their node values are not those of a log built as
@@ -1130,7 +1131,7 @@ countersignature, does not change the entry
 ({{Section 4.1 of I-D.ietf-scitt-receipts-mmr-profile}}). That is a convention
 of the vectors that this document leaves to the service. The four emit the
 checkpoint form specified here and still read the form of -01, so Receipts for
-the checkpoints they emit are counted.
+the checkpoints they emit under the default profile are counted.
 
 The test suite of each of the four runs all 48 `counting` cases and 3 `sets`
 cases of the known-answer vectors for {{receipt-requirements}} and
