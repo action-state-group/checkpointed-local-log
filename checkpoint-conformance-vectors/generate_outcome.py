@@ -507,6 +507,23 @@ def build() -> dict:
     signed_payload("cadence holding a tag", with_entry("cadence", bytes.fromhex("c100")))
     signed_payload("kind holding a tag", with_entry("kind", bytes.fromhex("c1") + canonical(base["kind"])))
 
+    # The empty log (size 0): -04 Commitment Encoding gives it a zero-length
+    # commitment, and the -01 form's empty peak array is h'80'. The first
+    # checkpoint's previous commitment is zero-length in both.
+    empty_log = {"log_size": 0, "commitment": b"", "prev_size": 0, "prev_commitment": b""}
+    signed_claims("empty log with a zero-length commitment", **empty_log)
+    signed_claims("empty log with an empty peak array commitment", **{**empty_log, "commitment": b"\x80"})
+    signed_payload(
+        "empty log with a null commitment",
+        deterministic({**base, **empty_log, "commitment": Raw(bytes.fromhex("f6"))}),
+    )
+    signed_claims("empty log with a peak in its commitment", MALFORMED, **{**empty_log, "commitment": bytes(32)})
+    signed_claims("empty log with an empty array previous commitment", MALFORMED, **{**empty_log, "prev_commitment": b"\x80"})
+    signed_claims(
+        "empty log after a previous checkpoint", MALFORMED, **{**empty_log, "prev_size": 1, "prev_commitment": bytes(32)}
+    )
+    signed_claims("log of one leaf with a zero-length commitment", MALFORMED, **{**empty_log, "log_size": 1})
+
     # issued_at: RFC 3339 with upper-case T and Z, no leap second, an offset up
     # to 23:59, and a UTC year of 0000 to 9999.
     # The witness entry hash covers issued_at as the signed text, so each of

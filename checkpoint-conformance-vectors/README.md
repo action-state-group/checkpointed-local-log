@@ -135,6 +135,11 @@ encoding, and the signed checkpoint record that wraps a root.
   `go/witness/testdata/checkpoint_key.json`, `cose-vectors.json` and
   `mldsa-unordered-header.json`; `--check` fails when the file is out of date.
 
+  The `empty log` cases are statements of size 0: every library verifies the
+  zero-length commitment (draft -04, "Commitment Encoding") and the -01 form's
+  `h'80'`, and refuses a null commitment, a peak in the commitment, a non-empty
+  previous commitment and a size above 0 with a zero-length commitment.
+
   Every CBOR map of a statement has integer or text keys and repeats none
   (the map key rule of #338, pending in draft -05): cases put a byte string, float, boolean or
   array key and a repeated integer or text key in the protected header, the

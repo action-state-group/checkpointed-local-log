@@ -99,7 +99,7 @@ func ParsePayloadWith(h mmr.Hash, data []byte) (Payload, error) {
 }
 
 func (p Payload) CanonicalJSON() ([]byte, error) {
-	fields, err := p.canonicalFields()
+	fields, err := p.canonicalFields(false)
 	if err != nil {
 		return nil, err
 	}
@@ -118,15 +118,19 @@ type canonicalProjection struct {
 	Version   uint64 `json:"v"`
 }
 
-func (p Payload) canonicalFields() (canonicalProjection, error) {
+// canonicalFields validates the payload and returns its signing projection.
+// allowEmpty admits the empty log (MMRSize 0), which only a statement read
+// from the wire can describe: signing a payload keeps refusing it, so Go
+// never emits an empty-log checkpoint.
+func (p Payload) canonicalFields(allowEmpty bool) (canonicalProjection, error) {
 	h := p.hashOrDefault()
 	key, keyErr := hex.DecodeString(p.KeyID)
-	if cll.ValidateIdentifier(p.LogID) != nil || keyErr != nil || (len(key) != sha256.Size && len(key) != sha512.Size384) || hex.EncodeToString(key) != p.KeyID || p.MMRSize == 0 || p.MMRSize > cll.MaxPortableInteger || p.PrevSize > cll.MaxPortableInteger || len(p.Root) != 2*h.Size() {
+	if cll.ValidateIdentifier(p.LogID) != nil || keyErr != nil || (len(key) != sha256.Size && len(key) != sha512.Size384) || hex.EncodeToString(key) != p.KeyID || (p.MMRSize == 0 && !allowEmpty) || p.MMRSize > cll.MaxPortableInteger || p.PrevSize > cll.MaxPortableInteger || len(p.Root) != 2*h.Size() {
 		return canonicalProjection{}, fmt.Errorf("invalid checkpoint payload")
 	}
 	// CLL -02 check 7: a checkpoint whose log did not grow (prev_size ==
 	// log_size) repeats its predecessor's root.
-	if p.PrevSize > p.MMRSize || (p.PrevSize == 0) != (p.PrevRoot == "") || (p.PrevSize == p.MMRSize && p.PrevRoot != p.Root) {
+	if p.PrevSize > p.MMRSize || (p.PrevSize == 0) != (p.PrevRoot == "") || (p.PrevSize == p.MMRSize && p.MMRSize > 0 && p.PrevRoot != p.Root) {
 		return canonicalProjection{}, fmt.Errorf("invalid checkpoint predecessor")
 	}
 	if _, err := hex.DecodeString(p.Root); err != nil || p.Root != string(bytes.ToLower([]byte(p.Root))) {
@@ -399,7 +403,7 @@ func parseRecord(h mmr.Hash, data []byte, ordered bool) (Record, error) {
 		):
 		return Record{}, fmt.Errorf("checkpoint consistency proof is invalid")
 	}
-	if _, err := record.Payload().canonicalFields(); err != nil {
+	if _, err := record.Payload().canonicalFields(true); err != nil {
 		return Record{}, err
 	}
 	return record, nil
@@ -420,7 +424,7 @@ func (r Record) EntryHash() ([]byte, error) {
 // signedJSON is Payload().CanonicalJSON() with the issued_at text that was
 // signed. A caller that changed Timestamp gets the changed time.
 func (r Record) signedJSON() ([]byte, error) {
-	fields, err := r.Payload().canonicalFields()
+	fields, err := r.Payload().canonicalFields(true)
 	if err != nil {
 		return nil, err
 	}
@@ -809,7 +813,7 @@ func decodeWireClaims(data []byte, ordered bool) (wireClaims01, error) {
 	}
 	// A null prev_commitment decodes to nil and re-encodes as null, so the
 	// comparison above does not catch it.
-	if claims.Kind != wireKind || claims.LogSize == 0 || len(claims.Commitment) == 0 || claims.PrevCommitment == nil || claims.IssuedAt == "" {
+	if claims.Kind != wireKind || len(claims.Commitment) == 0 || claims.PrevCommitment == nil || claims.IssuedAt == "" {
 		return wireClaims01{}, fmt.Errorf("checkpoint claims are invalid")
 	}
 	if value, ok := entries["cadence"]; ok {
@@ -1043,7 +1047,7 @@ func isForm04(h mmr.Hash, data []byte) bool {
 		cbor.Unmarshal(entries["commitment"], &commitment) != nil || cbor.Unmarshal(entries["prev_commitment"], &prevCommitment) != nil {
 		return false
 	}
-	for _, c := range []struct {
+	for index, c := range []struct {
 		size       uint64
 		commitment []byte
 	}{{logSize, commitment}, {prevSize, prevCommitment}} {
@@ -1052,6 +1056,11 @@ func isForm04(h mmr.Hash, data []byte) bool {
 			return false
 		}
 		if len(c.commitment) == 0 && leaves == 0 {
+			// The empty log's commitment is zero bytes, which -01 cannot
+			// carry (its empty array is h'80'), so it is -04's.
+			if index == 0 {
+				return true
+			}
 			continue
 		}
 		want := bits.OnesCount64(leaves)
@@ -1177,7 +1186,9 @@ func readClaims04(h mmr.Hash, data []byte, ordered bool) (wireClaims, [][]byte, 
 	if err != nil || !bytes.Equal(encoded, encodedKnown) {
 		return fail("checkpoint claims are not canonical")
 	}
-	if claims.Kind != wireKind || claims.LogSize == 0 || len(claims.Commitment) == 0 || claims.PrevCommitment == nil || claims.IssuedAt == "" {
+	// The empty log (size 0) has a zero-length commitment, which must still be
+	// a byte string: a null decodes to nil and re-encodes as null.
+	if claims.Kind != wireKind || claims.Commitment == nil || (claims.LogSize > 0 && len(claims.Commitment) == 0) || claims.PrevCommitment == nil || claims.IssuedAt == "" {
 		return fail("checkpoint claims are invalid")
 	}
 	wire := wireClaims{
