@@ -4,8 +4,8 @@
 //! earlier releases stored. Each form is read strictly as itself.
 
 use cll::checkpoint::{
-    cut_checkpoint, encode_checkpoint_claims_v01, verify_checkpoint_cose_offline, CheckpointRecord,
-    CoseCheckpointVerification,
+    checkpoint_to_cose, checkpoint_to_cose_legacy, cut_checkpoint, encode_checkpoint_claims_v01,
+    verify_checkpoint_cose_offline, CheckpointRecord, CoseCheckpointVerification,
 };
 use cll::mmr::{add_leaf, leaf_hash, peaks, Hash, MemoryNodeStore, NodeReader};
 use coset::cbor::value::Value as CborValue;
@@ -396,4 +396,144 @@ fn a_concatenation_that_is_also_a_cbor_array_of_peaks_is_read_by_its_size() {
     let decoded = ok(&statement).decoded.unwrap();
     assert_eq!(decoded.new_peak_hashes.len(), 31);
     assert_eq!(decoded.new_peak_hashes[0], [0u8; 32]);
+}
+
+/// What `cut` computes, kept so a test can write the same checkpoint both ways.
+fn legacy_inputs(
+    nodes: &MemoryNodeStore,
+    size: u64,
+    prev: u64,
+) -> (
+    CheckpointRecord,
+    Vec<Hash>,
+    Option<Vec<Hash>>,
+    Option<cll::mmr::ConsistencyProof>,
+) {
+    let (record, statement) = cut(nodes, size, prev);
+    let decoded = ok(&statement).decoded.unwrap();
+    let prev_peaks = (prev > 0).then(|| decoded.prev_peak_hashes.clone());
+    (
+        record,
+        decoded.new_peak_hashes,
+        prev_peaks,
+        decoded.consistency_proof,
+    )
+}
+
+#[test]
+fn the_legacy_writer_emits_01_claims_and_leaves_the_default_alone() {
+    let nodes = store(7);
+    // (4, 0) is a first checkpoint, (11, 11) a heartbeat, the rest growths.
+    for (size, prev) in [(4, 0), (7, 4), (11, 4), (11, 11), (11, 7)] {
+        let (record, new, prev_peaks, proof) = legacy_inputs(&nodes, size, prev);
+        let legacy = checkpoint_to_cose_legacy(
+            &record,
+            &key(),
+            &new,
+            prev_peaks.as_deref(),
+            proof.as_ref(),
+            Some(900),
+        )
+        .unwrap();
+        let default = checkpoint_to_cose(
+            &record,
+            &key(),
+            &new,
+            prev_peaks.as_deref(),
+            proof.as_ref(),
+            Some(900),
+        )
+        .unwrap();
+        assert_ne!(legacy, default);
+        // The -01 form: an array commitment and, when it grew, a map proof.
+        assert_eq!(bytes(&legacy, "commitment")[0] >> 5, 4);
+        if prev > 0 && prev < size {
+            assert!(matches!(
+                claim(&legacy, "consistency_proof"),
+                CborValue::Map(_)
+            ));
+            assert!(matches!(
+                claim(&default, "consistency_proof"),
+                CborValue::Bytes(_)
+            ));
+        }
+        assert!(matches!(claim(&default, "commitment"), CborValue::Bytes(c) if c.len() % 32 == 0));
+        // It reads back as the same checkpoint, cadence included.
+        let (a, b) = (ok(&default).decoded.unwrap(), ok(&legacy).decoded.unwrap());
+        assert_eq!(a.new_peak_hashes, b.new_peak_hashes);
+        assert_eq!(a.prev_peak_hashes, b.prev_peak_hashes);
+        assert_eq!(a.consistency_proof, b.consistency_proof);
+        assert_eq!(b.cadence_seconds, Some(900));
+        // Ed25519 is deterministic, so it is the -04 statement's claims
+        // rewritten by `as_v01` and signed again.
+        let rewritten = {
+            let payload = encode_checkpoint_claims_v01(
+                &record,
+                &new,
+                prev_peaks.as_deref(),
+                proof.as_ref(),
+                Some(900),
+            )
+            .unwrap();
+            resign(&default, payload)
+        };
+        assert_eq!(legacy, rewritten);
+    }
+}
+
+#[test]
+fn the_legacy_writer_keeps_the_shape_checks() {
+    let nodes = store(7);
+    let (record, new, prev_peaks, proof) = legacy_inputs(&nodes, 11, 4);
+    // Growth without its proof.
+    assert!(
+        checkpoint_to_cose_legacy(&record, &key(), &new, prev_peaks.as_deref(), None, None)
+            .is_err()
+    );
+    // A proof on a first checkpoint.
+    let (first, first_new, _, _) = legacy_inputs(&nodes, 4, 0);
+    assert!(
+        checkpoint_to_cose_legacy(&first, &key(), &first_new, None, proof.as_ref(), None).is_err()
+    );
+    // A checkpoint that did not grow, with a proof, or with other peaks.
+    let (idle, idle_new, idle_prev, _) = legacy_inputs(&nodes, 11, 11);
+    assert!(checkpoint_to_cose_legacy(
+        &idle,
+        &key(),
+        &idle_new,
+        idle_prev.as_deref(),
+        proof.as_ref(),
+        None
+    )
+    .is_err());
+    let other = peak_hashes(&nodes, 4);
+    assert!(checkpoint_to_cose_legacy(&idle, &key(), &idle_new, Some(&other), None, None).is_err());
+}
+
+#[test]
+fn the_legacy_writer_refuses_a_proof_naming_other_peaks() {
+    let nodes = store(7);
+    let (record, new, prev_peaks, proof) = legacy_inputs(&nodes, 11, 4);
+    let mut bad = proof.clone().unwrap();
+    bad.old_peaks.clear();
+    assert!(checkpoint_to_cose_legacy(
+        &record,
+        &key(),
+        &new,
+        prev_peaks.as_deref(),
+        Some(&bad),
+        None
+    )
+    .is_err());
+    let mut bad = proof.unwrap();
+    bad.new_peaks.pop();
+    assert!(checkpoint_to_cose_legacy(
+        &record,
+        &key(),
+        &new,
+        prev_peaks.as_deref(),
+        Some(&bad),
+        None
+    )
+    .is_err());
 }
