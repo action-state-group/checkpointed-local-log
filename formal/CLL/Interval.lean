@@ -1,0 +1,90 @@
+-- SPDX-License-Identifier: Apache-2.0
+import CLL.Consistency
+/-!
+# A predicate over a log interval
+
+The statement of issue #271: between checkpoint `c1` and checkpoint `c2`
+of one log, the log grew validly, and every entry added in that interval
+satisfies a predicate `P`.
+
+`Target` is the proposition a later proof (Phase 2) has to establish from
+its public inputs. Nothing here says how it is proved.
+-/
+
+namespace CLL
+
+/-- The entries `x` are an interval from `c1` to `c2`: some log committed
+by `c1`, with `x` appended, is committed by `c2`. -/
+def IsInterval (c1 c2 : Checkpoint) (x : List Entry) : Prop :=
+  ∃ es : List Entry, Commits c1 (build es) ∧ Commits c2 (build (es ++ x))
+
+theorem extends_iff_interval {c1 c2 : Checkpoint} :
+    Extends c1 c2 ↔ c1.logId = c2.logId ∧ ∃ x, IsInterval c1 c2 x := by
+  constructor
+  · rintro ⟨hid, es, x, h1, h2⟩
+    exact ⟨hid, x, es, h1, h2⟩
+  · rintro ⟨hid, x, es, h1, h2⟩
+    exact ⟨hid, es, x, h1, h2⟩
+
+/-- The entries of a log are fixed by its state. -/
+theorem build_inj {es es' : List Entry} (h : build es = build es') : es = es' := by
+  have := congrArg Mmr.leaves h
+  rw [build_leaves, build_leaves] at this
+  have := congrArg (List.map Prod.snd) this
+  simpa [labelFrom_snd] using this
+
+/-- Two checkpoints fix the interval between them: the entries a proof
+speaks about are not the prover's choice. -/
+theorem interval_unique {c1 c2 : Checkpoint} {x x' : List Entry}
+    (h : IsInterval c1 c2 x) (h' : IsInterval c1 c2 x') : x = x' := by
+  obtain ⟨es, h1, h2⟩ := h
+  obtain ⟨es', h1', h2'⟩ := h'
+  have hes : es = es' := build_inj (commits_unique h1 h1')
+  subst hes
+  have := build_inj (commits_unique h2 h2')
+  exact List.append_cancel_left this
+
+/-- `P` holds over the interval from `c1` to `c2`: `c2` is a valid
+extension of `c1` and every entry added satisfies `P`. -/
+def HoldsOver (P : Entry → Bool) (c1 c2 : Checkpoint) : Prop :=
+  c1.logId = c2.logId ∧ ∃ x, IsInterval c1 c2 x ∧ ∀ e, e ∈ x → P e = true
+
+theorem HoldsOver.extends {P : Entry → Bool} {c1 c2 : Checkpoint}
+    (h : HoldsOver P c1 c2) : Extends c1 c2 := by
+  obtain ⟨hid, x, hx, _⟩ := h
+  exact extends_iff_interval.mpr ⟨hid, x, hx⟩
+
+/-- A deterministic predicate, identified by a digest. How the digest is
+computed from the predicate is not modelled. -/
+structure Predicate where
+  digest : Digest
+  eval : Entry → Bool
+
+/-- The public inputs of a proof: the log identity, both checkpoints, the
+predicate's digest and the result. -/
+structure PublicInputs where
+  logId : LogId
+  c1 : Checkpoint
+  c2 : Checkpoint
+  predicateDigest : Digest
+  result : Bool
+
+/-- The statement a proof with public inputs `pub` establishes about the
+predicate `P`: the inputs name `P` and one log, `c2` is a valid extension of
+`c1`, and `result` says whether every entry of the interval satisfies `P`. -/
+def Target (pub : PublicInputs) (P : Predicate) : Prop :=
+  pub.predicateDigest = P.digest ∧
+  pub.c1.logId = pub.logId ∧
+  pub.c2.logId = pub.logId ∧
+  ∃ x, IsInterval pub.c1 pub.c2 x ∧ pub.result = x.all P.eval
+
+/-- A target with result `true` is `HoldsOver`. -/
+theorem Target.holdsOver {pub : PublicInputs} {P : Predicate}
+    (h : Target pub P) (hr : pub.result = true) :
+    HoldsOver P.eval pub.c1 pub.c2 := by
+  obtain ⟨_, h1, h2, x, hx, hres⟩ := h
+  refine ⟨h1.trans h2.symm, x, hx, ?_⟩
+  have hall : x.all P.eval = true := hres ▸ hr
+  exact fun e he => List.all_eq_true.mp hall e he
+
+end CLL
