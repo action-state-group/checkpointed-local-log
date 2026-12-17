@@ -7,6 +7,14 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+## Python 0.18.0, TypeScript 0.11.0, Rust crate 0.12.0 and Go module 0.10.0 — 2026-12-17
+
+Tags `python/v0.18.0`, `ts/v0.11.0`, `crates/checkpointed-local-log-v0.12.0` and
+`go/v0.10.0`. Pull requests in this release: #343, #345, #350, #351 (the -04 checkpoint
+form, `Checkpoint-Key` and the entry hash), #354, #355, #357, #359 (the -01 claim form
+writers), #362 (`WitnessState.marks`) and #363 (Go and Python refuse a `null` optional witness member as `corrupt`; a behavior change, see Fixed). Rust callers: `WitnessState` gains a public
+`marks` field, so a struct literal must add it.
+
 ### Added
 
 - Go, Python, Rust and TypeScript: `WitnessState.marks` is a structured outcome stored and returned beside `lastError`, so a caller marks a delivery row without searching or rewriting the cause text (checkpointed-local-log#360). It carries a `version`, up to 8 named `names`, an `httpStatus`, a witness `tip` (`size`, `root`), a `timedOutAt` time and a `reason` of at most 256 bytes. A store stamps `version` 1 on every witness row it writes for a caller, and never on a row it replays, so rows written before read with empty marks of version 0. The stored form gains an optional `marks` member of the witness; a reader from before this change drops it when it rewrites a row. The Go store functions `backend.ValidateWitness`, `WitnessFromWire` and `UnmarshalWitness` (internal) take the log hash, which the tip's root width depends on. The rules are in `docs/backend-contract.md` ("Witness marks"). The backend and runner conformance vectors are regenerated.
