@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.12.0 — 2026-12-17
+
+Pull requests: #343, #350, #351, #354, #359, #362. `WitnessState` gains a public `marks` field, so a struct literal must add it.
+
+A Receipt issued for a statement that already carried an unprotected header was bound to the old entry hash and no longer counts (#351). Opening a SHA-384 log returns `unsupported` and leaves it unchanged (#350).
+
 - **`WitnessState` carries `marks`** (checkpointed-local-log#360): a structured outcome beside `last_error` (a `version` the store stamps, `names`, an HTTP status, a witness tip, a timed-out time and a short reason), so a caller marks a delivery row without touching the cause text. Rows written before read with empty marks. Rules: `docs/backend-contract.md` "Witness marks".
 - **`checkpoint_to_cose_legacy` writes the draft -01 claim form** (checkpointed-local-log#358): each commitment a CBOR array of peaks and the `consistency_proof` a map, as Python's `checkpoint_to_cose(..., legacy=True)` does, for a consumer that reads only -01 (the AAC interop profiles v0 to v2). `checkpoint_to_cose` still writes -04. Its statements are byte for byte the Go and TypeScript writers'.
 - **Checkpoints are written in the draft's current wire form** (checkpointed-local-log#261): `encode_checkpoint_claims` writes each commitment as the peaks concatenated and the `consistency_proof` as a byte string holding `[tree-size-1, tree-size-2, consistency-paths, right-peaks]`, with no `leaf_count`. The verifiers still read the -01 form, each statement as one form or the other. `mmr::commitment_concat`, `decode_commitment_concat` and `covered_new_peaks` are new.
