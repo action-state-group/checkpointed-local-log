@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/action-state-group/checkpointed-local-log/go/cll"
 	"github.com/action-state-group/checkpointed-local-log/go/internal/portable"
@@ -45,18 +46,30 @@ type WireMarks struct {
 	Reason     string   `json:"reason,omitempty"`
 }
 
-// UnmarshalJSON refuses `"marks": null`: an optional value is absent, never
-// null (docs/backend-contract.md, Optional values).
+// optionalWitnessMembers are the witness members that may be absent. A stored
+// row never carries one as null: an optional value is absent, never null
+// (docs/backend-contract.md, Optional values). Go decodes a null into a plain
+// string or number as a silent no-op, so the check reads the raw members.
+var optionalWitnessMembers = []string{"receipt", "entryHash", "entryHashScheme", "leafIndex", "treeSize", "lastError", "marks"}
+
+// UnmarshalJSON refuses a null optional member as corrupt.
 func (w *WireWitness) UnmarshalJSON(data []byte) error {
 	type plain WireWitness
-	var probe struct {
-		Marks json.RawMessage `json:"marks"`
-	}
-	if err := json.Unmarshal(data, &probe); err != nil {
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(data, &members); err != nil {
 		return err
 	}
-	if probe.Marks != nil && string(bytes.TrimSpace(probe.Marks)) == "null" {
-		return fmt.Errorf("%w: stored witness marks are null", cll.ErrCorrupt)
+	// encoding/json matches member names case-insensitively, so a "Marks" or
+	// "LASTERROR" member reaches the same field; compare the same way.
+	for key, raw := range members {
+		if string(bytes.TrimSpace(raw)) != "null" {
+			continue
+		}
+		for _, name := range optionalWitnessMembers {
+			if strings.EqualFold(key, name) {
+				return fmt.Errorf("%w: stored witness member %q is null", cll.ErrCorrupt, key)
+			}
+		}
 	}
 	return json.Unmarshal(data, (*plain)(w))
 }

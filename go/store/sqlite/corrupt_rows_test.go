@@ -104,3 +104,16 @@ func TestPendingWitnessArgumentsAreCheckedBeforeRows(t *testing.T) {
 	_, err = store.PendingWitnesses(t.Context(), time.Now(), 10)
 	require.ErrorIs(t, err, cll.ErrCorrupt)
 }
+
+// An optional witness member stored as null is corrupt, not absent
+// (docs/backend-contract.md, Optional values).
+func TestWitnessOptionalMemberNullIsCorrupt(t *testing.T) {
+	path, db := rawLog(t)
+	_, err := db.Exec(witnessRow, 0, `{"witnessId":"w","checkpointSize":"1","checkpoint":"AQ==","attempts":0,"nextAttemptAt":"2026-09-01T12:00:00.000Z","permanent":false,"lastError":null}`)
+	require.NoError(t, err)
+	_, err = Open(path, "default")
+	require.ErrorIs(t, err, cll.ErrCorrupt)
+	store := openUnvalidated(t, path)
+	_, err = store.GetWitness(t.Context(), "w", 1)
+	require.ErrorIs(t, err, cll.ErrCorrupt)
+}

@@ -478,6 +478,12 @@ JSON they repeat.
 | `attempts`, `leafIndex`, `treeSize` | JSON numbers |
 | Optional values | Field absent, never `null` |
 
+A reader refuses a stored witness row that carries an optional member (`receipt`, `entryHash`,
+`entryHashScheme`, `leafIndex`, `treeSize`, `lastError`, `marks`) as `null`: it is
+`corrupt`, not absent. The `witnessRows` vectors in
+`backend-conformance-vectors/vectors.json` run each member as null, absent and
+present.
+
 Entry:
 
 ```json

@@ -541,6 +541,35 @@ def witness_cases() -> list[dict]:
     ]
 
 
+def witness_row_cases() -> list[dict]:
+    """Stored witness rows, one per optional member as null, absent and present.
+
+    A row is the stored JSON of one witness. An optional member is absent,
+    never null (docs/backend-contract.md, Optional values), so a reader
+    refuses a null one as corrupt and accepts the row with the member absent
+    or present. Every row is otherwise valid: the metadata members are tested
+    beside valid receipt bytes, and the receipt cases carry no metadata, so a
+    row cannot fail for the metadata-without-receipt reason instead of the
+    null."""
+    meta = {"entryHash": "ab" * 32, "entryHashScheme": "legacy", "leafIndex": 0, "treeSize": 1}
+    full = witness(
+        "primary", 1, CP1, attempts=2, at=LATER,
+        receipt=text("receipt"), lastError="cause", marks={"version": 1}, **meta,
+    )
+    bare = {k: v for k, v in full.items() if k not in ("receipt", *meta)}
+    cases = []
+    for member in ("receipt", "entryHash", "entryHashScheme", "leafIndex", "treeSize", "lastError", "marks"):
+        if member == "receipt":
+            absent = dict(bare)
+            null = {**bare, "receipt": None}
+        else:
+            absent = {k: v for k, v in full.items() if k != member}
+            null = {**full, member: None}
+        for state, row, expect in (("absent", absent, "ok"), ("null", null, "corrupt"), ("present", full, "ok")):
+            cases.append({"name": f"{member}/{state}", "row": row, "expect": expect})
+    return cases
+
+
 def count_cases() -> list[dict]:
     return [
         {
@@ -722,6 +751,12 @@ def build() -> dict:
             "reopen": "the runner can close the backend and open the same durable state again (the reopen step)",
             "extended-years": "times outside years 0001..9999 are representable",
         },
+        "witnessRowsNote": (
+            "witnessRows are stored witness rows, outside the store steps. Each row is the JSON of one witness; "
+            "expect ok means a reader decodes it, corrupt means it refuses it as corrupt. An optional member is "
+            "absent, never null."
+        ),
+        "witnessRows": witness_row_cases(),
         "cases": entry_cases() + checkpoint_cases() + witness_cases() + count_cases() + lifecycle_cases() + transaction_cases(),
     }
 
