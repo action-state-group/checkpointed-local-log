@@ -2,6 +2,7 @@ import {
   CllError,
   type CllEntry,
   type CllState,
+  type WitnessMarks,
   type WitnessState,
 } from "./types.js";
 
@@ -11,14 +12,25 @@ export interface WireEntry {
   readonly appendedAt: string;
 }
 
+/** The stored form of `WitnessMarks`; optional members are left out when empty. */
+export interface WireMarks {
+  version: number;
+  names?: string[];
+  httpStatus?: number;
+  tip?: { size: string; root: string };
+  timedOutAt?: string;
+  reason?: string;
+}
+
 export type WireWitness = Omit<
   WitnessState,
-  "checkpointSize" | "checkpoint" | "nextAttemptAt" | "receipt"
+  "checkpointSize" | "checkpoint" | "nextAttemptAt" | "receipt" | "marks"
 > & {
   checkpointSize: string;
   checkpoint: string;
   nextAttemptAt: string;
   receipt?: string;
+  marks?: WireMarks;
 };
 
 export type WireCllState = {
@@ -51,6 +63,41 @@ export const entryFromWire = (entry: WireEntry): CllEntry => {
   return { seq: BigInt(entry.seq), value, appendedAt };
 };
 
+const marksToWire = (
+  marks: WitnessMarks | undefined,
+): WireMarks | undefined => {
+  if (marks === undefined) return undefined;
+  const { version = 0, names = [], httpStatus = 0, tip, timedOutAt } = marks;
+  const reason = marks.reason ?? "";
+  if (
+    version === 0 &&
+    names.length === 0 &&
+    httpStatus === 0 &&
+    tip === undefined &&
+    timedOutAt === undefined &&
+    reason === ""
+  )
+    return undefined;
+  // Key order is the stored form's: version, names, httpStatus, tip,
+  // timedOutAt, reason. A member of the wrong type is left for the check.
+  return {
+    version,
+    ...(names.length === 0 ? {} : { names: [...names] }),
+    ...(httpStatus === 0 ? {} : { httpStatus }),
+    ...(tip === undefined
+      ? {}
+      : { tip: { size: String(tip.size), root: tip.root } }),
+    ...(timedOutAt === undefined
+      ? {}
+      : {
+          timedOutAt: Number.isFinite(timedOutAt.valueOf())
+            ? timedOutAt.toISOString()
+            : "invalid",
+        }),
+    ...(reason === "" ? {} : { reason }),
+  };
+};
+
 export const witnessToWire = (value: WitnessState): WireWitness => {
   const { receipt } = value;
   // A plain object of the persisted fields only, so what is checked is what
@@ -72,6 +119,7 @@ export const witnessToWire = (value: WitnessState): WireWitness => {
     treeSize: value.treeSize,
     permanent: value.permanent,
     lastError: value.lastError,
+    marks: marksToWire(value.marks),
   } satisfies Record<keyof WireWitness, unknown>;
   const fields: Record<string, unknown> = Object.fromEntries(
     Object.entries(named).filter(([, field]) => field !== undefined),
@@ -112,6 +160,38 @@ const optionalWitnessFields: FieldChecks = {
   lastError: isString,
 };
 
+const isDecimal = (value: unknown): boolean =>
+  typeof value === "string" && /^(?:0|[1-9][0-9]*)$/u.test(value);
+
+/** Each member of the marks JSON in its portable encoding. */
+function checkMarksWire(value: unknown, code: "invalid" | "corrupt"): void {
+  const invalid = (name: string): never => {
+    throw new CllError(code, `witness marks ${name} is invalid`);
+  };
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    invalid("object");
+  const wire = value as Record<string, unknown>;
+  const version = wire["version"] === undefined ? 0 : wire["version"];
+  if (!Number.isInteger(version) || (version as number) < 0) invalid("version");
+  const { names, httpStatus, tip, timedOutAt, reason } = wire;
+  if (names !== undefined && !(Array.isArray(names) && names.every(isString)))
+    invalid("names");
+  if (httpStatus !== undefined && !Number.isInteger(httpStatus))
+    invalid("httpStatus");
+  if (tip !== undefined) {
+    const parts = tip as Record<string, unknown> | null;
+    if (
+      typeof parts !== "object" ||
+      parts === null ||
+      !isDecimal(parts["size"]) ||
+      !isString(parts["root"])
+    )
+      invalid("tip");
+  }
+  if (timedOutAt !== undefined && !isTime(timedOutAt)) invalid("timedOutAt");
+  if (reason !== undefined && !isString(reason)) invalid("reason");
+}
+
 /**
  * Checks each field of the JSON form. A reader runs it before any conversion,
  * which would turn a null time into 1970 or a number into a counter; a writer
@@ -127,13 +207,30 @@ function checkWitnessWire(value: unknown, code: "invalid" | "corrupt"): void {
     if (!valid(wire[name])) invalid(name);
   for (const [name, valid] of Object.entries(optionalWitnessFields))
     if (wire[name] !== undefined && !valid(wire[name])) invalid(name);
+  if (wire["marks"] !== undefined) checkMarksWire(wire["marks"], code);
 }
+
+/** Decodes the marks; a row without them reads as version 0 and empty. */
+const marksFromWire = (wire: WireMarks | undefined): WitnessMarks => ({
+  version: wire?.version ?? 0,
+  names: [...(wire?.names ?? [])],
+  httpStatus: wire?.httpStatus ?? 0,
+  ...(wire?.tip === undefined
+    ? {}
+    : { tip: { size: BigInt(wire.tip.size), root: wire.tip.root } }),
+  ...(wire?.timedOutAt === undefined
+    ? {}
+    : { timedOutAt: new Date(wire.timedOutAt) }),
+  reason: wire?.reason ?? "",
+});
 
 export const witnessFromWire = (value: WireWitness): WitnessState => {
   checkWitnessWire(value, "corrupt");
-  const { checkpointSize, checkpoint, nextAttemptAt, receipt, ...rest } = value;
+  const { checkpointSize, checkpoint, nextAttemptAt, receipt, marks, ...rest } =
+    value;
   return {
     ...rest,
+    marks: marksFromWire(marks),
     checkpointSize: BigInt(checkpointSize),
     checkpoint: Buffer.from(checkpoint, "base64"),
     nextAttemptAt: new Date(nextAttemptAt),

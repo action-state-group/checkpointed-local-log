@@ -75,6 +75,13 @@ pub const MAX_REASON_BYTES: usize = 4096;
 pub const DEFAULT_SCAN_LIMIT: usize = 100;
 /// `MaxScanLimit`: the largest `scanEntries` limit.
 pub const MAX_SCAN_LIMIT: usize = 1000;
+/// `MaxMarkNames`: the most names in `WitnessMarks.names`.
+pub const MAX_MARK_NAMES: usize = 8;
+/// `MaxMarksReasonBytes`: the longest `WitnessMarks.reason`, in UTF-8 bytes.
+pub const MAX_MARKS_REASON_BYTES: usize = 256;
+/// `WitnessMarksVersion`: the `version` a store stamps on every witness row it
+/// writes. A row with version 0 predates marks.
+pub const WITNESS_MARKS_VERSION: u32 = 1;
 /// `MaxPortableInteger`: JavaScript `Number.MAX_SAFE_INTEGER`, the largest
 /// sequence and receipt position.
 pub const MAX_PORTABLE_INTEGER: u64 = 9_007_199_254_740_991;
@@ -315,6 +322,37 @@ pub struct WitnessState {
     pub receipt: Option<WitnessReceiptState>,
     pub permanent: bool,
     pub last_error: Option<String>,
+    /// The structured outcome beside `last_error`. A row written before marks
+    /// existed reads with the default value (`version` 0).
+    pub marks: WitnessMarks,
+}
+
+/// The structured delivery outcome of one witness row. `names` are portable
+/// identifiers without duplicates, stored sorted. The default value means
+/// "no marks".
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WitnessMarks {
+    /// Stamped by the store on write ([`WITNESS_MARKS_VERSION`]); a caller may
+    /// leave it 0.
+    pub version: u32,
+    /// At most [`MAX_MARK_NAMES`] identifiers.
+    pub names: Vec<String>,
+    /// 0 (unset) or 100..=599.
+    pub http_status: u16,
+    /// The witness tip the caller recorded.
+    pub tip: Option<WitnessTip>,
+    /// When the delivery timed out (portable UTC time).
+    pub timed_out_at: Option<Timestamp>,
+    /// A bounded cause, at most [`MAX_MARKS_REASON_BYTES`] bytes.
+    pub reason: String,
+}
+
+/// A witness's tip: a tree size (0 allowed) and its root as lowercase hex of
+/// the log hash width (64 digits: this crate builds only sha256 logs).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WitnessTip {
+    pub size: u64,
+    pub root: String,
 }
 
 /// What [`CheckpointStateStore::append_cll`] adds to the stored state: the

@@ -570,7 +570,7 @@ impl CheckpointStateStore for MysqlStore {
             for row in &update.witnesses {
                 let stored = find_witness(tx, log_id, &row.witness_id, row.checkpoint_size)?;
                 if engine::merge_witness(stored.as_ref(), row)? {
-                    added.push(row);
+                    added.push(engine::stamp_witness(row));
                 }
             }
             tx.exec_drop(
@@ -585,7 +585,7 @@ impl CheckpointStateStore for MysqlStore {
                 )
                 .map_err(classify)?;
             }
-            for row in added {
+            for row in &added {
                 tx.exec_drop(
                     "INSERT INTO cll_witnesses(log_id,witness_id,checkpoint_size,attempts,witness) VALUES(?,?,?,?,?)",
                     (
@@ -633,6 +633,7 @@ impl WitnessStateStore for MysqlStore {
     }
 
     fn commit_witness(&self, expected_attempts: u32, next: &WitnessState) -> Result<()> {
+        let next = &engine::stamp_witness(next);
         self.write(|tx, log_id| {
             engine::validate_witness(next, ErrorCode::Invalid)?;
             let stored = find_witness(tx, log_id, &next.witness_id, next.checkpoint_size)?;

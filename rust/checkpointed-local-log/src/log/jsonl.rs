@@ -279,7 +279,7 @@ fn apply_event(engine: &mut Engine, event: Event) -> Result<()> {
                 return Err(Error::corrupt("missing witness commit fields"));
             };
             let row = wire::witness_from_wire(&row)?;
-            let (index, updated) = engine::commit_witness_in(engine.state(), expected, &row)?;
+            let (index, updated) = engine::replay_witness_in(engine.state(), expected, &row)?;
             engine.replace_witness(index, updated);
             Ok(())
         }

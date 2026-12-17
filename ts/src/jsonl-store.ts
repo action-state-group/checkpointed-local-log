@@ -171,10 +171,11 @@ export class JsonlStore implements CllBackend, EntryCounter {
           ...delta,
           nodes: [...current.nodes, ...delta.nodes],
         },
+        true,
       );
       return;
     }
-    this.state.commitWitness(
+    this.state.replayWitness(
       event.expected_attempts,
       witnessFromWire(event.witness),
     );
@@ -323,11 +324,14 @@ export class JsonlStore implements CllBackend, EntryCounter {
   public commitWitness(expectedAttempts: number, next: WitnessState) {
     return this.mutate(
       () => this.state.commitWitness(expectedAttempts, next),
+      // The stored row, stamped, not the caller's value.
       () => ({
         version: 4,
         type: "witness.commit",
         expected_attempts: expectedAttempts,
-        witness: witnessToWire(next),
+        witness: witnessToWire(
+          this.state.getWitness(next.witnessId, next.checkpointSize)!,
+        ),
       }),
     );
   }

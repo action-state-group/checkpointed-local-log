@@ -27,8 +27,10 @@ from . import (
     CorruptError,
     Entry,
     InvalidError,
+    WitnessMarks,
     WitnessReceipt,
     WitnessState,
+    WitnessTip,
 )
 
 __all__ = [
@@ -41,6 +43,8 @@ __all__ = [
     "decode_bytes",
     "entry_to_wire",
     "entry_from_wire",
+    "marks_to_wire",
+    "marks_from_wire",
     "witness_to_wire",
     "witness_from_wire",
     "state_to_wire",
@@ -176,6 +180,58 @@ def entry_from_wire(wire: object, error: type[CllError] = CorruptError) -> Entry
     )
 
 
+def marks_to_wire(marks: WitnessMarks) -> dict | None:
+    """The stored ``marks`` member, or ``None`` (member omitted) when every
+    field is zero or empty, as for a row that predates marks."""
+    if (
+        marks.version == 0
+        and not marks.names
+        and marks.http_status == 0
+        and marks.tip is None
+        and marks.timed_out_at is None
+        and marks.reason == ""
+    ):
+        return None
+    wire: dict = {"version": marks.version}
+    if marks.names:
+        wire["names"] = list(marks.names)
+    if marks.http_status != 0:
+        wire["httpStatus"] = marks.http_status
+    if marks.tip is not None:
+        wire["tip"] = {"size": format_decimal(marks.tip.size), "root": marks.tip.root}
+    if marks.timed_out_at is not None:
+        wire["timedOutAt"] = format_time(marks.timed_out_at)
+    if marks.reason != "":
+        wire["reason"] = marks.reason
+    return wire
+
+
+def marks_from_wire(wire: object, error: type[CllError] = CorruptError) -> WitnessMarks:
+    """Decode a ``marks`` member (never null; an absent one is the caller's to
+    skip). The marks rules belong to the engine."""
+    wire = _object(wire, "marks", error)
+    version = _integer(wire.get("version", 0), "marks version", error)
+    names = wire.get("names", [])
+    if not isinstance(names, list):
+        raise error("marks names must be an array")
+    names = tuple(_string(name, "marks name", error) for name in names)
+    http_status = _integer(wire.get("httpStatus", 0), "marks httpStatus", error)
+    tip = None
+    if "tip" in wire:
+        tip_wire = _object(wire["tip"], "marks tip", error)
+        tip = WitnessTip(
+            size=parse_decimal(_required(tip_wire, "size", error), error),
+            root=_string(_required(tip_wire, "root", error), "marks tip root", error),
+        )
+    timed_out_at = None
+    if "timedOutAt" in wire:
+        timed_out_at = parse_time(wire["timedOutAt"], error)
+    reason = _string(wire.get("reason", ""), "marks reason", error)
+    return WitnessMarks(
+        version=version, names=names, http_status=http_status, tip=tip, timed_out_at=timed_out_at, reason=reason
+    )
+
+
 def witness_to_wire(value: WitnessState) -> dict:
     wire: dict = {
         "witnessId": value.witness_id,
@@ -198,6 +254,9 @@ def witness_to_wire(value: WitnessState) -> dict:
     wire["permanent"] = value.permanent
     if value.last_error is not None:
         wire["lastError"] = value.last_error
+    marks = marks_to_wire(value.marks)
+    if marks is not None:
+        wire["marks"] = marks
     return wire
 
 
@@ -241,6 +300,7 @@ def witness_from_wire(wire: object, error: type[CllError] = CorruptError) -> Wit
         receipt=receipt,
         permanent=permanent,
         last_error=last_error,
+        marks=marks_from_wire(wire["marks"], error) if "marks" in wire else WitnessMarks(),
     )
 
 

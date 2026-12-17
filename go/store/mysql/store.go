@@ -887,7 +887,7 @@ func (s *Store) GetWitness(ctx context.Context, witnessID string, checkpointSize
 		if err != nil {
 			return err
 		}
-		result, err = backend.UnmarshalWitness(encoded)
+		result, err = backend.UnmarshalWitness(s.ref.hash, encoded)
 		if err == nil && (result.Attempts != attempts || result.WitnessID != witnessID || result.CheckpointSize != checkpointSize) {
 			return fmt.Errorf("%w: witness index disagrees with JSON", cll.ErrCorrupt)
 		}
@@ -898,7 +898,7 @@ func (s *Store) GetWitness(ctx context.Context, witnessID string, checkpointSize
 
 func (s *Store) CommitWitness(ctx context.Context, expectedAttempts uint32, next cll.WitnessState) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		if err := backend.ValidateWitness(next); err != nil {
+		if err := backend.ValidateWitness(s.ref.hash, backend.StampWitness(next)); err != nil {
 			return err
 		}
 		var id, size string
@@ -911,14 +911,14 @@ func (s *Store) CommitWitness(ctx context.Context, expectedAttempts uint32, next
 		if err != nil {
 			return err
 		}
-		current, err := backend.UnmarshalWitness(encodedCurrent)
+		current, err := backend.UnmarshalWitness(s.ref.hash, encodedCurrent)
 		if err != nil {
 			return err
 		}
 		if current.Attempts != attempts || current.WitnessID != id || fmt.Sprintf("%d", current.CheckpointSize) != size {
 			return fmt.Errorf("%w: witness index disagrees with JSON", cll.ErrCorrupt)
 		}
-		updated, err := backend.ApplyWitness(cll.State{Witnesses: []cll.WitnessState{current}}, expectedAttempts, next)
+		updated, err := backend.ApplyWitness(cll.State{Hash: s.ref.hash, Witnesses: []cll.WitnessState{current}}, expectedAttempts, next)
 		if err != nil {
 			return err
 		}

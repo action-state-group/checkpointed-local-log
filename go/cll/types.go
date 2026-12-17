@@ -85,6 +85,42 @@ type WitnessState struct {
 	Receipt        *WitnessReceiptState
 	Permanent      bool
 	LastError      string
+	// Marks is the structured outcome beside LastError: a caller sets and
+	// reads it without touching the cause text. A row written before Marks
+	// existed reads with the zero value.
+	Marks WitnessMarks
+}
+
+// WitnessMarksVersion is the Version a store stamps on every witness row it
+// writes. A row with Version 0 predates Marks.
+const WitnessMarksVersion uint32 = 1
+
+// MaxMarkNames bounds WitnessMarks.Names.
+const MaxMarkNames = 8
+
+// MaxMarksReasonBytes bounds WitnessMarks.Reason.
+const MaxMarksReasonBytes = 256
+
+// WitnessMarks is the structured delivery outcome of one witness row. Names
+// are portable identifiers without duplicates, stored sorted.
+type WitnessMarks struct {
+	// Version is stamped by the store on write; a caller may leave it 0.
+	Version    uint32
+	Names      []string
+	HTTPStatus uint16
+	// Tip is the witness tip the caller recorded; nil means none.
+	Tip *WitnessTip
+	// TimedOutAt is when the delivery timed out, UTC.
+	TimedOutAt *time.Time
+	// Reason is a bounded cause, at most MaxMarksReasonBytes bytes.
+	Reason string
+}
+
+// WitnessTip is a witness's tip: a tree size (0 allowed) and its root as
+// lowercase hex of the log hash width.
+type WitnessTip struct {
+	Size uint64
+	Root string
 }
 
 // CheckpointState is the latest durable checkpoint tuple.

@@ -4,7 +4,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { CllBackend, CllState } from "../src/index.js";
 import { PostgresStore } from "../src/postgres.js";
 import { conformanceCases, TransactionSubject } from "../src/conformance.js";
-import { backendContract, crossHandleContract } from "./backend-contract.js";
+import {
+  backendContract,
+  crossHandleContract,
+  marksContract,
+} from "./backend-contract.js";
 
 describe("PostgreSQL backend", () => {
   let container: Awaited<ReturnType<PostgreSqlContainer["start"]>>;
@@ -68,6 +72,10 @@ describe("PostgreSQL backend", () => {
   it("runs the shared contract and sees other handles", async () => {
     await backendContract(await store("contract"));
     await crossHandleContract(await store("shared"), await store("shared"));
+  }, 60_000);
+
+  it("runs the witness marks contract", async () => {
+    await marksContract(await store("marks"));
   }, 60_000);
 
   describe("conformance vectors", () => {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"time"
+	"unicode/utf8"
 
 	"github.com/action-state-group/checkpointed-local-log/go/cll"
 	"github.com/action-state-group/checkpointed-local-log/go/internal/portable"
@@ -236,7 +237,9 @@ func ApplyCLL(current cll.State, expectedSize uint64, expectedCheckpoint []byte,
 	result := cloneStateHeader(next)
 	result.Nodes = cloneBytesList(next.Nodes)
 	result.Witnesses = append([]cll.WitnessState(nil), current.Witnesses...)
-	result.Witnesses = append(result.Witnesses, added...)
+	for _, witness := range added {
+		result.Witnesses = append(result.Witnesses, StampWitness(witness))
+	}
 	for index := range result.Witnesses {
 		result.Witnesses[index] = CloneWitness(result.Witnesses[index])
 	}
@@ -336,7 +339,17 @@ func (e *Engine) GetWitness(id string, size uint64) (cll.WitnessState, error) {
 }
 
 func (e *Engine) CommitWitness(expectedAttempts uint32, next cll.WitnessState) error {
-	updated, err := ApplyWitness(e.state, expectedAttempts, next)
+	return e.commitWitness(expectedAttempts, StampWitness(next))
+}
+
+// ReplayWitness applies a witness commit read back from a log: the row is
+// kept as written, so Version is not stamped.
+func (e *Engine) ReplayWitness(expectedAttempts uint32, next cll.WitnessState) error {
+	return e.commitWitness(expectedAttempts, next)
+}
+
+func (e *Engine) commitWitness(expectedAttempts uint32, next cll.WitnessState) error {
+	updated, err := applyWitness(e.state, expectedAttempts, next)
 	if err != nil {
 		return err
 	}
@@ -346,7 +359,11 @@ func (e *Engine) CommitWitness(expectedAttempts uint32, next cll.WitnessState) e
 
 // ApplyWitness validates and applies a witness compare-and-set transition.
 func ApplyWitness(current cll.State, expectedAttempts uint32, next cll.WitnessState) (cll.State, error) {
-	if err := validateWitness(next, cll.ErrInvalid); err != nil {
+	return applyWitness(current, expectedAttempts, StampWitness(next))
+}
+
+func applyWitness(current cll.State, expectedAttempts uint32, next cll.WitnessState) (cll.State, error) {
+	if err := validateWitness(next, current.Hash, cll.ErrInvalid); err != nil {
 		return cll.State{}, err
 	}
 	key := WitnessKey(next.WitnessID, next.CheckpointSize)
@@ -405,7 +422,7 @@ func validateStateMetadata(value cll.State, nodeCount uint64, class error) error
 	}
 	seen := make(map[string]struct{}, len(value.Witnesses))
 	for _, witness := range value.Witnesses {
-		if err := validateWitness(witness, class); err != nil {
+		if err := validateWitness(witness, value.Hash, class); err != nil {
 			return err
 		}
 		key := WitnessKey(witness.WitnessID, witness.CheckpointSize)
@@ -420,11 +437,75 @@ func validateStateMetadata(value cll.State, nodeCount uint64, class error) error
 // ValidateWitness applies the witness rules to a caller value. Backends that
 // look up the stored row first call it so invalid input is never reported as
 // contention.
-func ValidateWitness(value cll.WitnessState) error { return validateWitness(value, cll.ErrInvalid) }
+func ValidateWitness(h cll.Hash, value cll.WitnessState) error {
+	return validateWitness(value, h, cll.ErrInvalid)
+}
 
-func validateWitness(value cll.WitnessState, class error) error {
+// StampWitness returns value normalized for a write: Version stamped to the
+// current marks version when it is 0 and Names sorted. It is applied where a
+// caller's write enters a backend, never when a log is replayed, so rows that
+// predate marks keep Version 0. It is idempotent.
+func StampWitness(value cll.WitnessState) cll.WitnessState {
+	value = CloneWitness(value)
+	if value.Marks.Version == 0 {
+		value.Marks.Version = cll.WitnessMarksVersion
+	}
+	sort.Strings(value.Marks.Names)
+	if value.Marks.TimedOutAt != nil {
+		// Stored times are UTC milliseconds, so memory reads what a reopen reads.
+		at := portable.NormalizeTime(*value.Marks.TimedOutAt)
+		value.Marks.TimedOutAt = &at
+	}
+	return value
+}
+
+// validateMarks applies the marks rules for a log of hash h.
+func validateMarks(m cll.WitnessMarks, h cll.Hash, class error) error {
+	bad := func(why string) error { return fmt.Errorf("%w: witness marks are invalid: %s", class, why) }
+	if m.Version > cll.WitnessMarksVersion {
+		return bad("version is newer than this build knows")
+	}
+	if len(m.Names) > cll.MaxMarkNames {
+		return bad("too many names")
+	}
+	seen := make(map[string]struct{}, len(m.Names))
+	for _, name := range m.Names {
+		if cll.ValidateIdentifier(name) != nil {
+			return bad("name is not an identifier")
+		}
+		if _, dup := seen[name]; dup {
+			return bad("duplicate name")
+		}
+		seen[name] = struct{}{}
+	}
+	if m.HTTPStatus != 0 && (m.HTTPStatus < 100 || m.HTTPStatus > 599) {
+		return bad("HTTP status is out of range")
+	}
+	if m.Tip != nil {
+		if m.Tip.Size > cll.MaxPortableInteger || len(m.Tip.Root) != 2*h.Width() {
+			return bad("tip is invalid for the log hash")
+		}
+		for _, c := range m.Tip.Root {
+			if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+				return bad("tip root is not lowercase hex")
+			}
+		}
+	}
+	if m.TimedOutAt != nil && portable.ValidateTime(*m.TimedOutAt) != nil {
+		return bad("timed-out time is invalid")
+	}
+	if len(m.Reason) > cll.MaxMarksReasonBytes || !utf8.ValidString(m.Reason) {
+		return bad("reason is too long or not UTF-8")
+	}
+	return nil
+}
+
+func validateWitness(value cll.WitnessState, h cll.Hash, class error) error {
 	if cll.ValidateIdentifier(value.WitnessID) != nil || value.CheckpointSize == 0 || len(value.Checkpoint) < 1 || len(value.Checkpoint) > cll.MaxCheckpointBytes || portable.ValidateTime(value.NextAttemptAt) != nil || len(value.LastError) > cll.MaxReasonBytes {
 		return fmt.Errorf("%w: witness state is invalid", class)
+	}
+	if err := validateMarks(value.Marks, h, class); err != nil {
+		return err
 	}
 	if value.Receipt != nil {
 		if len(value.Receipt.Bytes) < 1 || len(value.Receipt.Bytes) > cll.MaxWitnessResponseBytes {

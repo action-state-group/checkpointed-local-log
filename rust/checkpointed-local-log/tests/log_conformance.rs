@@ -9,7 +9,7 @@ use cll::log::{
 };
 use std::sync::Mutex;
 
-const CASES: usize = 31;
+const CASES: usize = 32;
 /// The `transaction/*` cases, which only the SQL backends run.
 const TRANSACTION_CASES: usize = 4;
 

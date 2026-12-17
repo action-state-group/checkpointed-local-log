@@ -9,9 +9,9 @@
 
 use super::{
     AppendInput, AppendOutcome, AppendResult, CheckpointState, Entry, Error, ErrorCode, Result,
-    State, StateAppend, Timestamp, WitnessState, ENTRY_BYTES, MAX_CHECKPOINT_BYTES,
-    MAX_PORTABLE_INTEGER, MAX_REASON_BYTES, MAX_SCAN_LIMIT, MAX_WITNESSES,
-    MAX_WITNESS_RESPONSE_BYTES,
+    State, StateAppend, Timestamp, WitnessMarks, WitnessState, ENTRY_BYTES, MAX_CHECKPOINT_BYTES,
+    MAX_MARKS_REASON_BYTES, MAX_MARK_NAMES, MAX_PORTABLE_INTEGER, MAX_REASON_BYTES, MAX_SCAN_LIMIT,
+    MAX_WITNESSES, MAX_WITNESS_RESPONSE_BYTES, WITNESS_MARKS_VERSION,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -239,7 +239,7 @@ pub(crate) fn apply_cll(
     }
     let added = validate_transition(current, next)?;
     let mut witnesses = current.witnesses.clone();
-    witnesses.extend(added);
+    witnesses.extend(added.iter().map(stamp_witness));
     Ok(State {
         size: next.size,
         nodes: next.nodes.clone(),
@@ -378,8 +378,31 @@ pub(crate) fn apply_witness(
     Ok(next.clone())
 }
 
-/// Replaces the row for `next`'s key in `state` after [`apply_witness`].
+/// Returns `value` normalized for a write: `marks.version` stamped to
+/// [`WITNESS_MARKS_VERSION`] when it is 0 and `marks.names` sorted. It is
+/// applied where a caller's write enters a backend, never when a log is
+/// replayed, so rows that predate marks keep version 0. It is idempotent.
+pub(crate) fn stamp_witness(value: &WitnessState) -> WitnessState {
+    let mut value = value.clone();
+    if value.marks.version == 0 {
+        value.marks.version = WITNESS_MARKS_VERSION;
+    }
+    value.marks.names.sort();
+    value
+}
+
+/// [`commit_witness_in`] for a row a caller writes: stamps it first.
 pub(crate) fn commit_witness_in(
+    state: &State,
+    expected_attempts: u32,
+    next: &WitnessState,
+) -> Result<(usize, WitnessState)> {
+    replay_witness_in(state, expected_attempts, &stamp_witness(next))
+}
+
+/// Replaces the row for `next`'s key in `state` after [`apply_witness`]. A
+/// journal replay uses it directly: the row is kept as written, not stamped.
+pub(crate) fn replay_witness_in(
     state: &State,
     expected_attempts: u32,
     next: &WitnessState,
@@ -524,6 +547,7 @@ pub(crate) fn validate_witness(value: &WitnessState, code: ErrorCode) -> Result<
     {
         return Err(Error::new(code, "witness state is invalid"));
     }
+    validate_marks(&value.marks, code)?;
     if let Some(receipt) = &value.receipt {
         if receipt.bytes.is_empty() || receipt.bytes.len() > MAX_WITNESS_RESPONSE_BYTES {
             return Err(Error::new(code, "witness receipt is invalid"));
@@ -546,6 +570,49 @@ pub(crate) fn validate_witness(value: &WitnessState, code: ErrorCode) -> Result<
         if !in_range(receipt.leaf_index) || !in_range(receipt.tree_size) {
             return Err(Error::new(code, "witness receipt position is invalid"));
         }
+    }
+    Ok(())
+}
+
+/// The marks rules. This crate builds only sha256 logs, so a tip root is 64
+/// lowercase hex digits.
+fn validate_marks(marks: &WitnessMarks, code: ErrorCode) -> Result<()> {
+    let bad = |why: &str| Error::new(code, format!("witness marks are invalid: {why}"));
+    if marks.version > WITNESS_MARKS_VERSION {
+        return Err(bad("version is newer than this build knows"));
+    }
+    if marks.names.len() > MAX_MARK_NAMES {
+        return Err(bad("too many names"));
+    }
+    let mut seen = HashSet::new();
+    for name in &marks.names {
+        if super::validate_identifier(name).is_err() {
+            return Err(bad("name is not an identifier"));
+        }
+        if !seen.insert(name.as_str()) {
+            return Err(bad("duplicate name"));
+        }
+    }
+    if marks.http_status != 0 && !(100..=599).contains(&marks.http_status) {
+        return Err(bad("HTTP status is out of range"));
+    }
+    if let Some(tip) = &marks.tip {
+        if tip.size > MAX_PORTABLE_INTEGER || tip.root.len() != 2 * ENTRY_BYTES {
+            return Err(bad("tip is invalid for the log hash"));
+        }
+        if !tip
+            .root
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        {
+            return Err(bad("tip root is not lowercase hex"));
+        }
+    }
+    if marks.timed_out_at.is_some_and(|at| !at.is_portable()) {
+        return Err(bad("timed-out time is invalid"));
+    }
+    if marks.reason.len() > MAX_MARKS_REASON_BYTES {
+        return Err(bad("reason is too long"));
     }
     Ok(())
 }
@@ -573,6 +640,11 @@ mod tests {
             receipt: None,
             permanent: false,
             last_error: None,
+            // As a journal event carries a row a store wrote.
+            marks: WitnessMarks {
+                version: WITNESS_MARKS_VERSION,
+                ..WitnessMarks::default()
+            },
         }
     }
 
@@ -629,6 +701,45 @@ mod tests {
             );
         }
         assert_eq!(engine.entry_count(), 1);
+    }
+
+    #[test]
+    fn stamping_sets_the_version_sorts_names_and_is_idempotent() {
+        let mut row = witness("w", 1);
+        row.marks.version = 0;
+        row.marks.names = vec!["b".into(), "a".into()];
+        let stamped = stamp_witness(&row);
+        assert_eq!(stamped.marks.version, WITNESS_MARKS_VERSION);
+        assert_eq!(stamped.marks.names, ["a", "b"]);
+        assert_eq!(stamp_witness(&stamped), stamped);
+        assert_eq!(row.marks.version, 0, "the input is not changed");
+        // A row already at the current version is kept; a journal replay
+        // keeps a version 0 row as written.
+        let mut legacy = witness("w", 1);
+        legacy.marks.version = 0;
+        let (_, replayed) = replay_witness_in(
+            &State {
+                witnesses: vec![legacy.clone()],
+                ..State::default()
+            },
+            0,
+            &legacy,
+        )
+        .unwrap();
+        assert_eq!(replayed.marks.version, 0);
+    }
+
+    #[test]
+    fn marks_rules_report_the_requested_code() {
+        let mut row = witness("w", 1);
+        row.marks.http_status = 600;
+        for code in [ErrorCode::Invalid, ErrorCode::Corrupt] {
+            assert_eq!(validate_witness(&row, code).unwrap_err().code(), code);
+        }
+        row.marks.http_status = 0;
+        validate_witness(&row, ErrorCode::Invalid).unwrap();
+        row.marks.version = 2;
+        assert!(validate_witness(&row, ErrorCode::Invalid).is_err());
     }
 
     #[test]

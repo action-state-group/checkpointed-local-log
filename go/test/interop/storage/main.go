@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"sort"
 	"strconv"
 	"time"
@@ -181,6 +182,7 @@ func advance(ctx context.Context, store cll.Backend) error {
 		CheckpointSize: tree.Size(),
 		Checkpoint:     checkpointBytes,
 		NextAttemptAt:  timeFor(sequence),
+		Marks:          marksFor(sequence, false),
 	})
 	if err := store.CommitCLL(ctx, state.Size, expectedCheckpoint, next); err != nil {
 		return err
@@ -266,6 +268,9 @@ func verify(ctx context.Context, store cll.Backend, expected int) error {
 		if !bytes.Equal(item.Checkpoint, checkpointFor(checkpointSequence)) {
 			return fmt.Errorf("witness %d checkpoint mismatch", checkpointSequence)
 		}
+		if !reflect.DeepEqual(item.Marks, marksFor(checkpointSequence, true)) {
+			return fmt.Errorf("witness %d marks mismatch: %+v", checkpointSequence, item.Marks)
+		}
 		if checkpointSequence == expected {
 			if item.Attempts != 0 || item.Receipt != nil {
 				return fmt.Errorf("latest witness is not pending")
@@ -304,6 +309,24 @@ func checkpointFor(sequence int) []byte {
 
 func receiptFor(sequence int) []byte {
 	return []byte{0xd0, byte(sequence)}
+}
+
+// marksFor is the fixture marks of the witness row for sequence, as a caller
+// writes them (version 0, names unsorted) and as a store keeps them. Every
+// language's driver writes and checks the same values.
+func marksFor(sequence int, stored bool) cll.WitnessMarks {
+	names := []string{"zeta-mark", "alpha-mark"}
+	version := uint32(0)
+	if stored {
+		names = []string{"alpha-mark", "zeta-mark"}
+		version = cll.WitnessMarksVersion
+	}
+	timedOut := timeFor(sequence)
+	return cll.WitnessMarks{
+		Version: version, Names: names, HTTPStatus: uint16(400 + sequence),
+		Tip:        &cll.WitnessTip{Size: uint64(sequence), Root: hex.EncodeToString(bytes.Repeat([]byte{byte(sequence)}, 32))},
+		TimedOutAt: &timedOut, Reason: fmt.Sprintf("interop marks %d", sequence),
+	}
 }
 
 func timeFor(sequence int) time.Time {

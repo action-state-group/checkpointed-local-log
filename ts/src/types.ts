@@ -8,6 +8,12 @@ export const limits = Object.freeze({
   receipt: 2 << 20,
   identifier: 191,
   reason: 4096,
+  marksNames: 8,
+  marksReason: 256,
+  /** The marks layout this library writes; a row with 0 predates marks. */
+  marksVersion: 1,
+  /** Hex characters of a witness tip root: this library builds SHA-256 logs. */
+  tipRootHex: 64,
   scanDefault: 100,
   scanMax: 1000,
 });
@@ -37,6 +43,30 @@ export interface CheckpointSigningIdentity {
   readonly publicKey: Uint8Array;
 }
 
+/** A witness's tip: a tree size (0 allowed) and its root as lowercase hex. */
+export interface WitnessTip {
+  readonly size: bigint;
+  readonly root: string;
+}
+
+/**
+ * The structured delivery outcome of one witness row, beside `lastError`.
+ * Every member may be left out on write; a row read back always carries
+ * `version`, `names`, `httpStatus` and `reason`. `version` is stamped by the
+ * store (0 reads a row that predates marks); `names` are portable identifiers
+ * without duplicates (at most 8), stored sorted; `httpStatus` is 0 or
+ * 100..599; `reason` is at most 256 UTF-8 bytes.
+ */
+export interface WitnessMarks {
+  readonly version?: number;
+  readonly names?: readonly string[];
+  readonly httpStatus?: number;
+  readonly tip?: WitnessTip;
+  /** When the delivery timed out. */
+  readonly timedOutAt?: Date;
+  readonly reason?: string;
+}
+
 export interface WitnessState {
   readonly witnessId: string;
   readonly checkpointSize: bigint;
@@ -50,6 +80,7 @@ export interface WitnessState {
   readonly treeSize?: number;
   readonly permanent: boolean;
   readonly lastError?: string;
+  readonly marks?: WitnessMarks;
 }
 
 export interface CllState {

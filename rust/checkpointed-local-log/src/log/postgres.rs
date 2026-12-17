@@ -691,14 +691,14 @@ impl CheckpointStateStore for PostgresStore {
             for row in &update.witnesses {
                 let stored = find_witness(tx, log_id, &row.witness_id, row.checkpoint_size)?;
                 if engine::merge_witness(stored.as_ref(), row)? {
-                    added.push(row);
+                    added.push(engine::stamp_witness(row));
                 }
             }
             update_metadata(tx, log_id, &next)?;
             for (offset, node) in update.nodes.iter().enumerate() {
                 insert_node(tx, log_id, current.size + offset as u64, node)?;
             }
-            for row in added {
+            for row in &added {
                 insert_witness(tx, log_id, row)?;
             }
             Ok(())
@@ -736,6 +736,7 @@ impl WitnessStateStore for PostgresStore {
     }
 
     fn commit_witness(&self, expected_attempts: u32, next: &WitnessState) -> Result<()> {
+        let next = &engine::stamp_witness(next);
         self.with(|_, _| engine::validate_witness(next, ErrorCode::Invalid))?;
         self.write(|tx, log_id, _| {
             let stored = find_witness(tx, log_id, &next.witness_id, next.checkpoint_size)?;
@@ -1106,6 +1107,7 @@ mod tests {
             receipt: None,
             permanent: false,
             last_error: None,
+            marks: Default::default(),
         };
         std::thread::scope(|scope| {
             let writer = scope.spawn(|| second.commit_witness(0, &witness));
@@ -1297,6 +1299,7 @@ mod tests {
                 receipt: None,
                 permanent: false,
                 last_error: None,
+                marks: Default::default(),
             }],
             ..StateAppend::default()
         };
@@ -1326,7 +1329,10 @@ mod tests {
             loaded.nodes,
             [full.nodes.clone(), extension.nodes.clone()].concat()
         );
-        assert_eq!(loaded.witnesses, update.witnesses);
+        // A store stamps the marks version on a witness row it adds.
+        let mut stamped = update.witnesses.clone();
+        stamped[0].marks.version = crate::log::WITNESS_MARKS_VERSION;
+        assert_eq!(loaded.witnesses, stamped);
     }
 
     #[test]

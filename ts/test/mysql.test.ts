@@ -9,7 +9,11 @@ import {
 import type { CllBackend } from "../src/index.js";
 import { MysqlStore } from "../src/mysql.js";
 import { conformanceCases, TransactionSubject } from "../src/conformance.js";
-import { backendContract, crossHandleContract } from "./backend-contract.js";
+import {
+  backendContract,
+  crossHandleContract,
+  marksContract,
+} from "./backend-contract.js";
 
 describe("MySQL backend", () => {
   let container: Awaited<ReturnType<MySqlContainer["start"]>>;
@@ -35,6 +39,15 @@ describe("MySQL backend", () => {
     );
     open.push(backend);
     await backendContract(backend);
+  }, 60_000);
+
+  it("runs the witness marks contract", async () => {
+    const backend = await MysqlStore.open(
+      container.getConnectionUri(),
+      "marks",
+    );
+    open.push(backend);
+    await marksContract(backend);
   }, 60_000);
 
   describe("conformance vectors", () => {

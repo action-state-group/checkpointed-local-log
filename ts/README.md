@@ -104,6 +104,13 @@ checkpoint has a receipt, or when it has no such row, so a row that is retrying
 or permanent holds the ones after it
 ([Held and permanent witness rows](../docs/backend-contract.md#held-and-permanent-witness-rows)).
 
+A witness row also carries `marks`, a structured outcome beside `lastError`: up
+to eight sorted `names`, an `httpStatus`, a `tip` (size and lowercase hex
+root), a `timedOutAt` time and a `reason` of at most 256 bytes. The store
+stamps `marks.version` to 1 on every row it writes; a row from before marks
+reads as version 0 with nothing set. The delivery runner keeps a row's marks
+across attempts and does not change `lastError` when marks change.
+
 ```ts
 import {
   HttpWitnessClient,

@@ -1036,6 +1036,72 @@ mod tests {
         );
     }
 
+    /// The runner copies the whole row, so the marks a caller recorded
+    /// survive a failed attempt and a delivered one, and `last_error` stays
+    /// independent of them.
+    #[test]
+    fn marks_survive_retries_and_delivery() {
+        use crate::log::{WitnessMarks, WitnessTip, WITNESS_MARKS_VERSION};
+        let (store, _) = queued(&["w-a"]);
+        let stored = store.get_witness("w-a", 1).unwrap().unwrap();
+        assert_eq!(
+            stored.marks.version, WITNESS_MARKS_VERSION,
+            "a new row is stamped"
+        );
+        let marked = WitnessState {
+            marks: WitnessMarks {
+                names: vec!["slow".into(), "alpha".into()],
+                http_status: 504,
+                tip: Some(WitnessTip {
+                    size: 1,
+                    root: "ab".repeat(32),
+                }),
+                timed_out_at: Some(at("2026-10-01T12:00:00.000Z")),
+                reason: "gateway timeout".into(),
+                ..WitnessMarks::default()
+            },
+            ..stored
+        };
+        store.commit_witness(0, &marked).unwrap();
+        let expected = WitnessMarks {
+            version: WITNESS_MARKS_VERSION,
+            names: vec!["alpha".into(), "slow".into()],
+            ..marked.marks.clone()
+        };
+        let retry = runner(
+            store.clone(),
+            || {
+                Err(SubmitError::Http {
+                    status: 503,
+                    body: "busy".into(),
+                })
+            },
+            true,
+            no_jitter(),
+        );
+        assert_eq!(
+            retry.run_once(at("2026-10-01T12:00:00.000Z"), 32).unwrap(),
+            0
+        );
+        let row = store.get_witness("w-a", 1).unwrap().unwrap();
+        assert_eq!(row.attempts, 1);
+        assert_eq!(row.marks, expected);
+        assert_eq!(
+            row.last_error.as_deref(),
+            Some("witness returned HTTP 503: busy")
+        );
+        let deliver = runner(store.clone(), receipt, true, no_jitter());
+        assert_eq!(
+            deliver
+                .run_once(at("2026-10-02T12:00:00.000Z"), 32)
+                .unwrap(),
+            1
+        );
+        let row = store.get_witness("w-a", 1).unwrap().unwrap();
+        assert!(row.receipt.is_some());
+        assert_eq!(row.marks, expected);
+    }
+
     #[test]
     fn failures_back_off_or_become_permanent() {
         let (store, _) = queued(&["w-a"]);

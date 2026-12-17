@@ -385,6 +385,7 @@ where
                     receipt: None,
                     permanent: false,
                     last_error: None,
+                    marks: Default::default(),
                 }));
         }
         if entries.is_empty() && !due {

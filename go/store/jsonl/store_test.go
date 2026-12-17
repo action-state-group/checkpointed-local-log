@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -156,4 +157,50 @@ func TestConformanceVectors(t *testing.T) {
 			return store
 		},
 	})
+}
+
+// A log written before marks existed keeps its rows at Version 0 through a
+// reopen, an append and another reopen; only rows a caller writes are stamped.
+func TestLegacyWitnessRowsKeepVersionZeroThroughReplay(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cll.jsonl")
+	require.NoError(t, Init(path))
+	store, err := Open(path)
+	require.NoError(t, err)
+	node, checkpoint := storetest.Value(1), []byte("checkpoint")
+	row := cll.WitnessState{WitnessID: "old", CheckpointSize: 1, Checkpoint: checkpoint, NextAttemptAt: contractReplayTime()}
+	state := cll.State{Size: 1, Nodes: [][]byte{node}, IndexedSeq: 1, Checkpoint: &cll.CheckpointState{Bytes: checkpoint, Size: 1, IndexedSeq: 1, Peaks: [][]byte{node}}, Witnesses: []cll.WitnessState{row}}
+	require.NoError(t, store.CommitCLL(t.Context(), 0, nil, state))
+	require.NoError(t, store.Close())
+
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	legacy := regexp.MustCompile(`,"marks":\{[^}]*\}`).ReplaceAllString(string(data), "")
+	require.NotEqual(t, string(data), legacy, "the written log must have carried a marks member")
+	require.NoError(t, os.WriteFile(path, []byte(legacy), 0o600))
+
+	reopened, err := Open(path)
+	require.NoError(t, err)
+	got, err := reopened.GetWitness(t.Context(), "old", 1)
+	require.NoError(t, err)
+	require.Equal(t, cll.WitnessMarks{}, got.Marks)
+	_, err = reopened.Append(t.Context(), cll.AppendInput{Value: storetest.Value(9), AppendedAt: contractReplayTime()})
+	require.NoError(t, err)
+	require.NoError(t, reopened.Close())
+
+	again, err := Open(path)
+	require.NoError(t, err)
+	got, err = again.GetWitness(t.Context(), "old", 1)
+	require.NoError(t, err)
+	require.Equal(t, uint32(0), got.Marks.Version)
+	got.Attempts++
+	got.Marks.Names = []string{"resent", "answered"}
+	require.NoError(t, again.CommitWitness(t.Context(), 0, got))
+	require.NoError(t, again.Close())
+
+	final, err := Open(path)
+	require.NoError(t, err)
+	got, err = final.GetWitness(t.Context(), "old", 1)
+	require.NoError(t, err)
+	require.Equal(t, cll.WitnessMarks{Version: cll.WitnessMarksVersion, Names: []string{"answered", "resent"}}, got.Marks)
+	require.NoError(t, final.Close())
 }
