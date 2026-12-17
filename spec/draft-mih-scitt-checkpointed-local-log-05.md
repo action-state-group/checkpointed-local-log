@@ -1090,8 +1090,11 @@ the Go implementation applies check 4 of {{checkpoint-checks}} with the
 profile's node value size to them. The MMR_SHA384 log, its inclusion and
 consistency proofs, and proofs that mix in SHA-256 node values are in
 {{MMR-SHA384-VECTORS}}, generated from the python blocks of
-{{I-D.ietf-scitt-receipts-mmr-profile}} with H = SHA-384. No implementation
-builds an MMR_SHA384 log yet. The Go implementation can also sign
+{{I-D.ietf-scitt-receipts-mmr-profile}} with H = SHA-384. The Go
+implementation builds an MMR_SHA384 log, with the positional leaf of the MMR
+profile only, and signs ML-DSA-87 checkpoints over it under the CNSA 2.0
+profile; the other three refuse such a log as unsupported. The Go
+implementation can also sign
 checkpoints with ML-DSA-65 or ML-DSA-87 under the default profile; its CNSA
 2.0 signer refuses its own MMR_SHA256 logs. The other three still sign
 checkpoints with Ed25519 under -8 only.

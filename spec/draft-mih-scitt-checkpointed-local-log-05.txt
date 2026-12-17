@@ -1583,11 +1583,14 @@ Internet-Draft                     CLL                     December 2026
    The MMR_SHA384 log, its inclusion and consistency proofs, and proofs
    that mix in SHA-256 node values are in [MMR-SHA384-VECTORS],
    generated from the python blocks of
-   [I-D.ietf-scitt-receipts-mmr-profile] with H = SHA-384.  No
-   implementation builds an MMR_SHA384 log yet.  The Go implementation
-   can also sign checkpoints with ML-DSA-65 or ML-DSA-87 under the
-   default profile; its CNSA 2.0 signer refuses its own MMR_SHA256 logs.
-   The other three still sign checkpoints with Ed25519 under -8 only.
+   [I-D.ietf-scitt-receipts-mmr-profile] with H = SHA-384.  The Go
+   implementation builds an MMR_SHA384 log, with the positional leaf of
+   the MMR profile only, and signs ML-DSA-87 checkpoints over it under
+   the CNSA 2.0 profile; the other three refuse such a log as
+   unsupported.  The Go implementation can also sign checkpoints with
+   ML-DSA-65 or ML-DSA-87 under the default profile; its CNSA 2.0 signer
+   refuses its own MMR_SHA256 logs.  The other three still sign
+   checkpoints with Ed25519 under -8 only.
 
    The witness client of each of the four sends the Checkpoint-Key field
    of Section 4.7 with an ML-DSA checkpoint when its caller supplies the
@@ -1613,11 +1616,8 @@ Internet-Draft                     CLL                     December 2026
    logs were built with the -02 leaf value, so their node values are not
    those of a log built as Section 3 specifies.
 
-   Each of the four also verifies, on a verify-only path, a checkpoint
-   in the form specified here, and applies Section 4.9 to Receipts, with
-   Ed25519, ML-DSA-65 and ML-DSA-87 producer and Transparency Service
-   keys.  Until IANA assigns TBD1, each reads cll-continuity under the
-   private-use label -65538, and each takes the service's log entry for
+
+
 
 
 
@@ -1626,6 +1626,11 @@ Mih                       Expires 18 June 2027                 [Page 29]
 Internet-Draft                     CLL                     December 2026
 
 
+   Each of the four also verifies, on a verify-only path, a checkpoint
+   in the form specified here, and applies Section 4.9 to Receipts, with
+   Ed25519, ML-DSA-65 and ML-DSA-87 producer and Transparency Service
+   keys.  Until IANA assigns TBD1, each reads cll-continuity under the
+   private-use label -65538, and each takes the service's log entry for
    a checkpoint to be the SHA-256 of the checkpoint's COSE_Sign1
    statement with tag 18 kept, its unprotected header replaced by an
    empty map and its protected header, payload and signature as
@@ -1659,6 +1664,24 @@ Internet-Draft                     CLL                     December 2026
    inclusion proof for an entry therefore cannot be replayed at another
    position.
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+Mih                       Expires 18 June 2027                 [Page 30]
+
+Internet-Draft                     CLL                     December 2026
+
+
    *Equivocation.* A producer maintaining two divergent logs under one
    log identity must present each Transparency Service a consistent
    view.  With k independent Transparency Services and a verifier that
@@ -1671,16 +1694,6 @@ Internet-Draft                     CLL                     December 2026
    SHOULD require Receipts from more than one Transparency Service where
    the threat model includes collusion between the producer and a
    service operator.
-
-
-
-
-
-
-Mih                       Expires 18 June 2027                 [Page 30]
-
-Internet-Draft                     CLL                     December 2026
-
 
    *Counted Receipts.* Take two verifiers configured with the same n
    Transparency Services, each requiring counted Receipts (Section 4.9)
@@ -1715,6 +1728,16 @@ Internet-Draft                     CLL                     December 2026
    at a service with prev_size greater than 0 as a log whose earlier
    history that service did not check.
 
+
+
+
+
+
+Mih                       Expires 18 June 2027                 [Page 31]
+
+Internet-Draft                     CLL                     December 2026
+
+
    *Declared sizes.* The MMR profile notes that a consistency proof does
    not by itself fix tree-size-2.  A checkpoint signs log_size in its
    payload and step 8 of Section 4.4 requires the proof's tree-size-2 to
@@ -1725,18 +1748,6 @@ Internet-Draft                     CLL                     December 2026
    the first registered checkpoint covering it.  The backdating window
    is therefore the declared cadence plus registration latency.
    Producers wanting a smaller window declare a shorter cadence.
-
-
-
-
-
-
-
-
-Mih                       Expires 18 June 2027                 [Page 31]
-
-Internet-Draft                     CLL                     December 2026
-
 
    *Key compromise.* A stolen signing key permits forged future
    checkpoints but cannot rewrite history already registered: a forged
@@ -1775,17 +1786,6 @@ Internet-Draft                     CLL                     December 2026
    Section 4.1 reject an alg that does not fit the key, a key whose
    parameters do not fit its alg, and a signature of the wrong length
    before any signature is computed.
-
-
-
-
-
-
-
-
-
-
-
 
 
 
