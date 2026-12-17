@@ -577,18 +577,44 @@ func (s *Ed25519Signer) SignCheckpointWithCadence(ctx context.Context, payload [
 	return s.signCheckpoint(ctx, payload, newPeaks, prevPeaks, proof, &cadence)
 }
 
+// SignCheckpointLegacy signs a checkpoint in the draft -01 claim form: each
+// commitment is a CBOR array of the peaks and the consistency proof a map. It
+// is Python's checkpoint_to_cose(..., legacy=True), for a consumer that reads
+// only -01 (the AAC interop profiles v0 to v2). Only the claims differ from
+// SignCheckpoint; the checks, headers and signature are the same.
+func (s *Ed25519Signer) SignCheckpointLegacy(ctx context.Context, payload []byte, newPeaks, prevPeaks [][]byte, proof *mmr.ConsistencyProof) ([]byte, error) {
+	return s.signCheckpointForm(ctx, payload, newPeaks, prevPeaks, proof, nil, true)
+}
+
+// SignCheckpointLegacyWithCadence is SignCheckpointLegacy for a checkpoint
+// carrying the producer's positive, portable maximum checkpoint interval in
+// seconds.
+func (s *Ed25519Signer) SignCheckpointLegacyWithCadence(ctx context.Context, payload []byte, newPeaks, prevPeaks [][]byte, proof *mmr.ConsistencyProof, cadence uint64) ([]byte, error) {
+	return s.signCheckpointForm(ctx, payload, newPeaks, prevPeaks, proof, &cadence, true)
+}
+
 func (s *Ed25519Signer) signCheckpoint(ctx context.Context, payload []byte, newPeaks, prevPeaks [][]byte, proof *mmr.ConsistencyProof, cadence *uint64) ([]byte, error) {
+	return s.signCheckpointForm(ctx, payload, newPeaks, prevPeaks, proof, cadence, false)
+}
+
+func (s *Ed25519Signer) signCheckpointForm(ctx context.Context, payload []byte, newPeaks, prevPeaks [][]byte, proof *mmr.ConsistencyProof, cadence *uint64, legacy bool) ([]byte, error) {
 	signer, err := cose.NewSigner(cose.AlgorithmEdDSA, s.private)
 	if err != nil {
 		return nil, err
 	}
-	return signCheckpointCOSE(ctx, s, payload, newPeaks, prevPeaks, proof, cadence, cose.AlgorithmEdDSA, s.public, signer)
+	return signCheckpointCOSEForm(ctx, s, payload, newPeaks, prevPeaks, proof, cadence, cose.AlgorithmEdDSA, s.public, signer, legacy)
 }
 
 // signCheckpointCOSE builds, signs and self-verifies one checkpoint
 // COSE_Sign1 for a signer whose key_id is hex(kid). Ed25519Signer and
 // MLDSASigner share it so both emit one header and claim layout.
 func signCheckpointCOSE(ctx context.Context, verifier Signer, payload []byte, newPeaks, prevPeaks [][]byte, proof *mmr.ConsistencyProof, cadence *uint64, alg cose.Algorithm, kid []byte, signer cose.Signer) ([]byte, error) {
+	return signCheckpointCOSEForm(ctx, verifier, payload, newPeaks, prevPeaks, proof, cadence, alg, kid, signer, false)
+}
+
+// signCheckpointCOSEForm is signCheckpointCOSE writing the draft -01 claims
+// when legacy is set, the -04 claims otherwise.
+func signCheckpointCOSEForm(ctx context.Context, verifier Signer, payload []byte, newPeaks, prevPeaks [][]byte, proof *mmr.ConsistencyProof, cadence *uint64, alg cose.Algorithm, kid []byte, signer cose.Signer, legacy bool) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -607,7 +633,7 @@ func signCheckpointCOSE(ctx context.Context, verifier Signer, payload []byte, ne
 	if err != nil || parsed.KeyID != verifier.KeyID() {
 		return nil, fmt.Errorf("checkpoint payload key does not match signer")
 	}
-	claims, err := encodeWireClaims(parsed, newPeaks, prevPeaks, proof, cadence)
+	claims, err := encodeWireClaimsForm(parsed, newPeaks, prevPeaks, proof, cadence, legacy)
 	if err != nil {
 		return nil, err
 	}
@@ -710,6 +736,13 @@ var canonicalCBOR = func() cbor.EncMode {
 }()
 
 func encodeWireClaims(payload Payload, newPeaks, prevPeaks [][]byte, proof *mmr.ConsistencyProof, cadence *uint64) ([]byte, error) {
+	return encodeWireClaimsForm(payload, newPeaks, prevPeaks, proof, cadence, false)
+}
+
+// encodeWireClaimsForm writes the -04 claims, or with legacy the -01 claims
+// (each commitment a CBOR array of peaks, the proof a map; no leaf_count), as
+// Python's legacy=True does. The checks are the same for both.
+func encodeWireClaimsForm(payload Payload, newPeaks, prevPeaks [][]byte, proof *mmr.ConsistencyProof, cadence *uint64, legacy bool) ([]byte, error) {
 	h := payload.hashOrDefault()
 	if err := validatePeakCommitments(payload, newPeaks, prevPeaks); err != nil {
 		return nil, err
@@ -737,14 +770,41 @@ func encodeWireClaims(payload Payload, newPeaks, prevPeaks [][]byte, proof *mmr.
 			return nil, fmt.Errorf("checkpoint consistency proof is required and must bridge the declared checkpoints")
 		}
 	}
-	newCommitment := bytes.Join(newPeaks, nil)
+	commit := func(peaks [][]byte) ([]byte, error) {
+		if legacy {
+			return mmr.CommitmentObjectWith(h, peaks)
+		}
+		return bytes.Join(peaks, nil), nil
+	}
+	newCommitment, err := commit(newPeaks)
+	if err != nil {
+		return nil, err
+	}
 	previousCommitment := []byte{}
 	if payload.PrevSize > 0 {
-		previousCommitment = bytes.Join(prevPeaks, nil)
+		if previousCommitment, err = commit(prevPeaks); err != nil {
+			return nil, err
+		}
 	}
 	timestamp, err := formatTimestamp(payload.Timestamp)
 	if err != nil {
 		return nil, err
+	}
+	if legacy {
+		claims := wireClaims01{
+			Kind: wireKind, LogSize: payload.MMRSize, Commitment: newCommitment,
+			PrevSize: payload.PrevSize, PrevCommitment: previousCommitment,
+			IssuedAt: timestamp, Cadence: cadence,
+		}
+		if proof != nil {
+			// A peak the growth left unchanged has a nil path: the reader
+			// refuses CBOR null, so each path is written as an array.
+			claims.ConsistencyProof = &wireConsistencyProof{
+				SizeA: proof.OldSize, SizeB: proof.NewSize, OldPeaks: clonePeaks(proof.OldPeaks),
+				Witness: cloneWitness(proof.Witness), NewPeaks: clonePeaks(proof.NewPeaks),
+			}
+		}
+		return canonicalCBOR.Marshal(claims)
 	}
 	claims := emitClaims{
 		Kind: wireKind, LogSize: payload.MMRSize, Commitment: newCommitment,

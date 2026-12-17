@@ -664,9 +664,9 @@ pub fn encode_checkpoint_claims(
 }
 
 /// [`encode_checkpoint_claims`] in the draft -01 form (the commitment as a
-/// CBOR array of peaks, the proof as a map). The package no longer emits it;
-/// it reads it (see [`verify_checkpoint_cose_offline`]), and this writes
-/// fixtures for statements stored before the -04 form.
+/// CBOR array of peaks, the proof as a map). The default writers emit -04;
+/// [`checkpoint_to_cose_legacy`] is the supported -01 writer, and this builds
+/// its claims, and fixtures for statements stored before the -04 form.
 #[doc(hidden)]
 pub fn encode_checkpoint_claims_v01(
     cp: &CheckpointRecord,
@@ -769,6 +769,21 @@ fn encode_claims(
         claims.push((
             CborValue::from("consistency_proof"),
             if legacy {
+                // The -01 map repeats both peak lists, so they must be the
+                // checkpoint's own: a proof naming other peaks would sign a
+                // statement that no verifier accepts.
+                let peaks_of =
+                    |hexes: &[String], what: &str| -> Result<Vec<Hash>, CheckpointError> {
+                        hexes.iter().map(|h| hex32(h, what)).collect()
+                    };
+                if Some(peaks_of(&p.old_peaks, "old_peaks element")?.as_slice()) != prev_peak_hashes
+                    || peaks_of(&p.new_peaks, "new_peaks element")?.as_slice() != new_peak_hashes
+                {
+                    return Err(invalid(
+                        "consistency_proof old_peaks and new_peaks are not the checkpoint's own \
+                         previous and new peaks",
+                    ));
+                }
                 consistency_proof_to_cbor(p)?
             } else {
                 CborValue::from(consistency_proof_to_wire(p)?)
@@ -830,6 +845,50 @@ pub fn checkpoint_to_cose(
     consistency_proof: Option<&ConsistencyProof>,
     cadence_seconds: Option<i64>,
 ) -> Result<Vec<u8>, CheckpointError> {
+    to_cose(
+        cp,
+        signer,
+        new_peak_hashes,
+        prev_peak_hashes,
+        consistency_proof,
+        cadence_seconds,
+        false,
+    )
+}
+
+/// [`checkpoint_to_cose`] writing the draft -01 claim form: each commitment a
+/// CBOR array of peaks and the consistency proof a map, as Python's
+/// `checkpoint_to_cose(..., legacy=True)` does. Only the claims differ; the
+/// checks, headers and signature are the same. For a consumer that accepts
+/// only the -01 form (the AAC interop profiles v0 to v2).
+pub fn checkpoint_to_cose_legacy(
+    cp: &CheckpointRecord,
+    signer: &dyn CheckpointSigner,
+    new_peak_hashes: &[Hash],
+    prev_peak_hashes: Option<&[Hash]>,
+    consistency_proof: Option<&ConsistencyProof>,
+    cadence_seconds: Option<i64>,
+) -> Result<Vec<u8>, CheckpointError> {
+    to_cose(
+        cp,
+        signer,
+        new_peak_hashes,
+        prev_peak_hashes,
+        consistency_proof,
+        cadence_seconds,
+        true,
+    )
+}
+
+fn to_cose(
+    cp: &CheckpointRecord,
+    signer: &dyn CheckpointSigner,
+    new_peak_hashes: &[Hash],
+    prev_peak_hashes: Option<&[Hash]>,
+    consistency_proof: Option<&ConsistencyProof>,
+    cadence_seconds: Option<i64>,
+    legacy: bool,
+) -> Result<Vec<u8>, CheckpointError> {
     if !is_issued_at(&cp.timestamp) {
         return Err(invalid("checkpoint timestamp is not an RFC 3339 date-time"));
     }
@@ -853,12 +912,13 @@ pub fn checkpoint_to_cose(
         )));
     }
 
-    let payload = encode_checkpoint_claims(
+    let payload = encode_claims(
         cp,
         new_peak_hashes,
         prev_peak_hashes,
         consistency_proof,
         cadence_seconds,
+        legacy,
     )?;
 
     // -02: `sub` is one value per log, never per checkpoint.

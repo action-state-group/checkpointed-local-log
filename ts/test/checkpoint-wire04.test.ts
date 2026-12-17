@@ -28,7 +28,11 @@ const tree = async () => {
   return t;
 };
 
-const checkpointAt = async (previousSize: number, size: number) => {
+const checkpointAt = async (
+  previousSize: number,
+  size: number,
+  legacy = false,
+) => {
   const t = await tree();
   const proof =
     previousSize > 0 && previousSize < size
@@ -45,6 +49,7 @@ const checkpointAt = async (previousSize: number, size: number) => {
     timestamp: "2026-10-13T01:00:00Z",
     identity,
     cadence: 3600,
+    ...(legacy ? { legacy } : {}),
     ...(proof
       ? {
           consistencyProof: {
@@ -303,5 +308,140 @@ describe("draft -04 checkpoint claims", () => {
     expect(
       (await checkpointMetadata(at(17179869149, array31)))!.peaks.length,
     ).toBe(33);
+  });
+});
+
+// An array of `length` holes, as `new Array(length)` makes.
+const sparse = (length: number): Uint8Array[] => {
+  const holes: Uint8Array[] = [];
+  holes.length = length;
+  return holes;
+};
+
+describe("the legacy option writes the draft -01 claim form", () => {
+  // The oracle is asDraft01, which rewrites a -04 statement's claims by hand.
+  it.each([
+    [0, 4],
+    [3, 4], // the one old peak survives, so its witness path is empty
+    [4, 11],
+    [11, 11],
+    [11, 39],
+  ])(
+    "%i -> %i is the -04 statement's claims in -01 form",
+    async (previousSize, size) => {
+      const legacy = await checkpointAt(previousSize, size, true);
+      const claims = decode(
+        (decode(legacy.cose.subarray(1)) as [unknown, unknown, Uint8Array])[2],
+        { useMaps: true },
+      ) as Map<string, unknown>;
+      const commitment = claims.get("commitment") as Uint8Array;
+      expect(Array.isArray(decode(commitment))).toBe(true);
+      if (previousSize > 0 && previousSize < size)
+        expect(claims.get("consistency_proof")).toBeInstanceOf(Map);
+      expect(claims.has("leaf_count")).toBe(false);
+      expect(await verifyCheckpoint(legacy.cose)).toBe(true);
+      expect(Buffer.from(legacy.cose)).toEqual(
+        Buffer.from(asDraft01((await checkpointAt(previousSize, size)).cose)),
+      );
+    },
+  );
+
+  it("leaves the default -04", async () => {
+    const claims = decode(
+      (
+        decode((await checkpointAt(4, 11)).cose.subarray(1)) as [
+          unknown,
+          unknown,
+          Uint8Array,
+        ]
+      )[2],
+      { useMaps: true },
+    ) as Map<string, unknown>;
+    expect(claims.get("consistency_proof")).toBeInstanceOf(Uint8Array);
+  });
+
+  it("keeps the shape checks: no proof on a first or unchanged checkpoint, one on growth", async () => {
+    const t = await tree();
+    const base = {
+      logId,
+      timestamp: "2026-10-13T01:00:00Z",
+      identity,
+      legacy: true,
+    };
+    const peaks = await t.peakHashesAt(4n);
+    const proof = {
+      sizeA: 4n,
+      sizeB: 11n,
+      oldPeaks: [],
+      witness: [],
+      newPeaks: [],
+    };
+    await expect(
+      signCheckpoint({
+        ...base,
+        mmrSize: 4n,
+        peaks,
+        previousSize: 0n,
+        previousPeaks: [],
+        consistencyProof: proof,
+      }),
+    ).rejects.toThrow();
+    await expect(
+      signCheckpoint({
+        ...base,
+        mmrSize: 4n,
+        peaks,
+        previousSize: 4n,
+        previousPeaks: await t.peakHashesAt(4n),
+        consistencyProof: proof,
+      }),
+    ).rejects.toThrow();
+    await expect(
+      signCheckpoint({
+        ...base,
+        mmrSize: 11n,
+        peaks: await t.peakHashesAt(11n),
+        previousSize: 4n,
+        previousPeaks: peaks,
+      }),
+    ).rejects.toThrow();
+    // A proof whose peak lists are not the checkpoint's own.
+    const grownPeaks = await t.peakHashesAt(11n);
+    const real = await new node.MmrTree(
+      t.nodes().slice(0, 11),
+    ).consistencyProof(4n);
+    for (const bad of [
+      { ...real, oldPeaks: [] },
+      { ...real, newPeaks: real.newPeaks.slice(1) },
+      // Sparse lists of the right length, with no peak in them.
+      { ...real, oldPeaks: sparse(real.oldPeaks.length) },
+      { ...real, newPeaks: sparse(real.newPeaks.length) },
+    ])
+      await expect(
+        signCheckpoint({
+          ...base,
+          mmrSize: 11n,
+          peaks: grownPeaks,
+          previousSize: 4n,
+          previousPeaks: peaks,
+          consistencyProof: {
+            sizeA: bad.oldSize,
+            sizeB: bad.newSize,
+            oldPeaks: bad.oldPeaks,
+            witness: bad.witness,
+            newPeaks: bad.newPeaks,
+          },
+        }),
+      ).rejects.toThrow();
+    // A heartbeat whose peaks differ from its previous peaks.
+    await expect(
+      signCheckpoint({
+        ...base,
+        mmrSize: 4n,
+        peaks,
+        previousSize: 4n,
+        previousPeaks: [new Uint8Array(32)],
+      }),
+    ).rejects.toThrow();
   });
 });

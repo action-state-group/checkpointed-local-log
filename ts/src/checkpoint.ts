@@ -23,7 +23,7 @@ import {
 import type { TrustedKey } from "./signature.js";
 import { verifyEd25519 } from "./ed25519.js";
 import { rootFromPeaks } from "./mmr-node.js";
-import { coveredPeaks } from "./mmr.js";
+import { commitmentObject, coveredPeaks } from "./mmr.js";
 import {
   CllError,
   limits,
@@ -54,6 +54,12 @@ export interface CheckpointInput {
   readonly identity: CheckpointSigningIdentity;
   readonly consistencyProof?: ConsistencyProof;
   readonly cadence?: number;
+  /**
+   * Write the draft -01 claim form (each commitment a CBOR array of peaks, the
+   * consistency proof a map) instead of the -04 form, as Python's
+   * `checkpoint_to_cose(..., legacy=True)` does. Only the claims differ.
+   */
+  readonly legacy?: boolean;
 }
 export interface SignedCheckpoint {
   readonly json: Uint8Array;
@@ -105,10 +111,51 @@ export function createCheckpointIdentity(
 const taggedSign1 = (items: unknown[]): Uint8Array =>
   Buffer.concat([Uint8Array.of(0xd2), encodeCanonical(items)]);
 // The draft -04 commitment: the peaks concatenated, tallest first.
-const commitment = (peaks: readonly Uint8Array[]): Uint8Array => {
+// With `legacy`, the draft -01 commitment: a CBOR array of the peaks.
+const commitment = (
+  peaks: readonly Uint8Array[],
+  legacy = false,
+): Uint8Array => {
   if (peaks.some((peak) => peak.length !== 32))
     throw new CllError("invalid", "checkpoint peak must be 32 bytes");
-  return Buffer.concat(peaks);
+  return legacy ? commitmentObject(peaks) : Buffer.concat(peaks);
+};
+// The draft -01 consistency_proof: a map of the proof's fields. It repeats
+// both peak lists, so they must be the checkpoint's own: a proof naming other
+// peaks would sign a statement no verifier accepts.
+const samePeaks = (
+  a: readonly Uint8Array[],
+  b: readonly Uint8Array[],
+): boolean => {
+  if (a.length !== b.length) return false;
+  // An indexed loop: every() skips the holes of a sparse array.
+  for (let i = 0; i < a.length; i++) {
+    const left = a[i];
+    if (!(left instanceof Uint8Array) || Buffer.compare(left, b[i]!) !== 0)
+      return false;
+  }
+  return true;
+};
+const proofMap01 = (
+  proof: ConsistencyProof,
+  peaks: readonly Uint8Array[],
+  previousPeaks: readonly Uint8Array[],
+): Map<string, unknown> => {
+  if (
+    !samePeaks(proof.oldPeaks, previousPeaks) ||
+    !samePeaks(proof.newPeaks, peaks)
+  )
+    throw new CllError(
+      "invalid",
+      "consistency proof peaks are not the checkpoint's own peaks",
+    );
+  return new Map<string, unknown>([
+    ["size_a", Number(proof.sizeA)],
+    ["size_b", Number(proof.sizeB)],
+    ["old_peaks", proof.oldPeaks],
+    ["witness", proof.witness],
+    ["new_peaks", proof.newPeaks],
+  ]);
 };
 // The draft -04 consistency_proof: a byte string holding
 // [size-1, size-2, consistency-paths, right-peaks]. The paths are the proof's
@@ -182,8 +229,8 @@ export async function signCheckpoint(
       );
     if (
       Buffer.compare(
-        commitment(input.peaks),
-        commitment(input.previousPeaks),
+        commitment(input.peaks, input.legacy),
+        commitment(input.previousPeaks, input.legacy),
       ) !== 0
     )
       throw new CllError(
@@ -220,17 +267,19 @@ export async function signCheckpoint(
   const claims: Record<string, unknown> = {
     kind: "cll-checkpoint",
     log_size: Number(input.mmrSize),
-    commitment: commitment(input.peaks),
+    commitment: commitment(input.peaks, input.legacy),
     prev_size: Number(input.previousSize),
     prev_commitment:
       input.previousSize === 0n
         ? new Uint8Array()
-        : commitment(input.previousPeaks),
+        : commitment(input.previousPeaks, input.legacy),
     issued_at: timestamp,
   };
   if (input.cadence !== undefined) claims.cadence = input.cadence;
   if (input.consistencyProof !== undefined)
-    claims.consistency_proof = proofWire(input.consistencyProof);
+    claims.consistency_proof = input.legacy
+      ? proofMap01(input.consistencyProof, input.peaks, input.previousPeaks)
+      : proofWire(input.consistencyProof);
   const payload = encodeCanonical(claims);
   const protectedBytes = encodeCanonical(
     new Map<unknown, unknown>([

@@ -34,3 +34,27 @@ for statement in ts.cose go.cose ts-heartbeat.cose go-heartbeat.cose; do
 done
 cmp "$interop_dir/rust.cose" "$interop_dir/go.cose"
 cmp "$interop_dir/rust-heartbeat.cose" "$interop_dir/go-heartbeat.cose"
+# The draft -01 claim form, the writer option each library offers (Python
+# legacy=True; Go SignCheckpointLegacy; Rust checkpoint_to_cose_legacy;
+# TypeScript legacy: true), for the AAC interop profiles v0 to v2, which accept
+# only it. Each shape: first, a log that did not grow, and one that grew with a
+# consistency proof. Go, Rust and TypeScript statements are byte for byte the
+# same; Python's differ only in its protected header's key order, so its claims
+# are compared.
+for mode in write-legacy write-heartbeat-legacy write-grown-legacy; do
+  node ts/test/interop/checkpoint.mjs "$mode" "$interop_dir/ts-$mode.cose"
+  go -C go run ./test/interop/checkpoint "$mode" "$interop_dir/go-$mode.cose"
+  rust_interop "$mode" "$interop_dir/rust-$mode.cose"
+  python ts/test/interop/write_checkpoint.py "$mode" "$interop_dir/py-$mode.cose"
+  cmp "$interop_dir/ts-$mode.cose" "$interop_dir/go-$mode.cose"
+  cmp "$interop_dir/ts-$mode.cose" "$interop_dir/rust-$mode.cose"
+  python ts/test/interop/claims.py "$interop_dir/ts-$mode.cose" "$interop_dir/ts-$mode.claims"
+  python ts/test/interop/claims.py "$interop_dir/py-$mode.cose" "$interop_dir/py-$mode.claims"
+  cmp "$interop_dir/ts-$mode.claims" "$interop_dir/py-$mode.claims"
+  for statement in ts go rust py; do
+    go -C go run ./test/interop/checkpoint verify "$interop_dir/$statement-$mode.cose"
+    node ts/test/interop/checkpoint.mjs verify "$interop_dir/$statement-$mode.cose"
+    rust_interop verify "$interop_dir/$statement-$mode.cose"
+    python ts/test/interop/verify_checkpoint.py "$interop_dir/$statement-$mode.cose"
+  done
+done
