@@ -536,6 +536,29 @@ mod tests {
         }
     }
 
+    /// The shared `witnessRows` vectors: an optional member null is corrupt,
+    /// absent or present decodes.
+    #[test]
+    fn stored_witness_rows_follow_the_shared_vectors() {
+        let doc: serde_json::Value =
+            serde_json::from_str(include_str!("conformance/vectors.json")).unwrap();
+        let cases = doc["witnessRows"].as_array().unwrap();
+        assert_eq!(cases.len(), 21);
+        for case in cases {
+            let name = case["name"].as_str().unwrap();
+            let result = serde_json::from_str::<WireWitness>(&case["row"].to_string())
+                .map_err(|_| ErrorCode::Corrupt)
+                .and_then(|w| witness_from_wire(&w).map_err(|e| e.code()));
+            match case["expect"].as_str().unwrap() {
+                "ok" => {
+                    result.unwrap_or_else(|e| panic!("{name}: {e:?}"));
+                }
+                "corrupt" => assert_eq!(result.unwrap_err(), ErrorCode::Corrupt, "{name}"),
+                other => panic!("{name}: unknown expectation {other}"),
+            }
+        }
+    }
+
     #[test]
     fn durable_decoding_is_corrupt_and_checks_receipt_metadata() {
         let mut wire = WireWitness {

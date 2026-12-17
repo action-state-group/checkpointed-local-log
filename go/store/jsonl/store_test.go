@@ -204,3 +204,18 @@ func TestLegacyWitnessRowsKeepVersionZeroThroughReplay(t *testing.T) {
 	require.Equal(t, cll.WitnessMarks{Version: cll.WitnessMarksVersion, Names: []string{"answered", "resent"}}, got.Marks)
 	require.NoError(t, final.Close())
 }
+
+// An optional witness member stored as null is corrupt, not absent
+// (docs/backend-contract.md, Optional values).
+func TestOpenRefusesWitnessOptionalMemberNull(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cll.jsonl")
+	require.NoError(t, Init(path))
+	file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	require.NoError(t, err)
+	_, err = file.WriteString(`{"version":4,"type":"witness.commit","expectedAttempts":0,"witness":{"witnessId":"w","checkpointSize":"1","checkpoint":"AQ==","attempts":0,"nextAttemptAt":"2026-09-01T12:00:00.000Z","permanent":false,"lastError":null}}` + "\n")
+	require.NoError(t, err)
+	require.NoError(t, file.Close())
+	store, err := Open(path)
+	require.Nil(t, store)
+	require.ErrorIs(t, err, cll.ErrCorrupt)
+}

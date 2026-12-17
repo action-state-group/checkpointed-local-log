@@ -57,4 +57,6 @@ only years 0001..9999; see the contract's intentional differences.
 
 Concurrency, defensive copies, cross-handle visibility, corrupt durable data
 and backend-specific behavior stay in each language's own backend tests; the
-contract lists them under "Checks outside the vectors".
+contract lists them under "Checks outside the vectors". The one exception is
+`witnessRows`: stored witness rows with each optional member null (corrupt),
+absent and present, which each language decodes in its own wire test.

@@ -260,6 +260,9 @@ def witness_to_wire(value: WitnessState) -> dict:
     return wire
 
 
+_OPTIONAL_WITNESS_MEMBERS = ("receipt", "entryHash", "entryHashScheme", "leafIndex", "treeSize", "lastError")
+
+
 def witness_from_wire(wire: object, error: type[CllError] = CorruptError) -> WitnessState:
     """Decode a witness row. Receipt metadata without receipt bytes is not
     representable and raises ``error``; the witness rules belong to the
@@ -271,6 +274,10 @@ def witness_from_wire(wire: object, error: type[CllError] = CorruptError) -> Wit
     permanent = _required(wire, "permanent", error)
     if not isinstance(permanent, bool):
         raise error("permanent must be a boolean")
+    for key in _OPTIONAL_WITNESS_MEMBERS:
+        if key in wire and wire[key] is None:
+            # An optional value is absent, never null (docs/backend-contract.md).
+            raise error(f"witness member {key} is null")
     last_error = wire.get("lastError")
     if last_error is not None:
         last_error = _string(last_error, "lastError", error)

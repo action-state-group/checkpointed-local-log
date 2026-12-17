@@ -345,6 +345,14 @@ def test_jsonl_torn_tail(tmp_path):
             "last_error",
         ),
         (
+            # An optional member is absent, never null.
+            b'{"version":4,"type":"cll.init"}\n{"version":4,"type":"cll.commit","expected_size":"0",'
+            b'"state":{"size":"1","indexedSeq":"1","nodes":["AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="],'
+            b'"witnesses":[{"witnessId":"w","checkpointSize":"1","checkpoint":"YQ==","attempts":0,'
+            b'"nextAttemptAt":"2026-09-01T12:00:00.000Z","permanent":false,"lastError":null}]}}\n',
+            "lastError",
+        ),
+        (
             b'{"version":4,"type":"cll.init"}\n{"version":4,"type":"cll.commit","expected_size":"0",'
             b'"state":{"size":"1","indexedSeq":"1","nodes":["AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="],'
             b'"witnesses":[{"witnessId":"\\ud800","checkpointSize":"1","checkpoint":"YQ==","attempts":0,'
@@ -466,6 +474,14 @@ def test_sql_logs_coexist_with_each_other_and_application_tables(relational, tmp
         ("UPDATE cll_entries SET seq=5 WHERE log_id=?", (None,)),
         ("UPDATE cll_entries SET appended_at='yesterday' WHERE log_id=?", (None,)),
         ("UPDATE cll_witnesses SET attempts=7 WHERE log_id=?", (None,)),
+        (
+            "UPDATE cll_witnesses SET witness=? WHERE log_id=?",
+            (
+                '{"witnessId":"primary","checkpointSize":"3","checkpoint":"Y3A=","attempts":0,'
+                '"nextAttemptAt":"2026-09-01T12:00:00.000Z","permanent":false,"lastError":null}',
+                None,
+            ),
+        ),
         ("UPDATE cll_nodes SET position=4 WHERE log_id=? AND position=2", (None,)),
     ],
 )

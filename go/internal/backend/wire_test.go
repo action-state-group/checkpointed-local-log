@@ -2,6 +2,8 @@ package backend
 
 import (
 	"bytes"
+	"encoding/json"
+	"os"
 	"testing"
 	"time"
 
@@ -51,4 +53,33 @@ func TestStoredMarksRefuseNullAndEmptyTime(t *testing.T) {
 	row, err = UnmarshalWitness(cll.HashSHA256, []byte(base+`{"reason":"late"}}`))
 	require.NoError(t, err)
 	require.Equal(t, uint32(0), row.Marks.Version)
+}
+
+// TestStoredWitnessRowsFromSharedVectors runs the shared witnessRows vectors:
+// an optional member null is corrupt, absent or present decodes.
+func TestStoredWitnessRowsFromSharedVectors(t *testing.T) {
+	raw, err := os.ReadFile("../../cll/conformance/vectors.json")
+	require.NoError(t, err)
+	var doc struct {
+		WitnessRows []struct {
+			Name   string          `json:"name"`
+			Row    json.RawMessage `json:"row"`
+			Expect string          `json:"expect"`
+		} `json:"witnessRows"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &doc))
+	require.Len(t, doc.WitnessRows, 21)
+	for _, c := range doc.WitnessRows {
+		t.Run(c.Name, func(t *testing.T) {
+			_, err := UnmarshalWitness(cll.HashSHA256, c.Row)
+			switch c.Expect {
+			case "ok":
+				require.NoError(t, err)
+			case "corrupt":
+				require.ErrorIs(t, err, cll.ErrCorrupt)
+			default:
+				t.Fatalf("unknown expectation %q", c.Expect)
+			}
+		})
+	}
 }

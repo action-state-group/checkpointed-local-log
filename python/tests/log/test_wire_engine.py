@@ -222,3 +222,24 @@ def test_validate_witness_marks_uses_the_given_hash_width():
     assert validate_witness(row, InvalidError, 48).marks.tip.root == "ab" * 48
     with pytest.raises(CorruptError):
         validate_witness(row, CorruptError)
+
+
+def _shared_witness_rows():
+    import json
+    from importlib import resources
+
+    text = resources.files("cll.log").joinpath("vectors.json").read_text(encoding="utf-8")
+    return json.loads(text)["witnessRows"]
+
+
+@pytest.mark.parametrize("case", _shared_witness_rows(), ids=lambda case: case["name"])
+def test_stored_witness_rows_from_shared_vectors(case):
+    if case["expect"] == "corrupt":
+        with pytest.raises(CorruptError):
+            witness_from_wire(case["row"])
+    else:
+        witness_from_wire(case["row"])
+
+
+def test_shared_witness_row_vectors_cover_every_optional_member():
+    assert len(_shared_witness_rows()) == 21
