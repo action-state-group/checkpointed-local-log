@@ -70,7 +70,9 @@ general Receipt rules are pinned by `../checkpoint-conformance-vectors/`
   issued for a checkpoint with an empty header still counts after a header
   (label 99, 394 or 11) is added (`pos-header-added-*`), and is refused for
   the same checkpoint under another signature, payload or protected header
-  (`neg-receipt-for-*`).
+  (`neg-receipt-for-*`). A Receipt issued for a statement that already
+  carried an unprotected header was bound to the hash of the whole statement
+  and no longer counts.
 - `cp1` to `cp4` are the chain of `../cll-02-vectors/`. The other
   checkpoints are those claims with one change, signed by the same producer
   key (seed `0x07` repeated). Service keys are fixed seeds, and Ed25519 is
@@ -112,8 +114,8 @@ valid signature is not one.
 (`header_hex`), as a whole statement (`statement_hex`), and whether each
 library's -04 checkpoint verifier accepts it (`accepted`). The signature does
 not cover that header, so every statement verifies alike. The -04 form judges
-the header as the -01 form does (checkpointed-local-log#346, Sherlock2's
-answer): as sent, in any key order, as an unknown claim's value is read. A tag,
+the header as the -01 form does (checkpointed-local-log#346, the ruling
+recorded on the issue): as sent, in any key order, as an unknown claim's value is read. A tag,
 a simple value, an integer of any size and a `crit` it holds are accepted and
 ignored; a non-map, a bad or repeated key at any depth, a non-shortest integer
 or float, a NaN with a payload, an indefinite length, bad UTF-8 and nesting
@@ -162,6 +164,7 @@ that nothing is registered and no new registration time or assertion is
 issued.
 
 For `cp4-other-unprotected` that Receipt is for the entry registered
-originally. Under the entry convention above (the hash of the whole
-COSE_Sign1) it proves inclusion of the original `cp4` bytes, not of the
-resubmitted envelope, whose unprotected header differs.
+originally. Under the entry convention above (the hash of the statement with its
+unprotected header emptied) the resubmitted envelope has the same entry, so
+the Receipt proves inclusion of that entry whichever unprotected header it
+carries.

@@ -45,7 +45,7 @@ pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// An optional witness request header: the ML-DSA public key of the
 /// checkpoint being submitted, in unpadded base64url. An ML-DSA `kid` is a
 /// thumbprint, so a witness holding no key for the log needs it to check the
-/// statement. It is defined by draft -05, section "The Checkpoint-Key Header
+/// statement. It is defined by the working draft -05 (not yet posted; -04 is the latest posted), section "The Checkpoint-Key Header
 /// Field"; any witness may read it.
 pub const CHECKPOINT_KEY_HEADER: &str = "Checkpoint-Key";
 

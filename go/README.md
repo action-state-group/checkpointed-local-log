@@ -383,7 +383,7 @@ A witness holding no key for a log cannot check that log's ML-DSA checkpoint
 from its thumbprint `kid`, so for one `witness.Client` also sends the matching
 trusted signer's public key, in unpadded base64url, in an optional
 `Checkpoint-Key` request header (`witness.KeyHeader`). Any witness may read it.
-It is defined by draft -05, section "The Checkpoint-Key Header Field", and says
+It is defined by the working draft -05 (not yet posted; -04 is the latest posted), section "The Checkpoint-Key Header Field", and says
 nothing about whether the key should be trusted: that is the witness's
 decision. An Ed25519 checkpoint sends no header. `SCRAPIClient` sends it the
 same way on `POST /entries`, never on a poll of the Location.

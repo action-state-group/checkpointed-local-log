@@ -171,8 +171,8 @@ from its thumbprint `kid`. `HttpWitnessClient` (from its `checkpoint_keys`) and
 `register_checkpoint(..., checkpoint_keys=[...])` (with `profile="cnsa2"` for a
 CNSA 2.0 statement, whose `kid` is a SHA-384 thumbprint) therefore send the matching
 public key, in unpadded base64url, in an optional `Checkpoint-Key` request
-header on `POST /checkpoints`. Any witness may read it. It is defined by draft
--05, section "The Checkpoint-Key Header Field", and says nothing about whether the
+header on `POST /checkpoints`. Any witness may read it. It is defined by the working draft -05 (not yet posted; -04 is the latest posted),
+section "The Checkpoint-Key Header Field", and says nothing about whether the
 key should be trusted: that is the witness's decision. An Ed25519 statement
 sends no header.
 

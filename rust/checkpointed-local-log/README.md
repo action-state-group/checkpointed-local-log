@@ -67,7 +67,7 @@ and sends the header on `POST /entries` only.
 For an ML-DSA checkpoint the client also sends the public key, in unpadded
 base64url, in an optional `Checkpoint-Key` request header, which a witness
 holding no key for the log needs. Any witness may read it. It is defined by
-draft -05, section "The Checkpoint-Key Header Field", and says nothing about
+the working draft -05 (not yet posted; -04 is the latest posted), section "The Checkpoint-Key Header Field", and says nothing about
 whether the key should be trusted: that is the witness's decision.
 
 ```toml
