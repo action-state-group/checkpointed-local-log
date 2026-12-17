@@ -11,6 +11,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/action-state-group/checkpointed-local-log/go/mmr"
 	"github.com/stretchr/testify/assert"
@@ -135,4 +136,21 @@ func TestEmptyLogOfAnMMRSHA384Log(t *testing.T) {
 	require.NoError(t, record.VerifySignatureWith(trustedFor(t, signer, "empty")))
 	_, err = ParseRecordWith(mmr.SHA384, statement([]byte{0x40}))
 	assert.Error(t, err)
+}
+
+// A signer's VerifyCheckpoint takes the signing body with issued_at as signed
+// or in this library's UTC form; the empty log matches both.
+func TestEmptyLogPayloadMatchesBothTimestampForms(t *testing.T) {
+	record, err := ParseRecord(emptyLogStatements(t)["ed25519 empty log with a zero-length commitment"])
+	require.NoError(t, err)
+	canonical, err := record.utcJSON()
+	require.NoError(t, err)
+	require.NoError(t, record.matchPayload(canonical))
+	record.issuedAt = record.Timestamp.Format("2006-01-02T15:04:05.000Z07:00")
+	require.NotEqual(t, record.Timestamp.UTC().Format(time.RFC3339Nano), record.issuedAt)
+	signedText, err := record.signedJSON()
+	require.NoError(t, err)
+	assert.NotEqual(t, canonical, signedText)
+	require.NoError(t, record.matchPayload(canonical))
+	require.NoError(t, record.matchPayload(signedText))
 }

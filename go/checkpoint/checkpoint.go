@@ -434,12 +434,22 @@ func (r Record) signedJSON() ([]byte, error) {
 	return json.Marshal(fields)
 }
 
+// utcJSON is Payload().CanonicalJSON() for a record read from the wire, which
+// may be the empty log that a payload being signed cannot be.
+func (r Record) utcJSON() ([]byte, error) {
+	fields, err := r.Payload().canonicalFields(true)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(fields)
+}
+
 // matchPayload reports whether payload is this record's signing body, with
 // issued_at as signed or in the UTC form this library writes. That form holds
 // at most nanoseconds, so it also matches a signed time with more fraction
 // digits.
 func (r Record) matchPayload(payload []byte) error {
-	for _, encode := range []func() ([]byte, error){r.signedJSON, r.Payload().CanonicalJSON} {
+	for _, encode := range []func() ([]byte, error){r.signedJSON, r.utcJSON} {
 		body, err := encode()
 		if err != nil {
 			return err
