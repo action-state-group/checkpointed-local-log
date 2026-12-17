@@ -26,8 +26,10 @@ from cll.log import (
     CheckpointState,
     CllState,
     ContentionError,
+    WitnessMarks,
     WitnessReceipt,
     WitnessState,
+    WitnessTip,
 )
 from cll.log.wire import entry_to_wire, state_to_wire
 
@@ -53,6 +55,21 @@ def backend_module(name: str):
 
         return postgres
     raise SystemExit(f"unsupported backend {name}")
+
+
+def marks_for(sequence: int, stored: bool) -> WitnessMarks:
+    """The fixture marks of the witness row for ``sequence``, as a caller
+    writes them (version 0, names unsorted) and as a store keeps them. Every
+    language's driver writes and checks the same values."""
+    names = ("alpha-mark", "zeta-mark") if stored else ("zeta-mark", "alpha-mark")
+    return WitnessMarks(
+        version=1 if stored else 0,
+        names=names,
+        http_status=400 + sequence,
+        tip=WitnessTip(size=sequence, root=bytes([sequence]).hex() * 32),
+        timed_out_at=time_for(sequence),
+        reason=f"interop marks {sequence}",
+    )
 
 
 def identity_for(sequence: int) -> bytes:
@@ -105,6 +122,7 @@ def advance(store) -> None:
         attempts=0,
         next_attempt_at=time_for(sequence),
         permanent=False,
+        marks=marks_for(sequence, stored=False),
     )
     following = CllState(
         size=nodes.size(),
@@ -142,6 +160,7 @@ def complete_witness(store, checkpoint_size: int, checkpoint_sequence: int, curr
             ),
             permanent=False,
             last_error=current.last_error,
+            marks=current.marks,
         ),
     )
 
@@ -191,6 +210,8 @@ def verify(store, expected: int) -> None:
         item = store.get_witness(WITNESS_ID, size)
         if item is None or item.checkpoint != checkpoint_for(sequence):
             raise SystemExit(f"witness {sequence} checkpoint mismatch")
+        if item.marks != marks_for(sequence, stored=True):
+            raise SystemExit(f"witness {sequence} marks mismatch: {item.marks!r}")
         if sequence == expected:
             if item.attempts != 0 or item.receipt is not None:
                 raise SystemExit("latest witness is not pending")

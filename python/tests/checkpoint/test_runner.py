@@ -27,6 +27,7 @@ from cll.log import (
     CorruptError,
     InvalidError,
     RejectedError,
+    WitnessMarks,
     WitnessReceipt,
 )
 from cll.log.memory import MemoryStore
@@ -340,6 +341,18 @@ def test_chain_order_holds_a_row_behind_its_predecessor_but_sends_one_without_a_
     assert run(RECEIPT, T0 + timedelta(seconds=2)) == 2
     assert a_client.calls == 3
     assert all(row.receipt is not None for row in store.load_cll().witnesses)
+
+
+def test_delivery_keeps_witness_marks_across_attempts():
+    store, _, _ = _checkpointed()
+    row = store.load_cll().witnesses[0]
+    marks = WitnessMarks(version=1, names=("slow",), http_status=503, reason="busy")
+    store.commit_witness(row.attempts, replace(row, marks=marks))
+    assert _delivery(store, _Fixed(ContentionError("busy"))).run_once(T0) == 0
+    after = store.load_cll().witnesses[0]
+    assert after.attempts == 1 and after.marks == marks
+    assert _delivery(store, _Fixed(RECEIPT)).run_once(T0 + timedelta(seconds=2)) == 1
+    assert store.load_cll().witnesses[0].marks == marks
 
 
 def test_last_error_is_bounded_valid_utf8():

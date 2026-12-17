@@ -4,6 +4,7 @@ import {
   CllError,
   createCheckpointIdentity,
   type CllBackend,
+  type WitnessMarks,
   type WitnessState,
 } from "../src/index.js";
 
@@ -187,4 +188,150 @@ export async function crossHandleContract(
   );
   expect(await first.scanEntries(0n, 10)).toHaveLength(2);
   expect(await second.scanEntries(0n, 10)).toHaveLength(2);
+}
+
+const row = (
+  witnessId: string,
+  extra: Partial<WitnessState> = {},
+): WitnessState => ({
+  witnessId,
+  checkpointSize: 1n,
+  checkpoint: Uint8Array.of(1),
+  attempts: 0,
+  nextAttemptAt: at,
+  permanent: false,
+  ...extra,
+});
+
+/** Witness marks behave the same on every backend; it needs a fresh log. */
+export async function marksContract(backend: CllBackend): Promise<void> {
+  const names = ["zeta", "alpha"];
+  const tip = { size: 0n, root: "ab".repeat(32) };
+  const timedOutAt = new Date("2026-09-01T11:00:00.000Z");
+  const full = row("full", {
+    marks: { names, httpStatus: 504, tip, timedOutAt, reason: "slow" },
+  });
+  await backend.commitCll(0n, undefined, {
+    size: 0n,
+    nodes: [],
+    indexedSeq: 0n,
+    witnesses: [row("bare"), full, row("v1", { marks: { version: 1 } })],
+  });
+  // The caller's own values do not reach stored state.
+  names.push("late");
+  (tip as { root: string }).root = "cd".repeat(32);
+  timedOutAt.setTime(0);
+
+  // A row with no marks is stamped; every field round-trips; names sort.
+  expect((await backend.getWitness("bare", 1n))?.marks).toEqual({
+    version: 1,
+    names: [],
+    httpStatus: 0,
+    reason: "",
+  });
+  expect((await backend.getWitness("v1", 1n))?.marks?.version).toBe(1);
+  const stored = (await backend.getWitness("full", 1n))!;
+  expect(stored.marks).toEqual({
+    version: 1,
+    names: ["alpha", "zeta"],
+    httpStatus: 504,
+    tip: { size: 0n, root: "ab".repeat(32) },
+    timedOutAt: new Date("2026-09-01T11:00:00.000Z"),
+    reason: "slow",
+  });
+
+  // A returned row is a copy, from getWitness and from pendingWitnesses.
+  const names2 = stored.marks!.names as string[];
+  names2.push("x");
+  (stored.marks!.tip as { root: string }).root = "00";
+  stored.marks!.timedOutAt!.setTime(0);
+  const pending = (await backend.pendingWitnesses(at, 10)).find(
+    (item) => item.witnessId === "full",
+  )!;
+  (pending.marks!.names as string[]).push("y");
+  const again = (await backend.getWitness("full", 1n))!;
+  expect(again.marks).toEqual({
+    version: 1,
+    names: ["alpha", "zeta"],
+    httpStatus: 504,
+    tip: { size: 0n, root: "ab".repeat(32) },
+    timedOutAt: new Date("2026-09-01T11:00:00.000Z"),
+    reason: "slow",
+  });
+
+  // Changing the marks leaves lastError alone.
+  await backend.commitWitness(
+    0,
+    row("full", {
+      attempts: 1,
+      lastError: "boom",
+      marks: { names: ["b", "a"], httpStatus: 200 },
+    }),
+  );
+  await backend.commitWitness(
+    1,
+    row("full", {
+      attempts: 1,
+      lastError: "boom",
+      marks: { version: 1, names: ["c"], reason: "later" },
+    }),
+  );
+  const changed = (await backend.getWitness("full", 1n))!;
+  expect(changed.lastError).toBe("boom");
+  expect(changed.marks).toEqual({
+    version: 1,
+    names: ["c"],
+    httpStatus: 0,
+    reason: "later",
+  });
+
+  // Invalid marks are refused and change nothing.
+  const root = "ab".repeat(32);
+  const cases: Record<string, WitnessMarks> = {
+    "duplicate names": { names: ["a", "a"] },
+    "nine names": { names: Array.from({ length: 9 }, (_, i) => `n${i}`) },
+    "bad identifier": { names: ["has space"] },
+    "status 99": { httpStatus: 99 },
+    "status 600": { httpStatus: 600 },
+    "short root": { tip: { size: 1n, root: "ab" } },
+    "uppercase root": { tip: { size: 1n, root: "AB".repeat(32) } },
+    "non-hex root": { tip: { size: 1n, root: "zz".repeat(32) } },
+    "sha384 root": { tip: { size: 1n, root: "ab".repeat(48) } },
+    "tip size past portable": {
+      tip: { size: BigInt(Number.MAX_SAFE_INTEGER) + 1n, root },
+    },
+    "bad time": { timedOutAt: new Date(Number.NaN) },
+    "long reason": { reason: "x".repeat(257) },
+    "long multibyte reason": { reason: "é".repeat(129) },
+    "version 2": { version: 2 },
+  };
+  for (const [label, marks] of Object.entries(cases)) {
+    await expect(
+      backend.commitWitness(1, row("full", { attempts: 2, marks })),
+      label,
+    ).rejects.toMatchObject({ code: "invalid" } satisfies Partial<CllError>);
+    await expect(
+      backend.commitCll(0n, undefined, {
+        size: 0n,
+        nodes: [],
+        indexedSeq: 0n,
+        witnesses: [row(`new-${label.replaceAll(" ", "-")}`, { marks })],
+      }),
+      label,
+    ).rejects.toMatchObject({ code: "invalid" } satisfies Partial<CllError>);
+  }
+  expect(await backend.getWitness("full", 1n)).toEqual(changed);
+  // A 256-byte reason and a 8-name list are the limits, and are accepted.
+  await backend.commitWitness(
+    1,
+    row("full", {
+      attempts: 2,
+      marks: {
+        names: Array.from({ length: 8 }, (_, i) => `n${i}`),
+        reason: "x".repeat(256),
+        tip: { size: BigInt(Number.MAX_SAFE_INTEGER), root },
+        httpStatus: 599,
+      },
+    }),
+  );
 }

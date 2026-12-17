@@ -5,7 +5,8 @@
 
 use cll::log::{
     AppendInput, AppendOutcome, Backend, CheckpointState, CheckpointStateStore, EntrySource,
-    EntryStore, ErrorCode, State, StateAppend, Timestamp, WitnessState, WitnessStateStore,
+    EntryStore, ErrorCode, State, StateAppend, Timestamp, WitnessMarks, WitnessState,
+    WitnessStateStore, WitnessTip, WITNESS_MARKS_VERSION,
 };
 use std::sync::Arc;
 
@@ -35,7 +36,250 @@ fn witness(id: &str, size: u64) -> WitnessState {
         receipt: None,
         permanent: false,
         last_error: None,
+        // As a store keeps a row written without marks: stamped.
+        marks: WitnessMarks {
+            version: WITNESS_MARKS_VERSION,
+            ..WitnessMarks::default()
+        },
     }
+}
+
+/// A row as a caller writes it, with no marks at all.
+fn bare_witness(id: &str, size: u64) -> WitnessState {
+    WitnessState {
+        marks: WitnessMarks::default(),
+        ..witness(id, size)
+    }
+}
+
+/// Every marks field set, names unsorted, as a caller writes them.
+fn full_marks() -> WitnessMarks {
+    WitnessMarks {
+        version: 0,
+        names: vec!["zeta".into(), "alpha".into(), "mid-1".into()],
+        http_status: 503,
+        tip: Some(WitnessTip {
+            size: 7,
+            root: "ab".repeat(32),
+        }),
+        timed_out_at: Some(Timestamp::parse("2026-09-01T12:00:00.123Z").unwrap()),
+        reason: "witness timed out".into(),
+    }
+}
+
+/// `full_marks` as a store keeps them: stamped, names sorted.
+fn stored_marks() -> WitnessMarks {
+    let mut marks = full_marks();
+    marks.version = WITNESS_MARKS_VERSION;
+    marks.names.sort();
+    marks
+}
+
+/// `WitnessState.marks` through the shared transitions: stamping, round trip,
+/// sorted names, isolation, `lastError` independence and refusals.
+fn marks_checks(store: &dyn Backend) {
+    // An invalid new row is refused by commit_cll before anything is stored.
+    let mut bad_state = one_leaf_state();
+    bad_state.witnesses[0].marks.http_status = 99;
+    assert_eq!(
+        store.commit_cll(0, None, &bad_state).unwrap_err().code(),
+        ErrorCode::Invalid
+    );
+    assert_eq!(store.load_cll().unwrap(), State::default());
+
+    // A new row with no marks is stamped; names given to commit_cll are sorted.
+    let mut state = one_leaf_state();
+    state.witnesses = vec![bare_witness("primary", 1), bare_witness("other", 1)];
+    state.witnesses[1].marks.names = vec!["b".into(), "a".into()];
+    store.commit_cll(0, None, &state).unwrap();
+    assert_eq!(
+        store.get_witness("primary", 1).unwrap().unwrap().marks,
+        WitnessMarks {
+            version: WITNESS_MARKS_VERSION,
+            ..WitnessMarks::default()
+        }
+    );
+    assert_eq!(
+        store.get_witness("other", 1).unwrap().unwrap().marks.names,
+        ["a", "b"]
+    );
+
+    // Round trip of every field; stamped; names stored sorted. The row's
+    // lastError is untouched by the marks change.
+    let mut next = bare_witness("primary", 1);
+    next.last_error = Some("earlier cause".into());
+    store.commit_witness(0, &next).unwrap();
+    next.marks = full_marks();
+    store.commit_witness(0, &next).unwrap();
+    assert_eq!(
+        next.marks,
+        full_marks(),
+        "the caller's value is not changed"
+    );
+    let held = store.get_witness("primary", 1).unwrap().unwrap();
+    assert_eq!(held.marks, stored_marks());
+    assert_eq!(held.last_error.as_deref(), Some("earlier cause"));
+    let loaded = store.load_cll().unwrap();
+    let row = |state: &State| {
+        state
+            .witnesses
+            .iter()
+            .position(|w| w.witness_id == "primary")
+            .unwrap()
+    };
+    assert_eq!(loaded.witnesses[row(&loaded)].marks, stored_marks());
+
+    // Changing only the marks leaves lastError as written, and clearing
+    // lastError leaves the marks.
+    let mut again = held.clone();
+    again.marks.reason = "different".into();
+    store.commit_witness(0, &again).unwrap();
+    let held = store.get_witness("primary", 1).unwrap().unwrap();
+    assert_eq!(held.last_error.as_deref(), Some("earlier cause"));
+    assert_eq!(held.marks.reason, "different");
+    let mut cleared = held.clone();
+    cleared.last_error = None;
+    store.commit_witness(0, &cleared).unwrap();
+    assert_eq!(store.get_witness("primary", 1).unwrap(), Some(cleared));
+
+    // Isolation: mutating a returned row changes nothing stored.
+    let mut got = store.get_witness("primary", 1).unwrap().unwrap();
+    got.marks.names.clear();
+    got.marks.tip = None;
+    got.marks.timed_out_at = None;
+    got.marks.reason.clear();
+    let mut listed = store.load_cll().unwrap();
+    let at = row(&listed);
+    listed.witnesses[at].marks.names.push("x".into());
+    listed.witnesses[at].marks.tip.as_mut().unwrap().size = 99;
+    let pending = store
+        .pending_witnesses(Timestamp::from_unix_millis(i64::MAX / 1_000_000), 32)
+        .unwrap();
+    assert!(!pending.is_empty());
+    let held = store.get_witness("primary", 1).unwrap().unwrap();
+    assert_eq!(held.marks.names, ["alpha", "mid-1", "zeta"]);
+    assert_eq!(held.marks.tip.as_ref().unwrap().size, 7);
+    assert!(held.marks.timed_out_at.is_some());
+
+    // Every refusal is `invalid` and leaves the stored row alone.
+    type Refusal = (&'static str, Box<dyn Fn(&mut WitnessMarks)>);
+    let refusals: Vec<Refusal> = vec![
+        (
+            "duplicate names",
+            Box::new(|m| m.names = vec!["a".into(), "a".into()]),
+        ),
+        (
+            "nine names",
+            Box::new(|m| m.names = (0..9).map(|i| format!("n{i}")).collect()),
+        ),
+        (
+            "bad identifier",
+            Box::new(|m| m.names = vec!["Not Valid".into()]),
+        ),
+        ("status 99", Box::new(|m| m.http_status = 99)),
+        ("status 600", Box::new(|m| m.http_status = 600)),
+        (
+            "short root",
+            Box::new(|m| {
+                m.tip = Some(WitnessTip {
+                    size: 1,
+                    root: "ab".repeat(31),
+                })
+            }),
+        ),
+        (
+            "uppercase root",
+            Box::new(|m| {
+                m.tip = Some(WitnessTip {
+                    size: 1,
+                    root: "AB".repeat(32),
+                })
+            }),
+        ),
+        (
+            "non-hex root",
+            Box::new(|m| {
+                m.tip = Some(WitnessTip {
+                    size: 1,
+                    root: "zz".repeat(32),
+                })
+            }),
+        ),
+        (
+            "sha384-width root",
+            Box::new(|m| {
+                m.tip = Some(WitnessTip {
+                    size: 1,
+                    root: "ab".repeat(48),
+                })
+            }),
+        ),
+        (
+            "tip size above the portable maximum",
+            Box::new(|m| {
+                m.tip = Some(WitnessTip {
+                    size: cll::log::MAX_PORTABLE_INTEGER + 1,
+                    root: "ab".repeat(32),
+                })
+            }),
+        ),
+        (
+            "time outside the portable range",
+            Box::new(|m| m.timed_out_at = Some(Timestamp::from_unix_millis(i64::MAX))),
+        ),
+        ("257-byte reason", Box::new(|m| m.reason = "r".repeat(257))),
+        ("version 2", Box::new(|m| m.version = 2)),
+    ];
+    for (name, mutate) in &refusals {
+        let mut row = held.clone();
+        mutate(&mut row.marks);
+        assert_eq!(
+            store.commit_witness(0, &row).unwrap_err().code(),
+            ErrorCode::Invalid,
+            "{name}"
+        );
+        let mut fresh = one_leaf_state();
+        fresh.witnesses = vec![WitnessState {
+            witness_id: "added".into(),
+            ..row.clone()
+        }];
+        assert_eq!(
+            store
+                .commit_cll(1, None, &fresh)
+                .map(|_| ())
+                .unwrap_err()
+                .code(),
+            ErrorCode::Invalid,
+            "{name} through commit_cll"
+        );
+        assert_eq!(
+            store.get_witness("primary", 1).unwrap(),
+            Some(held.clone()),
+            "{name}"
+        );
+    }
+    // The limits themselves are accepted.
+    let mut edge = held.clone();
+    edge.marks = WitnessMarks {
+        version: 1,
+        names: (0..8).map(|i| format!("n{i}")).collect(),
+        http_status: 599,
+        tip: Some(WitnessTip {
+            size: cll::log::MAX_PORTABLE_INTEGER,
+            root: "0".repeat(64),
+        }),
+        timed_out_at: None,
+        reason: "é".repeat(128),
+    };
+    store.commit_witness(0, &edge).unwrap();
+    assert_eq!(store.get_witness("primary", 1).unwrap(), Some(edge));
+    let mut empty_tip = held.clone();
+    empty_tip.marks.tip = Some(WitnessTip {
+        size: 0,
+        root: "f".repeat(64),
+    });
+    store.commit_witness(0, &empty_tip).unwrap();
+    assert_eq!(store.get_witness("primary", 1).unwrap(), Some(empty_tip));
 }
 
 fn one_leaf_state() -> State {
@@ -274,6 +518,7 @@ fn memory_backend() {
     results_are_copies(&MemoryStore::new());
     identical_witness_commit(&MemoryStore::new());
     append_cll_checks(&MemoryStore::new());
+    marks_checks(&MemoryStore::new());
 }
 
 #[cfg(unix)]
@@ -300,6 +545,7 @@ mod jsonl {
         results_are_copies(&JsonlStore::open(fresh(dir.path(), "b")).unwrap());
         identical_witness_commit(&JsonlStore::open(fresh(dir.path(), "c")).unwrap());
         append_cll_checks(&JsonlStore::open(fresh(dir.path(), "e")).unwrap());
+        marks_checks(&JsonlStore::open(fresh(dir.path(), "m")).unwrap());
     }
 
     #[test]
@@ -338,8 +584,8 @@ mod jsonl {
             [
                 r#"{"version":4,"type":"cll.init"}"#,
                 r#"{"version":4,"type":"entry.append","entry":{"seq":"1","value":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=","appendedAt":"2026-09-01T12:00:00.000Z"}}"#,
-                r#"{"version":4,"type":"cll.commit","expected_size":"0","state":{"size":"1","indexedSeq":"1","nodes":["BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="],"witnesses":[{"witnessId":"primary","checkpointSize":"1","checkpoint":"Y2hlY2twb2ludA==","attempts":0,"nextAttemptAt":"1970-01-01T00:00:00.000Z","permanent":false}]}}"#,
-                r#"{"version":4,"type":"witness.commit","expected_attempts":0,"witness":{"witnessId":"primary","checkpointSize":"1","checkpoint":"Y2hlY2twb2ludA==","attempts":1,"nextAttemptAt":"1970-01-01T00:00:00.000Z","permanent":false}}"#,
+                r#"{"version":4,"type":"cll.commit","expected_size":"0","state":{"size":"1","indexedSeq":"1","nodes":["BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="],"witnesses":[{"witnessId":"primary","checkpointSize":"1","checkpoint":"Y2hlY2twb2ludA==","attempts":0,"nextAttemptAt":"1970-01-01T00:00:00.000Z","permanent":false,"marks":{"version":1}}]}}"#,
+                r#"{"version":4,"type":"witness.commit","expected_attempts":0,"witness":{"witnessId":"primary","checkpointSize":"1","checkpoint":"Y2hlY2twb2ludA==","attempts":1,"nextAttemptAt":"1970-01-01T00:00:00.000Z","permanent":false,"marks":{"version":1}}}"#,
             ]
         );
         // A second commit carries only the rows it adds.
@@ -350,7 +596,7 @@ mod jsonl {
         store.close().unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.lines().last().unwrap().ends_with(
-            r#""state":{"size":"1","indexedSeq":"1","nodes":[],"witnesses":[{"witnessId":"secondary","checkpointSize":"1","checkpoint":"Y2hlY2twb2ludA==","attempts":0,"nextAttemptAt":"1970-01-01T00:00:00.000Z","permanent":false}]}}"#
+            r#""state":{"size":"1","indexedSeq":"1","nodes":[],"witnesses":[{"witnessId":"secondary","checkpointSize":"1","checkpoint":"Y2hlY2twb2ludA==","attempts":0,"nextAttemptAt":"1970-01-01T00:00:00.000Z","permanent":false,"marks":{"version":1}}]}}"#
         ));
         let reopened = JsonlStore::open(&path).unwrap();
         assert_eq!(reopened.load_cll().unwrap().witnesses.len(), 2);
@@ -396,6 +642,68 @@ mod jsonl {
         assert_eq!(store.scan_entries(0, 10).unwrap().len(), 1);
     }
 
+    /// A journal written before marks existed replays with version 0 and is
+    /// not stamped by being reopened, appended to and reopened.
+    #[test]
+    fn a_legacy_journal_keeps_version_zero() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("legacy.jsonl");
+        let row = |attempts: u32| {
+            format!(
+                r#"{{"witnessId":"primary","checkpointSize":"1","checkpoint":"Y2hlY2twb2ludA==","attempts":{attempts},"nextAttemptAt":"1970-01-01T00:00:00.000Z","permanent":false}}"#
+            )
+        };
+        let text = format!(
+            "{}\n{}\n{}\n",
+            r#"{"version":4,"type":"cll.init"}"#,
+            format_args!(
+                r#"{{"version":4,"type":"cll.commit","expected_size":"0","state":{{"size":"1","indexedSeq":"1","nodes":["BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="],"witnesses":[{}]}}}}"#,
+                row(0)
+            ),
+            format_args!(
+                r#"{{"version":4,"type":"witness.commit","expected_attempts":0,"witness":{}}}"#,
+                row(1)
+            ),
+        );
+        std::fs::write(&path, &text).unwrap();
+        let store = JsonlStore::open(&path).unwrap();
+        let held = store.get_witness("primary", 1).unwrap().unwrap();
+        assert_eq!(held.attempts, 1);
+        assert_eq!(held.marks, WitnessMarks::default());
+        store.append(&input(1, 0)).unwrap();
+        // A write through commit_cll keeps the existing row as stored.
+        let mut grown = store.load_cll().unwrap();
+        grown.witnesses = vec![witness("primary", 1)];
+        store.commit_cll(1, None, &grown).unwrap();
+        assert_eq!(
+            store.load_cll().unwrap().witnesses[0].marks,
+            WitnessMarks::default()
+        );
+        store.close().unwrap();
+        let reopened = JsonlStore::open(&path).unwrap();
+        assert_eq!(
+            reopened.get_witness("primary", 1).unwrap().unwrap().marks,
+            WitnessMarks::default()
+        );
+        reopened.close().unwrap();
+        let after = std::fs::read_to_string(&path).unwrap();
+        assert!(after.starts_with(&text), "the legacy lines are untouched");
+        assert!(!after[text.len()..].contains("marks"));
+        // The next write to the row stamps it.
+        let reopened = JsonlStore::open(&path).unwrap();
+        let mut update = reopened.get_witness("primary", 1).unwrap().unwrap();
+        update.marks.http_status = 200;
+        reopened.commit_witness(1, &update).unwrap();
+        assert_eq!(
+            reopened.get_witness("primary", 1).unwrap().unwrap().marks,
+            WitnessMarks {
+                version: WITNESS_MARKS_VERSION,
+                http_status: 200,
+                ..WitnessMarks::default()
+            }
+        );
+    }
+
     #[test]
     fn malformed_complete_lines_are_corrupt_and_never_removed() {
         let dir = tempfile::tempdir().unwrap();
@@ -412,7 +720,29 @@ mod jsonl {
                 r#"{{"version":4,"type":"cll.commit","expected_size":"0"{event_extra},"state":{{"size":"1","indexedSeq":"1","nodes":["BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="]{state_extra},"witnesses":[]}}}}"#
             )
         };
+        // A one-witness commit whose row carries `marks` as stored JSON.
+        let marked = |marks: &str| {
+            vec![
+                init.to_string(),
+                format!(
+                    r#"{{"version":4,"type":"cll.commit","expected_size":"0","state":{{"size":"1","indexedSeq":"1","nodes":["BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="],"witnesses":[{{"witnessId":"w","checkpointSize":"1","checkpoint":"AQ==","attempts":0,"nextAttemptAt":"2026-09-01T12:00:00.000Z","permanent":false,"marks":{marks}}}]}}}}"#
+                ),
+            ]
+        };
+        let root = "ab".repeat(32);
         let cases = [
+            ("marks version 2", marked(r#"{"version":2}"#)),
+            ("marks duplicate names", marked(r#"{"version":1,"names":["a","a"]}"#)),
+            ("marks bad name", marked(r#"{"version":1,"names":["Not Valid"]}"#)),
+            ("marks status 99", marked(r#"{"version":1,"httpStatus":99}"#)),
+            ("marks status 600", marked(r#"{"version":1,"httpStatus":600}"#)),
+            ("marks tip size not canonical", marked(&format!(r#"{{"version":1,"tip":{{"size":"01","root":"{root}"}}}}"#))),
+            ("marks tip size not a string", marked(&format!(r#"{{"version":1,"tip":{{"size":1,"root":"{root}"}}}}"#))),
+            ("marks tip root uppercase", marked(&format!(r#"{{"version":1,"tip":{{"size":"1","root":"{}"}}}}"#, root.to_uppercase()))),
+            ("marks tip root short", marked(r#"{"version":1,"tip":{"size":"1","root":"ab"}}"#)),
+            ("marks bad time", marked(r#"{"version":1,"timedOutAt":"2026-09-01"}"#)),
+            ("marks null tip", marked(r#"{"version":1,"tip":null}"#)),
+            ("marks reason too long", marked(&format!(r#"{{"version":1,"reason":"{}"}}"#, "r".repeat(257)))),
             ("not json", vec![init.to_string(), "{".into()]),
             ("v3", vec![r#"{"v":3,"type":"entry"}"#.into()]),
             ("v3 version", vec![r#"{"version":3,"type":"cll.init"}"#.into()]),
@@ -509,7 +839,7 @@ mod sqlite {
     fn shared_checks() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("db.sqlite");
-        for log in ["a", "b", "c", "d", "e"] {
+        for log in ["a", "b", "c", "d", "e", "m"] {
             SqliteStore::init(&path, log).unwrap();
         }
         concurrent_appends(Arc::new(SqliteStore::open(&path, "a").unwrap()));
@@ -520,6 +850,7 @@ mod sqlite {
         );
         identical_witness_commit(&SqliteStore::open(&path, "d").unwrap());
         append_cll_checks(&SqliteStore::open(&path, "e").unwrap());
+        marks_checks(&SqliteStore::open(&path, "m").unwrap());
         // Other logs are untouched.
         assert_eq!(
             SqliteStore::open(&path, "c")
@@ -657,6 +988,10 @@ mod sqlite {
             "UPDATE cll_nodes SET node=5",
             "UPDATE cll_entries SET seq='abc'",
             "UPDATE cll_witnesses SET attempts='x'",
+            // Stored marks that break the marks rules.
+            r#"UPDATE cll_witnesses SET witness=json_set(CAST(witness AS TEXT),'$.marks',json('{"version":2}'))"#,
+            r#"UPDATE cll_witnesses SET witness=json_set(CAST(witness AS TEXT),'$.marks',json('{"version":1,"httpStatus":99}'))"#,
+            r#"UPDATE cll_witnesses SET witness=json_set(CAST(witness AS TEXT),'$.marks',json('{"version":1,"tip":{"size":"1","root":"AB"}}'))"#,
             // A dropped table.
             "DROP TABLE cll_witnesses",
         ];
@@ -1007,6 +1342,7 @@ mod mysql {
         cross_handle(&first, &MysqlStore::open(&url, &id).unwrap());
         identical_witness_commit(&fresh(&url, "identical").0);
         append_cll_checks(&fresh(&url, "append").0);
+        marks_checks(&fresh(&url, "marks").0);
     }
 
     #[test]

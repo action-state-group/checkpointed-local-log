@@ -13,6 +13,7 @@ the SQL backends call the module-level functions on rows they read.
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from datetime import datetime
 from typing import Sequence
 
@@ -22,6 +23,8 @@ from . import (
     INSERTED,
     MAX_ATTEMPTS,
     MAX_CHECKPOINT_BYTES,
+    MAX_MARK_NAMES,
+    MAX_MARKS_REASON_BYTES,
     MAX_PORTABLE_INTEGER,
     MAX_REASON_BYTES,
     MAX_SCAN_LIMIT,
@@ -37,8 +40,11 @@ from . import (
     Entry,
     InvalidError,
     NotFoundError,
+    WITNESS_MARKS_VERSION,
+    WitnessMarks,
     WitnessReceipt,
     WitnessState,
+    WitnessTip,
     validate_identifier,
 )
 from .wire import normalize_time
@@ -57,6 +63,7 @@ __all__ = [
     "validate_entries",
     "validate_state",
     "validate_witness",
+    "stamp_witness",
     "apply_cll",
     "apply_witness",
     "pending",
@@ -64,6 +71,9 @@ __all__ = [
 ]
 
 _ENTRY_HASH = re.compile(r"[0-9a-f]{64}")
+# This library builds SHA-256 logs only (see jsonl and the sql refusals), so a
+# tip root is 2 * 32 lowercase hex characters.
+HASH_WIDTH = 32
 
 
 def _is_int(value: object) -> bool:
@@ -183,7 +193,79 @@ def validate_entries(entries: Sequence[Entry], error: type[CllError] = CorruptEr
         seen.add(entry.value)
 
 
-def validate_witness(value: object, error: type[CllError] = InvalidError) -> WitnessState:
+def stamp_witness(value: object) -> object:
+    """``value`` normalized for a write: marks ``version`` stamped to the
+    current version when 0 and ``names`` sorted. Applied where a caller's write
+    enters a backend, never when a log is replayed, so rows that predate marks
+    keep version 0. Idempotent. A value that is not a well-formed row is
+    returned unchanged for validation to refuse."""
+    if not isinstance(value, WitnessState) or not isinstance(value.marks, WitnessMarks):
+        return value
+    marks = value.marks
+    names = marks.names
+    if isinstance(names, (tuple, list)) and all(isinstance(name, str) for name in names):
+        names = tuple(sorted(names))
+    version = WITNESS_MARKS_VERSION if marks.version == 0 and _is_int(marks.version) else marks.version
+    return replace(value, marks=replace(marks, version=version, names=names))
+
+
+def validate_marks(
+    marks: object, error: type[CllError] = InvalidError, hash_width: int = HASH_WIDTH
+) -> WitnessMarks:
+    """The marks rules for a log of ``hash_width``-byte digests. Returns a
+    copy whose ``names`` is a tuple and whose ``timed_out_at`` is UTC
+    milliseconds, sharing nothing mutable with the caller's value."""
+    if not isinstance(marks, WitnessMarks):
+        raise error("witness marks must be a WitnessMarks")
+
+    def bad(why: str) -> CllError:
+        return error(f"witness marks are invalid: {why}")
+
+    if not _is_int(marks.version) or not 0 <= marks.version <= WITNESS_MARKS_VERSION:
+        raise bad("version is outside the known range")
+    if not isinstance(marks.names, (tuple, list)) or len(marks.names) > MAX_MARK_NAMES:
+        raise bad("too many names")
+    if not all(validate_identifier(name) for name in marks.names):
+        raise bad("name is not an identifier")
+    if len(set(marks.names)) != len(marks.names):
+        raise bad("duplicate name")
+    if not _is_int(marks.http_status) or (marks.http_status != 0 and not 100 <= marks.http_status <= 599):
+        raise bad("HTTP status is out of range")
+    tip = marks.tip
+    if tip is not None:
+        if (
+            not isinstance(tip, WitnessTip)
+            or not _is_int(tip.size)
+            or not 0 <= tip.size <= MAX_PORTABLE_INTEGER
+            or not isinstance(tip.root, str)
+            or len(tip.root) != 2 * hash_width
+        ):
+            raise bad("tip is invalid for the log hash")
+        if re.fullmatch(r"[0-9a-f]+", tip.root) is None:
+            raise bad("tip root is not lowercase hex")
+        tip = WitnessTip(size=tip.size, root=tip.root)
+    timed_out_at = marks.timed_out_at
+    if timed_out_at is not None:
+        try:
+            timed_out_at = normalize_time(timed_out_at, error)
+        except CllError as exc:
+            raise bad("timed-out time is invalid") from exc
+    length = _utf8_length(marks.reason) if isinstance(marks.reason, str) else None
+    if length is None or length > MAX_MARKS_REASON_BYTES:
+        raise bad("reason is too long or not UTF-8")
+    return WitnessMarks(
+        version=marks.version,
+        names=tuple(marks.names),
+        http_status=marks.http_status,
+        tip=tip,
+        timed_out_at=timed_out_at,
+        reason=marks.reason,
+    )
+
+
+def validate_witness(
+    value: object, error: type[CllError] = InvalidError, hash_width: int = HASH_WIDTH
+) -> WitnessState:
     """The contract's witness rules. Returns the row with ``bytes`` values
     and a UTC millisecond ``next_attempt_at``."""
     if not isinstance(value, WitnessState):
@@ -204,6 +286,7 @@ def validate_witness(value: object, error: type[CllError] = InvalidError) -> Wit
         if length is None or length > MAX_REASON_BYTES:
             raise error("witness last_error is invalid")
     next_attempt_at = normalize_time(value.next_attempt_at, error)
+    marks = validate_marks(value.marks, error, hash_width)
     receipt = value.receipt
     if receipt is not None:
         receipt_bytes = _width(receipt.bytes, 1, MAX_WITNESS_RESPONSE_BYTES) if isinstance(receipt, WitnessReceipt) else None
@@ -234,6 +317,7 @@ def validate_witness(value: object, error: type[CllError] = InvalidError) -> Wit
         receipt=receipt,
         permanent=value.permanent,
         last_error=value.last_error,
+        marks=marks,
     )
 
 
@@ -362,7 +446,7 @@ def apply_cll(current: CllState, expected_size: object, expected_checkpoint: obj
         or next.nodes[: len(current.nodes)] != current.nodes
     ):
         raise InvalidError("CLL state is not append-only")
-    added = added_witnesses(current, next)
+    added = tuple(stamp_witness(row) for row in added_witnesses(current, next))
     return CllState(
         size=next.size,
         nodes=next.nodes,
@@ -400,10 +484,13 @@ def apply_cll_delta(current: CllState, expected_size: int, expected_checkpoint: 
     )
 
 
-def apply_witness(rows: Sequence[WitnessState], expected_attempts: object, next: object) -> tuple:
-    """``commit_witness`` on ``rows``: validate ``next``, then compare
-    attempts and checkpoint bytes. Returns ``(index, row)`` to store."""
-    next = validate_witness(next)
+def apply_witness(
+    rows: Sequence[WitnessState], expected_attempts: object, next: object, replay: bool = False
+) -> tuple:
+    """``commit_witness`` on ``rows``: stamp and validate ``next``, then
+    compare attempts and checkpoint bytes. Returns ``(index, row)`` to store.
+    ``replay`` applies a row read back from a log as written, unstamped."""
+    next = validate_witness(next if replay else stamp_witness(next))
     check_expected_attempts(expected_attempts)
     key = witness_key(next.witness_id, next.checkpoint_size)
     for index, row in enumerate(rows):
@@ -531,8 +618,16 @@ class Engine:
         return None
 
     def commit_witness(self, expected_attempts: int, next: WitnessState) -> None:
+        self._commit_witness(expected_attempts, next, replay=False)
+
+    def replay_witness(self, expected_attempts: int, next: WitnessState) -> None:
+        """Apply a witness commit read back from a log: the row is kept as
+        written, so a row that predates marks keeps version 0."""
+        self._commit_witness(expected_attempts, next, replay=True)
+
+    def _commit_witness(self, expected_attempts: int, next: WitnessState, replay: bool) -> None:
         rows = list(self._state.witnesses)
-        index, row = apply_witness(rows, expected_attempts, next)
+        index, row = apply_witness(rows, expected_attempts, next, replay)
         rows[index] = row
         state = self._state
         self._state = CllState(

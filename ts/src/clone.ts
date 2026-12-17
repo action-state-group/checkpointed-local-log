@@ -1,9 +1,23 @@
-import type { CllEntry, CllState, WitnessState } from "./types.js";
+import type {
+  CllEntry,
+  CllState,
+  WitnessMarks,
+  WitnessState,
+} from "./types.js";
 
 export const cloneEntry = (value: CllEntry): CllEntry => ({
   ...value,
   value: Uint8Array.from(value.value),
   appendedAt: new Date(value.appendedAt),
+});
+
+export const cloneMarks = (value: WitnessMarks): WitnessMarks => ({
+  ...value,
+  ...(value.names === undefined ? {} : { names: [...value.names] }),
+  ...(value.tip === undefined ? {} : { tip: { ...value.tip } }),
+  ...(value.timedOutAt === undefined
+    ? {}
+    : { timedOutAt: new Date(value.timedOutAt) }),
 });
 
 export const cloneWitness = (value: WitnessState): WitnessState => ({
@@ -13,6 +27,7 @@ export const cloneWitness = (value: WitnessState): WitnessState => ({
   ...(value.receipt === undefined
     ? {}
     : { receipt: Uint8Array.from(value.receipt) }),
+  ...(value.marks === undefined ? {} : { marks: cloneMarks(value.marks) }),
 });
 
 export const cloneCll = (value: CllState): CllState => ({

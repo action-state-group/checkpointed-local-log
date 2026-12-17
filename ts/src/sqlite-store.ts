@@ -411,7 +411,10 @@ export class SqliteStore
     return cllFromSqlRows(
       metadata.state,
       nodes.map(
-        (row): SqlNodeRow => ({ position: row.position, node: row.node }),
+        (row): SqlNodeRow => ({
+          position: row.position,
+          node: row.node,
+        }),
       ),
       witnesses,
     );

@@ -8,6 +8,7 @@ import {
   type AppendResult,
   type CllEntry,
   type CllState,
+  type WitnessMarks,
   type WitnessState,
 } from "./types.js";
 
@@ -72,6 +73,100 @@ export function validateWitnessKey(
     throw new CllError("invalid", "witness checkpoint size is invalid");
 }
 
+/** The marks as a row carries them: every defaulted member present. */
+export const fullMarks = (value: WitnessMarks | undefined): WitnessMarks => ({
+  ...value,
+  version: value?.version ?? 0,
+  names: value?.names ?? [],
+  httpStatus: value?.httpStatus ?? 0,
+  reason: value?.reason ?? "",
+});
+
+/**
+ * `value` normalized for a write: marks version stamped to the current
+ * version when 0, names sorted. A write that enters from a caller applies it;
+ * replaying a journal does not, so a row that predates marks keeps version 0.
+ * It is idempotent and returns a copy.
+ */
+export function stampWitness(value: WitnessState): WitnessState {
+  const copy = cloneWitness(value);
+  const marks = fullMarks(copy.marks);
+  return {
+    ...copy,
+    marks: {
+      ...marks,
+      version: marks.version ? marks.version : limits.marksVersion,
+      names: Array.isArray(marks.names)
+        ? [...marks.names].sort()
+        : (marks.names as readonly string[]),
+    },
+  };
+}
+
+const wellFormed = (value: string): boolean =>
+  Buffer.from(value, "utf8").toString("utf8") === value;
+
+/** Applies the marks rules for a SHA-256 log. */
+export function validateMarks(
+  value: WitnessMarks | undefined,
+  code: "invalid" | "corrupt" = "invalid",
+): void {
+  const fail = (why: string): never => {
+    throw new CllError(code, `witness marks are invalid: ${why}`);
+  };
+  if (value === undefined) return;
+  if (typeof value !== "object" || value === null) fail("not an object");
+  const { version = 0, names = [], httpStatus = 0, tip, timedOutAt } = value;
+  const reason = value.reason ?? "";
+  if (
+    !Number.isInteger(version) ||
+    version < 0 ||
+    version > limits.marksVersion
+  )
+    fail("version is not one this build knows");
+  if (!Array.isArray(names) || names.length > limits.marksNames)
+    fail("names are not a list of at most 8");
+  const seen = new Set<string>();
+  for (const name of names) {
+    if (typeof name !== "string") fail("name is not an identifier");
+    try {
+      validateIdentifier(name);
+    } catch {
+      fail("name is not an identifier");
+    }
+    if (seen.has(name)) fail("duplicate name");
+    seen.add(name);
+  }
+  if (
+    !Number.isInteger(httpStatus) ||
+    (httpStatus !== 0 && (httpStatus < 100 || httpStatus > 599))
+  )
+    fail("HTTP status is out of range");
+  if (tip !== undefined) {
+    if (
+      typeof tip !== "object" ||
+      tip === null ||
+      typeof tip.size !== "bigint" ||
+      tip.size < 0n ||
+      tip.size > BigInt(Number.MAX_SAFE_INTEGER) ||
+      typeof tip.root !== "string" ||
+      !new RegExp(`^[0-9a-f]{${limits.tipRootHex}}$`, "u").test(tip.root)
+    )
+      fail("tip is invalid for the log hash");
+  }
+  if (
+    timedOutAt !== undefined &&
+    !(timedOutAt instanceof Date && validTime(timedOutAt))
+  )
+    fail("timed-out time is invalid");
+  if (
+    typeof reason !== "string" ||
+    Buffer.byteLength(reason) > limits.marksReason ||
+    !wellFormed(reason)
+  )
+    fail("reason is too long or not UTF-8");
+}
+
 /** Applies the contract's witness rules (docs/backend-contract.md). */
 export function validateWitness(
   value: WitnessState,
@@ -97,6 +192,7 @@ export function validateWitness(
       Buffer.byteLength(value.lastError) > limits.reason)
   )
     fail("witness state is invalid");
+  validateMarks(value.marks, code);
   if (value.receipt === undefined) {
     if (
       value.entryHash !== undefined ||
@@ -336,6 +432,7 @@ export class BackendState {
     expectedSize: bigint,
     expectedCheckpoint: Uint8Array | undefined,
     next: CllState,
+    replay = false,
   ): void {
     const current = this.cll_;
     if (current.size !== expectedSize)
@@ -389,7 +486,9 @@ export class BackendState {
       ...next,
       witnesses: [
         ...current.witnesses,
-        ...next.witnesses.filter((item) => !existing.has(witnessKey(item))),
+        ...next.witnesses
+          .filter((item) => !existing.has(witnessKey(item)))
+          .map((item) => (replay ? item : stampWitness(item))),
       ],
     });
   }
@@ -444,8 +543,23 @@ export class BackendState {
     return value === undefined ? undefined : cloneWitness(value);
   }
 
+  /** A caller's witness commit: the row is stamped before it is stored. */
   public commitWitness(expectedAttempts: number, next: WitnessState): void {
-    validateWitness(next);
+    this.applyWitnessCommit(expectedAttempts, next, false);
+  }
+
+  /** A witness commit read back from a journal: the row is kept as written. */
+  public replayWitness(expectedAttempts: number, next: WitnessState): void {
+    this.applyWitnessCommit(expectedAttempts, next, true);
+  }
+
+  private applyWitnessCommit(
+    expectedAttempts: number,
+    given: WitnessState,
+    replay: boolean,
+  ): void {
+    validateWitness(given);
+    const next = replay ? given : stampWitness(given);
     const index = this.cll_.witnesses.findIndex(
       (item) => witnessKey(item) === witnessKey(next),
     );

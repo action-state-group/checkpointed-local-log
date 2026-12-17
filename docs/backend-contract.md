@@ -107,7 +107,7 @@ profile of CLL -05). The hash is a property of the log:
 | AppendInput | `value`, `appendedAt` | The application supplies the observation time. |
 | AppendResult | `entry`, `outcome` | `outcome` is `inserted` or `idempotent`. |
 | State | `hash?`, `size`, `nodes`, `indexedSeq`, `firstPendingAt?`, checkpoint?, `witnesses` | `hash` is the [log hash](#log-hash), `sha256` when absent; it never changes. `size` equals the node count. The optional checkpoint is a complete tuple of `bytes`, `size`, `indexedSeq` and `peaks`, or absent. |
-| WitnessState | `witnessId`, `checkpointSize`, `checkpoint`, `attempts`, `nextAttemptAt`, receipt?, `permanent`, `lastError?` | The key is (`witnessId`, `checkpointSize`). The optional receipt has `bytes` and optional `entryHash`, `entryHashScheme`, `leafIndex` and `treeSize`. |
+| WitnessState | `witnessId`, `checkpointSize`, `checkpoint`, `attempts`, `nextAttemptAt`, receipt?, `permanent`, `lastError?`, `marks?` | The key is (`witnessId`, `checkpointSize`). The optional receipt has `bytes` and optional `entryHash`, `entryHashScheme`, `leafIndex` and `treeSize`. `marks` is the [structured outcome](#witness-marks) beside `lastError`. |
 
 TypeScript flattens the checkpoint tuple into `checkpoint`, `checkpointSize`,
 `checkpointIndexedSeq` and `checkpointPeaks`, and the receipt into `receipt`,
@@ -257,7 +257,29 @@ Witness rules: a valid identifier, `checkpointSize` above 0, checkpoint bytes of
 1..`MaxWitnessResponseBytes`, an `entryHash` of 64 lowercase hex digits,
 `entryHashScheme` equal to `legacy`, and `leafIndex` and `treeSize` within
 0..`MaxPortableInteger`. Receipt metadata without receipt bytes is not
-representable.
+representable. `marks` follow the rules below.
+
+#### Witness marks
+
+`marks` carries a delivery row's outcome beside `lastError`, so a caller sets and
+reads it without touching the cause text. Its members: `version`, `names`,
+`httpStatus`, `tip` (`size`, `root`), `timedOutAt` and `reason`.
+
+- `version` is 0 for a row written before marks existed and 1 for a row a
+  current build wrote. A store stamps 1 on every witness row it writes for a
+  caller, in `commitWitness` and for each witness row `commitCLL` adds; it never
+  stamps a row it replays from a log or keeps. A version above 1 is `invalid`
+  (`corrupt` when read).
+- `names` are at most 8 identifiers without duplicates, stored sorted.
+- `httpStatus` is 0 (unset) or 100..599.
+- `tip` is absent or has a `size` within 0..`MaxPortableInteger` and a `root` of
+  lowercase hex, 64 characters for a SHA-256 log and 96 for a SHA-384 log.
+- `timedOutAt` is a portable UTC time. `reason` is at most 256 UTF-8 bytes.
+
+On the wire `marks` follows `lastError` and every member but `version` is
+omitted when empty; `tip.size` is a decimal string. A row with no `marks`, or a
+`marks` member without `version`, reads as version 0. `lastError`'s meaning and cap are unchanged, and a
+change to `marks` never changes it.
 
 #### Held and permanent witness rows
 
@@ -468,7 +490,7 @@ State field names: `size`, `nodes`, `indexedSeq`, `firstPendingAt`,
 
 Witness field names: `witnessId`, `checkpointSize`, `checkpoint`, `attempts`,
 `nextAttemptAt`, `receipt`, `entryHash`, `entryHashScheme`, `leafIndex`,
-`treeSize`, `permanent`, `lastError`.
+`treeSize`, `permanent`, `lastError`, `marks`.
 
 ### JSONL v4
 

@@ -7,6 +7,10 @@
 //! storage_interop advance|verify|summary|hold|expect-contention <jsonl|sqlite|mysql|postgres> <target> <log-id> [argument...]
 //! ```
 //!
+//! `advance` writes the non-empty fixture marks of [`marks_for`] on every new
+//! witness row and `verify` checks that each row carries them (stamped, names
+//! sorted), so the cross-language run covers `WitnessState.marks` as well.
+//!
 //! The MySQL target is a `mysql://user:password@host:port/database` URL, the
 //! PostgreSQL target a `postgresql://` one.
 //! The JSONL backend is Unix-only; elsewhere `jsonl` is an unsupported backend.
@@ -18,7 +22,8 @@ use cll::log::postgres::PostgresStore;
 use cll::log::sqlite::SqliteStore;
 use cll::log::{
     wire, AppendInput, AppendOutcome, Backend, CheckpointState, ErrorCode, State, Timestamp,
-    WitnessReceiptState, WitnessState, MAX_SCAN_LIMIT, MAX_WITNESSES,
+    WitnessMarks, WitnessReceiptState, WitnessState, WitnessTip, MAX_SCAN_LIMIT, MAX_WITNESSES,
+    WITNESS_MARKS_VERSION,
 };
 use cll::mmr::{
     add_leaf, leaf_hash, peaks, root_from_peaks, Hash, MemoryNodeStore, NodeAppender, NodeReader,
@@ -142,6 +147,26 @@ fn time_for(sequence: u8) -> Timestamp {
     Timestamp::from_unix_millis(BASE_MILLIS + i64::from(sequence) * 1000)
 }
 
+/// The fixture marks of the witness row for `sequence`, as a caller writes
+/// them (version 0, names unsorted) and as a store keeps them.
+fn marks_for(sequence: u8, stored: bool) -> WitnessMarks {
+    let mut names = vec!["zeta-mark".to_string(), "alpha-mark".to_string()];
+    if stored {
+        names.sort();
+    }
+    WitnessMarks {
+        version: if stored { WITNESS_MARKS_VERSION } else { 0 },
+        names,
+        http_status: 400 + u16::from(sequence),
+        tip: Some(WitnessTip {
+            size: u64::from(sequence),
+            root: hex::encode(vec![sequence; 32]),
+        }),
+        timed_out_at: Some(time_for(sequence)),
+        reason: format!("interop marks {sequence}"),
+    }
+}
+
 fn hash(bytes: &[u8]) -> Result<Hash, Failure> {
     Ok(bytes.try_into()?)
 }
@@ -197,6 +222,7 @@ fn advance(store: &dyn Backend) -> Result<(), Failure> {
         receipt: None,
         permanent: false,
         last_error: None,
+        marks: marks_for(sequence, false),
     });
     let next = State {
         size: mmr.size(),
@@ -297,6 +323,9 @@ fn verify(store: &dyn Backend, expected: usize) -> Result<(), Failure> {
             .ok_or_else(|| format!("witness {sequence} is missing"))?;
         if item.checkpoint != checkpoint_for(sequence) {
             return Err(format!("witness {sequence} checkpoint mismatch").into());
+        }
+        if item.marks != marks_for(sequence, true) {
+            return Err(format!("witness {sequence} marks mismatch: {:?}", item.marks).into());
         }
         if sequence == latest {
             if item.attempts != 0 || item.receipt.is_some() {

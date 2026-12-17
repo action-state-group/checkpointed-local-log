@@ -1,6 +1,7 @@
 package backend
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -18,18 +19,123 @@ type WireEntry struct {
 }
 
 type WireWitness struct {
-	WitnessID       string  `json:"witnessId"`
-	CheckpointSize  string  `json:"checkpointSize"`
-	Checkpoint      string  `json:"checkpoint"`
-	Attempts        uint32  `json:"attempts"`
-	NextAttemptAt   string  `json:"nextAttemptAt"`
-	Receipt         *string `json:"receipt,omitempty"`
-	EntryHash       string  `json:"entryHash,omitempty"`
-	EntryHashScheme string  `json:"entryHashScheme,omitempty"`
-	LeafIndex       *int64  `json:"leafIndex,omitempty"`
-	TreeSize        *int64  `json:"treeSize,omitempty"`
-	Permanent       bool    `json:"permanent"`
-	LastError       string  `json:"lastError,omitempty"`
+	WitnessID       string     `json:"witnessId"`
+	CheckpointSize  string     `json:"checkpointSize"`
+	Checkpoint      string     `json:"checkpoint"`
+	Attempts        uint32     `json:"attempts"`
+	NextAttemptAt   string     `json:"nextAttemptAt"`
+	Receipt         *string    `json:"receipt,omitempty"`
+	EntryHash       string     `json:"entryHash,omitempty"`
+	EntryHashScheme string     `json:"entryHashScheme,omitempty"`
+	LeafIndex       *int64     `json:"leafIndex,omitempty"`
+	TreeSize        *int64     `json:"treeSize,omitempty"`
+	Permanent       bool       `json:"permanent"`
+	LastError       string     `json:"lastError,omitempty"`
+	Marks           *WireMarks `json:"marks,omitempty"`
+}
+
+// WireMarks is the stored form of cll.WitnessMarks. Optional members are
+// omitted when empty; a row written before marks existed has no marks member.
+type WireMarks struct {
+	Version    uint32   `json:"version"`
+	Names      []string `json:"names,omitempty"`
+	HTTPStatus uint16   `json:"httpStatus,omitempty"`
+	Tip        *WireTip `json:"tip,omitempty"`
+	TimedOutAt string   `json:"timedOutAt,omitempty"`
+	Reason     string   `json:"reason,omitempty"`
+}
+
+// UnmarshalJSON refuses `"marks": null`: an optional value is absent, never
+// null (docs/backend-contract.md, Optional values).
+func (w *WireWitness) UnmarshalJSON(data []byte) error {
+	type plain WireWitness
+	var probe struct {
+		Marks json.RawMessage `json:"marks"`
+	}
+	if err := json.Unmarshal(data, &probe); err != nil {
+		return err
+	}
+	if probe.Marks != nil && string(bytes.TrimSpace(probe.Marks)) == "null" {
+		return fmt.Errorf("%w: stored witness marks are null", cll.ErrCorrupt)
+	}
+	return json.Unmarshal(data, (*plain)(w))
+}
+
+// UnmarshalJSON refuses a null member and an empty timedOutAt, which the other
+// bindings refuse too.
+func (m *WireMarks) UnmarshalJSON(data []byte) error {
+	type plain WireMarks
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(data, &members); err != nil {
+		return err
+	}
+	for name, raw := range members {
+		switch name {
+		case "version", "names", "httpStatus", "tip", "timedOutAt", "reason":
+		default:
+			continue // an unknown member is ignored, as in every binding
+		}
+		if string(bytes.TrimSpace(raw)) == "null" {
+			return fmt.Errorf("%w: stored witness marks member %q is null", cll.ErrCorrupt, name)
+		}
+	}
+	if raw, ok := members["timedOutAt"]; ok && string(raw) == `""` {
+		return fmt.Errorf("%w: stored witness marks timedOutAt is empty", cll.ErrCorrupt)
+	}
+	return json.Unmarshal(data, (*plain)(m))
+}
+
+// WireTip is the stored form of cll.WitnessTip.
+type WireTip struct {
+	Size string `json:"size"`
+	Root string `json:"root"`
+}
+
+func marksToWire(m cll.WitnessMarks) (*WireMarks, error) {
+	if m.Version == 0 && len(m.Names) == 0 && m.HTTPStatus == 0 && m.Tip == nil && m.TimedOutAt == nil && m.Reason == "" {
+		return nil, nil
+	}
+	wire := &WireMarks{Version: m.Version, Names: append([]string(nil), m.Names...), HTTPStatus: m.HTTPStatus, Reason: m.Reason}
+	if len(wire.Names) == 0 {
+		wire.Names = nil
+	}
+	if m.Tip != nil {
+		wire.Tip = &WireTip{Size: strconv.FormatUint(m.Tip.Size, 10), Root: m.Tip.Root}
+	}
+	if m.TimedOutAt != nil {
+		at, err := portable.FormatTime(*m.TimedOutAt)
+		if err != nil {
+			return nil, err
+		}
+		wire.TimedOutAt = at
+	}
+	return wire, nil
+}
+
+// MarksFromWire decodes the stored form of marks; it does not validate them.
+func MarksFromWire(wire *WireMarks) (cll.WitnessMarks, error) {
+	if wire == nil {
+		return cll.WitnessMarks{}, nil
+	}
+	m := cll.WitnessMarks{Version: wire.Version, Names: append([]string(nil), wire.Names...), HTTPStatus: wire.HTTPStatus, Reason: wire.Reason}
+	if len(m.Names) == 0 {
+		m.Names = nil
+	}
+	if wire.Tip != nil {
+		size, err := parseDecimal(wire.Tip.Size)
+		if err != nil || size > cll.MaxPortableInteger {
+			return cll.WitnessMarks{}, fmt.Errorf("%w: stored witness tip size is invalid", cll.ErrCorrupt)
+		}
+		m.Tip = &cll.WitnessTip{Size: size, Root: wire.Tip.Root}
+	}
+	if wire.TimedOutAt != "" {
+		at, err := portable.ParseTime(wire.TimedOutAt)
+		if err != nil {
+			return cll.WitnessMarks{}, fmt.Errorf("%w: stored witness timed-out time is invalid", cll.ErrCorrupt)
+		}
+		m.TimedOutAt = &at
+	}
+	return m, nil
 }
 
 type WireState struct {
@@ -80,6 +186,11 @@ func WitnessToWire(value cll.WitnessState) (WireWitness, error) {
 		Checkpoint: base64.StdEncoding.EncodeToString(value.Checkpoint), Attempts: value.Attempts,
 		NextAttemptAt: timestamp, Permanent: value.Permanent, LastError: value.LastError,
 	}
+	marks, err := marksToWire(value.Marks)
+	if err != nil {
+		return WireWitness{}, err
+	}
+	wire.Marks = marks
 	if value.Receipt != nil {
 		receipt := base64.StdEncoding.EncodeToString(value.Receipt.Bytes)
 		wire.Receipt = &receipt
@@ -91,7 +202,7 @@ func WitnessToWire(value cll.WitnessState) (WireWitness, error) {
 	return wire, nil
 }
 
-func WitnessFromWire(wire WireWitness) (cll.WitnessState, error) {
+func WitnessFromWire(h cll.Hash, wire WireWitness) (cll.WitnessState, error) {
 	size, err := parseDecimal(wire.CheckpointSize)
 	if err != nil {
 		return cll.WitnessState{}, fmt.Errorf("%w: stored witness size is invalid", cll.ErrCorrupt)
@@ -105,6 +216,11 @@ func WitnessFromWire(wire WireWitness) (cll.WitnessState, error) {
 		return cll.WitnessState{}, fmt.Errorf("%w: stored witness time is invalid", cll.ErrCorrupt)
 	}
 	value := cll.WitnessState{WitnessID: wire.WitnessID, CheckpointSize: size, Checkpoint: checkpoint, Attempts: wire.Attempts, NextAttemptAt: next, Permanent: wire.Permanent, LastError: wire.LastError}
+	marks, err := MarksFromWire(wire.Marks)
+	if err != nil {
+		return cll.WitnessState{}, err
+	}
+	value.Marks = marks
 	if wire.Receipt != nil {
 		receipt, decodeErr := base64.StdEncoding.Strict().DecodeString(*wire.Receipt)
 		if decodeErr != nil {
@@ -114,7 +230,7 @@ func WitnessFromWire(wire WireWitness) (cll.WitnessState, error) {
 	} else if wire.EntryHash != "" || wire.EntryHashScheme != "" || wire.LeafIndex != nil || wire.TreeSize != nil {
 		return cll.WitnessState{}, fmt.Errorf("%w: stored witness receipt metadata is incomplete", cll.ErrCorrupt)
 	}
-	if err := validateWitness(value, cll.ErrCorrupt); err != nil {
+	if err := validateWitness(value, h, cll.ErrCorrupt); err != nil {
 		return cll.WitnessState{}, err
 	}
 	return value, nil
@@ -226,7 +342,7 @@ func stateFromWire(h cll.Hash, wire WireState) (cll.State, error) {
 		value.Checkpoint = &cll.CheckpointState{Bytes: checkpoint, Size: checkpointSize, IndexedSeq: checkpointIndexed, Peaks: peaks}
 	}
 	for index, encoded := range wire.Witnesses {
-		witness, witnessErr := WitnessFromWire(encoded)
+		witness, witnessErr := WitnessFromWire(h, encoded)
 		if witnessErr != nil {
 			return cll.State{}, witnessErr
 		}
@@ -257,12 +373,12 @@ func MarshalWitness(value cll.WitnessState) ([]byte, error) {
 }
 
 // UnmarshalWitness decodes and validates one complete relational witness row.
-func UnmarshalWitness(data []byte) (cll.WitnessState, error) {
+func UnmarshalWitness(h cll.Hash, data []byte) (cll.WitnessState, error) {
 	var wire WireWitness
 	if err := json.Unmarshal(data, &wire); err != nil {
 		return cll.WitnessState{}, fmt.Errorf("%w: decode witness: %v", cll.ErrCorrupt, err)
 	}
-	return WitnessFromWire(wire)
+	return WitnessFromWire(h, wire)
 }
 
 func parseDecimal(value string) (uint64, error) {

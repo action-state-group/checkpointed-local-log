@@ -58,7 +58,10 @@ if (mode === "expect-contention") {
     accepted = true;
     await store.close();
   } catch (error) {
-    if (error?.code !== "unsupported" || !String(error.message).includes("sha384"))
+    if (
+      error?.code !== "unsupported" ||
+      !String(error.message).includes("sha384")
+    )
       throw error;
   }
   if (accepted) throw new Error("open unexpectedly accepted a sha384 log");
@@ -139,6 +142,7 @@ async function advance(store) {
         attempts: 0,
         nextAttemptAt: timeFor(sequence),
         permanent: false,
+        marks: marksFor(sequence, false),
       },
     ],
   };
@@ -217,6 +221,8 @@ async function verify(store, expected) {
     const item = await store.getWitness(witnessId, size);
     if (item === undefined || !same(item.checkpoint, checkpointFor(sequence)))
       throw new Error(`witness ${sequence} checkpoint mismatch`);
+    if (!sameMarks(item.marks, marksFor(sequence, true)))
+      throw new Error(`witness ${sequence} marks mismatch`);
     if (sequence === expected) {
       if (item.attempts !== 0 || item.receipt !== undefined)
         throw new Error("latest witness is not pending");
@@ -258,6 +264,47 @@ function checkpointFor(sequence) {
 
 function receiptFor(sequence) {
   return Uint8Array.of(0xd0, sequence);
+}
+
+// The fixture marks of the witness row for `sequence`, as a caller writes
+// them (version 0, names unsorted) and as a store keeps them. Every
+// language's driver writes and checks the same values.
+function marksFor(sequence, stored) {
+  return {
+    version: stored ? 1 : 0,
+    names: stored ? ["alpha-mark", "zeta-mark"] : ["zeta-mark", "alpha-mark"],
+    httpStatus: 400 + sequence,
+    tip: {
+      size: BigInt(sequence),
+      root: sequence.toString(16).padStart(2, "0").repeat(32),
+    },
+    timedOutAt: timeFor(sequence),
+    reason: `interop marks ${sequence}`,
+  };
+}
+
+// The stored form of marks: version always, other members when set.
+function marksWire(marks) {
+  return {
+    version: marks.version,
+    ...(marks.names.length === 0 ? {} : { names: marks.names }),
+    ...(marks.httpStatus === 0 ? {} : { httpStatus: marks.httpStatus }),
+    ...(marks.tip === undefined
+      ? {}
+      : { tip: { size: String(marks.tip.size), root: marks.tip.root } }),
+    ...(marks.timedOutAt === undefined
+      ? {}
+      : { timedOutAt: marks.timedOutAt.toISOString() }),
+    ...(marks.reason === "" ? {} : { reason: marks.reason }),
+  };
+}
+
+function sameMarks(left, right) {
+  const text = (marks) =>
+    JSON.stringify(marks, (_key, value) =>
+      typeof value === "bigint" ? value.toString() : value,
+    );
+  return text(left) === text(right);
 }
 
 function timeFor(sequence) {
@@ -312,10 +359,17 @@ async function summary(store) {
         : Buffer.compare(Buffer.from(a.witnessId), Buffer.from(b.witnessId)),
     )
     .map((row) => {
-      const { checkpointSize, checkpoint, nextAttemptAt, receipt, ...rest } =
-        row;
+      const {
+        checkpointSize,
+        checkpoint,
+        nextAttemptAt,
+        receipt,
+        marks,
+        ...rest
+      } = row;
       return {
         ...rest,
+        marks: marksWire(marks),
         checkpointSize: String(checkpointSize),
         checkpoint: b64(checkpoint),
         nextAttemptAt: nextAttemptAt.toISOString(),

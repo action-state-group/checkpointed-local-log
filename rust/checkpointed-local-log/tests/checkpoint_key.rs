@@ -303,6 +303,7 @@ fn rows(log: &Log, keys: &[TrustedKey]) -> Arc<Rows> {
                 receipt: None,
                 permanent: false,
                 last_error: None,
+                marks: Default::default(),
             })
             .collect(),
     )))

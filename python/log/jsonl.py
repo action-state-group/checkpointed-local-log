@@ -180,7 +180,7 @@ class JsonlStore:
                 check_expected_attempts(attempts)
             except InvalidError as exc:
                 raise CorruptError(str(exc)) from exc
-            self._engine.commit_witness(attempts, witness_from_wire(item["witness"]))
+            self._engine.replay_witness(attempts, witness_from_wire(item["witness"]))
         else:
             raise CorruptError(f"unknown event type {kind!r}")
 

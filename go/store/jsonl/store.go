@@ -302,11 +302,11 @@ func (s *Store) applyEvent(item event) error {
 		if item.ExpectedAttempts == nil || item.Witness == nil {
 			return fmt.Errorf("missing witness commit fields")
 		}
-		witness, err := backend.WitnessFromWire(*item.Witness)
+		witness, err := backend.WitnessFromWire(s.engine.Hash(), *item.Witness)
 		if err != nil {
 			return err
 		}
-		return s.engine.CommitWitness(*item.ExpectedAttempts, witness)
+		return s.engine.ReplayWitness(*item.ExpectedAttempts, witness)
 	default:
 		return fmt.Errorf("unknown event type %q", item.Type)
 	}
@@ -519,7 +519,7 @@ func (s *Store) CommitWitness(ctx context.Context, expectedAttempts uint32, next
 	if err := s.engine.CommitWitness(expectedAttempts, next); err != nil {
 		return err
 	}
-	wire, err := backend.WitnessToWire(next)
+	wire, err := backend.WitnessToWire(backend.StampWitness(next))
 	if err == nil {
 		expected := expectedAttempts
 		err = s.appendEvent(event{Version: s.version, Type: "witness.commit", ExpectedAttempts: &expected, Witness: &wire})

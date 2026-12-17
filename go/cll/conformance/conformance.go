@@ -430,18 +430,19 @@ func decodeDecimal(value string) (uint64, error) {
 }
 
 type inputWitness struct {
-	WitnessID       string       `json:"witnessId"`
-	CheckpointSize  string       `json:"checkpointSize"`
-	Checkpoint      string       `json:"checkpoint"`
-	Attempts        uint32       `json:"attempts"`
-	NextAttemptAt   string       `json:"nextAttemptAt"`
-	Receipt         *string      `json:"receipt"`
-	EntryHash       *string      `json:"entryHash"`
-	EntryHashScheme *string      `json:"entryHashScheme"`
-	LeafIndex       *json.Number `json:"leafIndex"`
-	TreeSize        *json.Number `json:"treeSize"`
-	Permanent       bool         `json:"permanent"`
-	LastError       string       `json:"lastError"`
+	WitnessID       string             `json:"witnessId"`
+	CheckpointSize  string             `json:"checkpointSize"`
+	Checkpoint      string             `json:"checkpoint"`
+	Attempts        uint32             `json:"attempts"`
+	NextAttemptAt   string             `json:"nextAttemptAt"`
+	Receipt         *string            `json:"receipt"`
+	EntryHash       *string            `json:"entryHash"`
+	EntryHashScheme *string            `json:"entryHashScheme"`
+	LeafIndex       *json.Number       `json:"leafIndex"`
+	TreeSize        *json.Number       `json:"treeSize"`
+	Permanent       bool               `json:"permanent"`
+	LastError       string             `json:"lastError"`
+	Marks           *backend.WireMarks `json:"marks"`
 }
 
 type inputState struct {
@@ -467,6 +468,9 @@ func decodeWitness(raw json.RawMessage) (cll.WitnessState, error) {
 	}
 	value := cll.WitnessState{WitnessID: wire.WitnessID, Attempts: wire.Attempts, Permanent: wire.Permanent, LastError: wire.LastError}
 	var err error
+	if value.Marks, err = backend.MarksFromWire(wire.Marks); err != nil {
+		return cll.WitnessState{}, errUnrepresentable
+	}
 	if value.CheckpointSize, err = decodeDecimal(wire.CheckpointSize); err != nil {
 		return cll.WitnessState{}, err
 	}

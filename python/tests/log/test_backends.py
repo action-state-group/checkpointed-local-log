@@ -8,6 +8,7 @@ from __future__ import annotations
 import base64
 import json
 import threading
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -23,8 +24,10 @@ from cll.log import (
     CorruptError,
     EntryStore,
     InvalidError,
+    WitnessMarks,
     WitnessReceipt,
     WitnessState,
+    WitnessTip,
     jsonl,
     sqlite,
 )
@@ -178,7 +181,7 @@ def test_reopen_recovers_entries_and_state(persistent):
         state = reopened.load_cll()
         assert state.nodes == full_state().nodes and state.checkpoint == full_state().checkpoint
         assert state.first_pending_at == T0
-        assert reopened.get_witness("primary", 3) == done
+        assert reopened.get_witness("primary", 3) == replace(done, marks=WitnessMarks(version=1))  # stamped on write
         assert reopened.pending_witnesses(T0, 32) == []
         reopened.commit_witness(1, done)  # an unchanged row still satisfies the compare-and-set
     finally:
@@ -638,3 +641,252 @@ def test_mysql_failed_rollback_does_not_mask_the_error(tmp_path):
     finally:
         store._connection = connection
         store.close()
+
+
+# -- witness marks (issue #360) ------------------------------------------------------
+
+TIP = WitnessTip(size=0, root="ab" * 32)
+FULL_MARKS = WitnessMarks(
+    names=("b-name", "a-name"),
+    http_status=503,
+    tip=TIP,
+    timed_out_at=datetime(2026, 9, 1, 12, 0, 1, 234567, tzinfo=timezone.utc),
+    reason="timed out",
+)
+
+
+def _marked_row(marks: WitnessMarks, attempts: int = 0, **fields) -> WitnessState:
+    return WitnessState("primary", 3, b"cp", attempts, T0, marks=marks, **fields)
+
+
+def test_marks_round_trip_stamp_and_sort_names(backend):
+    backend.commit_cll(0, None, full_state())
+    assert backend.get_witness("primary", 3).marks == WitnessMarks(version=1)  # no marks given: stamped
+    backend.commit_witness(0, _marked_row(FULL_MARKS, attempts=1, last_error="cause"))
+    stored = backend.get_witness("primary", 3)
+    assert stored.marks == WitnessMarks(
+        version=1,
+        names=("a-name", "b-name"),
+        http_status=503,
+        tip=TIP,
+        timed_out_at=datetime(2026, 9, 1, 12, 0, 1, 234000, tzinfo=timezone.utc),
+        reason="timed out",
+    )
+    assert stored.last_error == "cause"
+    # Marks change, last_error is untouched when the caller carries it over.
+    backend.commit_witness(1, replace(stored, attempts=2, marks=replace(stored.marks, http_status=0)))
+    again = backend.get_witness("primary", 3)
+    assert again.last_error == "cause" and again.marks.http_status == 0 and again.marks.names == ("a-name", "b-name")
+
+
+def test_marks_stamped_on_new_rows_of_commit_cll_only(backend):
+    backend.commit_cll(0, None, one_node(witnesses=(_marked_row(WitnessMarks(names=("z", "a"))),)))
+    assert backend.get_witness("primary", 3).marks == WitnessMarks(version=1, names=("a", "z"))
+    # An existing row is kept as stored when a later commit repeats its key.
+    stored = backend.get_witness("primary", 3)
+    backend.commit_cll(1, None, CllState(size=3, nodes=(value(0x30), value(0x31), value(0x32)), indexed_seq=2,
+                                         witnesses=(replace(stored, marks=WitnessMarks(version=1, reason="x")),)))
+    assert backend.get_witness("primary", 3) == stored
+
+
+@pytest.mark.parametrize(
+    "marks",
+    [
+        WitnessMarks(names=("a", "a")),
+        WitnessMarks(names=tuple(f"n{i}" for i in range(9))),
+        WitnessMarks(names=("bad name",)),
+        WitnessMarks(names=("",)),
+        WitnessMarks(http_status=99),
+        WitnessMarks(http_status=600),
+        WitnessMarks(tip=WitnessTip(1, "ab" * 31)),
+        WitnessMarks(tip=WitnessTip(1, "ab" * 48)),  # a SHA-384 root on a SHA-256 log
+        WitnessMarks(tip=WitnessTip(1, "AB" * 32)),
+        WitnessMarks(tip=WitnessTip(1, "zz" * 32)),
+        WitnessMarks(tip=WitnessTip(-1, "ab" * 32)),
+        WitnessMarks(tip=WitnessTip(1 << 53, "ab" * 32)),
+        WitnessMarks(timed_out_at=datetime(2026, 9, 1)),  # naive
+        WitnessMarks(reason="x" * 257),
+        WitnessMarks(reason="\u00e9" * 129),  # 258 bytes
+        WitnessMarks(reason="\ud800"),
+        WitnessMarks(version=2),
+        WitnessMarks(version=-1),
+    ],
+)
+def test_invalid_marks_are_refused(backend, marks):
+    row = _marked_row(marks)
+    with pytest.raises(InvalidError):
+        backend.commit_cll(0, None, one_node(witnesses=(row,)))
+    backend.commit_cll(0, None, full_state())
+    with pytest.raises(InvalidError):
+        backend.commit_witness(0, replace(row, attempts=1))
+    assert backend.get_witness("primary", 3).marks == WitnessMarks(version=1)
+
+
+def test_marks_boundaries_are_accepted(backend):
+    marks = WitnessMarks(
+        names=tuple(f"n{i}" for i in range(8)), http_status=100, tip=WitnessTip((1 << 53) - 1, "0" * 64), reason="x" * 256
+    )
+    backend.commit_cll(0, None, one_node(witnesses=(_marked_row(marks),)))
+    assert backend.get_witness("primary", 3).marks.http_status == 100
+
+
+def test_marks_are_isolated_from_caller_values(backend):
+    names = ["b", "a"]
+    row = _marked_row(WitnessMarks(names=names, tip=TIP))
+    backend.commit_cll(0, None, one_node(witnesses=(row,)))
+    names.append("c")
+    names.sort()
+    assert backend.get_witness("primary", 3).marks.names == ("a", "b")
+    got = backend.get_witness("primary", 3)
+    assert isinstance(got.marks.names, tuple)  # a returned row cannot be mutated in place
+    with pytest.raises(AttributeError):
+        got.marks.tip.size = 5
+    names2 = ["y", "x"]
+    backend.commit_witness(0, replace(row, attempts=1, marks=WitnessMarks(names=names2)))
+    names2.append("z")
+    assert backend.get_witness("primary", 3).marks.names == ("x", "y")
+    assert backend.pending_witnesses(T0, 10)[0].marks.names == ("x", "y")
+    assert backend.load_cll().witnesses[0].marks.names == ("x", "y")
+
+
+def test_marks_survive_a_second_commit_that_copies_the_row(backend):
+    backend.commit_cll(0, None, full_state())
+    backend.commit_witness(0, _marked_row(FULL_MARKS, attempts=1))
+    # What the delivery runner does: copy the whole row, change attempts and error.
+    row = backend.get_witness("primary", 3)
+    backend.commit_witness(1, replace(row, attempts=2, last_error="retry"))
+    assert backend.get_witness("primary", 3).marks == row.marks
+
+
+def test_marks_survive_reopen(persistent):
+    store = persistent.open()
+    store.commit_cll(0, None, full_state())
+    store.commit_witness(0, _marked_row(FULL_MARKS, attempts=1))
+    expected = store.get_witness("primary", 3)
+    store.close()
+    reopened = persistent.open()
+    try:
+        assert reopened.get_witness("primary", 3) == expected
+        assert reopened.load_cll().witnesses[0] == expected
+    finally:
+        reopened.close()
+
+
+def test_jsonl_writes_normalized_marks_and_key_order(tmp_path):
+    path = tmp_path / "log.jsonl"
+    jsonl.init(str(path))
+    store = jsonl.open(str(path))
+    store.commit_cll(0, None, full_state())
+    store.commit_witness(0, _marked_row(FULL_MARKS, attempts=1, last_error="cause"))
+    store.close()
+    events = lines(path)
+    assert events[1]["state"]["witnesses"][0]["marks"] == {"version": 1}
+    witness = events[2]["witness"]
+    assert list(witness)[-2:] == ["lastError", "marks"]
+    assert witness["marks"] == {
+        "version": 1,
+        "names": ["a-name", "b-name"],
+        "httpStatus": 503,
+        "tip": {"size": "0", "root": "ab" * 32},
+        "timedOutAt": "2026-09-01T12:00:01.234Z",
+        "reason": "timed out",
+    }
+    assert list(witness["marks"]) == ["version", "names", "httpStatus", "tip", "timedOutAt", "reason"]
+
+
+LEGACY_JOURNAL = (
+    b'{"version":4,"type":"cll.init"}\n{"version":4,"type":"cll.commit","expected_size":"0",'
+    b'"state":{"size":"1","indexedSeq":"1","nodes":["AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="],'
+    b'"witnesses":[{"witnessId":"old","checkpointSize":"1","checkpoint":"YQ==","attempts":0,'
+    b'"nextAttemptAt":"2026-09-01T12:00:00.000Z","permanent":false}]}}\n'
+    b'{"version":4,"type":"witness.commit","expected_attempts":0,"witness":{"witnessId":"old","checkpointSize":"1",'
+    b'"checkpoint":"YQ==","attempts":1,"nextAttemptAt":"2026-09-01T12:00:00.000Z","permanent":false,"lastError":"e"}}\n'
+)
+
+
+def test_legacy_rows_stay_version_zero_across_jsonl_reopen_and_append(tmp_path):
+    path = tmp_path / "log.jsonl"
+    path.write_bytes(LEGACY_JOURNAL)
+    store = jsonl.open(str(path))
+    assert store.get_witness("old", 1).marks == WitnessMarks()
+    store.append(AppendInput(value(1), T0))
+    store.close()
+    store = jsonl.open(str(path))
+    try:
+        assert store.get_witness("old", 1).marks == WitnessMarks()
+        assert store.get_witness("old", 1).last_error == "e"
+        store.commit_witness(1, replace(store.get_witness("old", 1), attempts=2))  # a caller write stamps
+        assert store.get_witness("old", 1).marks == WitnessMarks(version=1)
+    finally:
+        store.close()
+    store = jsonl.open(str(path))
+    try:
+        assert store.get_witness("old", 1).marks == WitnessMarks(version=1)
+    finally:
+        store.close()
+
+
+def test_sql_legacy_row_without_marks_reads_version_zero(relational):
+    store = relational.open()
+    store.commit_cll(0, None, full_state())
+    store.close()
+    row = json.dumps({
+        "witnessId": "primary", "checkpointSize": "3", "checkpoint": "Y3A=", "attempts": 0,
+        "nextAttemptAt": "2026-09-01T12:00:00.000Z", "permanent": False,
+    }).encode("ascii")
+    _corrupt(relational, "UPDATE cll_witnesses SET witness=? WHERE log_id=?", (row, relational.args[1]))
+    store = relational.open()
+    try:
+        assert store.get_witness("primary", 3).marks == WitnessMarks()
+    finally:
+        store.close()
+
+
+BAD_STORED_MARKS = [
+    {"version": 2},
+    {"version": 1, "names": ["a", "a"]},
+    {"version": 1, "names": "a"},
+    {"version": 1, "httpStatus": 99},
+    {"version": 1, "tip": {"size": "1", "root": "AB" * 32}},
+    {"version": 1, "tip": {"size": 1, "root": "ab" * 32}},
+    {"version": 1, "tip": {"size": "01", "root": "ab" * 32}},
+    {"version": 1, "tip": {"size": "9007199254740992", "root": "ab" * 32}},
+    {"version": 1, "timedOutAt": "yesterday"},
+    {"version": 1, "reason": "x" * 257},
+    "marks",
+    None,
+    {"version": 1, "tip": None},
+    {"version": 1, "timedOutAt": ""},
+]
+
+
+@pytest.mark.parametrize("marks", BAD_STORED_MARKS)
+def test_corrupt_stored_marks_are_corrupt(relational, marks):
+    store = relational.open()
+    store.commit_cll(0, None, full_state())
+    store.close()
+    row = json.dumps({
+        "witnessId": "primary", "checkpointSize": "3", "checkpoint": "Y3A=", "attempts": 0,
+        "nextAttemptAt": "2026-09-01T12:00:00.000Z", "permanent": False, "marks": marks,
+    }).encode("ascii")
+    _corrupt(relational, "UPDATE cll_witnesses SET witness=? WHERE log_id=?", (row, relational.args[1]))
+    with pytest.raises(CorruptError):
+        relational.open().get_witness("primary", 3)
+
+
+@pytest.mark.parametrize("marks", BAD_STORED_MARKS)
+def test_corrupt_marks_in_a_journal_are_corrupt(tmp_path, marks):
+    path = tmp_path / "log.jsonl"
+    witness = {
+        "witnessId": "w", "checkpointSize": "1", "checkpoint": "YQ==", "attempts": 0,
+        "nextAttemptAt": "2026-09-01T12:00:00.000Z", "permanent": False, "marks": marks,
+    }
+    content = (
+        b'{"version":4,"type":"cll.init"}\n{"version":4,"type":"cll.commit","expected_size":"0",'
+        b'"state":{"size":"1","indexedSeq":"1","nodes":["AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="],"witnesses":['
+        + json.dumps(witness).encode() + b"]}}\n"
+    )
+    path.write_bytes(content)
+    with pytest.raises(CorruptError):
+        jsonl.open(str(path))
+    assert path.read_bytes() == content
