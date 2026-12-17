@@ -1090,8 +1090,11 @@ the Go implementation applies check 4 of {{checkpoint-checks}} with the
 profile's node value size to them. The MMR_SHA384 log, its inclusion and
 consistency proofs, and proofs that mix in SHA-256 node values are in
 {{MMR-SHA384-VECTORS}}, generated from the python blocks of
-{{I-D.ietf-scitt-receipts-mmr-profile}} with H = SHA-384. No implementation
-builds an MMR_SHA384 log yet. The Go implementation can also sign
+{{I-D.ietf-scitt-receipts-mmr-profile}} with H = SHA-384. The Go
+implementation builds an MMR_SHA384 log, with the positional leaf of the MMR
+profile only, and signs ML-DSA-87 checkpoints over it under the CNSA 2.0
+profile; the other three refuse such a log as unsupported. The Go
+implementation can also sign
 checkpoints with ML-DSA-65 or ML-DSA-87 under the default profile; its CNSA
 2.0 signer refuses its own MMR_SHA256 logs. The other three still sign
 checkpoints with Ed25519 under -8 only.
@@ -1107,10 +1110,13 @@ the first key for a log identity it holds no state for. It keeps only the
 key's thumbprint and does not yet make the key available to Auditors.
 
 As of this revision, all four still append with the leaf value of -02
-(`SHA-256(0x00 || entry)`) by default, and still emit the checkpoint wire
-form of -01: the commitment as a CBOR array of node values and a consistency
-proof in an implementation-specific form. The checkpoint vectors {{CLL-VECTORS}} include tests that detect
-when each implementation adopts the checkpoint form specified here. Every
+(`SHA-256(0x00 || entry)`) by default, and emit the checkpoint wire form
+specified here, with the commitment of {{commitment}} and the consistency
+proof of {{consistency}}; each still reads the
+form of -01, a CBOR array of node values with an implementation-specific
+consistency proof. The tests of each implementation compare the checkpoint
+claims it emits byte for byte with the checkpoint vectors {{CLL-VECTORS}}, apart
+from the optional `leaf_count` claim, which none writes. Every
 check of {{checkpoint-checks}} reads only accumulators and proofs, never a
 leaf, so those vectors apply to this revision; their logs were built with
 the -02 leaf value, so their node values are not those of a log built as
@@ -1121,12 +1127,16 @@ form specified here, and applies {{counting}} to Receipts, with Ed25519,
 ML-DSA-65 and ML-DSA-87 producer and Transparency Service keys. Until IANA
 assigns TBD1, each
 reads `cll-continuity` under the private-use label -65538, and each takes the service's log entry for a checkpoint to be the
-SHA-256 of its signed COSE_Sign1 bytes, a convention of the vectors that this
-document leaves to the service. Receipts for the
-checkpoints that the four emit, which are still in the -01 form, are therefore
-never counted.
+SHA-256 of the checkpoint's COSE_Sign1 statement with tag 18 kept, its unprotected
+header replaced by an empty map and its protected header, payload and signature
+as received, so a header added after registration, such as a witness
+countersignature, does not change the entry
+({{Section 4.1 of I-D.ietf-scitt-receipts-mmr-profile}}). That is a convention
+of the vectors that this document leaves to the service. The four emit the
+checkpoint form specified here and still read the form of -01, so Receipts for
+the checkpoints they emit under the default profile are counted.
 
-The test suite of each of the four runs all 42 `counting` cases and 3 `sets`
+The test suite of each of the four runs all 48 `counting` cases and 3 `sets`
 cases of the known-answer vectors for {{receipt-requirements}} and
 {{counting}} {{CLL-CONTINUITY-VECTORS}}. None of the four issues a Receipt, so
 none runs the vectors' `service` cases. The vectors' generator checks every
