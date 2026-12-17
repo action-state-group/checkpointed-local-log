@@ -83,3 +83,13 @@ func TestStoredWitnessRowsFromSharedVectors(t *testing.T) {
 		})
 	}
 }
+
+// encoding/json reads "Marks" and "LASTERROR" as the same members as "marks"
+// and "lastError", so a null spelled that way is refused too.
+func TestStoredWitnessNullMemberMatchesNamesCaseInsensitively(t *testing.T) {
+	base := `{"witnessId":"w","checkpointSize":"1","checkpoint":"AQ==","attempts":0,"nextAttemptAt":"2026-09-01T12:00:00.000Z","permanent":false,`
+	for _, member := range []string{`"Marks":null`, `"LASTERROR":null`, `"Receipt":null`} {
+		_, err := UnmarshalWitness(cll.HashSHA256, []byte(base+`"marks":{"version":1},`+member+`}`))
+		require.ErrorIs(t, err, cll.ErrCorrupt, member)
+	}
+}

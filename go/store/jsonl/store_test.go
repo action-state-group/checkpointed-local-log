@@ -1,6 +1,7 @@
 package jsonl
 
 import (
+	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"os"
@@ -206,16 +207,32 @@ func TestLegacyWitnessRowsKeepVersionZeroThroughReplay(t *testing.T) {
 }
 
 // An optional witness member stored as null is corrupt, not absent
-// (docs/backend-contract.md, Optional values).
+// (docs/backend-contract.md, Optional values). The journal first holds the
+// witness, so the event replays and only the null can make Open refuse it.
 func TestOpenRefusesWitnessOptionalMemberNull(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "cll.jsonl")
-	require.NoError(t, Init(path))
-	file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
-	require.NoError(t, err)
-	_, err = file.WriteString(`{"version":4,"type":"witness.commit","expectedAttempts":0,"witness":{"witnessId":"w","checkpointSize":"1","checkpoint":"AQ==","attempts":0,"nextAttemptAt":"2026-09-01T12:00:00.000Z","permanent":false,"lastError":null}}` + "\n")
-	require.NoError(t, err)
-	require.NoError(t, file.Close())
-	store, err := Open(path)
-	require.Nil(t, store)
-	require.ErrorIs(t, err, cll.ErrCorrupt)
+	for member, wantCorrupt := range map[string]bool{`,"lastError":null`: true, "": false} {
+		path := filepath.Join(t.TempDir(), "cll.jsonl")
+		require.NoError(t, Init(path))
+		store, err := Open(path)
+		require.NoError(t, err)
+		node, checkpoint := storetest.Value(1), []byte("checkpoint")
+		row := cll.WitnessState{WitnessID: "w", CheckpointSize: 1, Checkpoint: checkpoint, NextAttemptAt: contractReplayTime()}
+		state := cll.State{Size: 1, Nodes: [][]byte{node}, IndexedSeq: 1, Checkpoint: &cll.CheckpointState{Bytes: checkpoint, Size: 1, IndexedSeq: 1, Peaks: [][]byte{node}}, Witnesses: []cll.WitnessState{row}}
+		require.NoError(t, store.CommitCLL(t.Context(), 0, nil, state))
+		require.NoError(t, store.Close())
+
+		file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+		require.NoError(t, err)
+		_, err = file.WriteString(`{"version":4,"type":"witness.commit","expected_attempts":0,"witness":{"witnessId":"w","checkpointSize":"1","checkpoint":"` + base64.StdEncoding.EncodeToString(checkpoint) + `","attempts":1,"nextAttemptAt":"2026-09-01T12:00:00.000Z","permanent":false` + member + `}}` + "\n")
+		require.NoError(t, err)
+		require.NoError(t, file.Close())
+		reopened, err := Open(path)
+		if wantCorrupt {
+			require.Nil(t, reopened)
+			require.ErrorIs(t, err, cll.ErrCorrupt)
+			continue
+		}
+		require.NoError(t, err, "the same event without the member must replay")
+		require.NoError(t, reopened.Close())
+	}
 }

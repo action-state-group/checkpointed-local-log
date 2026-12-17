@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/action-state-group/checkpointed-local-log/go/cll"
 	"github.com/action-state-group/checkpointed-local-log/go/internal/portable"
@@ -58,9 +59,16 @@ func (w *WireWitness) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &members); err != nil {
 		return err
 	}
-	for _, name := range optionalWitnessMembers {
-		if raw, ok := members[name]; ok && string(bytes.TrimSpace(raw)) == "null" {
-			return fmt.Errorf("%w: stored witness member %q is null", cll.ErrCorrupt, name)
+	// encoding/json matches member names case-insensitively, so a "Marks" or
+	// "LASTERROR" member reaches the same field; compare the same way.
+	for key, raw := range members {
+		if string(bytes.TrimSpace(raw)) != "null" {
+			continue
+		}
+		for _, name := range optionalWitnessMembers {
+			if strings.EqualFold(key, name) {
+				return fmt.Errorf("%w: stored witness member %q is null", cll.ErrCorrupt, key)
+			}
 		}
 	}
 	return json.Unmarshal(data, (*plain)(w))
