@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -18,7 +19,7 @@ const timestamp = "2026-08-27T12:34:56Z"
 
 func main() {
 	if len(os.Args) != 3 {
-		panic("usage: go-checkpoint <write|write-heartbeat|write-legacy|write-heartbeat-legacy|write-grown-legacy|verify> <checkpoint.cose>")
+		panic("usage: go-checkpoint <write|write-heartbeat|write-legacy|write-heartbeat-legacy|write-grown-legacy|verify|write-mldsa65|write-mldsa87|verify-mldsa65|verify-mldsa87> <checkpoint.cose>")
 	}
 	var err error
 	switch os.Args[1] {
@@ -34,6 +35,14 @@ func main() {
 		err = writeCheckpoint(os.Args[2], shapeGrown, true)
 	case "verify":
 		err = verifyCheckpoint(os.Args[2])
+	case "write-mldsa65":
+		err = writeMLDSACheckpoint(os.Args[2], mldsa.MLDSA65())
+	case "write-mldsa87":
+		err = writeMLDSACheckpoint(os.Args[2], mldsa.MLDSA87())
+	case "verify-mldsa65":
+		err = verifyMLDSACheckpoint(os.Args[2], mldsa.MLDSA65())
+	case "verify-mldsa87":
+		err = verifyMLDSACheckpoint(os.Args[2], mldsa.MLDSA87())
 	default:
 		err = fmt.Errorf("mode must be write or verify")
 	}
@@ -59,18 +68,52 @@ func leafValue(fill byte) []byte {
 	return sum[:]
 }
 
-// writeCheckpoint writes a first checkpoint, a heartbeat (same size and
-// peaks, no proof) or a grown checkpoint, in the -04 form or with legacy the
-// -01 form (Ed25519Signer.SignCheckpointLegacy).
-func writeCheckpoint(path string, kind shape, legacy bool) error {
+// seed is the fixture's key seed, bytes 0 to 31, for Ed25519 and ML-DSA.
+func seed() []byte {
 	seed := make([]byte, ed25519.SeedSize)
 	for index := range seed {
 		seed[index] = byte(index)
 	}
-	signer, err := checkpoint.NewEd25519Signer(ed25519.NewKeyFromSeed(seed))
+	return seed
+}
+
+// mldsaSigner is the fixture's ML-DSA-65 or ML-DSA-87 signer.
+func mldsaSigner(params mldsa.Parameters) (*checkpoint.MLDSASigner, error) {
+	private, err := mldsa.NewPrivateKey(params, seed())
+	if err != nil {
+		return nil, err
+	}
+	return checkpoint.NewMLDSASigner(private, checkpoint.ProfileDefault)
+}
+
+// writeCheckpoint writes a first checkpoint, a heartbeat (same size and
+// peaks, no proof) or a grown checkpoint, in the -04 form or with legacy the
+// -01 form (Ed25519Signer.SignCheckpointLegacy).
+func writeCheckpoint(path string, kind shape, legacy bool) error {
+	signer, err := checkpoint.NewEd25519Signer(ed25519.NewKeyFromSeed(seed()))
 	if err != nil {
 		return err
 	}
+	sign := signer.SignCheckpoint
+	if legacy {
+		sign = signer.SignCheckpointLegacy
+	}
+	return writeSigned(path, kind, signer.KeyID(), sign)
+}
+
+// writeMLDSACheckpoint writes the grown checkpoint (with a consistency
+// proof) signed by the fixture's ML-DSA key of params.
+func writeMLDSACheckpoint(path string, params mldsa.Parameters) error {
+	signer, err := mldsaSigner(params)
+	if err != nil {
+		return err
+	}
+	return writeSigned(path, shapeGrown, signer.KeyID(), signer.SignCheckpoint)
+}
+
+type signFunc func(ctx context.Context, payload []byte, newPeaks, prevPeaks [][]byte, proof *mmr.ConsistencyProof) ([]byte, error)
+
+func writeSigned(path string, kind shape, keyID string, sign signFunc) error {
 	tree, err := mmr.New(nil)
 	if err != nil {
 		return err
@@ -96,7 +139,7 @@ func writeCheckpoint(path string, kind shape, legacy bool) error {
 	}
 	fields := checkpoint.Payload{
 		LogID:     "interop-log",
-		KeyID:     signer.KeyID(),
+		KeyID:     keyID,
 		MMRSize:   tree.Size(),
 		Timestamp: issuedAt,
 	}
@@ -126,12 +169,7 @@ func writeCheckpoint(path string, kind shape, legacy bool) error {
 	if err != nil {
 		return err
 	}
-	var statement []byte
-	if legacy {
-		statement, err = signer.SignCheckpointLegacy(context.Background(), payload, peaks, prevPeaks, proof)
-	} else {
-		statement, err = signer.SignCheckpoint(context.Background(), payload, peaks, prevPeaks, proof)
-	}
+	statement, err := sign(context.Background(), payload, peaks, prevPeaks, proof)
 	if err != nil {
 		return err
 	}
@@ -154,5 +192,45 @@ func verifyCheckpoint(path string) error {
 		return fmt.Errorf("timestamp = %q, want %q", actual, timestamp)
 	}
 	fmt.Printf("log_id=%s mmr_size=%d timestamp=%s\n", record.LogID, record.MMRSize, timestamp)
+	return nil
+}
+
+// verifyMLDSACheckpoint verifies an ML-DSA checkpoint of the fixture's log
+// under the fixture's key of params alone, so a statement of the other
+// parameter set, or under another key, is refused.
+func verifyMLDSACheckpoint(path string, params mldsa.Parameters) error {
+	statement, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	signer, err := mldsaSigner(params)
+	if err != nil {
+		return err
+	}
+	trusted, err := signer.TrustedSigner("interop-log")
+	if err != nil {
+		return err
+	}
+	if outcome := checkpoint.StatementOutcome(statement, []checkpoint.TrustedSigner{trusted}); outcome != checkpoint.OutcomeVerified {
+		return fmt.Errorf("Go rejected checkpoint: %s", outcome)
+	}
+	record, err := checkpoint.ParseRecord(statement)
+	if err != nil {
+		return err
+	}
+	if err := record.VerifySignatureWith(trusted); err != nil {
+		return err
+	}
+	// The ML-DSA writers cut the grown checkpoint: 3 leaves over 1.
+	if record.PrevSize != 1 || record.MMRSize != 4 {
+		return fmt.Errorf("sizes = (%d, %d), want the grown checkpoint (1, 4)", record.PrevSize, record.MMRSize)
+	}
+	if record.Alg != signer.Algorithm() || record.KeyID != signer.KeyID() {
+		return fmt.Errorf("alg %d kid %s, want %d %s", record.Alg, record.KeyID, signer.Algorithm(), signer.KeyID())
+	}
+	if actual := record.Timestamp.UTC().Format(time.RFC3339Nano); actual != timestamp {
+		return fmt.Errorf("timestamp = %q, want %q", actual, timestamp)
+	}
+	fmt.Printf("log_id=%s mmr_size=%d prev_size=%d alg=%d\n", record.LogID, record.MMRSize, record.PrevSize, record.Alg)
 	return nil
 }

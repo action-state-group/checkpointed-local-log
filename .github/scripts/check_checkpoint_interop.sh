@@ -34,6 +34,43 @@ for statement in ts.cose go.cose ts-heartbeat.cose go-heartbeat.cose; do
 done
 cmp "$interop_dir/rust.cose" "$interop_dir/go.cose"
 cmp "$interop_dir/rust-heartbeat.cose" "$interop_dir/go-heartbeat.cose"
+# ML-DSA-65 and ML-DSA-87 (draft -04 "Signature Algorithms and Key
+# Identifiers"): Go and Rust each verify the other's grown checkpoint under the
+# fixture key of that parameter set alone. Signing is hedged, so the bytes are
+# not compared. Each verifier refuses a statement of the other parameter set.
+go_interop() { go -C go run ./test/interop/checkpoint "$@"; }
+for level in 65 87; do
+  go_interop "write-mldsa$level" "$interop_dir/go-mldsa$level.cose"
+  rust_interop "write-mldsa$level" "$interop_dir/rust-mldsa$level.cose"
+  for statement in go rust; do
+    go_interop "verify-mldsa$level" "$interop_dir/$statement-mldsa$level.cose"
+    rust_interop "verify-mldsa$level" "$interop_dir/$statement-mldsa$level.cose"
+  done
+done
+# A refusal counts only as the verifier's "no covering key" outcome; any other
+# failure (a build error, a missing file) fails the script.
+refuses() {
+  local name=$1 want=$2 output
+  shift 2
+  if output=$("$@" 2>&1); then
+    echo "$name accepted a checkpoint of the other ML-DSA parameter set" >&2
+    exit 1
+  fi
+  if ! grep -qF -- "$want" <<<"$output"; then
+    echo "$name refused for another reason than a missing covering key:" >&2
+    echo "$output" >&2
+    exit 1
+  fi
+}
+for pair in 65:87 87:65; do
+  written=${pair%%:*} trusted=${pair##*:}
+  for statement in go rust; do
+    refuses Go "Go rejected checkpoint: no-covering-key" \
+      go_interop "verify-mldsa$trusted" "$interop_dir/$statement-mldsa$written.cose"
+    refuses Rust "no trusted key for the statement's log has its kid" \
+      rust_interop "verify-mldsa$trusted" "$interop_dir/$statement-mldsa$written.cose"
+  done
+done
 # The draft -01 claim form, the writer option each library offers (Python
 # legacy=True; Go SignCheckpointLegacy; Rust checkpoint_to_cose_legacy;
 # TypeScript legacy: true), for the AAC interop profiles v0 to v2, which accept

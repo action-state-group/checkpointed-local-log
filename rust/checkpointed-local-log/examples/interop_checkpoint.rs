@@ -10,11 +10,18 @@
 //!   the grown one cuts 3 leaves over the first leaf, with a consistency proof.
 //! - `verify <path>`: `verify_checkpoint_cose_offline`, exiting non-zero on
 //!   refusal.
+//! - `write-mldsa65` and `write-mldsa87 <path>`: the grown checkpoint signed
+//!   by `MlDsaSigner` from the fixture seed.
+//! - `verify-mldsa65` and `verify-mldsa87 <path>`:
+//!   `verify_checkpoint_cose_with_keys` under the fixture's key of that
+//!   parameter set alone, exiting non-zero on refusal.
 //!
 //! Run: `cargo run --quiet --example interop_checkpoint -- <mode> <path>`.
 
 use cll::checkpoint::{
-    checkpoint_to_cose, checkpoint_to_cose_legacy, verify_checkpoint_cose_offline, CheckpointRecord,
+    checkpoint_to_cose, checkpoint_to_cose_legacy, verify_checkpoint_cose_offline,
+    verify_checkpoint_cose_with_keys, CheckpointRecord, CheckpointSigner, MlDsaAlgorithm,
+    MlDsaSigner,
 };
 use cll::mmr::Hash;
 use cll::mmr::{
@@ -35,9 +42,26 @@ enum Shape {
     Grown,
 }
 
-fn write(path: &str, shape: Shape, legacy: bool) -> Result<(), String> {
-    let seed: [u8; 32] = std::array::from_fn(|i| i as u8);
-    let signer = SigningKey::from_bytes(&seed);
+const SEED: [u8; 32] = {
+    let mut seed = [0; 32];
+    let mut i = 0;
+    while i < 32 {
+        seed[i] = i as u8;
+        i += 1;
+    }
+    seed
+};
+
+fn ml_dsa(algorithm: MlDsaAlgorithm) -> Result<MlDsaSigner, String> {
+    MlDsaSigner::from_seed(algorithm, &SEED).map_err(|e| e.to_string())
+}
+
+fn write(
+    path: &str,
+    shape: Shape,
+    legacy: bool,
+    signer: &dyn CheckpointSigner,
+) -> Result<(), String> {
     let mut nodes = MemoryNodeStore::new();
     // The -02 leaf SHA-256(0x00 || entry), as the Go and TypeScript programs
     // name it explicitly.
@@ -82,7 +106,7 @@ fn write(path: &str, shape: Shape, legacy: bool) -> Result<(), String> {
         prev_root: prev_peaks
             .as_deref()
             .map_or_else(String::new, |p| hex::encode(root_from_peaks(p))),
-        key_id: cll::checkpoint::CheckpointSigner::key_id(&signer),
+        key_id: signer.key_id(),
         timestamp: TIMESTAMP.to_string(),
         signature: String::new(),
         witnesses: Vec::new(),
@@ -94,7 +118,7 @@ fn write(path: &str, shape: Shape, legacy: bool) -> Result<(), String> {
     };
     let statement = to_cose(
         &record,
-        &signer,
+        signer,
         &new_peaks,
         prev_peaks.as_deref(),
         proof.as_ref(),
@@ -104,13 +128,25 @@ fn write(path: &str, shape: Shape, legacy: bool) -> Result<(), String> {
     std::fs::write(path, statement).map_err(|e| format!("write {path}: {e}"))
 }
 
-fn verify(path: &str) -> Result<(), String> {
+fn verify(path: &str, key: Option<MlDsaAlgorithm>) -> Result<(), String> {
     let statement = std::fs::read(path).map_err(|e| format!("read {path}: {e}"))?;
-    let result = verify_checkpoint_cose_offline(&statement);
+    let result = match key {
+        None => verify_checkpoint_cose_offline(&statement),
+        Some(algorithm) => {
+            verify_checkpoint_cose_with_keys(&statement, &[ml_dsa(algorithm)?.trusted_key(LOG_ID)])
+        }
+    };
     let decoded = match (result.ok, result.decoded) {
         (true, Some(decoded)) => decoded,
         _ => return Err(format!("Rust rejected checkpoint: {:?}", result.errors)),
     };
+    // The ML-DSA writers cut the grown checkpoint: 3 leaves over 1.
+    if key.is_some() && (decoded.prev_size, decoded.mmr_size) != (1, 4) {
+        return Err(format!(
+            "sizes = ({}, {}), want the grown checkpoint (1, 4)",
+            decoded.prev_size, decoded.mmr_size
+        ));
+    }
     if decoded.timestamp != TIMESTAMP {
         return Err(format!(
             "timestamp = {:?}, want {TIMESTAMP:?}",
@@ -126,15 +162,26 @@ fn verify(path: &str) -> Result<(), String> {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let ed25519 = SigningKey::from_bytes(&SEED);
     let result = match args.as_slice() {
-        [mode, path] if mode == "write" => write(path, Shape::First, false),
-        [mode, path] if mode == "write-heartbeat" => write(path, Shape::Heartbeat, false),
-        [mode, path] if mode == "write-legacy" => write(path, Shape::First, true),
-        [mode, path] if mode == "write-heartbeat-legacy" => write(path, Shape::Heartbeat, true),
-        [mode, path] if mode == "write-grown-legacy" => write(path, Shape::Grown, true),
-        [mode, path] if mode == "verify" => verify(path),
+        [mode, path] if mode == "write" => write(path, Shape::First, false, &ed25519),
+        [mode, path] if mode == "write-heartbeat" => {
+            write(path, Shape::Heartbeat, false, &ed25519)
+        }
+        [mode, path] if mode == "write-legacy" => write(path, Shape::First, true, &ed25519),
+        [mode, path] if mode == "write-heartbeat-legacy" => {
+            write(path, Shape::Heartbeat, true, &ed25519)
+        }
+        [mode, path] if mode == "write-grown-legacy" => write(path, Shape::Grown, true, &ed25519),
+        [mode, path] if mode == "verify" => verify(path, None),
+        [mode, path] if mode == "write-mldsa65" => ml_dsa(MlDsaAlgorithm::MlDsa65)
+            .and_then(|signer| write(path, Shape::Grown, false, &signer)),
+        [mode, path] if mode == "write-mldsa87" => ml_dsa(MlDsaAlgorithm::MlDsa87)
+            .and_then(|signer| write(path, Shape::Grown, false, &signer)),
+        [mode, path] if mode == "verify-mldsa65" => verify(path, Some(MlDsaAlgorithm::MlDsa65)),
+        [mode, path] if mode == "verify-mldsa87" => verify(path, Some(MlDsaAlgorithm::MlDsa87)),
         _ => {
-            Err("usage: interop_checkpoint <write|write-heartbeat|write-legacy|write-heartbeat-legacy|write-grown-legacy|verify> <checkpoint.cose>".into())
+            Err("usage: interop_checkpoint <write|write-heartbeat|write-legacy|write-heartbeat-legacy|write-grown-legacy|verify|write-mldsa65|write-mldsa87|verify-mldsa65|verify-mldsa87> <checkpoint.cose>".into())
         }
     };
     match result {
