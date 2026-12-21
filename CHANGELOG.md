@@ -7,6 +7,12 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+## Rust crate 0.13.0 — 2026-12-21
+
+Tag `crates/checkpointed-local-log-v0.13.0`. Pull requests in this release: #376 (ML-DSA checkpoint
+signing; breaking for `CheckpointSigner` implementors, see Changed), #377 (`cut_checkpoint_legacy` and the
+`TrustedKey` signature check) and #378 (`CheckpointRunner::with_legacy_claims`).
+
 ### Added
 
 - Rust: signs checkpoints with ML-DSA-65 (-49) and ML-DSA-87 (-50), as draft -04 "Signature Algorithms and Key Identifiers" makes ML-DSA-65 the signer default (checkpointed-local-log#372). `checkpoint::MlDsaSigner` (on aws-lc-rs) generates a key (`generate()` is ML-DSA-65; `generate_with` takes ML-DSA-87), derives one from a seed, and reads and writes PKCS#8. Its `kid` is the SHA-256 COSE Key Thumbprint. `CheckpointRecord::verify_signature_with_keys` verifies a JSON record of any of these algorithms under trusted keys. The checkpoint runner can sign with an ML-DSA signer, and checks its stored checkpoints under its signer's key. Go and Rust each verify the other's ML-DSA-65 and ML-DSA-87 checkpoints (`.github/scripts/check_checkpoint_interop.sh`, with new modes in the Go and Rust interop drivers), and Rust checks the default-profile cases of `cll-03-signature-vectors/`. The CNSA 2.0 profile needs MMR_SHA384, which the crate does not read (checkpointed-local-log#375).

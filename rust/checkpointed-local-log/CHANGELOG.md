@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.13.0 — 2026-12-21
+
+Pull requests: #376, #377, #378.
+
 `CheckpointSigner` implementors: `Signature` now holds a `Vec<u8>`, so build it with `Signature(bytes.to_vec())`.
 
 - **ML-DSA checkpoint signing** (checkpointed-local-log#372): `checkpoint::MlDsaSigner` signs with ML-DSA-65 (the default for new keys, `generate()`) or ML-DSA-87 (`generate_with`), from a seed or PKCS#8 (`from_seed`, `from_pkcs8`, `to_pkcs8`), with the SHA-256 COSE Key Thumbprint as `key_id`. `trusted_key(log_id)` gives the verifier its key.
