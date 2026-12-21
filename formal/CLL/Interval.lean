@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 import CLL.Consistency
+import CLL.Append
 /-!
 # A predicate over a log interval
 
@@ -70,20 +71,25 @@ structure PublicInputs where
   result : Bool
 
 /-- The statement a proof with public inputs `pub` establishes about the
-predicate `P`: the inputs name `P` and one log, `c2` is a valid extension of
-`c1`, and `result` says whether every entry of the interval satisfies `P`. -/
+predicate `P`: the inputs name `P` and one log, appending some entries to
+`c1`'s peaks gives `c2`, and `result` says whether all of them satisfy `P`.
+It does not say a log stands behind `c1`: a prover that sees only the entries
+after `c1` cannot show that. -/
 def Target (pub : PublicInputs) (P : Predicate) : Prop :=
   pub.predicateDigest = P.digest ∧
   pub.c1.logId = pub.logId ∧
   pub.c2.logId = pub.logId ∧
-  ∃ x, IsInterval pub.c1 pub.c2 x ∧ pub.result = x.all P.eval
+  ∃ x, Appends pub.c1 pub.c2 x ∧ pub.result = x.all P.eval
 
-/-- A target with result `true` is `HoldsOver`. -/
+/-- A target with result `true` is `HoldsOver`, for a `c1` that commits
+some log. -/
 theorem Target.holdsOver {pub : PublicInputs} {P : Predicate}
-    (h : Target pub P) (hr : pub.result = true) :
+    (h : Target pub P) (hlog : ∃ es, Commits pub.c1 (build es))
+    (hr : pub.result = true) :
     HoldsOver P.eval pub.c1 pub.c2 := by
   obtain ⟨_, h1, h2, x, hx, hres⟩ := h
-  refine ⟨h1.trans h2.symm, x, hx, ?_⟩
+  obtain ⟨es, hes⟩ := hlog
+  refine ⟨h1.trans h2.symm, x, ⟨es, hes, (appends_iff hes).mp hx⟩, ?_⟩
   have hall : x.all P.eval = true := hres ▸ hr
   exact fun e he => List.all_eq_true.mp hall e he
 
