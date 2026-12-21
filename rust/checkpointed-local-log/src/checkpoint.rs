@@ -9,9 +9,12 @@
 //! timestamp}`. Two independent signed forms exist for it:
 //!
 //! - The internal JSON form (`CheckpointRecord::signing_body`/`digest`):
-//!   a hex Ed25519 signature over the canonical (sorted-key, compact) JSON
-//!   of the fields above.
+//!   a hex signature over the ASCII hex `digest()`, the SHA-256 of the
+//!   canonical (sorted-key, compact) JSON of the fields above. It verifies
+//!   with `CheckpointRecord::verify_signature_with_keys`, or for Ed25519
+//!   alone with `verify_signature_offline`.
 //! - The wire COSE_Sign1 form (`checkpoint_to_cose`/
+//!   `verify_checkpoint_cose_with_keys`, or for Ed25519 alone
 //!   `verify_checkpoint_cose_offline`): the shape that actually leaves the
 //!   producer's process (witness registration, bundle embedding). The
 //!   claims map uses the CLL I-D (draft-mih-scitt-checkpointed-local-log-00)
@@ -504,7 +507,8 @@ impl CheckpointRecord {
 
 /// Sign `cp`'s digest with `signer` and return the hex signature to store
 /// in `CheckpointRecord.signature` -- the producer-side counterpart to
-/// `verify_signature_offline`. Fallible: a host-backed signer (KMS, a
+/// [`CheckpointRecord::verify_signature_with_keys`] (or, for Ed25519 alone,
+/// `verify_signature_offline`). Fallible: a host-backed signer (KMS, a
 /// remote Nostr extension) can refuse or fail to reach the key.
 pub fn try_sign_checkpoint_digest(
     cp: &CheckpointRecord,

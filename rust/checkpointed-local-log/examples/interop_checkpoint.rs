@@ -140,6 +140,13 @@ fn verify(path: &str, key: Option<MlDsaAlgorithm>) -> Result<(), String> {
         (true, Some(decoded)) => decoded,
         _ => return Err(format!("Rust rejected checkpoint: {:?}", result.errors)),
     };
+    // The ML-DSA writers cut the grown checkpoint: 3 leaves over 1.
+    if key.is_some() && (decoded.prev_size, decoded.mmr_size) != (1, 4) {
+        return Err(format!(
+            "sizes = ({}, {}), want the grown checkpoint (1, 4)",
+            decoded.prev_size, decoded.mmr_size
+        ));
+    }
     if decoded.timestamp != TIMESTAMP {
         return Err(format!(
             "timestamp = {:?}, want {TIMESTAMP:?}",

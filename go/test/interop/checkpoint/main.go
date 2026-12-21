@@ -221,6 +221,10 @@ func verifyMLDSACheckpoint(path string, params mldsa.Parameters) error {
 	if err := record.VerifySignatureWith(trusted); err != nil {
 		return err
 	}
+	// The ML-DSA writers cut the grown checkpoint: 3 leaves over 1.
+	if record.PrevSize != 1 || record.MMRSize != 4 {
+		return fmt.Errorf("sizes = (%d, %d), want the grown checkpoint (1, 4)", record.PrevSize, record.MMRSize)
+	}
 	if record.Alg != signer.Algorithm() || record.KeyID != signer.KeyID() {
 		return fmt.Errorf("alg %d kid %s, want %d %s", record.Alg, record.KeyID, signer.Algorithm(), signer.KeyID())
 	}
