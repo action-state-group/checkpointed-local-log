@@ -1,7 +1,13 @@
 <p align="center">
-  <img src="docs/assets/aac-mark.svg" alt="Agent Action Capsule mark" width="120">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/aac-mark-dark.svg">
+    <img src="docs/assets/aac-mark.svg" alt="Agent Action Capsule mark" width="80">
+  </picture>
   &nbsp;&nbsp;&nbsp;
-  <img src="docs/assets/aac-secretary-bird.svg" alt="secretary bird" title="secretary bird" width="132">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/aac-secretary-bird-dark.svg">
+    <img src="docs/assets/aac-secretary-bird.svg" alt="secretary bird" title="secretary bird" width="88">
+  </picture>
 </p>
 
 <h1 align="center">Checkpointed Local Log (CLL)</h1>
@@ -20,14 +26,34 @@
   <a href="https://agentactioncapsule.org/docs/verify-a-capsule.html">Verify a capsule</a>
 </p>
 
+<p align="center"><b>New here?</b> To record what your agent did, start with
+<a href="https://github.com/action-state-group/capsule-evidence">capsule-evidence</a>.</p>
+
+**For AI agents:** [llms.txt](https://agentactioncapsule.org/llms.txt) indexes
+the project's documentation as plain text.
+
 ## Part of Agent Action Capsule
 
 Agent Action Capsule is [proposed to AAIF](https://github.com/aaif/project-proposals/issues/80)
 as one project with four verbs: **RECORD** what an agent did, **ASK** another party for exactly
 the records you need, **VERIFY** them offline without trusting the sender, and **SHOW** them to
-a person.
+a person. Six repositories carry it:
 
-This repository serves **VERIFY**: an append-only log whose signed checkpoints go to witnesses.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/aac-six-repositories-dark.svg">
+    <img src="docs/assets/aac-six-repositories.svg" width="440" alt="Four verbs, six repositories. RECORD seals what an agent did, through a hook in its harness: capsule-evidence. ASK asks the other party for exactly the records it needs: agent-action-capsule, capsule-evidence. VERIFY checks records offline, without trusting the sender: agent-action-capsule, checkpointed-local-log, scitt-cose, scitt-payload-binding, capsule-anchor. SHOW lets a person read the same records: the viewers in capsule-evidence and scitt-cose. Highlighted: checkpointed-local-log, this repository.">
+  </picture>
+</p>
+
+| Repository | Use it when |
+|---|---|
+| [capsule-evidence](https://github.com/action-state-group/capsule-evidence) (start here) | **RECORD, ASK, SHOW.** You run an agent and want a capsule for each action it takes, sealed through a hook in its harness ([adapters for agent frameworks](https://github.com/action-state-group/capsule-evidence/tree/main/docs/adapters)), or you need to answer another party's request for records. |
+| [agent-action-capsule](https://github.com/action-state-group/agent-action-capsule) | **ASK, VERIFY.** You check capsules someone else made, ask another party for records, or implement the format yourself: verifiers in Python, TypeScript, Go and Rust, and the conformance vectors. |
+| [checkpointed-local-log](https://github.com/action-state-group/checkpointed-local-log) (**this repository**) | **VERIFY.** Lower-level plumbing: use it directly only when you build your own log layer. An append-only log whose signed checkpoints witnesses check; capsule-evidence already uses it. |
+| [scitt-cose](https://github.com/action-state-group/scitt-cose) | **VERIFY, SHOW.** Lower-level plumbing: use it directly only when you build your own receipt layer. A transparency log's receipt that a record is included in it, in the SCITT format (RFC 9943), and a viewer for the records. |
+| [scitt-payload-binding](https://github.com/action-state-group/scitt-payload-binding) | **VERIFY.** Lower-level plumbing: use it directly only when you build your own canonicalization layer. A record declares which canonicalization produced its digest, so anyone holding the content can recompute it. |
+| [capsule-anchor](https://github.com/action-state-group/capsule-anchor) | **VERIFY.** You want to run your own Transparency Service that witnesses checkpoints. Optional: anyone can run it, and using it is not required. |
 
 Keep an append-only log on your own machine and publish only small signed
 checkpoints. Anyone holding a checkpoint can check that a record you show them
@@ -71,54 +97,111 @@ Append three records, sign a checkpoint, prove one record is in it, and verify
 that proof as a stranger would. Python 3.9.2 or newer; the JSONL log uses POSIX
 `flock`, so run it on Linux or macOS.
 
+**1. Install**, in a new directory:
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+pip install checkpointed-local-log
+```
+
+**2. Save this as `quickstart.py`:**
+
 ```python
 import hashlib
 import os
 import tempfile
 from datetime import datetime, timezone
 
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives \
+    .asymmetric.ed25519 import (
+        Ed25519PrivateKey,
+    )
 
 from cll.checkpoint import core
-from cll.checkpoint.cose_wire import verify_checkpoint_cose_offline
-from cll.checkpoint.runner import CheckpointRunner, Ed25519CheckpointSigner
-from cll.checkpoint.store import MemoryNodeStore
+from cll.checkpoint.cose_wire import (
+    verify_checkpoint_cose_offline,
+)
+from cll.checkpoint.runner import (
+    CheckpointRunner,
+    Ed25519CheckpointSigner,
+)
+from cll.checkpoint.store import (
+    MemoryNodeStore,
+)
 from cll.log import AppendInput, jsonl
 
-# 1. Append. The log stores 32-byte digests; the records stay with you.
-records = [b"order 1001 created", b"order 1001 paid", b"order 1001 shipped"]
-path = os.path.join(tempfile.mkdtemp(), "demo.jsonl")  # a new log each run
+# 1. Append. The log stores 32-byte
+# digests; the records stay with you.
+records = [
+    b"order 1001 created",
+    b"order 1001 paid",
+    b"order 1001 shipped",
+]
+# a new log each run
+path = os.path.join(
+    tempfile.mkdtemp(), "demo.jsonl")
 jsonl.init(path)
 log = jsonl.open(path)
 for record in records:
-    log.append(AppendInput(hashlib.sha256(record).digest(), datetime.now(timezone.utc)))
+    log.append(AppendInput(
+        hashlib.sha256(record).digest(),
+        datetime.now(timezone.utc)))
 
-# 2. Checkpoint: sign a COSE_Sign1 commitment to the whole log so far.
-signer = Ed25519CheckpointSigner(Ed25519PrivateKey.generate())
-CheckpointRunner(log, signer, "demo-log", cadence_entries=len(records)).run_once()
+# 2. Checkpoint: sign a COSE_Sign1
+# commitment to the whole log so far.
+signer = Ed25519CheckpointSigner(
+    Ed25519PrivateKey.generate())
+CheckpointRunner(
+    log, signer, "demo-log",
+    cadence_entries=len(records),
+).run_once()
 state = log.load_cll()
-checkpoint = state.checkpoint.bytes  # the only thing you publish
+# the only thing you publish
+checkpoint = state.checkpoint.bytes
 log.close()
 
-# 3. Prove one record: an inclusion proof for "order 1001 paid" (leaf 1).
+# 3. Prove one record: an inclusion
+# proof for "order 1001 paid" (leaf 1).
 nodes = MemoryNodeStore()
 nodes.append_nodes(list(state.nodes))
-proof = core.inclusion_proof(nodes, 1, state.checkpoint.size)
+proof = core.inclusion_proof(
+    nodes, 1, state.checkpoint.size)
 
-# 4. Verify, holding only the checkpoint, the proof and the record.
-trusted_key, expected_log = signer.key_id, "demo-log"  # pin what you expect
-verified = verify_checkpoint_cose_offline(checkpoint)
+# 4. Verify, holding only the
+# checkpoint, the proof and the record.
+# Pin what you expect:
+trusted_key = signer.key_id
+expected_log = "demo-log"
+verified = (
+    verify_checkpoint_cose_offline(
+        checkpoint))
 if not verified.ok:
-    raise SystemExit(f"checkpoint rejected: {verified.errors}")
+    raise SystemExit(
+        f"checkpoint rejected: "
+        f"{verified.errors}")
 cp = verified.decoded
-if cp.key_id != trusted_key or cp.log_id != expected_log:
-    raise SystemExit("checkpoint is from another key or log")
+if (cp.key_id != trusted_key
+        or cp.log_id != expected_log):
+    raise SystemExit(
+        "checkpoint is from another key"
+        " or log")
 root = bytes.fromhex(cp.root)
-paid = hashlib.sha256(records[1]).digest()
-refunded = hashlib.sha256(b"order 1001 refunded").digest()
-print("record included:", core.verify_inclusion(root, cp.mmr_size, 1, paid, proof))
-print("altered record included:", core.verify_inclusion(root, cp.mmr_size, 1, refunded, proof))
+paid = hashlib.sha256(
+    records[1]).digest()
+refunded = hashlib.sha256(
+    b"order 1001 refunded").digest()
+print("record included:",
+      core.verify_inclusion(
+          root, cp.mmr_size, 1,
+          paid, proof))
+print("altered record included:",
+      core.verify_inclusion(
+          root, cp.mmr_size, 1,
+          refunded, proof))
 ```
+
+**3. Run it:** `python quickstart.py` prints
 
 ```text
 record included: True
