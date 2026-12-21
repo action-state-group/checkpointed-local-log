@@ -555,8 +555,9 @@ pub fn cut_checkpoint(
 /// [`cut_checkpoint`] writing its statement in the draft -01 claim form, as
 /// [`checkpoint_to_cose_legacy`] does: each commitment a CBOR array of peaks
 /// and the consistency proof a map. The record, the checks and the errors
-/// are `cut_checkpoint`'s. For a consumer that accepts only the -01 form
-/// (the AAC interop profiles v0 to v2).
+/// are `cut_checkpoint`'s. Only for a writer that keeps the -01 form for a
+/// consumer that reads only -01 (the AAC interop profiles v0 to v2); a new
+/// writer uses `cut_checkpoint`, which writes the current form.
 pub fn cut_checkpoint_legacy(
     nodes: &impl crate::mmr::NodeReader,
     size: u64,
@@ -1589,6 +1590,35 @@ pub fn checkpoint_outcome_detail(
 pub struct TrustedKey {
     pub log_id: String,
     pub public_key: Vec<u8>,
+}
+
+impl TrustedKey {
+    /// The `kid` this key carries under COSE algorithm `alg`: the raw key for
+    /// Ed25519 (-8 or -19), the SHA-256 COSE Key Thumbprint (RFC 9679) for
+    /// ML-DSA-65 (-49) and ML-DSA-87 (-50). `None` when `alg` is not one
+    /// this key's length signs with.
+    pub fn key_id(&self, alg: i64) -> Option<Vec<u8>> {
+        let alg = i128::from(alg);
+        key_algs(&self.public_key)
+            .is_some_and(|algs| algs.contains(&alg))
+            .then(|| key_id(&self.public_key, alg))
+    }
+
+    /// Whether `signature` over `message` verifies under this key with COSE
+    /// algorithm `alg`: Ed25519 strictly, ML-DSA with the empty context.
+    /// `message` is the caller's to-be-signed bytes (for a COSE_Sign1, its
+    /// Sig_structure). False for an `alg` this key does not sign with or a
+    /// signature of the wrong length.
+    ///
+    /// This checks the signature only. For a statement that names its
+    /// signer, matching its issuer or log to this key's `log_id`, and its
+    /// `alg` and `kid` to [`Self::key_id`], is the caller's: without that, a
+    /// key trusted for another log would be accepted. A checkpoint in this
+    /// crate's own -01 or -04 form is verified whole by
+    /// [`verify_checkpoint_cose_with_keys`].
+    pub fn verify_signature(&self, alg: i64, message: &[u8], signature: &[u8]) -> bool {
+        verify_signature(&self.public_key, i128::from(alg), message, signature)
+    }
 }
 
 /// What [`verify_cose`] found: the verification, whether it failed only for
