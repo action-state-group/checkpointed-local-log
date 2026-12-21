@@ -24,8 +24,8 @@
 //!   checkable, not merely asserted by field equality.
 
 use crate::mmr::{
-    commitment_concat, decode_commitment_concat, decode_commitment_object, root_from_peaks,
-    ConsistencyProof, Hash, DIGEST_LEN,
+    consistency_proof_in, decode_commitment_object_with, ConsistencyProof, Hash, LogHash,
+    LogNodeReader, DIGEST_LEN,
 };
 use crate::scrapi::{checkpoint_item, ReceiptItem as Item};
 use crate::wire02::{key_algs, key_id, verify_signature};
@@ -108,6 +108,41 @@ pub const ALG_ML_DSA_65: i64 = -49;
 /// COSE algorithm ML-DSA-87 (RFC 9964).
 pub const ALG_ML_DSA_87: i64 = -50;
 
+/// The checkpoint signature profile of CLL -05 ("Signature Algorithms and Key
+/// Identifiers"): which algorithms a verifier accepts, the hash of an ML-DSA
+/// key's thumbprint `kid`, and the log hash ("The Log Structure"). Go's
+/// `checkpoint.SignatureProfile`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum SignatureProfile {
+    /// Ed25519 (-8, -19), ML-DSA-65 (-49) and ML-DSA-87 (-50); an ML-DSA
+    /// `kid` is its SHA-256 thumbprint; the log is MMR_SHA256.
+    #[default]
+    Default,
+    /// CNSA 2.0: ML-DSA-87 (-50) only, with a SHA-384 thumbprint `kid`
+    /// (48 bytes); the log is MMR_SHA384, so every peak is 48 bytes.
+    Cnsa2,
+}
+
+impl SignatureProfile {
+    /// The log hash the profile fixes: MMR_SHA384 under CNSA 2.0,
+    /// MMR_SHA256 otherwise.
+    pub const fn log_hash(self) -> LogHash {
+        match self {
+            Self::Default => LogHash::Sha256,
+            Self::Cnsa2 => LogHash::Sha384,
+        }
+    }
+
+    /// Whether a checkpoint signed with COSE algorithm `alg` is accepted.
+    pub fn accepts(self, alg: impl Into<i128>) -> bool {
+        let alg = alg.into();
+        match self {
+            Self::Default => matches!(alg, -8 | -19 | -49 | -50),
+            Self::Cnsa2 => alg == i128::from(ALG_ML_DSA_87),
+        }
+    }
+}
+
 /// Host-native signing SPI: the one thing a checkpoint producer needs from
 /// whatever holds its private key. `key_id` is the hex of the signer's COSE
 /// `kid` under its algorithm (the raw Ed25519 public key, or an ML-DSA key's
@@ -131,6 +166,14 @@ pub trait CheckpointSigner {
     /// it. A runner checks its own checkpoints under this key.
     fn public_key(&self) -> Vec<u8> {
         hex::decode(self.key_id()).unwrap_or_default()
+    }
+
+    /// The signature profile the signer writes under:
+    /// [`SignatureProfile::Default`] unless it says otherwise. A CNSA 2.0
+    /// signer ([`MlDsaSigner::with_profile`]) signs ML-DSA-87 checkpoints of
+    /// MMR_SHA384 logs, and its `key_id` is the SHA-384 thumbprint.
+    fn profile(&self) -> SignatureProfile {
+        SignatureProfile::Default
     }
 }
 
@@ -183,6 +226,7 @@ impl MlDsaAlgorithm {
 /// both verify. Use [`MlDsaSigner::trusted_key`] to give a verifier its key.
 pub struct MlDsaSigner {
     algorithm: MlDsaAlgorithm,
+    profile: SignatureProfile,
     key_pair: aws_lc_rs::signature::PqdsaKeyPair,
     public_key: Vec<u8>,
     key_id: String,
@@ -193,6 +237,7 @@ impl std::fmt::Debug for MlDsaSigner {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("MlDsaSigner")
             .field("algorithm", &self.algorithm)
+            .field("profile", &self.profile)
             .field("key_id", &self.key_id)
             .finish_non_exhaustive()
     }
@@ -255,13 +300,37 @@ impl MlDsaSigner {
     ) -> Self {
         use aws_lc_rs::signature::KeyPair as _;
         let public_key = key_pair.public_key().as_ref().to_vec();
-        let key_id = hex::encode(key_id(&public_key, algorithm.cose_alg().into()));
+        let key_id = hex::encode(key_id(
+            &public_key,
+            algorithm.cose_alg().into(),
+            SignatureProfile::Default,
+        ));
         Self {
             algorithm,
+            profile: SignatureProfile::Default,
             key_pair,
             public_key,
             key_id,
         }
+    }
+
+    /// The same key signing under `profile`. The CNSA 2.0 profile needs an
+    /// ML-DSA-87 key, and its `key_id` becomes the SHA-384 thumbprint; its
+    /// checkpoints are of MMR_SHA384 logs only. Go's
+    /// `NewMLDSASigner(private, ProfileCNSA2)`.
+    pub fn with_profile(mut self, profile: SignatureProfile) -> Result<Self, SignerError> {
+        if !profile.accepts(self.algorithm.cose_alg()) {
+            return Err(SignerError::Failed(
+                "the CNSA 2.0 profile signs with ML-DSA-87 only".to_string(),
+            ));
+        }
+        self.key_id = hex::encode(key_id(
+            &self.public_key,
+            self.algorithm.cose_alg().into(),
+            profile,
+        ));
+        self.profile = profile;
+        Ok(self)
     }
 
     /// The parameter set.
@@ -299,6 +368,10 @@ impl CheckpointSigner for MlDsaSigner {
 
     fn public_key(&self) -> Vec<u8> {
         self.public_key.clone()
+    }
+
+    fn profile(&self) -> SignatureProfile {
+        self.profile
     }
 }
 
@@ -487,17 +560,33 @@ impl CheckpointRecord {
     /// same match [`verify_checkpoint_cose_with_keys`] makes. An empty
     /// slice trusts nothing. Never panics.
     pub fn verify_signature_with_keys(&self, keys: &[TrustedKey]) -> bool {
+        self.verify_signature_with_profile(keys, SignatureProfile::Default)
+    }
+
+    /// [`Self::verify_signature_with_keys`] under `profile`: under CNSA 2.0
+    /// only an ML-DSA-87 key whose SHA-384 thumbprint is `key_id` covers the
+    /// record, and its `root` and `prev_root` are MMR_SHA384 roots (96 hex
+    /// digits). Never panics.
+    pub fn verify_signature_with_profile(
+        &self,
+        keys: &[TrustedKey],
+        profile: SignatureProfile,
+    ) -> bool {
         let (Ok(kid), Ok(signature)) = (hex::decode(&self.key_id), hex::decode(&self.signature))
         else {
             return false;
         };
+        if profile != SignatureProfile::Default && check_record_widths(self, profile).is_err() {
+            return false;
+        }
         let digest = self.digest();
         keys.iter()
             .filter(|key| key.log_id == self.log_id)
             .any(|key| {
                 key_algs(&key.public_key).is_some_and(|algs| {
                     algs.iter().any(|&alg| {
-                        key_id(&key.public_key, alg) == kid
+                        profile.accepts(alg)
+                            && key_id(&key.public_key, alg, profile) == kid
                             && verify_signature(&key.public_key, alg, digest.as_bytes(), &signature)
                     })
                 })
@@ -514,9 +603,40 @@ pub fn try_sign_checkpoint_digest(
     cp: &CheckpointRecord,
     signer: &dyn CheckpointSigner,
 ) -> Result<String, SignerError> {
+    let profile = signer.profile();
+    if profile != SignatureProfile::Default {
+        check_record_widths(cp, profile).map_err(SignerError::Failed)?;
+        if !profile.accepts(signer.algorithm()) {
+            return Err(SignerError::Failed(format!(
+                "signer algorithm {} is not accepted by the {profile:?} profile",
+                signer.algorithm()
+            )));
+        }
+    }
     let sig = signer.sign(cp.digest().as_bytes())?;
     check_signature_len(signer.algorithm(), &sig)?;
     Ok(hex::encode(sig.0))
+}
+
+/// A record of a log under `profile` names its roots with the log hash's
+/// width (96 hex digits under CNSA 2.0; `prev_root` empty for a first
+/// checkpoint) and its `key_id` with the thumbprint's. The digest the record
+/// signs stays SHA-256 of its signing body. The default profile keeps the
+/// record rules it always had.
+fn check_record_widths(cp: &CheckpointRecord, profile: SignatureProfile) -> Result<(), String> {
+    let width = 2 * profile.log_hash().size();
+    if cp.root.len() != width || !(cp.prev_root.is_empty() || cp.prev_root.len() == width) {
+        return Err(format!(
+            "commitment-length: a {} log's roots are {width} hexadecimal digits",
+            profile.log_hash()
+        ));
+    }
+    if cp.key_id.len() != width {
+        return Err(format!(
+            "the {profile:?} profile's key_id is {width} hexadecimal digits"
+        ));
+    }
+    Ok(())
 }
 
 /// A checkpoint cut by [`cut_checkpoint`]: the record, with an empty
@@ -542,7 +662,7 @@ pub struct CutCheckpoint {
 /// the caller's to check. The one implementation of the cut, over any node
 /// store, for the runner here and for stores elsewhere.
 pub fn cut_checkpoint(
-    nodes: &impl crate::mmr::NodeReader,
+    nodes: &(impl LogNodeReader + ?Sized),
     size: u64,
     prev_size: u64,
     log_id: &str,
@@ -559,7 +679,7 @@ pub fn cut_checkpoint(
 /// consumer that reads only -01 (the AAC interop profiles v0 to v2); a new
 /// writer uses `cut_checkpoint`, which writes the current form.
 pub fn cut_checkpoint_legacy(
-    nodes: &impl crate::mmr::NodeReader,
+    nodes: &(impl LogNodeReader + ?Sized),
     size: u64,
     prev_size: u64,
     log_id: &str,
@@ -570,7 +690,7 @@ pub fn cut_checkpoint_legacy(
 }
 
 fn cut(
-    nodes: &impl crate::mmr::NodeReader,
+    nodes: &(impl LogNodeReader + ?Sized),
     size: u64,
     prev_size: u64,
     log_id: &str,
@@ -578,7 +698,8 @@ fn cut(
     signer: &dyn CheckpointSigner,
     legacy: bool,
 ) -> Result<CutCheckpoint, CheckpointError> {
-    let peak_hashes = |size: u64| -> Result<Vec<Hash>, CheckpointError> {
+    let hash = nodes.log_hash();
+    let peak_hashes = |size: u64| -> Result<Vec<Vec<u8>>, CheckpointError> {
         if size > nodes.size() {
             return Err(CheckpointError::Invalid(format!(
                 "the node store holds {} nodes, not {size}",
@@ -587,7 +708,7 @@ fn cut(
         }
         let positions = crate::mmr::peaks(size)
             .map_err(|e| CheckpointError::Invalid(format!("MMR size {size}: {e}")))?;
-        Ok(positions.into_iter().map(|p| nodes.node(p)).collect())
+        Ok(positions.into_iter().map(|p| nodes.node_bytes(p)).collect())
     };
     if prev_size > size {
         return Err(CheckpointError::Invalid(format!(
@@ -604,7 +725,7 @@ fn cut(
     // checkpoint that did not grow (`prev_size == size`) carries none.
     let proof = if prev_size > 0 && prev_size < size {
         Some(
-            crate::mmr::consistency_proof(nodes, prev_size, size)
+            consistency_proof_in(nodes, prev_size, size)
                 .map_err(|e| CheckpointError::Invalid(format!("consistency proof: {e}")))?,
         )
     } else {
@@ -615,11 +736,11 @@ fn cut(
         kind: "mmr_checkpoint".to_string(),
         log_id: log_id.to_string(),
         mmr_size: size,
-        root: hex::encode(root_from_peaks(&peaks)),
+        root: hex::encode(hash.root_from_peaks(&peaks)),
         prev_size,
         prev_root: prev_peaks
             .as_deref()
-            .map_or_else(String::new, |p| hex::encode(root_from_peaks(p))),
+            .map_or_else(String::new, |p| hex::encode(hash.root_from_peaks(p))),
         key_id: signer.key_id(),
         timestamp: timestamp.to_string(),
         signature: String::new(),
@@ -675,18 +796,30 @@ const HDR_CWT_CLAIMS: i64 = 15; // RFC 9597 SS2 ("CWT Claims") -- NOT label 13 (
 const CWT_ISS: i64 = 1;
 const CWT_SUB: i64 = 2;
 
-fn hex32(h: &str, what: &str) -> Result<Hash, CheckpointError> {
+/// The node `h` names in a log of the hash `hash`: [`LogHash::size`] bytes.
+fn hex_node(hash: LogHash, h: &str, what: &str) -> Result<Vec<u8>, CheckpointError> {
     let bytes = hex::decode(h).map_err(|e| invalid(format!("{what} is not valid hex: {e}")))?;
-    bytes
-        .try_into()
-        .map_err(|_| invalid(format!("{what} must be {DIGEST_LEN} bytes")))
+    if bytes.len() != hash.size() {
+        return Err(invalid(format!(
+            "{what} must be {} bytes (a {hash} log)",
+            hash.size()
+        )));
+    }
+    Ok(bytes)
 }
 
-fn consistency_proof_to_cbor(p: &ConsistencyProof) -> Result<CborValue, CheckpointError> {
+fn to_nodes<P: AsRef<[u8]>>(peaks: &[P]) -> Vec<Vec<u8>> {
+    peaks.iter().map(|peak| peak.as_ref().to_vec()).collect()
+}
+
+fn consistency_proof_to_cbor(
+    p: &ConsistencyProof,
+    hash: LogHash,
+) -> Result<CborValue, CheckpointError> {
     let old_peaks: Vec<CborValue> = p
         .old_peaks
         .iter()
-        .map(|h| hex32(h, "old_peaks element").map(|b| CborValue::from(b.to_vec())))
+        .map(|h| hex_node(hash, h, "old_peaks element").map(CborValue::from))
         .collect::<Result<_, _>>()?;
     let witness: Vec<CborValue> = p
         .witness
@@ -694,7 +827,7 @@ fn consistency_proof_to_cbor(p: &ConsistencyProof) -> Result<CborValue, Checkpoi
         .map(|w| -> Result<CborValue, CheckpointError> {
             let elems: Vec<CborValue> = w
                 .iter()
-                .map(|h| hex32(h, "witness element").map(|b| CborValue::from(b.to_vec())))
+                .map(|h| hex_node(hash, h, "witness element").map(CborValue::from))
                 .collect::<Result<_, _>>()?;
             Ok(CborValue::Array(elems))
         })
@@ -702,7 +835,7 @@ fn consistency_proof_to_cbor(p: &ConsistencyProof) -> Result<CborValue, Checkpoi
     let new_peaks: Vec<CborValue> = p
         .new_peaks
         .iter()
-        .map(|h| hex32(h, "new_peaks element").map(|b| CborValue::from(b.to_vec())))
+        .map(|h| hex_node(hash, h, "new_peaks element").map(CborValue::from))
         .collect::<Result<_, _>>()?;
 
     Ok(CborValue::Map(vec![
@@ -718,7 +851,10 @@ fn consistency_proof_to_cbor(p: &ConsistencyProof) -> Result<CborValue, Checkpoi
 /// `[size_a, size_b, consistency-paths, right-peaks]`. The paths are the
 /// proof's per-old-peak witnesses and the right peaks the new peaks no path
 /// reaches, so the package's own proof maps onto it without loss.
-fn consistency_proof_to_wire(p: &ConsistencyProof) -> Result<Vec<u8>, CheckpointError> {
+fn consistency_proof_to_wire(
+    p: &ConsistencyProof,
+    hash: LogHash,
+) -> Result<Vec<u8>, CheckpointError> {
     let covered = crate::mmr::covered_new_peaks(p.size_a, p.size_b)
         .map_err(|e| invalid(format!("consistency_proof: {e}")))?;
     if covered > p.new_peaks.len() {
@@ -729,7 +865,7 @@ fn consistency_proof_to_wire(p: &ConsistencyProof) -> Result<Vec<u8>, Checkpoint
     let nodes = |hexes: &[String], what: &str| -> Result<Vec<CborValue>, CheckpointError> {
         hexes
             .iter()
-            .map(|h| hex32(h, what).map(|b| CborValue::from(b.to_vec())))
+            .map(|h| hex_node(hash, h, what).map(CborValue::from))
             .collect()
     };
     let paths = p
@@ -758,8 +894,9 @@ fn consistency_proof_to_wire(p: &ConsistencyProof) -> Result<Vec<u8>, Checkpoint
 /// new peaks no path reaches.
 fn consistency_proof_from_wire(
     bytes: &[u8],
-    old_peaks: &[Hash],
-    new_peaks: &[Hash],
+    hash: LogHash,
+    old_peaks: &[Vec<u8>],
+    new_peaks: &[Vec<u8>],
 ) -> Result<ConsistencyProof, CheckpointError> {
     let value: CborValue = coset::cbor::de::from_reader(bytes)
         .map_err(|_| invalid("consistency_proof is not valid CBOR"))?;
@@ -784,10 +921,16 @@ fn consistency_proof_from_wire(
                 ))
             })
     };
-    let node = |v: &CborValue| -> Result<Hash, CheckpointError> {
+    let node = |v: &CborValue| -> Result<Vec<u8>, CheckpointError> {
         v.as_bytes()
-            .and_then(|b| Hash::try_from(b.as_slice()).ok())
-            .ok_or_else(|| invalid(format!("consistency_proof node is not {DIGEST_LEN} bytes")))
+            .filter(|b| b.len() == hash.size())
+            .cloned()
+            .ok_or_else(|| {
+                invalid(format!(
+                    "consistency_proof node is not {} bytes (a {hash} log)",
+                    hash.size()
+                ))
+            })
     };
     let paths = parts[2]
         .as_array()
@@ -910,8 +1053,9 @@ pub fn encode_checkpoint_claims(
 ) -> Result<Vec<u8>, CheckpointError> {
     encode_claims(
         cp,
-        new_peak_hashes,
-        prev_peak_hashes,
+        LogHash::Sha256,
+        &to_nodes(new_peak_hashes),
+        prev_peak_hashes.map(to_nodes).as_deref(),
         consistency_proof,
         cadence_seconds,
         false,
@@ -932,27 +1076,30 @@ pub fn encode_checkpoint_claims_v01(
 ) -> Result<Vec<u8>, CheckpointError> {
     encode_claims(
         cp,
-        new_peak_hashes,
-        prev_peak_hashes,
+        LogHash::Sha256,
+        &to_nodes(new_peak_hashes),
+        prev_peak_hashes.map(to_nodes).as_deref(),
         consistency_proof,
         cadence_seconds,
         true,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn encode_claims(
     cp: &CheckpointRecord,
-    new_peak_hashes: &[Hash],
-    prev_peak_hashes: Option<&[Hash]>,
+    hash: LogHash,
+    new_peak_hashes: &[Vec<u8>],
+    prev_peak_hashes: Option<&[Vec<u8>]>,
     consistency_proof: Option<&ConsistencyProof>,
     cadence_seconds: Option<i64>,
     legacy: bool,
 ) -> Result<Vec<u8>, CheckpointError> {
-    let commit = |peaks: &[Hash]| {
+    let commit = |peaks: &[Vec<u8>]| {
         if legacy {
             crate::mmr::commitment_object(peaks)
         } else {
-            commitment_concat(peaks)
+            peaks.concat()
         }
     };
     if let Some(p) = consistency_proof {
@@ -964,8 +1111,8 @@ fn encode_claims(
         }
     }
 
-    let expected_root = hex32(&cp.root, "cp.root")?;
-    if root_from_peaks(new_peak_hashes) != expected_root {
+    let expected_root = hex_node(hash, &cp.root, "cp.root")?;
+    if hash.root_from_peaks(new_peak_hashes) != expected_root {
         return Err(invalid(
             "new_peak_hashes do not bag (root_from_peaks) to cp.root -- pass the SAME peak set \
              this checkpoint's own root was computed from",
@@ -979,8 +1126,8 @@ fn encode_claims(
                 cp.prev_size
             ))
         })?;
-        let expected_prev_root = hex32(&cp.prev_root, "cp.prev_root")?;
-        if root_from_peaks(prev_peaks) != expected_prev_root {
+        let expected_prev_root = hex_node(hash, &cp.prev_root, "cp.prev_root")?;
+        if hash.root_from_peaks(prev_peaks) != expected_prev_root {
             return Err(invalid(
                 "prev_peak_hashes do not bag (root_from_peaks) to cp.prev_root -- pass the SAME \
                  peak set the prior checkpoint's own root was computed from",
@@ -1028,8 +1175,8 @@ fn encode_claims(
                 // checkpoint's own: a proof naming other peaks would sign a
                 // statement that no verifier accepts.
                 let peaks_of =
-                    |hexes: &[String], what: &str| -> Result<Vec<Hash>, CheckpointError> {
-                        hexes.iter().map(|h| hex32(h, what)).collect()
+                    |hexes: &[String], what: &str| -> Result<Vec<Vec<u8>>, CheckpointError> {
+                        hexes.iter().map(|h| hex_node(hash, h, what)).collect()
                     };
                 if Some(peaks_of(&p.old_peaks, "old_peaks element")?.as_slice()) != prev_peak_hashes
                     || peaks_of(&p.new_peaks, "new_peaks element")?.as_slice() != new_peak_hashes
@@ -1039,9 +1186,9 @@ fn encode_claims(
                          previous and new peaks",
                     ));
                 }
-                consistency_proof_to_cbor(p)?
+                consistency_proof_to_cbor(p, hash)?
             } else {
-                CborValue::from(consistency_proof_to_wire(p)?)
+                CborValue::from(consistency_proof_to_wire(p, hash)?)
             },
         ));
     }
@@ -1103,8 +1250,32 @@ pub fn checkpoint_to_cose(
     to_cose(
         cp,
         signer,
-        new_peak_hashes,
-        prev_peak_hashes,
+        &to_nodes(new_peak_hashes),
+        prev_peak_hashes.map(to_nodes).as_deref(),
+        consistency_proof,
+        cadence_seconds,
+        false,
+    )
+}
+
+/// [`checkpoint_to_cose`] with peaks of any log hash, for a signer of any
+/// profile: under CNSA 2.0 each peak is 48 bytes (MMR_SHA384) and `cp.root`
+/// and `cp.prev_root` are SHA-384 roots. Peaks that are not the width of the
+/// signer's profile's log hash are refused before the signer is called
+/// (`commitment-length`).
+pub fn checkpoint_to_cose_peaks(
+    cp: &CheckpointRecord,
+    signer: &dyn CheckpointSigner,
+    new_peaks: &[Vec<u8>],
+    prev_peaks: Option<&[Vec<u8>]>,
+    consistency_proof: Option<&ConsistencyProof>,
+    cadence_seconds: Option<i64>,
+) -> Result<Vec<u8>, CheckpointError> {
+    to_cose(
+        cp,
+        signer,
+        new_peaks,
+        prev_peaks,
         consistency_proof,
         cadence_seconds,
         false,
@@ -1127,8 +1298,8 @@ pub fn checkpoint_to_cose_legacy(
     to_cose(
         cp,
         signer,
-        new_peak_hashes,
-        prev_peak_hashes,
+        &to_nodes(new_peak_hashes),
+        prev_peak_hashes.map(to_nodes).as_deref(),
         consistency_proof,
         cadence_seconds,
         true,
@@ -1138,12 +1309,34 @@ pub fn checkpoint_to_cose_legacy(
 fn to_cose(
     cp: &CheckpointRecord,
     signer: &dyn CheckpointSigner,
-    new_peak_hashes: &[Hash],
-    prev_peak_hashes: Option<&[Hash]>,
+    new_peak_hashes: &[Vec<u8>],
+    prev_peak_hashes: Option<&[Vec<u8>]>,
     consistency_proof: Option<&ConsistencyProof>,
     cadence_seconds: Option<i64>,
     legacy: bool,
 ) -> Result<Vec<u8>, CheckpointError> {
+    // The signer's profile fixes the log hash: peaks of the other hash are
+    // refused before anything is signed, as -05 check 4 refuses such a
+    // statement (`commitment-length`), and so is an algorithm the profile
+    // does not accept.
+    let profile = signer.profile();
+    let hash = profile.log_hash();
+    if new_peak_hashes
+        .iter()
+        .chain(prev_peak_hashes.into_iter().flatten())
+        .any(|peak| peak.len() != hash.size())
+    {
+        return Err(invalid(format!(
+            "commitment-length: the signer's profile writes {hash} logs, whose peaks are {} bytes",
+            hash.size()
+        )));
+    }
+    if !profile.accepts(signer.algorithm()) {
+        return Err(invalid(format!(
+            "signer algorithm {} is not accepted by the {profile:?} profile",
+            signer.algorithm()
+        )));
+    }
     if !is_issued_at(&cp.timestamp) {
         return Err(invalid("checkpoint timestamp is not an RFC 3339 date-time"));
     }
@@ -1169,6 +1362,7 @@ fn to_cose(
 
     let payload = encode_claims(
         cp,
+        hash,
         new_peak_hashes,
         prev_peak_hashes,
         consistency_proof,
@@ -1231,10 +1425,20 @@ pub struct DecodedCheckpointCose {
     pub log_id: String,
     pub mmr_size: u64,
     pub root: String,
+    /// The peaks of `commitment` in a MMR_SHA256 log; empty in an
+    /// MMR_SHA384 log, whose peaks are in [`Self::peaks`].
     pub new_peak_hashes: Vec<Hash>,
     pub prev_size: u64,
     pub prev_root: String,
+    /// The peaks of `prev_commitment` in a MMR_SHA256 log; empty in an
+    /// MMR_SHA384 log, whose peaks are in [`Self::prev_peaks`].
     pub prev_peak_hashes: Vec<Hash>,
+    /// The log hash the statement was read under: the verifying profile's.
+    pub log_hash: LogHash,
+    /// The peaks of `commitment`, [`LogHash::size`] bytes each.
+    pub peaks: Vec<Vec<u8>>,
+    /// The peaks of `prev_commitment`, [`LogHash::size`] bytes each.
+    pub prev_peaks: Vec<Vec<u8>>,
     pub timestamp: String,
     pub key_id: String,
     pub cadence_seconds: Option<i64>,
@@ -1392,6 +1596,28 @@ pub fn verify_checkpoint_cose_with_keys(
     verify_cose(cose_bytes, Some(keys)).result
 }
 
+/// [`verify_checkpoint_cose_with_keys`] under `profile`. Under CNSA 2.0
+/// (CLL -05, "Signature Algorithms and Key Identifiers") only ML-DSA-87
+/// (-50) is accepted, the `kid` is the key's 48-byte SHA-384 thumbprint, and
+/// the log is MMR_SHA384: every commitment holds 48 bytes per peak
+/// (`commitment-length`, -05 check 4) and the consistency proof is over
+/// SHA-384. The decoded peaks are in [`DecodedCheckpointCose::peaks`].
+pub fn verify_checkpoint_cose_with_profile(
+    cose_bytes: &[u8],
+    keys: &[TrustedKey],
+    profile: SignatureProfile,
+) -> CoseCheckpointVerification {
+    let mut uncovered = false;
+    let mut ml_dsa_key = None;
+    verify_claims(
+        cose_bytes,
+        Some(keys),
+        &mut uncovered,
+        &mut ml_dsa_key,
+        profile,
+    )
+}
+
 /// Why a checkpoint statement does or does not verify.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckpointOutcome {
@@ -1441,7 +1667,7 @@ pub fn checkpoint_outcome(cose_bytes: &[u8], keys: Option<&[TrustedKey]>) -> Che
     if signature_len(alg) != Some(sign1.signature.len()) || kid.len() != DIGEST_LEN {
         return Malformed;
     }
-    let claims = check_claims(&sign1, kid);
+    let claims = check_claims(&sign1, kid, LogHash::Sha256);
     let order_only = claims.reason.is_some();
     if !claims.ok && !order_only {
         return Malformed;
@@ -1470,13 +1696,13 @@ pub fn checkpoint_outcome(cose_bytes: &[u8], keys: Option<&[TrustedKey]>) -> Che
     // With no keys at all, a statement that passes every check not about a key
     // ends uncovered; one that does not is malformed.
     let mut uncovered = false;
-    let _ = verify_trusted_signature(&sign1, &[], &mut uncovered);
+    let _ = verify_trusted_signature(&sign1, &[], &mut uncovered, SignatureProfile::Default);
     if !uncovered {
         return Malformed;
     }
     uncovered = false;
     named(
-        match verify_trusted_signature(&sign1, keys, &mut uncovered) {
+        match verify_trusted_signature(&sign1, keys, &mut uncovered, SignatureProfile::Default) {
             Ok(_) => Verified,
             Err(_) if uncovered => NoCoveringKey,
             Err(_) => SignatureInvalid,
@@ -1579,7 +1805,13 @@ pub fn checkpoint_outcome_detail(
     }
     // The signature held and only the order failed, so the claims read as they
     // do for a verified statement once the order check is dropped.
-    detail.claims = check_claims_with(&sign1, &sign1.protected.header.key_id, false).decoded;
+    detail.claims = check_claims_with(
+        &sign1,
+        &sign1.protected.header.key_id,
+        false,
+        LogHash::Sha256,
+    )
+    .decoded;
     detail
 }
 
@@ -1601,7 +1833,7 @@ impl TrustedKey {
         let alg = i128::from(alg);
         key_algs(&self.public_key)
             .is_some_and(|algs| algs.contains(&alg))
-            .then(|| key_id(&self.public_key, alg))
+            .then(|| key_id(&self.public_key, alg, SignatureProfile::Default))
     }
 
     /// Whether `signature` over `message` verifies under this key with COSE
@@ -1633,7 +1865,13 @@ pub(crate) struct CoseOutcome {
 pub(crate) fn verify_cose(cose_bytes: &[u8], keys: Option<&[TrustedKey]>) -> CoseOutcome {
     let mut uncovered = false;
     let mut ml_dsa_key = None;
-    let result = verify_claims(cose_bytes, keys, &mut uncovered, &mut ml_dsa_key);
+    let result = verify_claims(
+        cose_bytes,
+        keys,
+        &mut uncovered,
+        &mut ml_dsa_key,
+        SignatureProfile::Default,
+    );
     // A malformed statement waits for no key: none would make it verify.
     uncovered = uncovered && checkpoint_outcome(cose_bytes, keys) != CheckpointOutcome::Malformed;
     CoseOutcome {
@@ -1808,6 +2046,7 @@ fn verify_trusted_signature(
     sign1: &CoseSign1,
     keys: &[TrustedKey],
     uncovered: &mut bool,
+    profile: SignatureProfile,
 ) -> Result<Option<Vec<u8>>, &'static str> {
     const MALFORMED: &str = "COSE protected header is not strictly encoded";
     let protected = sign1.protected.original_data.as_deref().ok_or(MALFORMED)?;
@@ -1824,17 +2063,26 @@ fn verify_trusted_signature(
     else {
         return Err("statement carries no alg or CWT issuer");
     };
+    if !profile.accepts(*alg) {
+        return Err("statement's algorithm is not accepted by the signature profile");
+    }
     if signature_len(*alg) != Some(sign1.signature.len()) {
         return Err("statement has an unaccepted algorithm or a wrong signature length");
     }
     let kid = &sign1.protected.header.key_id;
-    if kid.len() != DIGEST_LEN {
-        return Err("statement carries no 32-byte kid");
+    // A raw Ed25519 key, or an ML-DSA thumbprint of the profile's hash.
+    let kid_len = if is_ed25519(Some(*alg)) {
+        DIGEST_LEN
+    } else {
+        profile.log_hash().size()
+    };
+    if kid.len() != kid_len {
+        return Err("statement carries no kid of the length its algorithm and profile fix");
     }
     let key = keys.iter().find(|key| {
         key.log_id == *issuer
             && key_algs(&key.public_key).is_some_and(|algs| algs.contains(alg))
-            && key_id(&key.public_key, *alg) == *kid
+            && key_id(&key.public_key, *alg, profile) == *kid
     });
     let Some(key) = key else {
         *uncovered = true;
@@ -1855,6 +2103,7 @@ fn verify_claims(
     keys: Option<&[TrustedKey]>,
     uncovered: &mut bool,
     ml_dsa_key: &mut Option<Vec<u8>>,
+    profile: SignatureProfile,
 ) -> CoseCheckpointVerification {
     let mut result = CoseCheckpointVerification::default();
 
@@ -1882,7 +2131,7 @@ fn verify_claims(
 
     let kid = sign1.protected.header.key_id.clone();
     if let Some(keys) = keys {
-        match verify_trusted_signature(&sign1, keys, uncovered) {
+        match verify_trusted_signature(&sign1, keys, uncovered, profile) {
             Ok(key) => *ml_dsa_key = key,
             Err(error) => {
                 result.errors.push(error.to_string());
@@ -1951,7 +2200,7 @@ fn verify_claims(
         }
     }
 
-    check_claims(&sign1, &kid)
+    check_claims(&sign1, &kid, profile.log_hash())
 }
 
 /// The claims this library reads, `cadence` aside. -04 says a verifier ignores
@@ -2230,16 +2479,21 @@ fn is_issued_at(text: &str) -> bool {
 ///
 /// A statement that fails only for the order of its claims (it passes every
 /// check with that one dropped) carries `reason` [`CLAIMS_NOT_DETERMINISTIC`].
-fn check_claims(sign1: &CoseSign1, kid: &[u8]) -> CoseCheckpointVerification {
-    let mut result = check_claims_with(sign1, kid, true);
-    if !result.ok && check_claims_with(sign1, kid, false).ok {
+fn check_claims(sign1: &CoseSign1, kid: &[u8], hash: LogHash) -> CoseCheckpointVerification {
+    let mut result = check_claims_with(sign1, kid, true, hash);
+    if !result.ok && check_claims_with(sign1, kid, false, hash).ok {
         result.reason = Some(CLAIMS_NOT_DETERMINISTIC);
         result.errors.push(CLAIMS_NOT_DETERMINISTIC.to_string());
     }
     result
 }
 
-fn check_claims_with(sign1: &CoseSign1, kid: &[u8], ordered: bool) -> CoseCheckpointVerification {
+fn check_claims_with(
+    sign1: &CoseSign1,
+    kid: &[u8],
+    ordered: bool,
+    hash: LogHash,
+) -> CoseCheckpointVerification {
     let mut result = CoseCheckpointVerification::default();
 
     if !header_is_acceptable(sign1) {
@@ -2378,7 +2632,7 @@ fn check_claims_with(sign1: &CoseSign1, kid: &[u8], ordered: bool) -> CoseCheckp
         Some(CborValue::Map(_)) => true,
         Some(_) => false,
         None => match (
-            decode_commitment_object(commitment),
+            decode_commitment_object_with(hash, commitment),
             crate::mmr::peaks(mmr_size),
         ) {
             (Ok(array), Ok(positions)) => array.len() == positions.len(),
@@ -2388,9 +2642,9 @@ fn check_claims_with(sign1: &CoseSign1, kid: &[u8], ordered: bool) -> CoseCheckp
     };
     let decode_commitment = |raw: &[u8], what: &str| {
         let peaks = if legacy {
-            decode_commitment_object(raw)
+            decode_commitment_object_with(hash, raw)
         } else {
-            decode_commitment_concat(raw)
+            hash.split_commitment(raw)
         };
         peaks.map_err(|e| invalid(format!("{what}: {e}")))
     };
@@ -2401,7 +2655,7 @@ fn check_claims_with(sign1: &CoseSign1, kid: &[u8], ordered: bool) -> CoseCheckp
             return result;
         }
     };
-    let root = hex::encode(root_from_peaks(&new_peak_hashes));
+    let root = hex::encode(hash.root_from_peaks(&new_peak_hashes));
 
     let Some(prev_commitment) = get("prev_commitment").and_then(CborValue::as_bytes) else {
         result.errors.push(
@@ -2424,7 +2678,7 @@ fn check_claims_with(sign1: &CoseSign1, kid: &[u8], ordered: bool) -> CoseCheckp
                 return result;
             }
             Ok(v) => {
-                let r = hex::encode(root_from_peaks(&v));
+                let r = hex::encode(hash.root_from_peaks(&v));
                 (v, r)
             }
             Err(e) => {
@@ -2475,9 +2729,12 @@ fn check_claims_with(sign1: &CoseSign1, kid: &[u8], ordered: bool) -> CoseCheckp
                 consistency_proof_from_cbor(raw)
             } else {
                 match raw.as_bytes() {
-                    Some(bytes) => {
-                        consistency_proof_from_wire(bytes, &prev_peak_hashes, &new_peak_hashes)
-                    }
+                    Some(bytes) => consistency_proof_from_wire(
+                        bytes,
+                        hash,
+                        &prev_peak_hashes,
+                        &new_peak_hashes,
+                    ),
                     None => Err(invalid("consistency_proof claim is not a byte string")),
                 }
             };
@@ -2498,14 +2755,28 @@ fn check_claims_with(sign1: &CoseSign1, kid: &[u8], ordered: bool) -> CoseCheckp
         None => None,
     };
 
+    // The 32-byte view exists for a MMR_SHA256 log only.
+    let sha256_view = |peaks: &[Vec<u8>]| -> Vec<Hash> {
+        if hash == LogHash::Sha256 {
+            peaks
+                .iter()
+                .map(|peak| peak.as_slice().try_into().expect("a 32-byte peak"))
+                .collect()
+        } else {
+            Vec::new()
+        }
+    };
     let decoded = DecodedCheckpointCose {
         log_id: issuer,
         mmr_size,
         root,
-        new_peak_hashes,
+        new_peak_hashes: sha256_view(&new_peak_hashes),
         prev_size,
         prev_root,
-        prev_peak_hashes,
+        prev_peak_hashes: sha256_view(&prev_peak_hashes),
+        log_hash: hash,
+        peaks: new_peak_hashes,
+        prev_peaks: prev_peak_hashes,
         timestamp: issued_at,
         key_id: hex::encode(kid),
         cadence_seconds,
@@ -2525,12 +2796,8 @@ fn check_claims_with(sign1: &CoseSign1, kid: &[u8], ordered: bool) -> CoseCheckp
         return result;
     }
     for (size, peaks, what) in [
-        (decoded.mmr_size, &decoded.new_peak_hashes, "commitment"),
-        (
-            decoded.prev_size,
-            &decoded.prev_peak_hashes,
-            "prev_commitment",
-        ),
+        (decoded.mmr_size, &decoded.peaks, "commitment"),
+        (decoded.prev_size, &decoded.prev_peaks, "prev_commitment"),
     ] {
         match crate::mmr::peaks(size) {
             Ok(positions) if positions.len() == peaks.len() => {}
@@ -2579,7 +2846,7 @@ fn check_claims_with(sign1: &CoseSign1, kid: &[u8], ordered: bool) -> CoseCheckp
             ));
             return result;
         }
-        if decoded.new_peak_hashes != decoded.prev_peak_hashes {
+        if decoded.peaks != decoded.prev_peaks {
             result.errors.push(format!(
                 "checkpoint did not grow (prev_size == log_size == {}) but commitment differs \
                  from prev_commitment",
@@ -2594,21 +2861,22 @@ fn check_claims_with(sign1: &CoseSign1, kid: &[u8], ordered: bool) -> CoseCheckp
 
     match &decoded.consistency_proof {
         Some(p) => {
-            let root_a = match hex32(&decoded.prev_root, "prev_commitment") {
+            let root_a = match hex_node(hash, &decoded.prev_root, "prev_commitment") {
                 Ok(r) => r,
                 Err(e) => {
                     result.errors.push(e.to_string());
                     return result;
                 }
             };
-            let root_b = match hex32(&decoded.root, "commitment") {
+            let root_b = match hex_node(hash, &decoded.root, "commitment") {
                 Ok(r) => r,
                 Err(e) => {
                     result.errors.push(e.to_string());
                     return result;
                 }
             };
-            if !crate::mmr::verify_consistency(
+            if !crate::mmr::verify_consistency_with(
+                hash,
                 &root_a,
                 decoded.prev_size,
                 &root_b,

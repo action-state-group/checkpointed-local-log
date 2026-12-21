@@ -6,10 +6,10 @@
 //! ML-DSA-65 (-49) or ML-DSA-87 (-50), told apart by its length.
 
 use aws_lc_rs::signature::{UnparsedPublicKey, ML_DSA_65, ML_DSA_87};
-use sha2::{Digest, Sha256};
+use sha2::{Digest, Sha256, Sha384};
 
-use crate::checkpoint::verify_ed25519;
-use crate::mmr::{leaf_count, root_from_peaks, verify_consistency, ConsistencyProof, Hash};
+use crate::checkpoint::{verify_ed25519, SignatureProfile};
+use crate::mmr::{leaf_count, verify_consistency_with, ConsistencyProof, Hash, LogHash};
 use crate::scrapi::{checkpoint_claims_item, checkpoint_item, ReceiptItem as Item};
 
 const MAX_BYTES: usize = 1 << 20;
@@ -25,9 +25,10 @@ pub(crate) fn key_algs(public_key: &[u8]) -> Option<&'static [i128]> {
     }
 }
 
-/// The key's `kid`: the raw Ed25519 key, or the SHA-256 COSE Key Thumbprint
-/// (RFC 9679) of an ML-DSA key.
-pub(crate) fn key_id(public_key: &[u8], alg: i128) -> Vec<u8> {
+/// The key's `kid` under `profile`: the raw Ed25519 key, or the COSE Key
+/// Thumbprint (RFC 9679) of an ML-DSA key, with SHA-256, or SHA-384 under
+/// the CNSA 2.0 profile.
+pub(crate) fn key_id(public_key: &[u8], alg: i128, profile: SignatureProfile) -> Vec<u8> {
     if public_key.len() == 32 {
         return public_key.to_vec();
     }
@@ -37,7 +38,10 @@ pub(crate) fn key_id(public_key: &[u8], alg: i128) -> Vec<u8> {
     key.push(0x20);
     head(&mut key, 2, public_key.len());
     key.extend_from_slice(public_key);
-    Sha256::digest(&key).to_vec()
+    match profile {
+        SignatureProfile::Default => Sha256::digest(&key).to_vec(),
+        SignatureProfile::Cnsa2 => Sha384::digest(&key).to_vec(),
+    }
 }
 
 /// Verify `signature` over `message` under `alg`, one of [`key_algs`]:
@@ -147,11 +151,9 @@ pub(crate) fn sig_structure(protected: &[u8], payload: &[u8]) -> Vec<u8> {
     out
 }
 
-fn split(commitment: &[u8]) -> Result<Vec<Hash>, Wire02Error> {
-    if !commitment.len().is_multiple_of(32) {
-        return fail("commitment length");
-    }
-    Ok(commitment.as_chunks::<32>().0.to_vec())
+fn split(hash: LogHash, commitment: &[u8]) -> Result<Vec<Vec<u8>>, Wire02Error> {
+    hash.split_commitment(commitment)
+        .or_else(|_| fail("commitment length"))
 }
 
 /// The entry count of each peak of a log of `leaves` entries, tallest first.
@@ -162,26 +164,40 @@ fn mountains(leaves: u64) -> impl Iterator<Item = u64> {
         .filter(move |size| leaves & size != 0)
 }
 
-fn nodes(value: &Item) -> Result<Vec<Hash>, Wire02Error> {
+fn nodes(hash: LogHash, value: &Item) -> Result<Vec<Vec<u8>>, Wire02Error> {
     let Item::Array(items) = value else {
         return fail("consistency_proof path is not an array");
     };
     items
         .iter()
         .map(|item| match item {
-            Item::Bytes(node) => <Hash>::try_from(node.as_slice())
-                .or_else(|_| fail("consistency_proof node is not 32 bytes")),
-            _ => fail("consistency_proof node is not 32 bytes"),
+            Item::Bytes(node) if node.len() == hash.size() => Ok(node.clone()),
+            _ => fail("consistency_proof node is not a node of the log hash"),
         })
         .collect()
 }
 
 /// Check `statement` against `producer_key`, the raw Ed25519, ML-DSA-65 or
-/// ML-DSA-87 public key the caller already trusts for the log.
+/// ML-DSA-87 public key the caller already trusts for the log, under the
+/// default profile.
 pub fn verify_wire02_checkpoint(
     statement: &[u8],
     producer_key: &[u8],
 ) -> Result<Wire02Checkpoint, Wire02Error> {
+    verify_wire02_checkpoint_with_profile(statement, producer_key, SignatureProfile::Default)
+}
+
+/// [`verify_wire02_checkpoint`] under `profile`. The CNSA 2.0 profile (CLL
+/// -05, "Signature Algorithms and Key Identifiers") accepts only ML-DSA-87
+/// with a SHA-384 thumbprint `kid`, and its log is MMR_SHA384: every
+/// commitment is 48 bytes per peak and the consistency proof is over
+/// SHA-384 (check 4 of "Checking a Checkpoint").
+pub fn verify_wire02_checkpoint_with_profile(
+    statement: &[u8],
+    producer_key: &[u8],
+    profile: SignatureProfile,
+) -> Result<Wire02Checkpoint, Wire02Error> {
+    let hash = profile.log_hash();
     if statement.len() > MAX_BYTES {
         return fail("is too large");
     }
@@ -209,7 +225,7 @@ pub fn verify_wire02_checkpoint(
         return fail("protected header is not a map");
     };
     let alg = match headers.get(&int(1)) {
-        Some(Item::Int(alg)) if algs.contains(alg) => *alg,
+        Some(Item::Int(alg)) if algs.contains(alg) && profile.accepts(*alg) => *alg,
         _ => return fail("alg does not fit the trusted producer key"),
     };
     if let Some(crit) = headers.get(&int(2)) {
@@ -228,7 +244,7 @@ pub fn verify_wire02_checkpoint(
             return fail("crit names a header this verifier does not understand");
         }
     }
-    if headers.get(&int(4)) != Some(&Item::Bytes(key_id(producer_key, alg))) {
+    if headers.get(&int(4)) != Some(&Item::Bytes(key_id(producer_key, alg, profile))) {
         return fail("kid is not the trusted producer key");
     }
     let signed = sig_structure(protected, payload);
@@ -262,8 +278,8 @@ pub fn verify_wire02_checkpoint(
     if prev_size > log_size {
         return fail("prev_size is greater than log_size");
     }
-    let peaks = split(commitment)?;
-    let prev_peaks = split(prev_commitment)?;
+    let peaks = split(hash, commitment)?;
+    let prev_peaks = split(hash, prev_commitment)?;
     if peaks.len() != mountains(leaves).count()
         || prev_peaks.len() != mountains(prev_leaves).count()
     {
@@ -293,8 +309,11 @@ pub fn verify_wire02_checkpoint(
         if *size_1 != int(prev_size.into()) || *size_2 != int(log_size.into()) {
             return fail("consistency_proof sizes");
         }
-        let witness = paths.iter().map(nodes).collect::<Result<Vec<_>, _>>()?;
-        let right = nodes(right)?;
+        let witness = paths
+            .iter()
+            .map(|path| nodes(hash, path))
+            .collect::<Result<Vec<_>, _>>()?;
+        let right = nodes(hash, right)?;
         // The right peaks are the new peaks no path reaches. The paths cover a
         // prefix of the new accumulator (every new peak starting before the
         // old log ended), so they are its tail.
@@ -309,7 +328,7 @@ pub fn verify_wire02_checkpoint(
         if peaks.get(covered..) != Some(right.as_slice()) {
             return fail("consistency_proof right-peaks");
         }
-        let hexes = |nodes: &[Hash]| nodes.iter().map(hex::encode).collect::<Vec<_>>();
+        let hexes = |nodes: &[Vec<u8>]| nodes.iter().map(hex::encode).collect::<Vec<_>>();
         let proof = ConsistencyProof {
             v: 1,
             kind: "consistency".into(),
@@ -319,10 +338,11 @@ pub fn verify_wire02_checkpoint(
             witness: witness.iter().map(|path| hexes(path)).collect(),
             new_peaks: hexes(&peaks),
         };
-        if !verify_consistency(
-            &root_from_peaks(&prev_peaks),
+        if !verify_consistency_with(
+            hash,
+            &hash.root_from_peaks(&prev_peaks),
             prev_size,
-            &root_from_peaks(&peaks),
+            &hash.root_from_peaks(&peaks),
             log_size,
             &proof,
         ) {
