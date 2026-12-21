@@ -79,10 +79,19 @@ rewriting it. The records themselves never leave you.
 ## Install
 
 ```sh
-pip install checkpointed-local-log                                     # Python, import cll
-npm install @action-state-group/cll                                    # TypeScript
-go get github.com/action-state-group/checkpointed-local-log/go@latest  # Go
-cargo add checkpointed-local-log                                       # Rust, library cll
+# Python (import cll)
+pip install checkpointed-local-log
+
+# TypeScript
+npm install @action-state-group/cll
+
+# Go
+G=github.com/action-state-group
+go get \
+  $G/checkpointed-local-log/go@latest
+
+# Rust (library cll)
+cargo add checkpointed-local-log
 ```
 
 Run `go get` and `cargo add` inside the project that will use the library
@@ -293,23 +302,25 @@ when a consumer in another language needs it.
 
 ## Conformance vectors
 
-| Directory | What it pins | Checked by |
-|---|---|---|
-| `mmr-conformance-vectors/` | MMR roots and inclusion, consistency and range proofs, byte for byte (the Python package is the reference). | `rust/checkpointed-local-log/tests/`, the Python tests |
-| `checkpoint-conformance-vectors/` | `CheckpointRecord` signing bodies, digests and Ed25519 signatures, and COSE checkpoint vectors. | `rust/checkpointed-local-log/tests/`, the Python tests |
-| `commitment-conformance-vectors/` | The byte encoding of a checkpoint's MMR accumulator: a deterministic CBOR array of 32-byte peaks, tallest first. This is the -01 claims encoding, which the libraries still read; they write the -04 form, the same peaks concatenated, unless asked for -01 (Python `legacy=True`, Go `SignCheckpointLegacy`, Rust `checkpoint_to_cose_legacy`, TypeScript `legacy: true`). 7 positive and 5 must-fail cases, with a standalone `reference_verifier.py`. | `rust/checkpointed-local-log/tests/mmr_conformance_vectors.rs`, `python/tests/checkpoint/test_commitment_object.py`, CI (`rust.yml`) |
-| `receipt-continuity-vectors/` | The Receipts a verifier relying on continuity counts, per draft -04. | the Python, Go and TypeScript tests, `rust/checkpointed-local-log/tests/receipt_continuity.rs` |
-| `mmr-sha384-vectors/` | MMR_SHA384 (SHA-384 node values), the log hash of the CNSA 2.0 profile in the working draft -05: a 21-leaf log, its payload-binding digest, proofs and negatives that mix in SHA-256 material. Only the Go library builds such a log (see `cnsa2-log-vectors/`). | `generate.py --check` (the reference verifier); `cll-03-signature-vectors/` signs checkpoints over it |
-| `cnsa2-log-vectors/` | An MMR_SHA384 log and the ML-DSA-87 CNSA 2.0 checkpoints the Go runner wrote over it, the second with its consistency proof. Python builds no such log, so its CNSA 2.0 verifier is the independent check. | the Python tests (`tests/checkpoint/test_cnsa2_go_log.py`), `go run ./test/cnsa2vectors -check` |
-| `mmr-profile-vectors/` | 30 known-answer vectors for `draft-bryce-cose-receipts-mmr-profile-03`, derived from that draft's text alone. They are the draft's values, not this repository's: CLL uses a different leaf hash and proof format, so they do **not** test CLL; one test checks that CLL's node array equals the draft's tree when the leaf preimage is `0x00 || body_digest`. `STATUS-03.md` records which review findings -03 fixed. | `python/tests/checkpoint/test_mmr_profile_vectors.py`, CI (`research-vectors.yml`) |
+- `mmr-conformance-vectors/`: MMR roots and inclusion, consistency and range proofs, byte for byte (the Python package is the reference). Checked by `rust/checkpointed-local-log/tests/`, the Python tests.
+- `checkpoint-conformance-vectors/`: `CheckpointRecord` signing bodies, digests and Ed25519 signatures, and COSE checkpoint vectors. Checked by `rust/checkpointed-local-log/tests/`, the Python tests.
+- `commitment-conformance-vectors/`: The byte encoding of a checkpoint's MMR accumulator: a deterministic CBOR array of 32-byte peaks, tallest first. This is the -01 claims encoding, which the libraries still read; they write the -04 form, the same peaks concatenated, unless asked for -01 (Python `legacy=True`, Go `SignCheckpointLegacy`, Rust `checkpoint_to_cose_legacy`, TypeScript `legacy: true`). 7 positive and 5 must-fail cases, with a standalone `reference_verifier.py`. Checked by `rust/checkpointed-local-log/tests/mmr_conformance_vectors.rs`, `python/tests/checkpoint/test_commitment_object.py`, CI (`rust.yml`).
+- `receipt-continuity-vectors/`: The Receipts a verifier relying on continuity counts, per draft -04. Checked by the Python, Go and TypeScript tests, `rust/checkpointed-local-log/tests/receipt_continuity.rs`.
+- `mmr-sha384-vectors/`: MMR_SHA384 (SHA-384 node values), the log hash of the CNSA 2.0 profile in the working draft -05: a 21-leaf log, its payload-binding digest, proofs and negatives that mix in SHA-256 material. Only the Go library builds such a log (see `cnsa2-log-vectors/`). Checked by `generate.py --check` (the reference verifier); `cll-03-signature-vectors/` signs checkpoints over it.
+- `cnsa2-log-vectors/`: An MMR_SHA384 log and the ML-DSA-87 CNSA 2.0 checkpoints the Go runner wrote over it, the second with its consistency proof. Python builds no such log, so its CNSA 2.0 verifier is the independent check. Checked by the Python tests (`tests/checkpoint/test_cnsa2_go_log.py`), `go run ./test/cnsa2vectors -check`.
+- `mmr-profile-vectors/`: 30 known-answer vectors for `draft-bryce-cose-receipts-mmr-profile-03`, derived from that draft's text alone. They are the draft's values, not this repository's: CLL uses a different leaf hash and proof format, so they do **not** test CLL; one test checks that CLL's node array equals the draft's tree when the leaf preimage is `0x00 || body_digest`. `STATUS-03.md` records which review findings -03 fixed. Checked by `python/tests/checkpoint/test_mmr_profile_vectors.py`, CI (`research-vectors.yml`).
 
 To run them, clone the repository and, from its root:
 
 ```sh
-python3 -m pip install -e './python[dev]'
-python3 commitment-conformance-vectors/reference_verifier.py
-python3 mmr-profile-vectors/generate.py --check
-cd python && python3 -m pytest tests/checkpoint
+python3 -m pip install \
+  -e './python[dev]'
+V=commitment-conformance-vectors
+python3 $V/reference_verifier.py
+M=mmr-profile-vectors
+python3 $M/generate.py --check
+cd python
+python3 -m pytest tests/checkpoint
 ```
 
 ## Building the draft
@@ -320,11 +331,11 @@ The build toolchain is [`kramdown-rfc`](https://github.com/cabo/kramdown-rfc)
 
 ```sh
 cd spec
-make DRAFT=draft-mih-scitt-checkpointed-local-log-04 \
+D=draft-mih-scitt-checkpointed-local-log
+make DRAFT=$D-04 \
      KDRFC=kramdown-rfc2629 \
      XML2RFC=xml2rfc \
-     draft-mih-scitt-checkpointed-local-log-04.xml \
-     draft-mih-scitt-checkpointed-local-log-04.txt
+     $D-04.xml $D-04.txt
 ```
 
 `spec/` holds `-00` to `-04` as posted and `-05` as a working copy; set `DRAFT` to the one you want.
@@ -337,7 +348,7 @@ being reachable. See comments in `spec/Makefile` for `rebuild` and
 - [Agent Action Capsule](https://agentactioncapsule.org)
   ([action-state-group/agent-action-capsule](https://github.com/action-state-group/agent-action-capsule)):
   a SCITT profile for records of agent actions. Its Python producer,
-  [capsule-emit](https://github.com/action-state-group/capsule-emit), keeps
+  [capsule-evidence](https://github.com/action-state-group/capsule-evidence), keeps
   its log with this package. The substrate (`cll.log`, `cll.checkpoint` and
   the other languages) is content-agnostic: it stores fixed-width digests (32 bytes, or 48 for an MMR_SHA384 log in Go) of any
   record type. The Python ledger layer verifies Agent Action Capsules today.
