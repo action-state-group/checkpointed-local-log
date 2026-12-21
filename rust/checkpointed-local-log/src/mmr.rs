@@ -14,9 +14,128 @@
 //!                   sha256(right || left), push the result back, repeat
 //!                   until one hash remains
 //!   root of an empty MMR = 32 zero bytes
+//!
+//! That is MMR_SHA256, the default log hash, which the `[u8; 32]` API below
+//! ([`Hash`](type@Hash), [`add_leaf`], [`MemoryNodeStore`] and the proofs) builds. A log
+//! of the CNSA 2.0 profile of CLL -05 ("The Log Structure") is MMR_SHA384:
+//! 48-byte nodes, and the -01 positional leaf
+//! `sha384(0x00 || be64(position + 1) || sha384("") || entry)`. [`LogHash`]
+//! names the hash of a log and [`LogNodes`] builds an MMR of either.
 
 use sha2::{Digest, Sha256};
 use std::fmt;
+
+/// The hash H of a log: the function behind its leaf values, interior nodes
+/// and bagged root, and so the width of every node, entry and peak (32 bytes
+/// for MMR_SHA256, 48 for MMR_SHA384). It is chosen when a log is created
+/// and read from its store, never inferred from a width. Go's `mmr.Hash`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum LogHash {
+    /// MMR_SHA256, the default.
+    #[default]
+    Sha256,
+    /// MMR_SHA384, the log hash of the CNSA 2.0 profile.
+    Sha384,
+}
+
+impl LogHash {
+    /// The hash named `sha256` or `sha384`; `None` for any other name.
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "sha256" => Some(Self::Sha256),
+            "sha384" => Some(Self::Sha384),
+            _ => None,
+        }
+    }
+
+    /// `sha256` or `sha384`, as stores record it.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Sha256 => "sha256",
+            Self::Sha384 => "sha384",
+        }
+    }
+
+    /// The width of a node, an entry and a peak, in bytes.
+    pub const fn size(self) -> usize {
+        match self {
+            Self::Sha256 => 32,
+            Self::Sha384 => 48,
+        }
+    }
+
+    fn sum(self, parts: &[&[u8]]) -> Vec<u8> {
+        match self {
+            Self::Sha256 => {
+                let mut hasher = Sha256::new();
+                parts.iter().for_each(|part| hasher.update(part));
+                hasher.finalize().to_vec()
+            }
+            Self::Sha384 => {
+                let mut hasher = sha2::Sha384::new();
+                parts.iter().for_each(|part| hasher.update(part));
+                hasher.finalize().to_vec()
+            }
+        }
+    }
+
+    /// The leaf value of `entry` appended at node `position`: H's own leaf,
+    /// `H(0x00 || entry)` for MMR_SHA256 and the -01 positional leaf
+    /// `H(0x00 || be64(position + 1) || H("") || entry)` for MMR_SHA384.
+    pub fn entry_leaf(self, position: u64, entry: &[u8]) -> Vec<u8> {
+        match self {
+            Self::Sha256 => self.sum(&[&[0], entry]),
+            Self::Sha384 => self.sum(&[&[0], &(position + 1).to_be_bytes(), &self.sum(&[]), entry]),
+        }
+    }
+
+    /// The interior node at `position`: `H(be64(position + 1) || left ||
+    /// right)`.
+    pub fn interior(self, left: &[u8], right: &[u8], position: u64) -> Vec<u8> {
+        self.sum(&[&(position + 1).to_be_bytes(), left, right])
+    }
+
+    /// The bagged root of `peaks`, as [`root_from_peaks`] bags them; the root
+    /// of no peaks is [`Self::size`] zero bytes.
+    pub fn root_from_peaks<P: AsRef<[u8]>>(self, peaks: &[P]) -> Vec<u8> {
+        let mut hashes: Vec<Vec<u8>> = peaks.iter().map(|p| p.as_ref().to_vec()).collect();
+        if hashes.is_empty() {
+            return vec![0; self.size()];
+        }
+        while hashes.len() > 1 {
+            let right = hashes.pop().unwrap();
+            let left = hashes.pop().unwrap();
+            hashes.push(self.sum(&[&right, &left]));
+        }
+        hashes.pop().unwrap()
+    }
+
+    /// The peaks of a draft -04 commitment, which must be a whole number of
+    /// [`Self::size`]-byte peaks. The number a size has is the caller's to
+    /// check.
+    pub fn split_commitment(self, bytes: &[u8]) -> Result<Vec<Vec<u8>>, MmrError> {
+        if !bytes.len().is_multiple_of(self.size()) {
+            return Err(invalid(format!(
+                "commitment: {} bytes is not a whole number of {}-byte peaks",
+                bytes.len(),
+                self.size()
+            )));
+        }
+        Ok(bytes.chunks(self.size()).map(<[u8]>::to_vec).collect())
+    }
+
+    /// The node `hex` names: [`Self::size`] bytes, lowercase or not.
+    fn parse_node(self, hex: &str) -> Result<Vec<u8>, ()> {
+        let bytes = hex::decode(hex).map_err(|_| ())?;
+        (bytes.len() == self.size()).then_some(bytes).ok_or(())
+    }
+}
+
+impl fmt::Display for LogHash {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name())
+    }
+}
 
 pub const DIGEST_LEN: usize = 32;
 pub const MAX_MMR_SIZE: u64 = 1 << 50;
@@ -138,9 +257,18 @@ pub fn covered_new_peaks(prev_size: u64, size: u64) -> Result<usize, MmrError> {
         .ok_or_else(|| invalid("covered_new_peaks: old peak lies outside the new log"))
 }
 
+/// The draft -01 commitment object of MMR_SHA256 peaks: a CBOR array of
+/// byte strings. [`commitment_object_of`] takes peaks of any width.
 pub fn commitment_object(peak_hashes: &[Hash]) -> Vec<u8> {
+    commitment_object_of(peak_hashes)
+}
+
+/// [`commitment_object`] for peaks of any [`LogHash`] width. Kept separate so
+/// that `commitment_object(&[])` still infers its element type.
+pub fn commitment_object_of<P: AsRef<[u8]>>(peak_hashes: &[P]) -> Vec<u8> {
     let mut body = cbor_uint_header(4, peak_hashes.len() as u64);
     for p in peak_hashes {
+        let p = p.as_ref();
         body.extend(cbor_uint_header(2, p.len() as u64));
         body.extend_from_slice(p);
     }
@@ -228,13 +356,26 @@ fn cbor_read_uint_header(
 /// 4) of definite-length 32-byte strings (major 2), with no trailing
 /// bytes.
 pub fn decode_commitment_object(bytes: &[u8]) -> Result<Vec<Hash>, MmrError> {
+    Ok(decode_commitment_object_with(LogHash::Sha256, bytes)?
+        .into_iter()
+        .map(|peak| peak.try_into().expect("a 32-byte peak"))
+        .collect())
+}
+
+/// [`decode_commitment_object`] in a log of the hash `hash`: every peak is a
+/// [`LogHash::size`]-byte string.
+pub fn decode_commitment_object_with(
+    hash: LogHash,
+    bytes: &[u8],
+) -> Result<Vec<Vec<u8>>, MmrError> {
+    let width = hash.size();
     let mut pos = 0usize;
     let count = cbor_read_uint_header(bytes, &mut pos, 4)?;
-    // Each peak is at least a 2-byte bstr header plus 32 bytes, so a count
+    // Each peak is at least a 2-byte bstr header plus its width, so a count
     // the remaining input cannot hold is rejected before it sizes an
     // allocation -- a hostile header must not reserve memory it never fills.
-    const MIN_PEAK_ENCODED_LEN: u64 = 2 + DIGEST_LEN as u64;
-    if count > (bytes.len() - pos) as u64 / MIN_PEAK_ENCODED_LEN {
+    let min_peak_encoded_len = 2 + width as u64;
+    if count > (bytes.len() - pos) as u64 / min_peak_encoded_len {
         return Err(invalid(format!(
             "commitment object: array count {count} exceeds what the remaining {} bytes can hold",
             bytes.len() - pos
@@ -243,16 +384,16 @@ pub fn decode_commitment_object(bytes: &[u8]) -> Result<Vec<Hash>, MmrError> {
     let mut peak_hashes = Vec::with_capacity(count as usize);
     for _ in 0..count {
         let len = cbor_read_uint_header(bytes, &mut pos, 2)?;
-        if len != DIGEST_LEN as u64 {
+        if len != width as u64 {
             return Err(invalid(format!(
-                "commitment object: peak byte string length {len} != {DIGEST_LEN}"
+                "commitment object: peak byte string length {len} != {width}"
             )));
         }
-        let end = pos + DIGEST_LEN;
+        let end = pos + width;
         let slice = bytes
             .get(pos..end)
             .ok_or_else(|| invalid("commitment object: truncated peak bytes"))?;
-        peak_hashes.push(slice.try_into().unwrap());
+        peak_hashes.push(slice.to_vec());
         pos = end;
     }
     if pos != bytes.len() {
@@ -514,14 +655,29 @@ pub fn inclusion_proof(
     leaf_index: u64,
     size: u64,
 ) -> Result<InclusionProof, MmrError> {
+    inclusion_proof_of(
+        &|pos| reader.node(pos).to_vec(),
+        reader.size(),
+        leaf_index,
+        size,
+    )
+}
+
+/// The inclusion proof of `leaf_index` in the MMR of `size` nodes, reading
+/// nodes with `node` from a store holding `held` of them.
+fn inclusion_proof_of(
+    node: &dyn Fn(u64) -> Vec<u8>,
+    held: u64,
+    leaf_index: u64,
+    size: u64,
+) -> Result<InclusionProof, MmrError> {
     let lc = leaf_count(size)?;
     if leaf_index >= lc {
         return Err(invalid(format!("leaf_index out of range: {leaf_index}")));
     }
-    let reader_size = reader.size();
-    if reader_size < size {
+    if held < size {
         return Err(integrity(format!(
-            "reader size {reader_size} is smaller than requested size {size}"
+            "reader size {held} is smaller than requested size {size}"
         )));
     }
 
@@ -535,15 +691,15 @@ pub fn inclusion_proof(
 
     let witness = path
         .iter()
-        .map(|s| hex::encode(reader.node(s.sibling_pos)))
+        .map(|s| hex::encode(node(s.sibling_pos)))
         .collect();
     let peaks_left = pks[..peak_idx]
         .iter()
-        .map(|&p| hex::encode(reader.node(p)))
+        .map(|&p| hex::encode(node(p)))
         .collect();
     let peaks_right = pks[peak_idx + 1..]
         .iter()
-        .map(|&p| hex::encode(reader.node(p)))
+        .map(|&p| hex::encode(node(p)))
         .collect();
 
     Ok(InclusionProof {
@@ -565,6 +721,20 @@ pub fn verify_inclusion(
     body_digest: &Hash,
     proof: &InclusionProof,
 ) -> bool {
+    verify_inclusion_with(LogHash::Sha256, root, size, leaf_index, body_digest, proof)
+}
+
+/// [`verify_inclusion`] in a log of the hash `hash`: `root`, `entry` and
+/// every node of the proof are [`LogHash::size`] bytes, and the leaf is
+/// [`LogHash::entry_leaf`]. Never panics.
+pub fn verify_inclusion_with(
+    hash: LogHash,
+    root: &[u8],
+    size: u64,
+    leaf_index: u64,
+    entry: &[u8],
+    proof: &InclusionProof,
+) -> bool {
     (|| -> Result<bool, ()> {
         if proof.v != 1 || proof.kind != "inclusion" {
             return Ok(false);
@@ -572,7 +742,7 @@ pub fn verify_inclusion(
         if proof.size != size || proof.leaf_index != leaf_index {
             return Ok(false);
         }
-        if size >= MAX_MMR_SIZE {
+        if size >= MAX_MMR_SIZE || root.len() != hash.size() || entry.len() != hash.size() {
             return Ok(false);
         }
 
@@ -601,38 +771,38 @@ pub fn verify_inclusion(
             return Ok(false);
         }
 
-        let witness_bytes: Vec<Hash> = proof
-            .witness
-            .iter()
-            .map(|w| parse_digest_hex(w))
-            .collect::<Result<_, _>>()?;
-        let peaks_left_bytes: Vec<Hash> = proof
-            .peaks_left
-            .iter()
-            .map(|w| parse_digest_hex(w))
-            .collect::<Result<_, _>>()?;
-        let peaks_right_bytes: Vec<Hash> = proof
-            .peaks_right
-            .iter()
-            .map(|w| parse_digest_hex(w))
-            .collect::<Result<_, _>>()?;
+        let parse = |hexes: &[String]| -> Result<Vec<Vec<u8>>, ()> {
+            hexes.iter().map(|w| hash.parse_node(w)).collect()
+        };
+        let witness_bytes = parse(&proof.witness)?;
+        let peaks_left_bytes = parse(&proof.peaks_left)?;
+        let peaks_right_bytes = parse(&proof.peaks_right)?;
 
-        let mut acc = leaf_hash(body_digest);
-        for (step, sib) in path.iter().zip(witness_bytes.iter()) {
-            acc = if step.target_is_right {
-                interior_hash(sib, &acc, step.parent_pos)
-            } else {
-                interior_hash(&acc, sib, step.parent_pos)
-            };
-        }
+        let acc = fold_path(
+            hash,
+            hash.entry_leaf(leaf_pos, entry),
+            &path,
+            &witness_bytes,
+        );
 
         let mut all_peaks = peaks_left_bytes;
         all_peaks.push(acc);
         all_peaks.extend(peaks_right_bytes);
-        let computed_root = root_from_peaks(&all_peaks);
-        Ok(&computed_root == root)
+        Ok(hash.root_from_peaks(&all_peaks) == root)
     })()
     .unwrap_or(false)
+}
+
+/// Climbs `path` from `acc` with the sibling `witness` at each step.
+fn fold_path(hash: LogHash, mut acc: Vec<u8>, path: &[PathStep], witness: &[Vec<u8>]) -> Vec<u8> {
+    for (step, sib) in path.iter().zip(witness) {
+        acc = if step.target_is_right {
+            hash.interior(sib, &acc, step.parent_pos)
+        } else {
+            hash.interior(&acc, sib, step.parent_pos)
+        };
+    }
+    acc
 }
 
 // -- consistency ---------------------------------------------------------
@@ -653,15 +823,30 @@ pub fn consistency_proof(
     size_a: u64,
     size_b: u64,
 ) -> Result<ConsistencyProof, MmrError> {
+    consistency_proof_of(
+        &|pos| reader.node(pos).to_vec(),
+        reader.size(),
+        size_a,
+        size_b,
+    )
+}
+
+/// The consistency proof from `size_a` to `size_b`, reading nodes with `node`
+/// from a store holding `held` of them.
+fn consistency_proof_of(
+    node: &dyn Fn(u64) -> Vec<u8>,
+    held: u64,
+    size_a: u64,
+    size_b: u64,
+) -> Result<ConsistencyProof, MmrError> {
     if size_b < size_a {
         return Err(invalid(format!(
             "invalid size_b: {size_b} (must be >= size_a={size_a})"
         )));
     }
-    let reader_size = reader.size();
-    if reader_size < size_b {
+    if held < size_b {
         return Err(integrity(format!(
-            "reader size {reader_size} is smaller than requested size_b {size_b}"
+            "reader size {held} is smaller than requested size_b {size_b}"
         )));
     }
 
@@ -672,8 +857,7 @@ pub fn consistency_proof(
     let mut witness = Vec::new();
 
     for &p in &old_peak_positions {
-        let h = reader.node(p);
-        old_peaks.push(hex::encode(h));
+        old_peaks.push(hex::encode(node(p)));
 
         let containing_idx = find_containing_peak(p, &new_peak_positions).ok_or_else(|| {
             integrity(format!(
@@ -686,14 +870,14 @@ pub fn consistency_proof(
 
         let w: Vec<String> = path
             .iter()
-            .map(|s| hex::encode(reader.node(s.sibling_pos)))
+            .map(|s| hex::encode(node(s.sibling_pos)))
             .collect();
         witness.push(w);
     }
 
     let new_peaks: Vec<String> = new_peak_positions
         .iter()
-        .map(|&p| hex::encode(reader.node(p)))
+        .map(|&p| hex::encode(node(p)))
         .collect();
 
     Ok(ConsistencyProof {
@@ -715,6 +899,19 @@ pub fn verify_consistency(
     size_b: u64,
     proof: &ConsistencyProof,
 ) -> bool {
+    verify_consistency_with(LogHash::Sha256, root_a, size_a, root_b, size_b, proof)
+}
+
+/// [`verify_consistency`] in a log of the hash `hash`: both roots and every
+/// node of the proof are [`LogHash::size`] bytes. Never panics.
+pub fn verify_consistency_with(
+    hash: LogHash,
+    root_a: &[u8],
+    size_a: u64,
+    root_b: &[u8],
+    size_b: u64,
+    proof: &ConsistencyProof,
+) -> bool {
     (|| -> Result<bool, ()> {
         if proof.v != 1 || proof.kind != "consistency" {
             return Ok(false);
@@ -722,7 +919,7 @@ pub fn verify_consistency(
         if proof.size_a != size_a || proof.size_b != size_b {
             return Ok(false);
         }
-        if size_b < size_a {
+        if size_b < size_a || root_a.len() != hash.size() || root_b.len() != hash.size() {
             return Ok(false);
         }
 
@@ -739,23 +936,16 @@ pub fn verify_consistency(
             return Ok(false);
         }
 
-        let old_peaks_bytes: Vec<Hash> = proof
-            .old_peaks
-            .iter()
-            .map(|w| parse_digest_hex(w))
-            .collect::<Result<_, _>>()?;
-        let new_peaks_bytes: Vec<Hash> = proof
-            .new_peaks
-            .iter()
-            .map(|w| parse_digest_hex(w))
-            .collect::<Result<_, _>>()?;
+        let parse = |hexes: &[String]| -> Result<Vec<Vec<u8>>, ()> {
+            hexes.iter().map(|w| hash.parse_node(w)).collect()
+        };
+        let old_peaks_bytes = parse(&proof.old_peaks)?;
+        let new_peaks_bytes = parse(&proof.new_peaks)?;
 
-        let computed_root_a = root_from_peaks(&old_peaks_bytes);
-        if &computed_root_a != root_a {
+        if hash.root_from_peaks(&old_peaks_bytes) != root_a {
             return Ok(false);
         }
-        let computed_root_b = root_from_peaks(&new_peaks_bytes);
-        if &computed_root_b != root_b {
+        if hash.root_from_peaks(&new_peaks_bytes) != root_b {
             return Ok(false);
         }
 
@@ -772,19 +962,8 @@ pub fn verify_consistency(
             if w.len() != path.len() {
                 return Ok(false);
             }
-            let w_bytes: Vec<Hash> = w
-                .iter()
-                .map(|x| parse_digest_hex(x))
-                .collect::<Result<_, _>>()?;
-
-            let mut acc = old_peaks_bytes[i];
-            for (step, sib) in path.iter().zip(w_bytes.iter()) {
-                acc = if step.target_is_right {
-                    interior_hash(sib, &acc, step.parent_pos)
-                } else {
-                    interior_hash(&acc, sib, step.parent_pos)
-                };
-            }
+            let w_bytes = parse(w)?;
+            let acc = fold_path(hash, old_peaks_bytes[i].clone(), &path, &w_bytes);
             if acc != new_peaks_bytes[containing_idx] {
                 return Ok(false);
             }
@@ -793,4 +972,191 @@ pub fn verify_consistency(
         Ok(true)
     })()
     .unwrap_or(false)
+}
+
+// -- an MMR of either log hash ------------------------------------------------
+
+/// A node store of any [`LogHash`]: what a checkpoint cut reads
+/// ([`crate::checkpoint::cut_checkpoint`]). Every [`NodeReader`] is one, of
+/// MMR_SHA256; [`LogNodes`] is one of its own hash.
+pub trait LogNodeReader {
+    /// The log hash, which fixes the width of every node.
+    fn log_hash(&self) -> LogHash;
+    /// The node count. Not `size`, which would make a call of
+    /// [`NodeReader::size`] ambiguous wherever both traits are in scope.
+    fn node_count(&self) -> u64;
+    /// The node at `pos`, below [`Self::node_count`].
+    fn node_bytes(&self, pos: u64) -> Vec<u8>;
+}
+
+impl<T: NodeReader + ?Sized> LogNodeReader for T {
+    fn log_hash(&self) -> LogHash {
+        LogHash::Sha256
+    }
+
+    fn node_count(&self) -> u64 {
+        NodeReader::size(self)
+    }
+
+    fn node_bytes(&self, pos: u64) -> Vec<u8> {
+        self.node(pos).to_vec()
+    }
+}
+
+impl LogNodeReader for LogNodes {
+    fn log_hash(&self) -> LogHash {
+        self.hash
+    }
+
+    fn node_count(&self) -> u64 {
+        self.nodes.len() as u64
+    }
+
+    fn node_bytes(&self, pos: u64) -> Vec<u8> {
+        self.nodes[pos as usize].clone()
+    }
+}
+
+/// The consistency proof from `size_a` to `size_b` nodes of `nodes`.
+pub fn consistency_proof_in(
+    nodes: &(impl LogNodeReader + ?Sized),
+    size_a: u64,
+    size_b: u64,
+) -> Result<ConsistencyProof, MmrError> {
+    consistency_proof_of(
+        &|pos| nodes.node_bytes(pos),
+        nodes.node_count(),
+        size_a,
+        size_b,
+    )
+}
+
+/// An MMR held in memory, of either [`LogHash`]: the counterpart of
+/// [`MemoryNodeStore`] and [`add_leaf`] for a log whose nodes need not be 32
+/// bytes. Every node is [`LogHash::size`] bytes. Go's `mmr.Tree`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LogNodes {
+    hash: LogHash,
+    nodes: Vec<Vec<u8>>,
+}
+
+impl LogNodes {
+    /// An empty MMR of the hash `hash`.
+    pub fn new(hash: LogHash) -> Self {
+        Self {
+            hash,
+            nodes: Vec::new(),
+        }
+    }
+
+    /// The MMR whose nodes are `nodes`, in position order: a complete MMR
+    /// size, every node [`LogHash::size`] bytes and every interior node the
+    /// hash of its children, as Go's `mmr.NewWithHash` checks.
+    pub fn from_nodes(hash: LogHash, nodes: Vec<Vec<u8>>) -> Result<Self, MmrError> {
+        leaf_count(nodes.len() as u64)?;
+        for (index, node) in nodes.iter().enumerate() {
+            if node.len() != hash.size() {
+                return Err(integrity(format!(
+                    "node {index} has length {}, a {hash} node is {} bytes",
+                    node.len(),
+                    hash.size()
+                )));
+            }
+            let pos = index as u64;
+            let height = height_at(pos);
+            if height > 0 {
+                let right = pos - 1;
+                let left = pos - (1u64 << height);
+                if *node != hash.interior(&nodes[left as usize], &nodes[right as usize], pos) {
+                    return Err(integrity(format!(
+                        "node {index} is not the hash of its children"
+                    )));
+                }
+            }
+        }
+        Ok(Self { hash, nodes })
+    }
+
+    /// The log hash.
+    pub fn hash(&self) -> LogHash {
+        self.hash
+    }
+
+    /// The node count.
+    pub fn size(&self) -> u64 {
+        self.nodes.len() as u64
+    }
+
+    /// Every node, in position order.
+    pub fn nodes(&self) -> &[Vec<u8>] {
+        &self.nodes
+    }
+
+    /// The node at `pos`, which must be below [`Self::size`].
+    pub fn node(&self, pos: u64) -> &[u8] {
+        &self.nodes[pos as usize]
+    }
+
+    /// Appends `entry`, [`LogHash::size`] bytes, as a leaf
+    /// ([`LogHash::entry_leaf`]) and returns the nodes it added, leaf first.
+    pub fn append(&mut self, entry: &[u8]) -> Result<Vec<Vec<u8>>, MmrError> {
+        if entry.len() != self.hash.size() {
+            return Err(invalid(format!(
+                "a {} entry is {} bytes, not {}",
+                self.hash,
+                self.hash.size(),
+                entry.len()
+            )));
+        }
+        let size = self.size();
+        let existing_peaks = peaks(size)?;
+        let mut current = self.hash.entry_leaf(size, entry);
+        let mut added = vec![current.clone()];
+        // Merge with each peak of the new leaf's height, lowest first.
+        for (height, &peak) in (0u32..).zip(existing_peaks.iter().rev()) {
+            if height_at(peak) != height {
+                break;
+            }
+            let parent = size + added.len() as u64;
+            current = self
+                .hash
+                .interior(&self.nodes[peak as usize], &current, parent);
+            added.push(current.clone());
+        }
+        self.nodes.extend(added.iter().cloned());
+        Ok(added)
+    }
+
+    /// The peaks of the MMR of `size` nodes, tallest first.
+    pub fn peaks_at(&self, size: u64) -> Result<Vec<Vec<u8>>, MmrError> {
+        if size > self.size() {
+            return Err(integrity(format!(
+                "the MMR holds {} nodes, not {size}",
+                self.size()
+            )));
+        }
+        Ok(peaks(size)?
+            .into_iter()
+            .map(|p| self.nodes[p as usize].clone())
+            .collect())
+    }
+
+    /// The inclusion proof of `leaf_index` at `size` nodes.
+    pub fn inclusion_proof(&self, leaf_index: u64, size: u64) -> Result<InclusionProof, MmrError> {
+        inclusion_proof_of(
+            &|pos| self.node(pos).to_vec(),
+            self.size(),
+            leaf_index,
+            size,
+        )
+    }
+
+    /// The consistency proof from `size_a` to `size_b` nodes.
+    pub fn consistency_proof(
+        &self,
+        size_a: u64,
+        size_b: u64,
+    ) -> Result<ConsistencyProof, MmrError> {
+        consistency_proof_of(&|pos| self.node(pos).to_vec(), self.size(), size_a, size_b)
+    }
 }

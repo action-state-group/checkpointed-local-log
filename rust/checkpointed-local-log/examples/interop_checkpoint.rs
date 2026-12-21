@@ -15,18 +15,26 @@
 //! - `verify-mldsa65` and `verify-mldsa87 <path>`:
 //!   `verify_checkpoint_cose_with_keys` under the fixture's key of that
 //!   parameter set alone, exiting non-zero on refusal.
+//! - `write-cnsa2 <path>`: the grown checkpoint of an MMR_SHA384 log (entries
+//!   of 48 bytes of 0x11, then 0x12 and 0x13) signed by the fixture's
+//!   ML-DSA-87 key under the CNSA 2.0 profile (`checkpoint_to_cose_peaks`).
+//! - `verify-cnsa2 <path>`: `verify_checkpoint_cose_with_profile` and
+//!   `verify_wire02_checkpoint_with_profile` under that key and the CNSA 2.0
+//!   profile alone, exiting non-zero on refusal.
 //!
 //! Run: `cargo run --quiet --example interop_checkpoint -- <mode> <path>`.
 
 use cll::checkpoint::{
-    checkpoint_to_cose, checkpoint_to_cose_legacy, verify_checkpoint_cose_offline,
-    verify_checkpoint_cose_with_keys, CheckpointRecord, CheckpointSigner, MlDsaAlgorithm,
-    MlDsaSigner,
+    checkpoint_to_cose, checkpoint_to_cose_legacy, checkpoint_to_cose_peaks,
+    verify_checkpoint_cose_offline, verify_checkpoint_cose_with_keys,
+    verify_checkpoint_cose_with_profile, CheckpointRecord, CheckpointSigner, MlDsaAlgorithm,
+    MlDsaSigner, SignatureProfile,
 };
-use cll::mmr::Hash;
 use cll::mmr::{
     add_leaf, consistency_proof, leaf_hash, peaks, root_from_peaks, MemoryNodeStore, NodeReader,
 };
+use cll::mmr::{Hash, LogHash, LogNodes};
+use cll::wire02::verify_wire02_checkpoint_with_profile;
 use ed25519_dalek::SigningKey;
 use std::process::ExitCode;
 
@@ -160,6 +168,99 @@ fn verify(path: &str, key: Option<MlDsaAlgorithm>) -> Result<(), String> {
     Ok(())
 }
 
+fn cnsa2() -> Result<MlDsaSigner, String> {
+    ml_dsa(MlDsaAlgorithm::MlDsa87)?
+        .with_profile(SignatureProfile::Cnsa2)
+        .map_err(|e| e.to_string())
+}
+
+/// The fixture's MMR_SHA384 log: three 48-byte entries, the first checkpoint
+/// after one.
+fn cnsa2_log() -> Result<LogNodes, String> {
+    let mut nodes = LogNodes::new(LogHash::Sha384);
+    for fill in [0x11u8, 0x12, 0x13] {
+        nodes.append(&[fill; 48]).map_err(|e| e.to_string())?;
+    }
+    Ok(nodes)
+}
+
+fn write_cnsa2(path: &str) -> Result<(), String> {
+    let signer = cnsa2()?;
+    let nodes = cnsa2_log()?;
+    let (prev_size, size) = (1, nodes.size());
+    let peaks = nodes.peaks_at(size).map_err(|e| e.to_string())?;
+    let prev_peaks = nodes.peaks_at(prev_size).map_err(|e| e.to_string())?;
+    let proof = nodes
+        .consistency_proof(prev_size, size)
+        .map_err(|e| e.to_string())?;
+    let record = CheckpointRecord {
+        v: 1,
+        kind: "mmr_checkpoint".to_string(),
+        log_id: LOG_ID.to_string(),
+        mmr_size: size,
+        root: hex::encode(LogHash::Sha384.root_from_peaks(&peaks)),
+        prev_size,
+        prev_root: hex::encode(LogHash::Sha384.root_from_peaks(&prev_peaks)),
+        key_id: signer.key_id(),
+        timestamp: TIMESTAMP.to_string(),
+        signature: String::new(),
+        witnesses: Vec::new(),
+    };
+    let statement = checkpoint_to_cose_peaks(
+        &record,
+        &signer,
+        &peaks,
+        Some(&prev_peaks),
+        Some(&proof),
+        None,
+    )
+    .map_err(|e| e.to_string())?;
+    std::fs::write(path, statement).map_err(|e| format!("write {path}: {e}"))
+}
+
+fn verify_cnsa2(path: &str) -> Result<(), String> {
+    let statement = std::fs::read(path).map_err(|e| format!("read {path}: {e}"))?;
+    let signer = cnsa2()?;
+    let key = signer.trusted_key(LOG_ID);
+    let result = verify_checkpoint_cose_with_profile(
+        &statement,
+        std::slice::from_ref(&key),
+        SignatureProfile::Cnsa2,
+    );
+    let decoded = match (result.ok, result.decoded) {
+        (true, Some(decoded)) => decoded,
+        _ => return Err(format!("Rust rejected checkpoint: {:?}", result.errors)),
+    };
+    verify_wire02_checkpoint_with_profile(&statement, &key.public_key, SignatureProfile::Cnsa2)
+        .map_err(|e| format!("Rust rejected checkpoint: {e:?}"))?;
+    let nodes = cnsa2_log()?;
+    let root = hex::encode(
+        LogHash::Sha384.root_from_peaks(&nodes.peaks_at(nodes.size()).map_err(|e| e.to_string())?),
+    );
+    if (decoded.prev_size, decoded.mmr_size) != (1, nodes.size()) || decoded.root != root {
+        return Err(format!(
+            "sizes ({}, {}) root {}, want the grown checkpoint (1, {}) root {root}",
+            decoded.prev_size,
+            decoded.mmr_size,
+            decoded.root,
+            nodes.size()
+        ));
+    }
+    if decoded.key_id != signer.key_id() || decoded.timestamp != TIMESTAMP {
+        return Err(format!(
+            "kid {} timestamp {:?}, want {} {TIMESTAMP:?}",
+            decoded.key_id,
+            decoded.timestamp,
+            signer.key_id()
+        ));
+    }
+    println!(
+        "log_id={} mmr_size={} prev_size={} kid={}",
+        decoded.log_id, decoded.mmr_size, decoded.prev_size, decoded.key_id
+    );
+    Ok(())
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let ed25519 = SigningKey::from_bytes(&SEED);
@@ -180,8 +281,10 @@ fn main() -> ExitCode {
             .and_then(|signer| write(path, Shape::Grown, false, &signer)),
         [mode, path] if mode == "verify-mldsa65" => verify(path, Some(MlDsaAlgorithm::MlDsa65)),
         [mode, path] if mode == "verify-mldsa87" => verify(path, Some(MlDsaAlgorithm::MlDsa87)),
+        [mode, path] if mode == "write-cnsa2" => write_cnsa2(path),
+        [mode, path] if mode == "verify-cnsa2" => verify_cnsa2(path),
         _ => {
-            Err("usage: interop_checkpoint <write|write-heartbeat|write-legacy|write-heartbeat-legacy|write-grown-legacy|verify|write-mldsa65|write-mldsa87|verify-mldsa65|verify-mldsa87> <checkpoint.cose>".into())
+            Err("usage: interop_checkpoint <write|write-heartbeat|write-legacy|write-heartbeat-legacy|write-grown-legacy|verify|write-mldsa65|write-mldsa87|verify-mldsa65|verify-mldsa87|write-cnsa2|verify-cnsa2> <checkpoint.cose>".into())
         }
     };
     match result {

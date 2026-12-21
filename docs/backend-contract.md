@@ -93,8 +93,8 @@ profile of CLL -05). The hash is a property of the log:
   `unsupported`, and the message names the hash found (for example
   `sha384`). It refuses before it reads a value of that width as 32 bytes, and
   leaves the log unchanged: no write, no repair, no truncation, no table
-  created. Only the Go library builds `sha384` logs; the TypeScript, Python and
-  Rust libraries refuse them in every storage format.
+  created. The Go and Rust libraries build `sha384` logs; the TypeScript and
+  Python libraries refuse them in every storage format.
 - A witness receipt's `entryHash` is 64 hexadecimal digits in a log of either
   hash. It binds the signed checkpoint payload with SHA-256 and is not a tree
   node, so the log hash does not change it.
@@ -723,8 +723,8 @@ hash of a log is the set of tables that holds its ID.
   hashes for one ID at the same moment on MySQL or SQLite (PostgreSQL
   serializes initializers on its advisory lock, and each checks under it), a
   library opens only the hash the caller
-  asked for. Go's `Open` without a hash refuses it as `unsupported`, naming
-  both; use `OpenWithHash`. A library that handles only `sha256` opens the
+  asked for. Go's `Open` and Rust's `open` without a hash refuse it as
+  `unsupported`, naming both; use `OpenWithHash` (Rust `open_with_hash`). A library that handles only `sha256` opens the
   `cll_*` log and does not touch the other.
 - A library that does not handle `sha384` refuses an ID that is in
   `cll384_meta` and not in `cll_meta` as `unsupported`, naming `sha384`, in
@@ -746,8 +746,8 @@ backend tests also cover, against every backend that supports them:
 - JSONL writer exclusion, torn-tail handling and version 3 rejection;
 - SQL coexistence with application tables and other logs;
 - a `sha384` log, empty and after a checkpoint, in every storage format: the
-  Go library reads it back, and every other library refuses it as `unsupported`
-  naming `sha384` without changing it; a `sha256` log's bytes, tables and files
+  Go and Rust libraries read it back, and every other library refuses it as
+  `unsupported` naming `sha384` without changing it; a `sha256` log's bytes, tables and files
   are the same as before.
 
 ## Cross-language storage interop
@@ -763,7 +763,8 @@ vectors, then
 [`go/scripts/check-storage-interop.sh`](../go/scripts/check-storage-interop.sh),
 which, for every ordered pair of languages, creates a log in one, continues it
 in the other, and requires every language to read byte-identical entries,
-state, witness rows and checkpoint root. It also has Go write a `sha384` log,
-empty and after a checkpoint, and requires every other language to refuse it
-as `unsupported` and a JSONL journal to stay byte for byte as written. A pull request that adds a language's
+state, witness rows and checkpoint root. It also has Go and Rust each write a
+`sha384` log, empty and after a CNSA 2.0 checkpoint, requires both to read it
+back, and requires every other language to refuse it as `unsupported` and a
+JSONL journal to stay byte for byte as written. A pull request that adds a language's
 backend adds its driver and conformance step to both.

@@ -31,7 +31,11 @@
 //! - `postgres` (Cargo feature `postgres`): the shared relational schema on
 //!   PostgreSQL.
 //!
-//! The log stores opaque 32-byte identities and does not know what they name.
+//! The log stores opaque identities of its log hash's width
+//! ([`LogHash::size`]: 32 bytes for `sha256`, 48 for `sha384`, the log hash
+//! of the CNSA 2.0 profile) and does not know what they name. The log hash is
+//! chosen when a log is created and read from its store
+//! (docs/backend-contract.md, "Log hash"); [`State::hash`] carries it.
 //!
 //! [`docs/backend-contract.md`]: https://github.com/action-state-group/checkpointed-local-log/blob/main/docs/backend-contract.md
 
@@ -55,9 +59,11 @@ mod time;
 mod txn;
 pub mod wire;
 
+pub use crate::mmr::LogHash;
 pub use time::Timestamp;
 
-/// `EntryBytes`: the width of every identity, node and peak.
+/// `EntryBytes`: the width of every identity, node and peak of a `sha256`
+/// log, the default. A `sha384` log's are [`LogHash::size`], 48 bytes.
 pub const ENTRY_BYTES: usize = 32;
 /// `MaxWitnesses`: the largest `pendingWitnesses` limit.
 pub const MAX_WITNESSES: usize = 32;
@@ -296,6 +302,10 @@ pub struct State {
     pub first_pending_at: Option<Timestamp>,
     pub checkpoint: Option<CheckpointState>,
     pub witnesses: Vec<WitnessState>,
+    /// The log hash, read from the store: it fixes the width of every node
+    /// and peak (and of a witness tip's root), and a commit never changes
+    /// it. `sha256` by default. Go's `State.Hash`.
+    pub hash: LogHash,
 }
 
 /// A verified witness receipt: its bytes and optional metadata.
@@ -348,7 +358,7 @@ pub struct WitnessMarks {
 }
 
 /// A witness's tip: a tree size (0 allowed) and its root as lowercase hex of
-/// the log hash width (64 digits: this crate builds only sha256 logs).
+/// the log hash width (64 digits in a `sha256` log, 96 in a `sha384` one).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WitnessTip {
     pub size: u64,

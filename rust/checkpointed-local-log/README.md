@@ -67,6 +67,24 @@ under `public_key()`. A JSON `CheckpointRecord` signed with ML-DSA verifies
 only with `verify_signature_with_keys`; `verify_signature_offline` reads the
 key from `key_id`, so it handles Ed25519 only.
 
+### The CNSA 2.0 profile
+
+Draft -05 ("Signature Algorithms and Key Identifiers" and "The Log Structure")
+adds the CNSA 2.0 profile: ML-DSA-87 only, a `kid` that is the key's SHA-384
+COSE Key Thumbprint (96 hex digits), over an MMR_SHA384 log whose entries,
+nodes and peaks are 48 bytes. `MlDsaSigner::with_profile(SignatureProfile::Cnsa2)`
+makes a CNSA 2.0 signer (an ML-DSA-65 key is refused). Create its log with the
+store's `init_with_hash(.., LogHash::Sha384)` (or
+`MemoryStore::with_hash`): a `sha384` log is a JSONL version 5 journal or the
+`cll384_*` tables, as Go writes them, and `open` reads the hash from the
+store. The runner refuses a signer whose profile's hash is not the log's, and
+witness IDs on a `sha384` log, before it writes anything. `mmr::LogNodes`
+builds and proves either hash. Verify with
+`verify_checkpoint_cose_with_profile` or
+`wire02::verify_wire02_checkpoint_with_profile`; the default-profile
+verifiers refuse a CNSA 2.0 statement, and the CNSA 2.0 ones refuse a default
+statement. Moving a log to CNSA 2.0 is a new log, never a conversion.
+
 ### Delivering ML-DSA checkpoints
 
 An ML-DSA-65 (COSE `-49`) or ML-DSA-87 (`-50`) checkpoint names its key by
@@ -124,8 +142,10 @@ code applies that number.
   ML-DSA checkpoint's `kid` is the key's SHA-256 COSE Key Thumbprint
   (RFC 9679). A service signs Receipts under COSE `-8` or `-19` (Ed25519),
   `-49` or `-50`, matching its key. The posted draft -03 does not
-  report this ML-DSA support; the posted -04 does. The CNSA 2.0 profile, whose
-  `kid` is a SHA-384 thumbprint, is not supported here yet (checkpointed-local-log#375).
+  report this ML-DSA support; the posted -04 does. Receipts are counted for
+  default-profile checkpoints only: a CNSA 2.0 checkpoint, whose `kid` is a
+  SHA-384 thumbprint, verifies with `verify_wire02_checkpoint_with_profile`
+  but is not counted here.
 - The checkpoint verifier takes at most 16 levels of CBOR nesting and 10,000
   array elements and map entries in each separately encoded object. These are
   this library's limits, not rules of the draft.

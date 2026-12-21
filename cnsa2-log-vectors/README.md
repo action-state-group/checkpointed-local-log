@@ -12,7 +12,12 @@ CNSA 2.0 verifier is the independent check:
 (signature, 48-byte `kid`, 48-byte commitments, consistency proof) with
 `profile="cnsa2"`, rebuilds the tree from the entries with its own hashing, and
 checks that the nodes are the Go nodes and the first 39 nodes of
-`../mmr-sha384-vectors/`.
+`../mmr-sha384-vectors/`. The Rust crate checks them too
+(`rust/checkpointed-local-log/tests/cnsa2_profile.rs`): it rebuilds the log
+node for node and verifies both statements under the CNSA 2.0 profile only.
+The statements predate the draft -04 claim form (#351) and carry each
+commitment as a CBOR array of peaks, which the record-level verifiers read and
+the -04 `wire02` verifier refuses.
 
 | | |
 |---|---|

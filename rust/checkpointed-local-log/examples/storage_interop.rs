@@ -5,7 +5,14 @@
 //!
 //! ```text
 //! storage_interop advance|verify|summary|hold|expect-contention <jsonl|sqlite|mysql|postgres> <target> <log-id> [argument...]
+//! storage_interop create-sha384|verify-sha384 <jsonl|sqlite|mysql|postgres> <target> <log-id> <entries> <checkpoint|none>
 //! ```
+//!
+//! `create-sha384` and `verify-sha384` are the Go driver's SHA-384 modes
+//! (`go/test/interop/storage/sha384.go`): an MMR_SHA384 log of `entries`
+//! entries (entry n is SHA-384 of n as 8 bytes big-endian), checkpointed by a
+//! CNSA 2.0 runner when asked, created with `init_with_hash` and read back
+//! with the hash the store records.
 //!
 //! `advance` writes the non-empty fixture marks of [`marks_for`] on every new
 //! witness row and `verify` checks that each row carries them (stamped, names
@@ -15,21 +22,25 @@
 //! PostgreSQL target a `postgresql://` one.
 //! The JSONL backend is Unix-only; elsewhere `jsonl` is an unsupported backend.
 
+use cll::checkpoint::{MlDsaAlgorithm, MlDsaSigner, SignatureProfile};
 #[cfg(unix)]
 use cll::log::jsonl::JsonlStore;
 use cll::log::mysql::MysqlStore;
 use cll::log::postgres::PostgresStore;
 use cll::log::sqlite::SqliteStore;
 use cll::log::{
-    wire, AppendInput, AppendOutcome, Backend, CheckpointState, ErrorCode, State, Timestamp,
-    WitnessMarks, WitnessReceiptState, WitnessState, WitnessTip, MAX_SCAN_LIMIT, MAX_WITNESSES,
-    WITNESS_MARKS_VERSION,
+    wire, AppendInput, AppendOutcome, Backend, CheckpointState, ErrorCode, LogHash, State,
+    Timestamp, WitnessMarks, WitnessReceiptState, WitnessState, WitnessTip, MAX_SCAN_LIMIT,
+    MAX_WITNESSES, WITNESS_MARKS_VERSION,
 };
+use cll::mmr::LogNodes;
 use cll::mmr::{
     add_leaf, leaf_hash, peaks, root_from_peaks, Hash, MemoryNodeStore, NodeAppender, NodeReader,
 };
-use sha2::{Digest, Sha256};
+use cll::runner::{CheckpointRunner, RunnerConfig};
+use sha2::{Digest, Sha256, Sha384};
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const WITNESS_ID: &str = "interop-witness";
@@ -47,8 +58,20 @@ fn main() {
 
 fn run(args: &[String]) -> Result<(), Failure> {
     let [mode, backend, target, log_id, rest @ ..] = args else {
-        return Err("usage: storage_interop <advance|verify|summary|hold|expect-contention|expect-unsupported> <jsonl|sqlite|mysql|postgres> <target> <log-id> [argument...]".into());
+        return Err("usage: storage_interop <advance|verify|summary|hold|expect-contention|create-sha384|verify-sha384> <jsonl|sqlite|mysql|postgres> <target> <log-id> [argument...]".into());
     };
+    if mode == "create-sha384" || mode == "verify-sha384" {
+        let [count, checkpoint] = rest else {
+            return Err(format!("usage: storage_interop {mode} <backend> <target> <log-id> <entries> <checkpoint|none>").into());
+        };
+        let count: u64 = count.parse()?;
+        let checkpoint = checkpoint == "checkpoint";
+        return if mode == "create-sha384" {
+            create_sha384(backend, target, log_id, count, checkpoint)
+        } else {
+            verify_sha384(backend, target, log_id, count, checkpoint)
+        };
+    }
     if mode == "advance" || mode == "hold" {
         match backend.as_str() {
             #[cfg(unix)]
@@ -67,39 +90,6 @@ fn run(args: &[String]) -> Result<(), Failure> {
             }
             Err(error) if error.code() == ErrorCode::Contention => Ok(()),
             Err(error) => Err(format!("expected contention, got {error}").into()),
-        };
-    }
-    if mode == "expect-unsupported" {
-        // A SHA-384 log, which only Go builds: both init and open refuse it,
-        // naming the hash, and neither changes it.
-        let refused = |what: &str, error: cll::log::Error| -> Result<(), Failure> {
-            if error.code() == ErrorCode::Unsupported && error.to_string().contains("sha384") {
-                Ok(())
-            } else {
-                Err(
-                    format!("{what} refused with {error}, expected unsupported naming sha384")
-                        .into(),
-                )
-            }
-        };
-        let initialized = match backend.as_str() {
-            #[cfg(unix)]
-            "jsonl" => JsonlStore::init(target),
-            "sqlite" => SqliteStore::init(target, log_id),
-            "mysql" => MysqlStore::init(target, log_id),
-            "postgres" => PostgresStore::init(target, log_id),
-            other => return Err(format!("unsupported backend {other}").into()),
-        };
-        match initialized {
-            Ok(()) => return Err("init unexpectedly accepted a sha384 log".into()),
-            Err(error) => refused("init", error)?,
-        }
-        return match open(backend, target, log_id) {
-            Ok(store) => {
-                store.close()?;
-                Err("open unexpectedly accepted a sha384 log".into())
-            }
-            Err(error) => refused("open", error),
         };
     }
     let store = open(backend, target, log_id)?;
@@ -129,6 +119,93 @@ fn open(backend: &str, target: &str, log_id: &str) -> cll::log::Result<Box<dyn B
             ))
         }
     })
+}
+
+/// Entry n of the SHA-384 modes: SHA-384 of n as 8 bytes big-endian.
+fn sha384_entry(n: u64) -> Vec<u8> {
+    Sha384::digest(n.to_be_bytes()).to_vec()
+}
+
+fn create_sha384(
+    backend: &str,
+    target: &str,
+    log_id: &str,
+    count: u64,
+    checkpoint: bool,
+) -> Result<(), Failure> {
+    match backend {
+        #[cfg(unix)]
+        "jsonl" => JsonlStore::init_with_hash(target, LogHash::Sha384)?,
+        "sqlite" => SqliteStore::init_with_hash(target, log_id, LogHash::Sha384)?,
+        "mysql" => MysqlStore::init_with_hash(target, log_id, LogHash::Sha384)?,
+        "postgres" => PostgresStore::init_with_hash(target, log_id, LogHash::Sha384)?,
+        other => return Err(format!("unsupported backend {other}").into()),
+    }
+    let store: Arc<dyn Backend> = Arc::from(open(backend, target, log_id)?);
+    for n in 0..count {
+        store.append(&AppendInput {
+            value: sha384_entry(n),
+            appended_at: Timestamp::from_unix_millis(BASE_MILLIS + i64::try_from(n)? * 1000),
+        })?;
+    }
+    if checkpoint {
+        let signer = MlDsaSigner::from_seed(MlDsaAlgorithm::MlDsa87, &[7; 32])?
+            .with_profile(SignatureProfile::Cnsa2)?;
+        let config = RunnerConfig {
+            cadence_entries: 1,
+            ..RunnerConfig::new(log_id)
+        };
+        let runner = CheckpointRunner::new(config, store.clone(), signer)?;
+        runner.run_once(Timestamp::from_unix_millis(BASE_MILLIS + 60 * 60 * 1000))?;
+    }
+    Ok(store.close()?)
+}
+
+/// Reopens the log, which reads its hash from the store, and checks it is
+/// the SHA-384 log `create-sha384` wrote, in any language.
+fn verify_sha384(
+    backend: &str,
+    target: &str,
+    log_id: &str,
+    count: u64,
+    checkpoint: bool,
+) -> Result<(), Failure> {
+    let store = open(backend, target, log_id)?;
+    let result = (|| -> Result<(), Failure> {
+        let state = store.load_cll()?;
+        if state.hash != LogHash::Sha384 {
+            return Err(format!("log hash is {}, want sha384", state.hash).into());
+        }
+        let entries = store.scan_entries(0, MAX_SCAN_LIMIT)?;
+        if entries.len() as u64 != count {
+            return Err(format!("got {} entries, want {count}", entries.len()).into());
+        }
+        let mut tree = LogNodes::new(LogHash::Sha384);
+        for (n, entry) in (0u64..).zip(&entries) {
+            if entry.value != sha384_entry(n) {
+                return Err(format!("entry {n} differs").into());
+            }
+            tree.append(&entry.value)?;
+        }
+        match (&state.checkpoint, checkpoint) {
+            (Some(c), true) => {
+                if c.size != tree.size()
+                    || state.size != tree.size()
+                    || state.nodes != tree.nodes()
+                    || c.peaks != tree.peaks_at(tree.size())?
+                {
+                    return Err(format!("checkpoint is not the one of size {}", tree.size()).into());
+                }
+            }
+            (None, false) => {}
+            (Some(_), false) => return Err("unexpected checkpoint".into()),
+            (None, true) => return Err("checkpoint missing".into()),
+        }
+        Ok(())
+    })();
+    let closed = store.close();
+    result?;
+    Ok(closed?)
 }
 
 fn identity_for(sequence: u8) -> Vec<u8> {
@@ -236,6 +313,7 @@ fn advance(store: &dyn Backend) -> Result<(), Failure> {
             peaks: peak_hashes(&mmr)?,
         }),
         witnesses,
+        hash: state.hash,
     };
     store.commit_cll(
         state.size,

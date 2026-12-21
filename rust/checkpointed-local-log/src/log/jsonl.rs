@@ -2,6 +2,12 @@
 //! (docs/backend-contract.md, "JSONL v4"). Go, TypeScript and Python read and
 //! write the same files.
 //!
+//! A `sha256` log's journal is version 4, byte for byte as before log hashes
+//! existed. A `sha384` log's journal (MMR_SHA384, the CNSA 2.0 profile's log)
+//! is version 5 and its `cll.init` names the hash
+//! (`{"version":5,"type":"cll.init","hash":"sha384"}`), as Go writes it, so a
+//! reader that knows only version 4 refuses it before changing the file.
+//!
 //! - [`JsonlStore::init`] creates the journal (writing `cll.init`) or, for an
 //!   existing one, truncates an incomplete final line. [`JsonlStore::open`]
 //!   requires an initialized journal and rejects a torn tail without
@@ -21,7 +27,7 @@ use super::engine::{self, Engine};
 use super::wire::{self, WireEntry, WireState, WireWitness};
 use super::{
     AppendInput, AppendOutcome, AppendResult, Backend, CheckpointStateStore, Entry, EntryCounter,
-    EntrySource, EntryStore, Error, ErrorCode, Result, State, Timestamp, WitnessState,
+    EntrySource, EntryStore, Error, ErrorCode, LogHash, Result, State, Timestamp, WitnessState,
     WitnessStateStore, MAX_JOURNAL_EVENT_BYTES,
 };
 use serde::{Deserialize, Serialize};
@@ -34,6 +40,15 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
 const SCHEMA_VERSION: i64 = 4;
+/// The version of a journal of any log hash but `sha256`.
+const SCHEMA_VERSION_HASHED: i64 = 5;
+
+fn version_for(hash: LogHash) -> i64 {
+    match hash {
+        LogHash::Sha256 => SCHEMA_VERSION,
+        LogHash::Sha384 => SCHEMA_VERSION_HASHED,
+    }
+}
 
 /// One journal event, with Go's field order.
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -41,6 +56,12 @@ struct Event {
     version: i64,
     #[serde(rename = "type")]
     kind: String,
+    #[serde(
+        default,
+        deserialize_with = "wire::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    hash: Option<String>,
     #[serde(
         default,
         deserialize_with = "wire::present",
@@ -80,9 +101,10 @@ struct Event {
 }
 
 impl Event {
-    fn new(kind: &str) -> Self {
+    /// An event of a journal of the log hash `hash`.
+    fn new(kind: &str, hash: LogHash) -> Self {
         Self {
-            version: SCHEMA_VERSION,
+            version: version_for(hash),
             kind: kind.into(),
             ..Self::default()
         }
@@ -107,15 +129,38 @@ impl JsonlStore {
     /// Opens an initialized journal under the writer lock. A missing or
     /// uninitialized file, a torn tail or a malformed line fails without
     /// writing to the file.
+    ///
+    /// The log hash is the journal's: version 4 is `sha256`, version 5 names
+    /// its hash.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
-        open(path.as_ref(), false)
+        open(path.as_ref(), false, None)
+    }
+
+    /// [`JsonlStore::open`] for a journal of the log hash `hash` only: one of
+    /// the other hash is `unsupported`, naming the hash found, before
+    /// anything is replayed.
+    pub fn open_with_hash(path: impl AsRef<Path>, hash: LogHash) -> Result<Self> {
+        open(path.as_ref(), false, Some(hash))
     }
 
     /// Creates the journal with its `cll.init` header, or validates an
     /// existing one and truncates only an incomplete final line. Complete
-    /// corrupt lines are never removed. Repeating it is harmless.
+    /// corrupt lines are never removed. Repeating it is harmless. A new
+    /// journal is a `sha256` log; an existing one keeps its hash.
     pub fn init(path: impl AsRef<Path>) -> Result<()> {
-        open(path.as_ref(), true)?.close()
+        open(path.as_ref(), true, None)?.close()
+    }
+
+    /// [`JsonlStore::init`] for a log of the hash `hash`, which a new journal
+    /// records and an existing one must already have (`unsupported`
+    /// otherwise, naming the hash found).
+    pub fn init_with_hash(path: impl AsRef<Path>, hash: LogHash) -> Result<()> {
+        open(path.as_ref(), true, Some(hash))?.close()
+    }
+
+    /// The log hash of the journal.
+    pub fn hash(&self) -> Result<LogHash> {
+        Ok(self.lock()?.engine.hash())
     }
 
     fn lock(&self) -> Result<MutexGuard<'_, Inner>> {
@@ -127,7 +172,7 @@ impl JsonlStore {
     }
 }
 
-fn open(path: &Path, initialize: bool) -> Result<JsonlStore> {
+fn open(path: &Path, initialize: bool, want: Option<LogHash>) -> Result<JsonlStore> {
     if path.as_os_str().is_empty() {
         return Err(Error::invalid("journal path is required"));
     }
@@ -141,7 +186,7 @@ fn open(path: &Path, initialize: bool) -> Result<JsonlStore> {
         .map_err(|e| Error::with_source(ErrorCode::Storage, "open JSONL journal", e))?;
     lock_journal(&file)?;
     let mut engine = Engine::default();
-    replay(&mut file, &mut engine, initialize)?;
+    replay(&mut file, &mut engine, initialize, want)?;
     let mut inner = Inner {
         file: Some(file),
         engine,
@@ -153,17 +198,34 @@ fn open(path: &Path, initialize: bool) -> Result<JsonlStore> {
                 "JSONL journal is not initialized; call init",
             ));
         }
-        inner.append_event(&Event::new("cll.init"))?;
+        let created = want.unwrap_or_default();
+        inner.engine = Engine::with_hash(created);
+        let mut header = Event::new("cll.init", created);
+        if created != LogHash::Sha256 {
+            header.hash = Some(created.name().to_owned());
+        }
+        inner.append_event(&header)?;
     }
     Ok(JsonlStore {
         inner: Mutex::new(inner),
     })
 }
 
-fn replay(file: &mut File, engine: &mut Engine, repair: bool) -> Result<()> {
+fn replay(file: &mut File, engine: &mut Engine, repair: bool, want: Option<LogHash>) -> Result<()> {
     let mut data = Vec::new();
     file.read_to_end(&mut data)?;
-    refuse_other_hash(&data)?;
+    if let Some(hash) = header_hash(&data)? {
+        if want.is_some_and(|want| want != hash) {
+            return Err(Error::new(
+                ErrorCode::Unsupported,
+                format!(
+                    "log hash \"{hash}\": this journal was created as a {hash} log, not {}",
+                    want.unwrap_or_default()
+                ),
+            ));
+        }
+        *engine = Engine::with_hash(hash);
+    }
     let mut valid_end = 0;
     let mut start = 0;
     while let Some(relative) = data[start..].iter().position(|&b| b == b'\n') {
@@ -189,37 +251,44 @@ fn replay(file: &mut File, engine: &mut Engine, repair: bool) -> Result<()> {
     Ok(())
 }
 
-/// A journal of a log hash this crate does not build is `unsupported`, naming
-/// the hash, before anything is applied or repaired: version 5 with a string
-/// `hash` in its first line. The file is never written.
-fn refuse_other_hash(data: &[u8]) -> Result<()> {
+/// The log hash the journal's first line records, read before anything is
+/// applied or repaired: version 4 is `sha256` and must not name a hash;
+/// version 5 must name one other than `sha256`, and one this crate does not
+/// build is `unsupported`, naming it. `None` when there is no complete first
+/// line, or it is not a version 4 or 5 JSON object (replay then reports it).
+fn header_hash(data: &[u8]) -> Result<Option<LogHash>> {
     let Some(end) = data.iter().position(|&b| b == b'\n') else {
-        return Ok(());
+        return Ok(None);
     };
     let Ok(header) = serde_json::from_slice::<serde_json::Value>(&data[..end]) else {
-        return Ok(());
+        return Ok(None);
     };
-    if header.get("version").and_then(serde_json::Value::as_i64) == Some(4)
-        && header.get("hash").is_some()
-    {
-        return Err(Error::new(
-            ErrorCode::Corrupt,
-            "a version 4 journal records no log hash",
-        ));
-    }
-    if header.get("version").and_then(serde_json::Value::as_i64) == Some(5) {
-        if let Some(hash) = header
-            .get("hash")
-            .and_then(serde_json::Value::as_str)
-            .filter(|hash| *hash != "sha256")
-        {
-            return Err(Error::new(
-                ErrorCode::Unsupported,
-                format!("log hash \"{hash}\": this library builds only sha256 logs"),
-            ));
+    match header.get("version").and_then(serde_json::Value::as_i64) {
+        Some(SCHEMA_VERSION) => {
+            if header.get("hash").is_some() {
+                return Err(Error::corrupt("a version 4 journal records no log hash"));
+            }
+            Ok(Some(LogHash::Sha256))
         }
+        Some(SCHEMA_VERSION_HASHED) => {
+            let Some(name) = header
+                .get("hash")
+                .and_then(serde_json::Value::as_str)
+                .filter(|name| !name.is_empty())
+            else {
+                return Err(Error::corrupt("a version 5 journal must name its log hash"));
+            };
+            match LogHash::parse(name) {
+                Some(LogHash::Sha256) => Err(Error::corrupt("a sha256 journal is version 4")),
+                Some(hash) => Ok(Some(hash)),
+                None => Err(Error::new(
+                    ErrorCode::Unsupported,
+                    format!("log hash \"{name}\": this library does not build that log hash"),
+                )),
+            }
+        }
+        _ => Ok(None),
     }
-    Ok(())
 }
 
 fn apply_line(engine: &mut Engine, line: &[u8], first: bool) -> Result<()> {
@@ -227,7 +296,7 @@ fn apply_line(engine: &mut Engine, line: &[u8], first: bool) -> Result<()> {
     let header: serde_json::Value =
         serde_json::from_str(text).map_err(|e| Error::corrupt(format!("malformed JSON: {e}")))?;
     let version = header.get("version").and_then(serde_json::Value::as_i64);
-    if version != Some(SCHEMA_VERSION) {
+    if version != Some(version_for(engine.hash())) {
         let legacy =
             version == Some(3) || header.get("v").and_then(serde_json::Value::as_i64) == Some(3);
         return Err(Error::corrupt(if legacy {
@@ -254,11 +323,16 @@ fn apply_event(engine: &mut Engine, event: Event) -> Result<()> {
             if event.entry.is_some() || event.state.is_some() || event.witness.is_some() {
                 return Err(Error::corrupt("cll.init carries state"));
             }
+            let named = event.hash.as_deref().and_then(LogHash::parse);
+            let expected = (engine.hash() != LogHash::Sha256).then_some(engine.hash());
+            if named != expected || event.hash.is_some() != expected.is_some() {
+                return Err(Error::corrupt("cll.init names another log hash"));
+            }
             Ok(())
         }
         "entry.append" => {
             let wire = event.entry.ok_or_else(|| Error::corrupt("missing entry"))?;
-            engine.replay_entry(wire::entry_from_wire(&wire)?)
+            engine.replay_entry(wire::entry_from_wire(&wire, engine.hash())?)
         }
         "cll.commit" => {
             let delta = event.state.ok_or_else(|| Error::corrupt("missing state"))?;
@@ -271,14 +345,17 @@ fn apply_event(engine: &mut Engine, event: Event) -> Result<()> {
                 .as_deref()
                 .map(|c| wire::decode_bytes(c, ErrorCode::Corrupt))
                 .transpose()?;
-            let delta = wire::decode_state(&delta, ErrorCode::Corrupt)?;
+            let delta = wire::decode_state(&delta, engine.hash(), ErrorCode::Corrupt)?;
             engine.commit_delta(expected_size, expected_checkpoint.as_deref(), delta)
         }
         "witness.commit" => {
             let (Some(expected), Some(row)) = (event.expected_attempts, event.witness) else {
                 return Err(Error::corrupt("missing witness commit fields"));
             };
-            let row = wire::witness_from_wire(&row)?;
+            if event.hash.is_some() {
+                return Err(Error::corrupt("only cll.init names the log hash"));
+            }
+            let row = wire::witness_from_wire(&row, engine.hash())?;
             let (index, updated) = engine::replay_witness_in(engine.state(), expected, &row)?;
             engine.replace_witness(index, updated);
             Ok(())
@@ -349,7 +426,7 @@ impl EntryStore for JsonlStore {
         if result.outcome == AppendOutcome::Inserted {
             let event = Event {
                 entry: Some(wire::entry_to_wire(&result.entry)?),
-                ..Event::new("entry.append")
+                ..Event::new("entry.append", inner.engine.hash())
             };
             inner.append_event(&event)?;
             inner.engine.insert(result.entry.clone());
@@ -384,15 +461,16 @@ impl CheckpointStateStore for JsonlStore {
             first_pending_at: updated.first_pending_at,
             checkpoint: updated.checkpoint.clone(),
             witnesses: updated.witnesses[current.witnesses.len()..].to_vec(),
+            hash: updated.hash,
         };
         let event = Event {
             expected_size: Some(expected_size.to_string()),
             expected_checkpoint: expected_checkpoint.map(wire::encode_bytes),
             state: Some(wire::state_to_wire(&delta)?),
-            ..Event::new("cll.commit")
+            ..Event::new("cll.commit", current.hash)
         };
         inner.append_event(&event)?;
-        inner.engine.set_state(updated);
+        inner.engine.set_state(updated)?;
         Ok(())
     }
 }
@@ -424,7 +502,7 @@ impl WitnessStateStore for JsonlStore {
         let event = Event {
             expected_attempts: Some(expected_attempts),
             witness: Some(wire::witness_to_wire(&updated)?),
-            ..Event::new("witness.commit")
+            ..Event::new("witness.commit", inner.engine.hash())
         };
         inner.append_event(&event)?;
         inner.engine.replace_witness(index, updated);

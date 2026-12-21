@@ -12,6 +12,11 @@
 //! timeout, deadlock, serialization failure or duplicate key of the log's own
 //! tables is `contention`.
 //!
+//! A `sha256` log lives in the `cll_*` tables; a `sha384` log (MMR_SHA384,
+//! the CNSA 2.0 profile's log) in the `cll384_*` tables, the same DDL
+//! renamed, created by [`PostgresStore::init_with_hash`].
+//! [`PostgresStore::open`] reads the log's hash from the tables that hold it.
+//!
 //! [`PostgresStore`] is [`Transactional`]: [`PostgresTransaction`] commits the
 //! application's rows together with the log.
 //!
@@ -24,12 +29,12 @@
 pub use ::postgres;
 
 use super::engine;
-use super::sql::{self, WitnessRow};
+use super::sql::{self, Log, WitnessRow};
 use super::txn::{self, Owner};
 use super::{
     validate_identifier, AppendInput, AppendOutcome, AppendResult, Backend, CheckpointStateStore,
-    Entry, EntryCounter, EntrySource, EntryStore, Error, ErrorCode, LogTransaction, Result, State,
-    StateAppend, Timestamp, Transactional, WitnessState, WitnessStateStore,
+    Entry, EntryCounter, EntrySource, EntryStore, Error, ErrorCode, LogHash, LogTransaction,
+    Result, State, StateAppend, Timestamp, Transactional, WitnessState, WitnessStateStore,
 };
 use ::postgres::error::SqlState;
 use ::postgres::types::FromSqlOwned;
@@ -91,6 +96,7 @@ pub struct PostgresStore {
     config: Config,
     owner: Owner,
     log_id: String,
+    hash: LogHash,
 }
 
 impl std::fmt::Debug for PostgresStore {
@@ -106,7 +112,7 @@ fn classify(error: ::postgres::Error) -> Error {
     let own_table = error
         .as_db_error()
         .and_then(|e| e.table())
-        .is_some_and(|table| table.starts_with("cll_"));
+        .is_some_and(|table| table.starts_with("cll_") || table.starts_with("cll384_"));
     let code = match error.code() {
         Some(state)
             if *state == SqlState::T_R_SERIALIZATION_FAILURE
@@ -150,16 +156,19 @@ fn column<T: FromSqlOwned>(row: &Row, index: usize) -> Result<T> {
         .map_err(|e| Error::with_source(ErrorCode::Corrupt, "stored row", e))
 }
 
-/// How many `cll_*` tables the search path resolves. A view has no row to lock
-/// and PostgreSQL empties an unlogged table after a crash, so either is
-/// `corrupt`, as are tables in different schemas, where two search paths would
-/// lock different rows.
-fn check_schema(client: &mut impl GenericClient) -> Result<usize> {
+/// How many of the log hash's tables (`cll_*` or `cll384_*`) the search path
+/// resolves. A view has no row to lock and PostgreSQL empties an unlogged
+/// table after a crash, so either is `corrupt`, as are tables in different
+/// schemas, where two search paths would lock different rows.
+fn check_schema(client: &mut impl GenericClient, hash: LogHash) -> Result<usize> {
     let rows = client
         .query(
-            "SELECT t.name,c.relkind::text,c.relpersistence::text,c.relnamespace::bigint \
+            &sql::sql_for(
+                hash,
+                "SELECT t.name,c.relkind::text,c.relpersistence::text,c.relnamespace::bigint \
              FROM (VALUES ('cll_meta'),('cll_entries'),('cll_nodes'),('cll_witnesses')) AS t(name) \
              JOIN pg_catalog.pg_class c ON c.oid=to_regclass(t.name)",
+            ),
             &[],
         )
         .map_err(classify)?;
@@ -180,65 +189,77 @@ fn check_schema(client: &mut impl GenericClient) -> Result<usize> {
     Ok(rows.len())
 }
 
-/// A log kept in the `cll384_*` tables is a SHA-384 log, which this crate does
-/// not build: `unsupported`, naming the hash, before anything is written. A log
-/// ID that `cll_meta` also holds is the SHA-256 log, as before.
-fn refuse_sha384(client: &mut impl GenericClient, log_id: &str) -> Result<()> {
-    let mut holds = |table: &str| -> Result<bool> {
+/// The hash whose tables hold the log ([`sql::resolve_log`]).
+fn resolve(
+    client: &mut impl GenericClient,
+    log_id: &str,
+    want: Option<LogHash>,
+    initialize: bool,
+) -> Result<LogHash> {
+    let mut holds = |hash: LogHash| -> Result<bool> {
+        let log = Log { id: log_id, hash };
         let present = client
-            .query_one("SELECT to_regclass($1) IS NOT NULL", &[&table])
+            .query_one(
+                "SELECT to_regclass($1) IS NOT NULL",
+                &[&log.sql("cll_meta")],
+            )
             .map_err(classify)?;
         if !column::<bool>(&present, 0)? {
             return Ok(false);
         }
         let rows = client
             .query_one(
-                &format!("SELECT COUNT(*) FROM {table} WHERE log_id=$1"),
+                log.sql("SELECT COUNT(*) FROM cll_meta WHERE log_id=$1")
+                    .as_str(),
                 &[&log_id],
             )
             .map_err(classify)?;
         Ok(column::<i64>(&rows, 0)? > 0)
     };
-    if holds("cll384_meta")? && !holds("cll_meta")? {
-        return Err(sql::sha384_log(log_id));
-    }
-    Ok(())
+    let sha256 = holds(LogHash::Sha256)?;
+    let sha384 = holds(LogHash::Sha384)?;
+    sql::resolve_log(log_id, sha256, sha384, want, initialize)
 }
 
 /// Bounds the transaction's lock waits and locks the log's row, returning its
 /// metadata.
-fn lock_log(client: &mut impl GenericClient, log_id: &str) -> Result<Vec<u8>> {
+fn lock_log(client: &mut impl GenericClient, log: Log<'_>) -> Result<Vec<u8>> {
     client.execute(LOCK_TIMEOUT, &[]).map_err(classify)?;
     let row = client
         .query_opt(
-            "SELECT state FROM cll_meta WHERE log_id=$1 FOR UPDATE",
-            &[&log_id],
+            log.sql("SELECT state FROM cll_meta WHERE log_id=$1 FOR UPDATE")
+                .as_str(),
+            &[&log.id],
         )
         .map_err(classify)?
         .ok_or_else(|| Error::corrupt("missing CLL metadata; call init"))?;
     column(&row, 0)
 }
 
-fn metadata(client: &mut impl GenericClient, log_id: &str) -> Result<Vec<u8>> {
+fn metadata(client: &mut impl GenericClient, log: Log<'_>) -> Result<Vec<u8>> {
     let row = client
-        .query_opt("SELECT state FROM cll_meta WHERE log_id=$1", &[&log_id])
+        .query_opt(
+            log.sql("SELECT state FROM cll_meta WHERE log_id=$1")
+                .as_str(),
+            &[&log.id],
+        )
         .map_err(classify)?
         .ok_or_else(|| Error::corrupt("missing CLL metadata; call init"))?;
     column(&row, 0)
 }
 
-fn validate_entries(client: &mut impl GenericClient, log_id: &str) -> Result<()> {
+fn validate_entries(client: &mut impl GenericClient, log: Log<'_>) -> Result<()> {
     let rows = client
         .query(
-            "SELECT seq,octet_length(value),appended_at FROM cll_entries WHERE log_id=$1 ORDER BY seq",
-            &[&log_id],
+            log.sql("SELECT seq,octet_length(value),appended_at FROM cll_entries WHERE log_id=$1 ORDER BY seq").as_str(),
+            &[&log.id],
         )
         .map_err(classify)?;
     for (expected, row) in (1u64..).zip(&rows) {
         let seq: i64 = column(row, 0)?;
         let width: i32 = column(row, 1)?;
         let at: String = column(row, 2)?;
-        sql::check_entry_row(expected, i128::from(seq), i64::from(width), &at)?;
+        sql::check_entry_row(expected, i128::from(seq), i64::from(width), &at, log.hash)?;
     }
     Ok(())
 }
@@ -256,11 +277,11 @@ fn witness_values(rows: &[Row]) -> Result<Vec<WitnessRow>> {
         .collect()
 }
 
-fn witness_rows(client: &mut impl GenericClient, log_id: &str) -> Result<Vec<WitnessRow>> {
+fn witness_rows(client: &mut impl GenericClient, log: Log<'_>) -> Result<Vec<WitnessRow>> {
     let rows = client
         .query(
-            "SELECT witness_id,checkpoint_size,attempts,witness FROM cll_witnesses WHERE log_id=$1 ORDER BY checkpoint_size,witness_id",
-            &[&log_id],
+            log.sql("SELECT witness_id,checkpoint_size,attempts,witness FROM cll_witnesses WHERE log_id=$1 ORDER BY checkpoint_size,witness_id").as_str(),
+            &[&log.id],
         )
         .map_err(classify)?;
     witness_values(&rows)
@@ -270,13 +291,13 @@ fn witness_rows(client: &mut impl GenericClient, log_id: &str) -> Result<Vec<Wit
 /// `(log_id, witness_id, checkpoint_size)`.
 fn witness_rows_for(
     client: &mut impl GenericClient,
-    log_id: &str,
+    log: Log<'_>,
     witness_id: &str,
 ) -> Result<Vec<WitnessRow>> {
     let rows = client
         .query(
-            "SELECT witness_id,checkpoint_size,attempts,witness FROM cll_witnesses WHERE log_id=$1 AND witness_id=$2 ORDER BY checkpoint_size,witness_id",
-            &[&log_id, &witness_id],
+            log.sql("SELECT witness_id,checkpoint_size,attempts,witness FROM cll_witnesses WHERE log_id=$1 AND witness_id=$2 ORDER BY checkpoint_size,witness_id").as_str(),
+            &[&log.id, &witness_id],
         )
         .map_err(classify)?;
     witness_values(&rows)
@@ -284,17 +305,18 @@ fn witness_rows_for(
 
 fn load_state(
     client: &mut impl GenericClient,
-    log_id: &str,
+    log: Log<'_>,
     locked: Option<Vec<u8>>,
 ) -> Result<State> {
     let metadata = match locked {
         Some(locked) => locked,
-        None => metadata(client, log_id)?,
+        None => metadata(client, log)?,
     };
     let nodes = client
         .query(
-            "SELECT position,node FROM cll_nodes WHERE log_id=$1 ORDER BY position",
-            &[&log_id],
+            log.sql("SELECT position,node FROM cll_nodes WHERE log_id=$1 ORDER BY position")
+                .as_str(),
+            &[&log.id],
         )
         .map_err(classify)?
         .iter()
@@ -305,61 +327,66 @@ fn load_state(
             Ok((position, column(row, 1)?))
         })
         .collect::<Result<Vec<(u64, Vec<u8>)>>>()?;
-    sql::state_from_rows(&metadata, nodes, &witness_rows(client, log_id)?)
+    sql::state_from_rows(log.hash, &metadata, nodes, &witness_rows(client, log)?)
 }
 
-fn entry(row: &Row) -> Result<Entry> {
+fn entry(row: &Row, hash: LogHash) -> Result<Entry> {
     let seq: i64 = column(row, 0)?;
     let at: String = column(row, 2)?;
-    sql::entry_from_row(i128::from(seq), column(row, 1)?, &at)
+    sql::entry_from_row(i128::from(seq), column(row, 1)?, &at, hash)
 }
 
 fn find_entry(
     client: &mut impl GenericClient,
-    log_id: &str,
+    log: Log<'_>,
     value: &[u8],
 ) -> Result<Option<Entry>> {
     client
         .query_opt(
-            "SELECT seq,value,appended_at FROM cll_entries WHERE log_id=$1 AND value=$2",
-            &[&log_id, &value],
+            log.sql("SELECT seq,value,appended_at FROM cll_entries WHERE log_id=$1 AND value=$2")
+                .as_str(),
+            &[&log.id, &value],
         )
         .map_err(classify)?
         .as_ref()
-        .map(entry)
+        .map(|row| entry(row, log.hash))
         .transpose()
 }
 
 fn find_witness(
     client: &mut impl GenericClient,
-    log_id: &str,
+    log: Log<'_>,
     witness_id: &str,
     checkpoint_size: u64,
 ) -> Result<Option<WitnessState>> {
     let size = checkpoint_size.to_string();
     let Some(row) = client
         .query_opt(
-            "SELECT attempts,witness FROM cll_witnesses WHERE log_id=$1 AND witness_id=$2 AND checkpoint_size=$3",
-            &[&log_id, &witness_id, &size],
+            log.sql("SELECT attempts,witness FROM cll_witnesses WHERE log_id=$1 AND witness_id=$2 AND checkpoint_size=$3").as_str(),
+            &[&log.id, &witness_id, &size],
         )
         .map_err(classify)?
     else {
         return Ok(None);
     };
-    sql::witness_from_row(&WitnessRow {
-        witness_id: witness_id.to_owned(),
-        checkpoint_size: size,
-        attempts: column(&row, 0)?,
-        json: column(&row, 1)?,
-    })
+    sql::witness_from_row(
+        &WitnessRow {
+            witness_id: witness_id.to_owned(),
+            checkpoint_size: size,
+            attempts: column(&row, 0)?,
+            json: column(&row, 1)?,
+        },
+        log.hash,
+    )
     .map(Some)
 }
 
-fn last_sequence(client: &mut impl GenericClient, log_id: &str) -> Result<u64> {
+fn last_sequence(client: &mut impl GenericClient, log: Log<'_>) -> Result<u64> {
     let row = client
         .query_one(
-            "SELECT MAX(seq) FROM cll_entries WHERE log_id=$1",
-            &[&log_id],
+            log.sql("SELECT MAX(seq) FROM cll_entries WHERE log_id=$1")
+                .as_str(),
+            &[&log.id],
         )
         .map_err(classify)?;
     let last: Option<i64> = column(&row, 0)?;
@@ -369,25 +396,26 @@ fn last_sequence(client: &mut impl GenericClient, log_id: &str) -> Result<u64> {
 /// Appends validated input in a transaction that holds the log's row lock.
 fn append_in(
     client: &mut impl GenericClient,
-    log_id: &str,
+    log: Log<'_>,
     input: &AppendInput,
 ) -> Result<AppendResult> {
-    if let Some(entry) = find_entry(client, log_id, &input.value)? {
+    if let Some(entry) = find_entry(client, log, &input.value)? {
         return Ok(AppendResult {
             entry,
             outcome: AppendOutcome::Idempotent,
         });
     }
     // The next seq comes from the entry rows, never the MMR size.
-    let seq = last_sequence(client, log_id)? + 1;
+    let seq = last_sequence(client, log)? + 1;
     if seq > super::MAX_PORTABLE_INTEGER {
         return Err(Error::invalid("entry sequence exceeds the portable range"));
     }
     client
         .execute(
-            "INSERT INTO cll_entries(log_id,seq,value,appended_at) VALUES($1,$2,$3,$4)",
+            log.sql("INSERT INTO cll_entries(log_id,seq,value,appended_at) VALUES($1,$2,$3,$4)")
+                .as_str(),
             &[
-                &log_id,
+                &log.id,
                 &(seq as i64),
                 &input.value,
                 &input.appended_at.to_iso_string()?,
@@ -406,25 +434,26 @@ fn append_in(
 
 fn insert_node(
     client: &mut impl GenericClient,
-    log_id: &str,
+    log: Log<'_>,
     position: u64,
     node: &[u8],
 ) -> Result<()> {
     client
         .execute(
-            "INSERT INTO cll_nodes(log_id,position,node) VALUES($1,$2,$3)",
-            &[&log_id, &(position as i64), &node],
+            log.sql("INSERT INTO cll_nodes(log_id,position,node) VALUES($1,$2,$3)")
+                .as_str(),
+            &[&log.id, &(position as i64), &node],
         )
         .map_err(classify)?;
     Ok(())
 }
 
-fn insert_witness(client: &mut impl GenericClient, log_id: &str, row: &WitnessState) -> Result<()> {
+fn insert_witness(client: &mut impl GenericClient, log: Log<'_>, row: &WitnessState) -> Result<()> {
     client
         .execute(
-            "INSERT INTO cll_witnesses(log_id,witness_id,checkpoint_size,attempts,witness) VALUES($1,$2,$3,$4,$5)",
+            log.sql("INSERT INTO cll_witnesses(log_id,witness_id,checkpoint_size,attempts,witness) VALUES($1,$2,$3,$4,$5)").as_str(),
             &[
-                &log_id,
+                &log.id,
                 &row.witness_id,
                 &row.checkpoint_size.to_string(),
                 &i64::from(row.attempts),
@@ -435,11 +464,12 @@ fn insert_witness(client: &mut impl GenericClient, log_id: &str, row: &WitnessSt
     Ok(())
 }
 
-fn update_metadata(client: &mut impl GenericClient, log_id: &str, state: &State) -> Result<()> {
+fn update_metadata(client: &mut impl GenericClient, log: Log<'_>, state: &State) -> Result<()> {
     client
         .execute(
-            "UPDATE cll_meta SET state=$1 WHERE log_id=$2",
-            &[&sql::metadata_json(state)?, &log_id],
+            log.sql("UPDATE cll_meta SET state=$1 WHERE log_id=$2")
+                .as_str(),
+            &[&sql::metadata_json(state)?, &log.id],
         )
         .map_err(classify)?;
     Ok(())
@@ -447,21 +477,21 @@ fn update_metadata(client: &mut impl GenericClient, log_id: &str, state: &State)
 
 fn commit_cll_in(
     client: &mut impl GenericClient,
-    log_id: &str,
+    log: Log<'_>,
     locked: Option<Vec<u8>>,
     expected_size: u64,
     expected_checkpoint: Option<&[u8]>,
     next: &State,
 ) -> Result<()> {
-    let current = load_state(client, log_id, locked)?;
+    let current = load_state(client, log, locked)?;
     let updated = engine::apply_cll(&current, expected_size, expected_checkpoint, next)?;
-    update_metadata(client, log_id, &updated)?;
+    update_metadata(client, log, &updated)?;
     let (nodes, witnesses) = sql::added_rows(&current, &updated);
     for (offset, node) in nodes.iter().enumerate() {
-        insert_node(client, log_id, (current.nodes.len() + offset) as u64, node)?;
+        insert_node(client, log, (current.nodes.len() + offset) as u64, node)?;
     }
     for row in witnesses {
-        insert_witness(client, log_id, row)?;
+        insert_witness(client, log, row)?;
     }
     Ok(())
 }
@@ -469,18 +499,49 @@ fn commit_cll_in(
 impl PostgresStore {
     /// Creates the schema and the log's metadata row if absent, then
     /// validates the log. Existing records are preserved.
+    ///
+    /// A new log is a `sha256` log. It never creates a log under an ID the
+    /// other hash already uses (`unsupported`).
     pub fn init(url: &str, log_id: &str) -> Result<()> {
+        Self::init_with_hash(url, log_id, LogHash::Sha256)
+    }
+
+    /// [`PostgresStore::init`] for a log of the hash `hash`: a `sha384` log
+    /// gets its own `cll384_*` tables.
+    pub fn init_with_hash(url: &str, log_id: &str, hash: LogHash) -> Result<()> {
         let config = parse(url, log_id)?;
         let mut session = connect(&config)?;
-        provision(&mut session.client, log_id)?;
+        provision(&mut session.client, log_id, hash)?;
         drop(session);
-        Self::checked(config, log_id, true)?.close()
+        Self::checked(config, log_id, Some(hash), true)?.close()
     }
 
     /// Opens and validates an existing log without DDL or data writes.
-    /// Reads need only SELECT; writes need the matching grants.
+    /// Reads need only SELECT; writes need the matching grants. The log's
+    /// hash is read from the database: `sha256` logs live in the `cll_*`
+    /// tables and `sha384` logs in the `cll384_*` tables. An ID in both is
+    /// `unsupported`: open one with [`PostgresStore::open_with_hash`].
     pub fn open(url: &str, log_id: &str) -> Result<Self> {
-        Self::checked(parse(url, log_id)?, log_id, true)
+        Self::checked(parse(url, log_id)?, log_id, None, true)
+    }
+
+    /// [`PostgresStore::open`] for the log of the hash `hash` only. A log of
+    /// the other hash alone under the same ID is `unsupported`, naming the
+    /// hash found.
+    pub fn open_with_hash(url: &str, log_id: &str, hash: LogHash) -> Result<Self> {
+        Self::checked(parse(url, log_id)?, log_id, Some(hash), true)
+    }
+
+    /// The log hash of the store's log.
+    pub fn hash(&self) -> LogHash {
+        self.hash
+    }
+
+    fn log(&self) -> Log<'_> {
+        Log {
+            id: &self.log_id,
+            hash: self.hash,
+        }
     }
 
     /// Opens an existing log, for reading and appending, without validating
@@ -489,25 +550,32 @@ impl PostgresStore {
     /// reads, but a gap or a bad old row it does not read goes unreported. The
     /// CLL state is still checked whenever `load_cll` or `commit_cll` reads it.
     pub fn open_unvalidated(url: &str, log_id: &str) -> Result<Self> {
-        Self::checked(parse(url, log_id)?, log_id, false)
+        Self::checked(parse(url, log_id)?, log_id, None, false)
     }
 
-    fn checked(config: Config, log_id: &str, validate: bool) -> Result<Self> {
+    fn checked(
+        config: Config,
+        log_id: &str,
+        want: Option<LogHash>,
+        validate: bool,
+    ) -> Result<Self> {
+        let mut session = connect(&config)?;
+        let hash = resolve(&mut session.client, log_id, want, false)?;
         let store = Self {
-            session: Mutex::new(Some(connect(&config)?)),
+            session: Mutex::new(Some(session)),
             config,
             owner: Owner::default(),
             log_id: log_id.to_owned(),
+            hash,
         };
-        store.with(|client, log_id| {
-            refuse_sha384(client, log_id)?;
-            if check_schema(client)? != SCHEMA.len() {
+        store.with(|client, log| {
+            if check_schema(client, log.hash)? != SCHEMA.len() {
                 return Err(Error::corrupt("missing CLL schema; call init"));
             }
             if validate {
-                validate_entries(client, log_id)
+                validate_entries(client, log)
             } else {
-                metadata(client, log_id).map(drop)
+                metadata(client, log).map(drop)
             }
         })?;
         if validate {
@@ -528,10 +596,10 @@ impl PostgresStore {
     }
 
     /// Runs `operation` on the connection, outside a transaction.
-    fn with<T>(&self, operation: impl FnOnce(&mut Client, &str) -> Result<T>) -> Result<T> {
+    fn with<T>(&self, operation: impl FnOnce(&mut Client, Log<'_>) -> Result<T>) -> Result<T> {
         let mut guard = self.lock()?;
         let session = guard.as_mut().ok_or_else(Error::closed)?;
-        operation(&mut session.client, &self.log_id)
+        operation(&mut session.client, self.log())
     }
 
     /// Runs `operation` in a `READ COMMITTED` transaction that locks the log's
@@ -539,16 +607,16 @@ impl PostgresStore {
     /// rolls it back.
     fn write<T>(
         &self,
-        operation: impl FnOnce(&mut ::postgres::Transaction<'_>, &str, Vec<u8>) -> Result<T>,
+        operation: impl FnOnce(&mut ::postgres::Transaction<'_>, Log<'_>, Vec<u8>) -> Result<T>,
     ) -> Result<T> {
-        self.with(|client, log_id| {
+        self.with(|client, log| {
             let mut tx = client
                 .build_transaction()
                 .isolation_level(IsolationLevel::ReadCommitted)
                 .start()
                 .map_err(classify)?;
-            let locked = lock_log(&mut tx, log_id)?;
-            let value = operation(&mut tx, log_id, locked)?;
+            let locked = lock_log(&mut tx, log)?;
+            let value = operation(&mut tx, log, locked)?;
             tx.commit().map_err(classify)?;
             Ok(value)
         })
@@ -557,7 +625,7 @@ impl PostgresStore {
 
 /// Creates all four tables or none: PostgreSQL DDL is transactional, so a
 /// database holding only some of them is damaged.
-fn provision(client: &mut Client, log_id: &str) -> Result<()> {
+fn provision(client: &mut Client, log_id: &str, hash: LogHash) -> Result<()> {
     let mut tx = client
         .build_transaction()
         .isolation_level(IsolationLevel::ReadCommitted)
@@ -566,11 +634,12 @@ fn provision(client: &mut Client, log_id: &str) -> Result<()> {
     tx.execute(LOCK_TIMEOUT, &[]).map_err(classify)?;
     tx.execute("SELECT pg_advisory_xact_lock($1)", &[&SCHEMA_LOCK])
         .map_err(classify)?;
-    refuse_sha384(&mut tx, log_id)?;
-    match check_schema(&mut tx)? {
+    let hash = resolve(&mut tx, log_id, Some(hash), true)?;
+    match check_schema(&mut tx, hash)? {
         0 => {
             for statement in SCHEMA {
-                tx.batch_execute(statement).map_err(classify)?;
+                tx.batch_execute(&sql::sql_for(hash, statement))
+                    .map_err(classify)?;
             }
         }
         found if found != SCHEMA.len() => {
@@ -581,7 +650,10 @@ fn provision(client: &mut Client, log_id: &str) -> Result<()> {
         _ => {}
     }
     tx.execute(
-        "INSERT INTO cll_meta(log_id,state) VALUES($1,$2) ON CONFLICT DO NOTHING",
+        &sql::sql_for(
+            hash,
+            "INSERT INTO cll_meta(log_id,state) VALUES($1,$2) ON CONFLICT DO NOTHING",
+        ),
         &[&log_id, &sql::metadata_json(&State::default())?],
     )
     .map_err(classify)?;
@@ -598,16 +670,16 @@ impl EntryCounter for PostgresStore {
 
 impl EntrySource for PostgresStore {
     fn scan_entries(&self, after_seq: u64, limit: usize) -> Result<Vec<Entry>> {
-        self.with(|client, log_id| {
+        self.with(|client, log| {
             engine::validate_scan(after_seq, limit)?;
             client
                 .query(
-                    "SELECT seq,value,appended_at FROM cll_entries WHERE log_id=$1 AND seq>$2 ORDER BY seq LIMIT $3",
-                    &[&log_id, &(after_seq as i64), &(limit as i64)],
+                    log.sql("SELECT seq,value,appended_at FROM cll_entries WHERE log_id=$1 AND seq>$2 ORDER BY seq LIMIT $3").as_str(),
+                    &[&log.id, &(after_seq as i64), &(limit as i64)],
                 )
                 .map_err(classify)?
                 .iter()
-                .map(entry)
+                .map(|row| entry(row, log.hash))
                 .collect()
         })
     }
@@ -616,14 +688,14 @@ impl EntrySource for PostgresStore {
 impl EntryStore for PostgresStore {
     fn append(&self, input: &AppendInput) -> Result<AppendResult> {
         // `closed` comes before argument validation, and both before the lock.
-        self.with(|_, _| engine::validate_append(input))?;
-        self.write(|tx, log_id, _| append_in(tx, log_id, input))
+        self.with(|_, log| engine::validate_append(input, log.hash))?;
+        self.write(|tx, log, _| append_in(tx, log, input))
     }
 
     fn get_entry(&self, value: &[u8]) -> Result<Entry> {
-        self.with(|client, log_id| {
-            engine::validate_entry_value(value)?;
-            find_entry(client, log_id, value)?
+        self.with(|client, log| {
+            engine::validate_entry_value(value, log.hash)?;
+            find_entry(client, log, value)?
                 .ok_or_else(|| Error::not_found("no entry holds this value"))
         })
     }
@@ -633,14 +705,14 @@ impl CheckpointStateStore for PostgresStore {
     /// Reads metadata, nodes and witness rows in one consistent read-only
     /// snapshot; never reads entries.
     fn load_cll(&self) -> Result<State> {
-        self.with(|client, log_id| {
+        self.with(|client, log| {
             let mut tx = client
                 .build_transaction()
                 .isolation_level(IsolationLevel::RepeatableRead)
                 .read_only(true)
                 .start()
                 .map_err(classify)?;
-            let state = load_state(&mut tx, log_id, None)?;
+            let state = load_state(&mut tx, log, None)?;
             tx.commit().map_err(classify)?;
             Ok(state)
         })
@@ -652,10 +724,10 @@ impl CheckpointStateStore for PostgresStore {
         expected_checkpoint: Option<&[u8]>,
         next: &State,
     ) -> Result<()> {
-        self.write(|tx, log_id, locked| {
+        self.write(|tx, log, locked| {
             commit_cll_in(
                 tx,
-                log_id,
+                log,
                 Some(locked),
                 expected_size,
                 expected_checkpoint,
@@ -672,12 +744,13 @@ impl CheckpointStateStore for PostgresStore {
         expected_checkpoint: Option<&[u8]>,
         update: &StateAppend,
     ) -> Result<()> {
-        self.write(|tx, log_id, locked| {
-            let current = sql::header_from_metadata(&locked)?;
+        self.write(|tx, log, locked| {
+            let current = sql::header_from_metadata(&locked, log.hash)?;
             let row = tx
                 .query_one(
-                    "SELECT MAX(position) FROM cll_nodes WHERE log_id=$1",
-                    &[&log_id],
+                    log.sql("SELECT MAX(position) FROM cll_nodes WHERE log_id=$1")
+                        .as_str(),
+                    &[&log.id],
                 )
                 .map_err(classify)?;
             let last: Option<i64> = column(&row, 0)?;
@@ -689,17 +762,17 @@ impl CheckpointStateStore for PostgresStore {
             let next = engine::apply_append(&current, expected_size, expected_checkpoint, update)?;
             let mut added = Vec::new();
             for row in &update.witnesses {
-                let stored = find_witness(tx, log_id, &row.witness_id, row.checkpoint_size)?;
+                let stored = find_witness(tx, log, &row.witness_id, row.checkpoint_size)?;
                 if engine::merge_witness(stored.as_ref(), row)? {
                     added.push(engine::stamp_witness(row));
                 }
             }
-            update_metadata(tx, log_id, &next)?;
+            update_metadata(tx, log, &next)?;
             for (offset, node) in update.nodes.iter().enumerate() {
-                insert_node(tx, log_id, current.size + offset as u64, node)?;
+                insert_node(tx, log, current.size + offset as u64, node)?;
             }
             for row in &added {
-                insert_witness(tx, log_id, row)?;
+                insert_witness(tx, log, row)?;
             }
             Ok(())
         })
@@ -708,9 +781,9 @@ impl CheckpointStateStore for PostgresStore {
 
 impl WitnessStateStore for PostgresStore {
     fn pending_witnesses(&self, now: Timestamp, limit: usize) -> Result<Vec<WitnessState>> {
-        self.with(|client, log_id| {
+        self.with(|client, log| {
             engine::validate_pending_query(now, limit)?;
-            let rows = sql::witnesses_from_rows(&witness_rows(client, log_id)?)?;
+            let rows = sql::witnesses_from_rows(&witness_rows(client, log)?, log.hash)?;
             engine::pending_witnesses(&rows, now, limit)
         })
     }
@@ -721,33 +794,34 @@ impl WitnessStateStore for PostgresStore {
         now: Timestamp,
         limit: usize,
     ) -> Result<Vec<WitnessState>> {
-        self.with(|client, log_id| {
+        self.with(|client, log| {
             engine::validate_pending_query_for(witness_id, now, limit)?;
-            let rows = sql::witnesses_from_rows(&witness_rows_for(client, log_id, witness_id)?)?;
+            let rows =
+                sql::witnesses_from_rows(&witness_rows_for(client, log, witness_id)?, log.hash)?;
             engine::pending_witnesses_for(&rows, witness_id, now, limit)
         })
     }
 
     fn get_witness(&self, witness_id: &str, checkpoint_size: u64) -> Result<Option<WitnessState>> {
-        self.with(|client, log_id| {
+        self.with(|client, log| {
             engine::validate_witness_key(witness_id, checkpoint_size)?;
-            find_witness(client, log_id, witness_id, checkpoint_size)
+            find_witness(client, log, witness_id, checkpoint_size)
         })
     }
 
     fn commit_witness(&self, expected_attempts: u32, next: &WitnessState) -> Result<()> {
         let next = &engine::stamp_witness(next);
-        self.with(|_, _| engine::validate_witness(next, ErrorCode::Invalid))?;
-        self.write(|tx, log_id, _| {
-            let stored = find_witness(tx, log_id, &next.witness_id, next.checkpoint_size)?;
-            let updated = engine::apply_witness(stored.as_ref(), expected_attempts, next)?;
+        self.with(|_, log| engine::validate_witness(next, log.hash, ErrorCode::Invalid))?;
+        self.write(|tx, log, _| {
+            let stored = find_witness(tx, log, &next.witness_id, next.checkpoint_size)?;
+            let updated = engine::apply_witness(stored.as_ref(), expected_attempts, next, log.hash)?;
             let changed = tx
                 .execute(
-                    "UPDATE cll_witnesses SET attempts=$1,witness=$2 WHERE log_id=$3 AND witness_id=$4 AND checkpoint_size=$5 AND attempts=$6",
+                    log.sql("UPDATE cll_witnesses SET attempts=$1,witness=$2 WHERE log_id=$3 AND witness_id=$4 AND checkpoint_size=$5 AND attempts=$6").as_str(),
                     &[
                         &i64::from(updated.attempts),
                         &sql::witness_json(&updated)?,
-                        &log_id,
+                        &log.id,
                         &updated.witness_id,
                         &updated.checkpoint_size.to_string(),
                         &i64::from(expected_attempts),
@@ -799,7 +873,7 @@ impl Transactional for PostgresStore {
             failed: false,
         };
         // Dropping the transaction on failure rolls it back.
-        transaction.operation(|client, log_id| lock_log(client, log_id).map(drop))?;
+        transaction.operation(|client, log| lock_log(client, log).map(drop))?;
         Ok(transaction)
     }
 }
@@ -840,10 +914,10 @@ impl PostgresTransaction<'_> {
 
     fn operation<T>(
         &mut self,
-        operation: impl FnOnce(&mut Client, &str) -> Result<T>,
+        operation: impl FnOnce(&mut Client, Log<'_>) -> Result<T>,
     ) -> Result<T> {
         let failed = self.failed;
-        let log_id = &self.store.log_id;
+        let log = self.store.log();
         let session = self
             .open
             .as_mut()
@@ -851,7 +925,7 @@ impl PostgresTransaction<'_> {
             .ok_or_else(txn::ended)?;
         let client = &mut session.client;
         let result =
-            txn::check(failed, || in_transaction(client)).and_then(|()| operation(client, log_id));
+            txn::check(failed, || in_transaction(client)).and_then(|()| operation(client, log));
         self.failed |= result.is_err();
         result
     }
@@ -870,9 +944,9 @@ impl PostgresTransaction<'_> {
 
 impl LogTransaction for PostgresTransaction<'_> {
     fn append(&mut self, input: &AppendInput) -> Result<AppendResult> {
-        self.operation(|client, log_id| {
-            engine::validate_append(input)?;
-            append_in(client, log_id, input)
+        self.operation(|client, log| {
+            engine::validate_append(input, log.hash)?;
+            append_in(client, log, input)
         })
     }
 
@@ -882,15 +956,8 @@ impl LogTransaction for PostgresTransaction<'_> {
         expected_checkpoint: Option<&[u8]>,
         next: &State,
     ) -> Result<()> {
-        self.operation(|client, log_id| {
-            commit_cll_in(
-                client,
-                log_id,
-                None,
-                expected_size,
-                expected_checkpoint,
-                next,
-            )
+        self.operation(|client, log| {
+            commit_cll_in(client, log, None, expected_size, expected_checkpoint, next)
         })
     }
 
