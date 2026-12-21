@@ -23,11 +23,11 @@ There are no dependencies beyond Lean itself.
 To list the axioms a theorem rests on:
 
 ```sh
-printf 'import CLL\n#print axioms CLL.Extends.trans\n#print axioms CLL.consistency_sound\n' \
+printf 'import CLL\n#print axioms CLL.Extends.trans\n#print axioms CLL.consistency_sound\n#print axioms CLL.Target.result_unique\n' \
   | lake env lean --stdin
 ```
 
-Neither lists `sorryAx`.
+None lists `sorryAx`.
 
 ## What is proved
 
@@ -37,10 +37,15 @@ Neither lists `sorryAx`.
 | `consistency_sound` | If `c1` and `c2` have one log identity, each commits some log, and a consistency proof from `c1` to `c2` verifies, then `c2` extends `c1`. |
 | `consistency_prefix` | The same, as a statement about the two logs: the later one starts with the earlier one. |
 | `interval_unique` | Two checkpoints fix the entries between them. |
-| `Target.holdsOver` | A target with result `true` gives `HoldsOver`. |
+| `appends_iff` | If some log stands behind `c1`, then appending `x` to `c1`'s peaks gives `c2` exactly when `c2` commits that log with `x` appended. |
+| `Target.holdsOver` | If some log stands behind `c1`, a target with result `true` gives `HoldsOver`. |
+| `Target.result_unique` | If some log stands behind `c1`, two targets with the same checkpoints and predicate digest have the same result. |
 
 `Target` (in `CLL/Interval.lean`) is the statement for Phase 2. It is a
-definition; nothing in this directory proves it for any log.
+definition; nothing in this directory proves it for any log. It asks only for
+what a prover holding `c1` and the new records can show: appending their
+digests to `c1`'s peaks gives `c2`. That `c1` commits a log is an assumption of
+the theorems, not part of `Target`. A verifier accepts only `result = true`.
 
 ## Assumptions
 
@@ -52,6 +57,10 @@ The hash functions are axioms, as the issue asks:
   say nothing about an adversary who finds a collision.
 - `leaf_ne_node` states that a leaf value is never a node value. In the draft
   this rests on the pre-image lengths (73 and 72 bytes) and the leading 0x00.
+- `Record`, `recordDigest` and `recordDigest_inj`: a record, and the digest the
+  log holds for it.
+- `Predicate`, `Predicate.eval`, `Predicate.digest` and `Predicate.digest_inj`:
+  the program a proof runs on records, and the digest that identifies it.
 
 The byte encodings (CBOR, COSE, the 8-byte big-endian position, the
 `SHA-256("")` in the leaf pre-image) are not modelled.
@@ -77,6 +86,9 @@ re-read for this model.
 | `LogId` | `Checkpoint.lean` | CLL "Checkpoint Registration": the pair (`iss`, `sub`) |
 | `Checkpoint` | `Checkpoint.lean` | CLL "The Checkpoint": `log_size` and `commitment`, with the log identity |
 | `Commits c m` | `Checkpoint.lean` | `c` carries the size and the accumulator of the log state `m` |
+| `Frontier`, `mergePeaks`, `Frontier.append` | `Append.lean` | Profile `add_leaf_hash` on peak values only: what appending to a checkpoint needs |
+| `Opens c f`, `Appends c1 c2 x` | `Append.lean` | Issue #271: the new entries are checked against `c1` to `c2`; the peak heights follow from `log_size` |
+| `Record`, `recordDigest` | `Interval.lean` | CLL "The Log Structure": an entry is typically the digest of a record |
 | `Extends c1 c2` | `Consistency.lean` | Issue #271 "valid extension"; CLL "Checking a Checkpoint", step 8: "the log at `log_size` extends the log at `prev_size` without modification" |
 | `Step`, `climb` | `Consistency.lean` | Profile `included_root` (Section 6.2) |
 | `ConsistencyProof`, `Verifies` | `Consistency.lean` | CLL "Consistency Proof"; profile `consistent_roots` (Section 8.1.1). See the next section |
@@ -117,4 +129,6 @@ re-read for this model.
 - Signatures, key identifiers, `issued_at`, `cadence`, `leaf_count`.
 - The equivalence of the tree model with the profile's index arithmetic
   (`index_height`, `peaks`, `inclusion_proof_path`, `consistent_roots`).
-- How a predicate's digest is computed.
+- How a record's digest or a predicate's digest is computed from bytes.
+- Entries that are not record digests. `Target` needs a record for every entry
+  of the interval, so an interval holding any other entry has no proof.
