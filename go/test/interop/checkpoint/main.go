@@ -19,7 +19,7 @@ const timestamp = "2026-08-27T12:34:56Z"
 
 func main() {
 	if len(os.Args) != 3 {
-		panic("usage: go-checkpoint <write|write-heartbeat|write-legacy|write-heartbeat-legacy|write-grown-legacy|verify|write-mldsa65|write-mldsa87|verify-mldsa65|verify-mldsa87> <checkpoint.cose>")
+		panic("usage: go-checkpoint <write|write-heartbeat|write-legacy|write-heartbeat-legacy|write-grown-legacy|verify|write-mldsa65|write-mldsa87|verify-mldsa65|verify-mldsa87|write-cnsa2|verify-cnsa2> <checkpoint.cose>")
 	}
 	var err error
 	switch os.Args[1] {
@@ -43,6 +43,10 @@ func main() {
 		err = verifyMLDSACheckpoint(os.Args[2], mldsa.MLDSA65())
 	case "verify-mldsa87":
 		err = verifyMLDSACheckpoint(os.Args[2], mldsa.MLDSA87())
+	case "write-cnsa2":
+		err = writeCNSA2Checkpoint(os.Args[2])
+	case "verify-cnsa2":
+		err = verifyCNSA2Checkpoint(os.Args[2])
 	default:
 		err = fmt.Errorf("mode must be write or verify")
 	}
@@ -129,6 +133,12 @@ func writeSigned(path string, kind shape, keyID string, sign signFunc) error {
 			}
 		}
 	}
+	return signTree(path, tree, firstSize, kind, keyID, sign)
+}
+
+// signTree signs the checkpoint of kind over tree, whose first checkpoint
+// was at firstSize, as a log of the tree's hash.
+func signTree(path string, tree *mmr.Tree, firstSize uint64, kind shape, keyID string, sign signFunc) error {
 	peaks, err := tree.PeakHashesAt(tree.Size())
 	if err != nil {
 		return err
@@ -142,7 +152,7 @@ func writeSigned(path string, kind shape, keyID string, sign signFunc) error {
 		KeyID:     keyID,
 		MMRSize:   tree.Size(),
 		Timestamp: issuedAt,
-	}
+	}.WithHash(tree.Hash())
 	root, err := tree.Root()
 	if err != nil {
 		return err
@@ -158,7 +168,7 @@ func writeSigned(path string, kind shape, keyID string, sign signFunc) error {
 		if err != nil {
 			return err
 		}
-		fields.PrevSize, fields.PrevRoot = firstSize, hex.EncodeToString(mmr.RootFromPeaks(prevPeaks))
+		fields.PrevSize, fields.PrevRoot = firstSize, hex.EncodeToString(mmr.RootFromPeaksWith(tree.Hash(), prevPeaks))
 		grown, err := tree.ConsistencyProof(firstSize, tree.Size())
 		if err != nil {
 			return err
@@ -232,5 +242,87 @@ func verifyMLDSACheckpoint(path string, params mldsa.Parameters) error {
 		return fmt.Errorf("timestamp = %q, want %q", actual, timestamp)
 	}
 	fmt.Printf("log_id=%s mmr_size=%d prev_size=%d alg=%d\n", record.LogID, record.MMRSize, record.PrevSize, record.Alg)
+	return nil
+}
+
+// cnsa2Signer is the fixture's ML-DSA-87 signer under the CNSA 2.0 profile.
+func cnsa2Signer() (*checkpoint.MLDSASigner, error) {
+	private, err := mldsa.NewPrivateKey(mldsa.MLDSA87(), seed())
+	if err != nil {
+		return nil, err
+	}
+	return checkpoint.NewMLDSASigner(private, checkpoint.ProfileCNSA2)
+}
+
+// writeCNSA2Checkpoint writes the grown checkpoint of an MMR_SHA384 log
+// (entries of 48 bytes of 0x11, then 0x12 and 0x13) signed by the fixture's
+// ML-DSA-87 key under the CNSA 2.0 profile.
+func writeCNSA2Checkpoint(path string) error {
+	signer, err := cnsa2Signer()
+	if err != nil {
+		return err
+	}
+	tree, err := mmr.NewWithHash(mmr.SHA384, nil)
+	if err != nil {
+		return err
+	}
+	if _, err := tree.Append(bytes.Repeat([]byte{0x11}, 48)); err != nil {
+		return err
+	}
+	firstSize := tree.Size()
+	for _, fill := range []byte{0x12, 0x13} {
+		if _, err := tree.Append(bytes.Repeat([]byte{fill}, 48)); err != nil {
+			return err
+		}
+	}
+	return signTree(path, tree, firstSize, shapeGrown, signer.KeyID(), signer.SignCheckpoint)
+}
+
+// verifyCNSA2Checkpoint verifies a CNSA 2.0 checkpoint of the fixture's log
+// under the fixture's ML-DSA-87 key and the CNSA 2.0 profile alone, so a
+// default-profile statement, or one over an MMR_SHA256 log, is refused.
+func verifyCNSA2Checkpoint(path string) error {
+	statement, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	signer, err := cnsa2Signer()
+	if err != nil {
+		return err
+	}
+	trusted, err := signer.TrustedSigner("interop-log")
+	if err != nil {
+		return err
+	}
+	record, err := checkpoint.ParseRecordWith(mmr.SHA384, statement)
+	if err != nil {
+		return fmt.Errorf("Go rejected checkpoint: %w", err)
+	}
+	if err := record.VerifySignatureWith(trusted); err != nil {
+		return fmt.Errorf("Go rejected checkpoint: %w", err)
+	}
+	tree, err := mmr.NewWithHash(mmr.SHA384, nil)
+	if err != nil {
+		return err
+	}
+	for _, fill := range []byte{0x11, 0x12, 0x13} {
+		if _, err := tree.Append(bytes.Repeat([]byte{fill}, 48)); err != nil {
+			return err
+		}
+	}
+	root, err := tree.Root()
+	if err != nil {
+		return err
+	}
+	if record.PrevSize != 1 || record.MMRSize != 4 || record.Root != hex.EncodeToString(root) {
+		return fmt.Errorf("sizes (%d, %d) root %s, want the grown checkpoint (1, 4) root %x", record.PrevSize, record.MMRSize, record.Root, root)
+	}
+	if record.Alg != signer.Algorithm() || record.KeyID != signer.KeyID() || len(record.KeyID) != 96 {
+		return fmt.Errorf("alg %d kid %s, want %d %s", record.Alg, record.KeyID, signer.Algorithm(), signer.KeyID())
+	}
+	if actual := record.Timestamp.UTC().Format(time.RFC3339Nano); actual != timestamp {
+		return fmt.Errorf("timestamp = %q, want %q", actual, timestamp)
+	}
+	fmt.Printf("log_id=%s mmr_size=%d prev_size=%d alg=%d kid=%s\n", record.LogID, record.MMRSize, record.PrevSize, record.Alg, record.KeyID)
 	return nil
 }

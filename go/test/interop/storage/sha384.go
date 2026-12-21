@@ -19,9 +19,9 @@ import (
 	"github.com/action-state-group/checkpointed-local-log/go/store/sqlite"
 )
 
-// The SHA-384 modes: Go is the one language that builds an MMR_SHA384 log, so
-// the other libraries are only asked to refuse it (their expect-unsupported
-// mode).
+// The SHA-384 modes: Go and Rust build an MMR_SHA384 log, and each reads the
+// other's (Rust's storage_interop has the same two modes); the other libraries
+// are only asked to refuse it (their expect-unsupported mode).
 //
 //	create-sha384 <backend> <target> <log-id> <entries> <checkpoint|none>
 //	verify-sha384 <backend> <target> <log-id> <entries> <checkpoint|none>

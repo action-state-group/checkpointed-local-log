@@ -1035,6 +1035,16 @@ impl LogNodes {
         }
     }
 
+    /// The nodes a store holds, trusted as the store's own: only the width
+    /// of each node is checked (`None` when one is not the hash's width),
+    /// not the interior hashes, as the runner restores a log on every pass.
+    pub(crate) fn from_stored(hash: LogHash, nodes: Vec<Vec<u8>>) -> Option<Self> {
+        nodes
+            .iter()
+            .all(|node| node.len() == hash.size())
+            .then_some(Self { hash, nodes })
+    }
+
     /// The MMR whose nodes are `nodes`, in position order: a complete MMR
     /// size, every node [`LogHash::size`] bytes and every interior node the
     /// hash of its children, as Go's `mmr.NewWithHash` checks.
@@ -1098,8 +1108,8 @@ impl LogNodes {
         let existing_peaks = peaks(size)?;
         let mut current = self.hash.entry_leaf(size, entry);
         let mut added = vec![current.clone()];
-        let mut height = 0;
-        for &peak in existing_peaks.iter().rev() {
+        // Merge with each peak of the new leaf's height, lowest first.
+        for (height, &peak) in (0u32..).zip(existing_peaks.iter().rev()) {
             if height_at(peak) != height {
                 break;
             }
@@ -1108,7 +1118,6 @@ impl LogNodes {
                 .hash
                 .interior(&self.nodes[peak as usize], &current, parent);
             added.push(current.clone());
-            height += 1;
         }
         self.nodes.extend(added.iter().cloned());
         Ok(added)

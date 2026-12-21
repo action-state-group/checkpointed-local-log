@@ -311,3 +311,111 @@ fn checkpoint_to_cose_peaks_signs_a_cut_record() {
     let verified = verify_checkpoint_cose_with_profile(&statement, &[key], SignatureProfile::Cnsa2);
     assert!(verified.ok, "{:?}", verified.errors);
 }
+
+mod runner {
+    use super::*;
+    use cll::log::memory::MemoryStore;
+    use cll::log::{AppendInput, CheckpointStateStore, EntryStore, ErrorCode, Timestamp};
+    use cll::runner::{CheckpointRunner, RunnerConfig};
+    use std::sync::Arc;
+
+    fn append(store: &MemoryStore, count: u8) {
+        let base = store.load_cll().unwrap().indexed_seq as u8;
+        for n in base..base + count {
+            store
+                .append(&AppendInput {
+                    value: vec![n + 1; store.load_cll().unwrap().hash.size()],
+                    appended_at: Timestamp::from_unix_millis(1_797_422_400_000 + i64::from(n)),
+                })
+                .unwrap();
+        }
+    }
+
+    fn config(witnesses: &[&str]) -> RunnerConfig {
+        RunnerConfig {
+            cadence_entries: 1,
+            witness_ids: witnesses.iter().map(|id| (*id).to_owned()).collect(),
+            ..RunnerConfig::new("cnsa-log")
+        }
+    }
+
+    fn now() -> Timestamp {
+        Timestamp::parse("2026-12-21T12:00:00.000Z").unwrap()
+    }
+
+    /// A CNSA 2.0 runner over a sha384 log signs checkpoints that verify
+    /// under the profile, and checks them again on every later pass.
+    #[test]
+    fn a_cnsa2_runner_checkpoints_a_sha384_log() {
+        let store = Arc::new(MemoryStore::with_hash(LogHash::Sha384));
+        let runner = CheckpointRunner::new(config(&[]), store.clone(), cnsa2_signer(9)).unwrap();
+        let key = cnsa2_signer(9).trusted_key("cnsa-log");
+        let mut tree = LogNodes::new(LogHash::Sha384);
+        let mut previous = 0;
+        for count in [7u8, 14] {
+            append(&store, count);
+            runner.catch_up(now()).unwrap();
+            let state = store.load_cll().unwrap();
+            while tree.size() < state.size {
+                let seq = cll::mmr::leaf_count(tree.size()).unwrap() as u8;
+                tree.append(&[seq + 1; 48]).unwrap();
+            }
+            assert_eq!(state.nodes, tree.nodes());
+            let checkpoint = state.checkpoint.unwrap();
+            assert_eq!(checkpoint.peaks, tree.peaks_at(state.size).unwrap());
+            let verified = verify_checkpoint_cose_with_profile(
+                &checkpoint.bytes,
+                std::slice::from_ref(&key),
+                SignatureProfile::Cnsa2,
+            );
+            assert!(verified.ok, "{:?}", verified.errors);
+            let decoded = verified.decoded.unwrap();
+            assert_eq!(decoded.prev_size, previous);
+            assert_eq!(decoded.peaks, checkpoint.peaks);
+            assert!(verify_wire02_checkpoint_with_profile(
+                &checkpoint.bytes,
+                &key.public_key,
+                SignatureProfile::Cnsa2
+            )
+            .is_ok());
+            previous = state.size;
+        }
+        // A pass with nothing to do still checks the stored checkpoint.
+        assert!(!runner.run_once(now()).unwrap());
+    }
+
+    /// The signer's profile and the store's log hash must agree, and a sha384
+    /// log takes no witnesses: each refusal is `unsupported`, naming the log's
+    /// hash, and nothing is written.
+    #[test]
+    fn mismatches_are_refused_before_anything_is_written() {
+        let check = |store: Arc<MemoryStore>, outcome: cll::log::Result<bool>, hash: &str| {
+            let before = store.load_cll().unwrap();
+            let error = outcome.unwrap_err();
+            assert_eq!(error.code(), ErrorCode::Unsupported, "{error}");
+            assert!(error.to_string().contains(hash), "{error}");
+            assert_eq!(store.load_cll().unwrap(), before);
+            assert_eq!(before.size, 0);
+        };
+
+        // A CNSA 2.0 signer over a sha256 log.
+        let store = Arc::new(MemoryStore::new());
+        append(&store, 3);
+        let runner = CheckpointRunner::new(config(&[]), store.clone(), cnsa2_signer(9)).unwrap();
+        check(store.clone(), runner.run_once(now()), "sha256");
+
+        // A default-profile signer over a sha384 log.
+        let store = Arc::new(MemoryStore::with_hash(LogHash::Sha384));
+        append(&store, 3);
+        let signer = MlDsaSigner::from_seed(MlDsaAlgorithm::MlDsa87, &[9; 32]).unwrap();
+        let runner = CheckpointRunner::new(config(&[]), store.clone(), signer).unwrap();
+        check(store.clone(), runner.run_once(now()), "sha384");
+
+        // Witnesses on a sha384 log.
+        let runner =
+            CheckpointRunner::new(config(&["w-a"]), store.clone(), cnsa2_signer(9)).unwrap();
+        let error = runner.run_once(now()).unwrap_err();
+        assert!(error.to_string().contains("witness"), "{error}");
+        check(store, runner.run_once(now()), "sha384");
+    }
+}

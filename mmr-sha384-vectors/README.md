@@ -10,8 +10,9 @@ the profile's `TBD_3` (profile commit
 `4bfcd0134723404bf4ae7adc9caf32aa5610d492`), a string; replace it when IANA
 assigns the integer.
 `log.commitment_sha256` is the payload-binding digest of the commitment,
-which stays SHA-256 for an MMR_SHA384 log. Only the Go library builds an MMR_SHA384 log (its checkpoints over a log of
-these entries are in `../cnsa2-log-vectors/`). The CNSA 2.0 checkpoints over
+which stays SHA-256 for an MMR_SHA384 log. The Go and Rust libraries build an MMR_SHA384 log (Go's checkpoints over a log of
+these entries are in `../cnsa2-log-vectors/`; Rust checks these vectors in
+`rust/checkpointed-local-log/tests/mmr_sha384_vectors.rs`). The CNSA 2.0 checkpoints over
 this log from an independent generator are in `../cll-03-signature-vectors/`.
 
 | | |

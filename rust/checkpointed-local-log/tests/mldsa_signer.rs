@@ -298,8 +298,8 @@ fn a_signer_that_disagrees_with_its_algorithm_is_refused() {
 /// verifier: a `valid` case verifies and every other one does not.
 /// Not checked: `fail-akp-key-alg-label`, whose key differs from a valid one
 /// only by its AKP `alg` label, which a raw-key [`TrustedKey`] does not
-/// carry (the key's length gives its algorithm). The `cnsa2` cases are over
-/// MMR_SHA384, which this crate does not read.
+/// carry (the key's length gives its algorithm). The `cnsa2` cases are
+/// checked under the CNSA 2.0 profile in `tests/cnsa2_profile.rs`.
 #[test]
 fn cll03_signature_vectors_default_profile() {
     let path = format!(

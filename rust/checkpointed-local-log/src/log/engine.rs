@@ -8,8 +8,8 @@
 //! is `invalid` for a caller value and `corrupt` for durable data.
 
 use super::{
-    AppendInput, AppendOutcome, AppendResult, CheckpointState, Entry, Error, ErrorCode, Result,
-    State, StateAppend, Timestamp, WitnessMarks, WitnessState, ENTRY_BYTES, MAX_CHECKPOINT_BYTES,
+    AppendInput, AppendOutcome, AppendResult, CheckpointState, Entry, Error, ErrorCode, LogHash,
+    Result, State, StateAppend, Timestamp, WitnessMarks, WitnessState, MAX_CHECKPOINT_BYTES,
     MAX_MARKS_REASON_BYTES, MAX_MARK_NAMES, MAX_PORTABLE_INTEGER, MAX_REASON_BYTES, MAX_SCAN_LIMIT,
     MAX_WITNESSES, MAX_WITNESS_RESPONSE_BYTES, WITNESS_MARKS_VERSION,
 };
@@ -25,12 +25,36 @@ pub(crate) struct Engine {
 }
 
 impl Engine {
+    /// An empty engine for a log of the hash `hash`.
+    pub(crate) fn with_hash(hash: LogHash) -> Self {
+        Self {
+            state: State {
+                hash,
+                ..State::default()
+            },
+            ..Self::default()
+        }
+    }
+
+    /// The log hash of the engine's log.
+    pub(crate) fn hash(&self) -> LogHash {
+        self.state.hash
+    }
+
     pub(crate) fn state(&self) -> &State {
         &self.state
     }
 
-    pub(crate) fn set_state(&mut self, state: State) {
+    /// Replaces the state with a stored one of the engine's log hash.
+    pub(crate) fn set_state(&mut self, state: State) -> Result<()> {
+        if state.hash != self.state.hash {
+            return Err(Error::corrupt(format!(
+                "stored state is a {} log, this one is {}",
+                state.hash, self.state.hash
+            )));
+        }
         self.state = state;
+        Ok(())
     }
 
     /// Replaces the witness row at `index` (from [`commit_witness_in`]).
@@ -47,7 +71,7 @@ impl Engine {
     /// without storing it. A durable backend persists it, then calls
     /// [`Engine::insert`].
     pub(crate) fn prepare_append(&self, input: &AppendInput) -> Result<AppendResult> {
-        validate_append(input)?;
+        validate_append(input, self.state.hash)?;
         if let Some(&index) = self.by_value.get(&input.value) {
             return Ok(AppendResult {
                 entry: self.entries[index].clone(),
@@ -79,7 +103,7 @@ impl Engine {
     pub(crate) fn replay_entry(&mut self, entry: Entry) -> Result<()> {
         if entry.seq != self.entries.len() as u64 + 1
             || entry.seq > MAX_PORTABLE_INTEGER
-            || entry.value.len() != ENTRY_BYTES
+            || entry.value.len() != self.state.hash.size()
             || !entry.appended_at.is_portable()
             || self.by_value.contains_key(&entry.value)
         {
@@ -92,7 +116,7 @@ impl Engine {
     }
 
     pub(crate) fn get_entry(&self, value: &[u8]) -> Result<Entry> {
-        validate_entry_value(value)?;
+        validate_entry_value(value, self.state.hash)?;
         self.by_value
             .get(value)
             .map(|&index| self.entries[index].clone())
@@ -122,14 +146,13 @@ impl Engine {
         {
             return Err(Error::contention("CLL state changed"));
         }
+        same_hash(current, &delta)?;
         let added = delta.nodes.len() as u64;
         if current.size.checked_add(added) != Some(delta.size) {
             return Err(Error::invalid("CLL node delta does not match size"));
         }
         validate_state_metadata(&delta, delta.size, ErrorCode::Invalid)?;
-        if delta.nodes.iter().any(|node| node.len() != ENTRY_BYTES) {
-            return Err(Error::invalid("node has the wrong width"));
-        }
+        check_widths(&delta.nodes, delta.hash, ErrorCode::Invalid)?;
         let added_witnesses = validate_transition(current, &delta)?;
         let State {
             size,
@@ -181,19 +204,46 @@ impl Engine {
     }
 }
 
-pub(crate) fn validate_entry_value(value: &[u8]) -> Result<()> {
-    if value.len() == ENTRY_BYTES {
+/// An entry value of a log of the hash `hash` is [`LogHash::size`] bytes.
+pub(crate) fn validate_entry_value(value: &[u8], hash: LogHash) -> Result<()> {
+    if value.len() == hash.size() {
         Ok(())
     } else {
         Err(Error::invalid(format!(
-            "entry value is {} bytes, not {ENTRY_BYTES}",
-            value.len()
+            "entry value is {} bytes, not {} (a {hash} log)",
+            value.len(),
+            hash.size()
         )))
     }
 }
 
-pub(crate) fn validate_append(input: &AppendInput) -> Result<()> {
-    validate_entry_value(&input.value)?;
+/// Every node is the width of the log hash.
+fn check_widths(nodes: &[Vec<u8>], hash: LogHash, code: ErrorCode) -> Result<()> {
+    if nodes.iter().any(|node| node.len() != hash.size()) {
+        return Err(Error::new(
+            code,
+            format!(
+                "node has the wrong width (a {hash} log takes {}-byte nodes)",
+                hash.size()
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// A commit never changes the log hash (`invalid`).
+fn same_hash(current: &State, next: &State) -> Result<()> {
+    if next.hash != current.hash {
+        return Err(Error::invalid(format!(
+            "a commit cannot change the log hash ({} log, commit says {})",
+            current.hash, next.hash
+        )));
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_append(input: &AppendInput, hash: LogHash) -> Result<()> {
+    validate_entry_value(&input.value, hash)?;
     if !input.appended_at.is_portable() {
         return Err(Error::invalid("append time is outside the portable range"));
     }
@@ -229,6 +279,7 @@ pub(crate) fn apply_cll(
     {
         return Err(Error::contention("CLL state changed"));
     }
+    same_hash(current, next)?;
     validate_state(next, ErrorCode::Invalid)?;
     if next.size < current.size
         || next.indexed_seq < current.indexed_seq
@@ -247,6 +298,7 @@ pub(crate) fn apply_cll(
         first_pending_at: next.first_pending_at,
         checkpoint: next.checkpoint.clone(),
         witnesses,
+        hash: current.hash,
     })
 }
 
@@ -309,11 +361,10 @@ pub(crate) fn apply_append(
         first_pending_at: update.first_pending_at,
         checkpoint: update.checkpoint.clone(),
         witnesses: update.witnesses.clone(),
+        hash: current.hash,
     };
     validate_state_metadata(&next, size, ErrorCode::Invalid)?;
-    if update.nodes.iter().any(|node| node.len() != ENTRY_BYTES) {
-        return Err(Error::invalid("node has the wrong width"));
-    }
+    check_widths(&update.nodes, current.hash, ErrorCode::Invalid)?;
     validate_checkpoint_transition(current, &next)?;
     Ok(next)
 }
@@ -364,8 +415,9 @@ pub(crate) fn apply_witness(
     stored: Option<&WitnessState>,
     expected_attempts: u32,
     next: &WitnessState,
+    hash: LogHash,
 ) -> Result<WitnessState> {
-    validate_witness(next, ErrorCode::Invalid)?;
+    validate_witness(next, hash, ErrorCode::Invalid)?;
     let Some(stored) = stored else {
         return Err(Error::contention("witness state changed"));
     };
@@ -410,7 +462,12 @@ pub(crate) fn replay_witness_in(
     let index = state.witnesses.iter().position(|row| {
         row.witness_id == next.witness_id && row.checkpoint_size == next.checkpoint_size
     });
-    let updated = apply_witness(index.map(|i| &state.witnesses[i]), expected_attempts, next)?;
+    let updated = apply_witness(
+        index.map(|i| &state.witnesses[i]),
+        expected_attempts,
+        next,
+        state.hash,
+    )?;
     // apply_witness fails when there is no stored row.
     Ok((index.unwrap_or_default(), updated))
 }
@@ -477,10 +534,7 @@ pub(crate) fn pending_witnesses_for(
 
 pub(crate) fn validate_state(value: &State, code: ErrorCode) -> Result<()> {
     validate_state_metadata(value, value.nodes.len() as u64, code)?;
-    if value.nodes.iter().any(|node| node.len() != ENTRY_BYTES) {
-        return Err(Error::new(code, "node has the wrong width"));
-    }
-    Ok(())
+    check_widths(&value.nodes, value.hash, code)
 }
 
 fn validate_state_metadata(value: &State, node_count: u64, code: ErrorCode) -> Result<()> {
@@ -507,7 +561,7 @@ fn validate_state_metadata(value: &State, node_count: u64, code: ErrorCode) -> R
     }
     let mut seen = HashSet::new();
     for row in &value.witnesses {
-        validate_witness(row, code)?;
+        validate_witness(row, value.hash, code)?;
         if !seen.insert((row.witness_id.as_str(), row.checkpoint_size)) {
             return Err(Error::new(code, "duplicate witness key"));
         }
@@ -527,14 +581,23 @@ fn validate_checkpoint(checkpoint: &CheckpointState, state: &State, code: ErrorC
     if checkpoint
         .peaks
         .iter()
-        .any(|peak| peak.len() != ENTRY_BYTES)
+        .any(|peak| peak.len() != state.hash.size())
     {
-        return Err(Error::new(code, "checkpoint peak has the wrong width"));
+        return Err(Error::new(
+            code,
+            format!(
+                "checkpoint peak has the wrong width (a {} log takes {}-byte peaks)",
+                state.hash,
+                state.hash.size()
+            ),
+        ));
     }
     Ok(())
 }
 
-pub(crate) fn validate_witness(value: &WitnessState, code: ErrorCode) -> Result<()> {
+/// The witness row rules for a log of the hash `hash` (which sets the width
+/// of a marks tip root).
+pub(crate) fn validate_witness(value: &WitnessState, hash: LogHash, code: ErrorCode) -> Result<()> {
     if super::validate_identifier(&value.witness_id).is_err()
         || value.checkpoint_size == 0
         || value.checkpoint.is_empty()
@@ -547,7 +610,7 @@ pub(crate) fn validate_witness(value: &WitnessState, code: ErrorCode) -> Result<
     {
         return Err(Error::new(code, "witness state is invalid"));
     }
-    validate_marks(&value.marks, code)?;
+    validate_marks(&value.marks, hash, code)?;
     if let Some(receipt) = &value.receipt {
         if receipt.bytes.is_empty() || receipt.bytes.len() > MAX_WITNESS_RESPONSE_BYTES {
             return Err(Error::new(code, "witness receipt is invalid"));
@@ -574,9 +637,9 @@ pub(crate) fn validate_witness(value: &WitnessState, code: ErrorCode) -> Result<
     Ok(())
 }
 
-/// The marks rules. This crate builds only sha256 logs, so a tip root is 64
-/// lowercase hex digits.
-fn validate_marks(marks: &WitnessMarks, code: ErrorCode) -> Result<()> {
+/// The marks rules for a log of the hash `hash`: a tip root is lowercase hex
+/// of the log hash width (64 digits for sha256, 96 for sha384).
+fn validate_marks(marks: &WitnessMarks, hash: LogHash, code: ErrorCode) -> Result<()> {
     let bad = |why: &str| Error::new(code, format!("witness marks are invalid: {why}"));
     if marks.version > WITNESS_MARKS_VERSION {
         return Err(bad("version is newer than this build knows"));
@@ -597,7 +660,7 @@ fn validate_marks(marks: &WitnessMarks, code: ErrorCode) -> Result<()> {
         return Err(bad("HTTP status is out of range"));
     }
     if let Some(tip) = &marks.tip {
-        if tip.size > MAX_PORTABLE_INTEGER || tip.root.len() != 2 * ENTRY_BYTES {
+        if tip.size > MAX_PORTABLE_INTEGER || tip.root.len() != 2 * hash.size() {
             return Err(bad("tip is invalid for the log hash"));
         }
         if !tip
@@ -734,12 +797,17 @@ mod tests {
         let mut row = witness("w", 1);
         row.marks.http_status = 600;
         for code in [ErrorCode::Invalid, ErrorCode::Corrupt] {
-            assert_eq!(validate_witness(&row, code).unwrap_err().code(), code);
+            assert_eq!(
+                validate_witness(&row, LogHash::Sha256, code)
+                    .unwrap_err()
+                    .code(),
+                code
+            );
         }
         row.marks.http_status = 0;
-        validate_witness(&row, ErrorCode::Invalid).unwrap();
+        validate_witness(&row, LogHash::Sha256, ErrorCode::Invalid).unwrap();
         row.marks.version = 2;
-        assert!(validate_witness(&row, ErrorCode::Invalid).is_err());
+        assert!(validate_witness(&row, LogHash::Sha256, ErrorCode::Invalid).is_err());
     }
 
     #[test]
@@ -751,7 +819,7 @@ mod tests {
             ..WitnessReceiptState::default()
         });
         assert_eq!(
-            validate_witness(&row, ErrorCode::Corrupt)
+            validate_witness(&row, LogHash::Sha256, ErrorCode::Corrupt)
                 .unwrap_err()
                 .code(),
             ErrorCode::Corrupt

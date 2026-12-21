@@ -13,6 +13,11 @@
 //! [`MysqlStore`] is [`Transactional`]: [`MysqlTransaction`] commits the
 //! application's rows together with the log.
 //!
+//! A `sha256` log lives in the `cll_*` tables; a `sha384` log (MMR_SHA384,
+//! the CNSA 2.0 profile's log) in the `cll384_*` tables, the same DDL renamed
+//! with `BINARY(48)` values, created by [`MysqlStore::init_with_hash`].
+//! [`MysqlStore::open`] reads the log's hash from the tables that hold it.
+//!
 //! The target is a `mysql://user:password@host:port/database` URL.
 
 /// The driver whose transaction [`MysqlTransaction::connection`] returns. Its
@@ -20,12 +25,12 @@
 pub use ::mysql;
 
 use super::engine;
-use super::sql::{self, WitnessRow};
+use super::sql::{self, Log, WitnessRow};
 use super::txn::{self, Owner};
 use super::{
     validate_identifier, AppendInput, AppendOutcome, AppendResult, Backend, CheckpointStateStore,
-    Entry, EntryCounter, EntrySource, EntryStore, Error, ErrorCode, LogTransaction, Result, State,
-    StateAppend, Timestamp, Transactional, WitnessState, WitnessStateStore,
+    Entry, EntryCounter, EntrySource, EntryStore, Error, ErrorCode, LogHash, LogTransaction,
+    Result, State, StateAppend, Timestamp, Transactional, WitnessState, WitnessStateStore,
 };
 use ::mysql::consts::CapabilityFlags;
 use ::mysql::prelude::FromRow;
@@ -77,6 +82,7 @@ pub struct MysqlStore {
     pool: RwLock<Option<Pool>>,
     owner: Owner,
     log_id: String,
+    hash: LogHash,
 }
 
 fn classify(error: ::mysql::Error) -> Error {
@@ -110,19 +116,59 @@ fn connect(url: &str, log_id: &str) -> Result<Pool> {
 impl MysqlStore {
     /// Creates the schema and the log's metadata row if absent, then
     /// validates the log. Existing records are preserved.
+    ///
+    /// A new log is a `sha256` log. It never creates a log under an ID the
+    /// other hash already uses (`unsupported`).
     pub fn init(url: &str, log_id: &str) -> Result<()> {
+        Self::init_with_hash(url, log_id, LogHash::Sha256)
+    }
+
+    /// [`MysqlStore::init`] for a log of the hash `hash`: a `sha384` log gets
+    /// its own `cll384_*` tables.
+    pub fn init_with_hash(url: &str, log_id: &str, hash: LogHash) -> Result<()> {
         let pool = connect(url, log_id)?;
         let mut conn = pool.get_conn().map_err(classify)?;
-        refuse_sha384(&mut conn, log_id)?;
-        provision(&mut conn, log_id, &SCHEMA)?;
+        let hash = resolve(&mut conn, log_id, Some(hash), true)?;
+        let schema: Vec<String> = SCHEMA.iter().map(|s| sql::sql_for(hash, s)).collect();
+        provision(&mut conn, Log { id: log_id, hash }, &schema)?;
         drop(conn);
-        Self::checked(pool, log_id, true)?.close()
+        Self::checked(pool, log_id, hash, true)?.close()
     }
 
     /// Opens and validates an existing log without DDL or data writes.
-    /// Reads need only SELECT; writes need the matching grants.
+    /// Reads need only SELECT; writes need the matching grants. The log's
+    /// hash is read from the database: `sha256` logs live in the `cll_*`
+    /// tables and `sha384` logs in the `cll384_*` tables. An ID in both is
+    /// `unsupported`: open one with [`MysqlStore::open_with_hash`].
     pub fn open(url: &str, log_id: &str) -> Result<Self> {
-        Self::checked(connect(url, log_id)?, log_id, true)
+        Self::opened(url, log_id, None, true)
+    }
+
+    /// [`MysqlStore::open`] for the log of the hash `hash` only. A log of the
+    /// other hash alone under the same ID is `unsupported`, naming the hash
+    /// found.
+    pub fn open_with_hash(url: &str, log_id: &str, hash: LogHash) -> Result<Self> {
+        Self::opened(url, log_id, Some(hash), true)
+    }
+
+    /// The log hash of the store's log.
+    pub fn hash(&self) -> LogHash {
+        self.hash
+    }
+
+    fn log(&self) -> Log<'_> {
+        Log {
+            id: &self.log_id,
+            hash: self.hash,
+        }
+    }
+
+    fn opened(url: &str, log_id: &str, want: Option<LogHash>, validate: bool) -> Result<Self> {
+        let pool = connect(url, log_id)?;
+        let mut conn = pool.get_conn().map_err(classify)?;
+        let hash = resolve(&mut conn, log_id, want, false)?;
+        drop(conn);
+        Self::checked(pool, log_id, hash, validate)
     }
 
     /// Opens an existing log, for reading and appending, without validating
@@ -131,22 +177,22 @@ impl MysqlStore {
     /// reads, but a gap or a bad old row it does not read goes unreported. The
     /// CLL state is still checked whenever `load_cll` or `commit_cll` reads it.
     pub fn open_unvalidated(url: &str, log_id: &str) -> Result<Self> {
-        Self::checked(connect(url, log_id)?, log_id, false)
+        Self::opened(url, log_id, None, false)
     }
 
-    fn checked(pool: Pool, log_id: &str, validate: bool) -> Result<Self> {
+    fn checked(pool: Pool, log_id: &str, hash: LogHash, validate: bool) -> Result<Self> {
         let store = Self {
             pool: RwLock::new(Some(pool)),
             owner: Owner::default(),
             log_id: log_id.to_owned(),
+            hash,
         };
-        store.read(refuse_sha384)?;
-        store.read(|conn, _| check_schema(conn, true))?;
+        store.read(|conn, log| check_schema(conn, log.hash, true))?;
         if validate {
             store.read(validate_entries)?;
             store.load_cll()?;
         } else {
-            store.read(|conn, log_id| metadata(conn, log_id).map(drop))?;
+            store.read(|conn, log| metadata(conn, log).map(drop))?;
         }
         Ok(store)
     }
@@ -163,12 +209,12 @@ impl MysqlStore {
     /// Runs `operation` on a pooled connection outside a transaction.
     fn read<T>(
         &self,
-        operation: impl FnOnce(&mut ::mysql::PooledConn, &str) -> Result<T>,
+        operation: impl FnOnce(&mut ::mysql::PooledConn, Log<'_>) -> Result<T>,
     ) -> Result<T> {
         let guard = self.pool()?;
         let pool = guard.as_ref().ok_or_else(Error::closed)?;
         let mut conn = pool.get_conn().map_err(classify)?;
-        operation(&mut conn, &self.log_id)
+        operation(&mut conn, self.log())
     }
 
     /// Runs `operation` in a transaction, committing on success. Dropping an
@@ -176,19 +222,19 @@ impl MysqlStore {
     fn run<T>(
         &self,
         options: TxOpts,
-        operation: impl FnOnce(&mut ::mysql::Transaction<'static>, &str) -> Result<T>,
+        operation: impl FnOnce(&mut ::mysql::Transaction<'static>, Log<'_>) -> Result<T>,
     ) -> Result<T> {
         let guard = self.pool()?;
         let pool = guard.as_ref().ok_or_else(Error::closed)?;
         let mut tx = pool.start_transaction(options).map_err(classify)?;
-        let value = operation(&mut tx, &self.log_id)?;
+        let value = operation(&mut tx, self.log())?;
         tx.commit().map_err(classify)?;
         Ok(value)
     }
 
     fn write<T>(
         &self,
-        operation: impl FnOnce(&mut ::mysql::Transaction<'static>, &str) -> Result<T>,
+        operation: impl FnOnce(&mut ::mysql::Transaction<'static>, Log<'_>) -> Result<T>,
     ) -> Result<T> {
         self.run(TxOpts::default(), operation)
     }
@@ -226,12 +272,13 @@ fn convert<T: FromRow>(row: Row) -> Result<T> {
 /// `REPEATABLE READ` snapshots the backend relies on. `require_all` also
 /// refuses a missing table: uninitialized durable state, not an operational
 /// failure.
-fn check_schema(conn: &mut impl Queryable, require_all: bool) -> Result<()> {
-    const TABLES: [&str; 4] = ["cll_meta", "cll_entries", "cll_nodes", "cll_witnesses"];
+fn check_schema(conn: &mut impl Queryable, hash: LogHash, require_all: bool) -> Result<()> {
+    let tables = ["cll_meta", "cll_entries", "cll_nodes", "cll_witnesses"]
+        .map(|table| sql::sql_for(hash, table));
     let rows: Vec<(String, Option<String>)> = all(
         conn,
         "SELECT table_name,engine FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name IN (?,?,?,?)",
-        (TABLES[0], TABLES[1], TABLES[2], TABLES[3]),
+        (&tables[0], &tables[1], &tables[2], &tables[3]),
     )?;
     let mut found = Vec::new();
     for (name, engine) in rows {
@@ -244,7 +291,7 @@ fn check_schema(conn: &mut impl Queryable, require_all: bool) -> Result<()> {
         }
         found.push(name.to_lowercase());
     }
-    match TABLES
+    match tables
         .iter()
         .find(|table| !found.iter().any(|name| name == *table))
     {
@@ -255,73 +302,79 @@ fn check_schema(conn: &mut impl Queryable, require_all: bool) -> Result<()> {
     }
 }
 
-/// A log kept in the `cll384_*` tables is a SHA-384 log, which this crate does
-/// not build: `unsupported`, naming the hash, before anything is written. A log
-/// ID that `cll_meta` also holds is the SHA-256 log, as before.
-fn refuse_sha384(conn: &mut impl Queryable, log_id: &str) -> Result<()> {
-    let mut holds = |table: &str| -> Result<bool> {
+/// The hash whose tables hold the log ([`sql::resolve_log`]).
+fn resolve(
+    conn: &mut impl Queryable,
+    log_id: &str,
+    want: Option<LogHash>,
+    initialize: bool,
+) -> Result<LogHash> {
+    let mut holds = |hash: LogHash| -> Result<bool> {
+        let log = Log { id: log_id, hash };
         let tables: Option<u64> = first(
             conn,
             "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?",
-            (table,),
+            (log.sql("cll_meta"),),
         )?;
         if tables.unwrap_or(0) == 0 {
             return Ok(false);
         }
         let rows: Option<u64> = first(
             conn,
-            &format!("SELECT COUNT(*) FROM {table} WHERE log_id=?"),
+            log.sql("SELECT COUNT(*) FROM cll_meta WHERE log_id=?")
+                .as_str(),
             (log_id,),
         )?;
         Ok(rows.unwrap_or(0) > 0)
     };
-    if holds("cll384_meta")? && !holds("cll_meta")? {
-        return Err(sql::sha384_log(log_id));
-    }
-    Ok(())
+    let sha256 = holds(LogHash::Sha256)?;
+    let sha384 = holds(LogHash::Sha384)?;
+    sql::resolve_log(log_id, sha256, sha384, want, initialize)
 }
 
 /// Creates the missing tables and the log's metadata row. A table of another
 /// engine is refused before any is created.
-fn provision(conn: &mut impl Queryable, log_id: &str, schema: &[&str]) -> Result<()> {
-    check_schema(conn, false)?;
+fn provision(conn: &mut impl Queryable, log: Log<'_>, schema: &[String]) -> Result<()> {
+    check_schema(conn, log.hash, false)?;
     for statement in schema {
         conn.query_drop(statement).map_err(classify)?;
     }
-    check_schema(conn, true)?;
+    check_schema(conn, log.hash, true)?;
     conn.exec_drop(
-        "INSERT IGNORE INTO cll_meta(log_id,state) VALUES(?,?)",
-        (log_id, sql::metadata_json(&State::default())?),
+        log.sql("INSERT IGNORE INTO cll_meta(log_id,state) VALUES(?,?)")
+            .as_str(),
+        (log.id, sql::metadata_json(&State::default())?),
     )
     .map_err(classify)
 }
 
-fn lock_metadata(tx: &mut impl Queryable, log_id: &str) -> Result<Vec<u8>> {
+fn lock_metadata(tx: &mut impl Queryable, log: Log<'_>) -> Result<Vec<u8>> {
     first::<Vec<u8>>(
         tx,
-        "SELECT state FROM cll_meta WHERE log_id=? FOR UPDATE",
-        (log_id,),
+        log.sql("SELECT state FROM cll_meta WHERE log_id=? FOR UPDATE")
+            .as_str(),
+        (log.id,),
     )?
     .ok_or_else(|| Error::corrupt("missing CLL metadata; call init"))
 }
 
-fn validate_entries(conn: &mut impl Queryable, log_id: &str) -> Result<()> {
+fn validate_entries(conn: &mut impl Queryable, log: Log<'_>) -> Result<()> {
     let rows: Vec<(u64, i64, String)> = all(
         conn,
-        "SELECT seq,OCTET_LENGTH(value),appended_at FROM cll_entries WHERE log_id=? ORDER BY seq",
-        (log_id,),
+        log.sql("SELECT seq,OCTET_LENGTH(value),appended_at FROM cll_entries WHERE log_id=? ORDER BY seq").as_str(),
+        (log.id,),
     )?;
     for (expected, (seq, width, at)) in (1u64..).zip(rows) {
-        sql::check_entry_row(expected, i128::from(seq), width, &at)?;
+        sql::check_entry_row(expected, i128::from(seq), width, &at, log.hash)?;
     }
     Ok(())
 }
 
-fn witness_rows(conn: &mut impl Queryable, log_id: &str) -> Result<Vec<WitnessRow>> {
+fn witness_rows(conn: &mut impl Queryable, log: Log<'_>) -> Result<Vec<WitnessRow>> {
     let rows: Vec<(String, String, i64, Vec<u8>)> = all(
         conn,
-        "SELECT witness_id,checkpoint_size,attempts,witness FROM cll_witnesses WHERE log_id=? ORDER BY checkpoint_size,witness_id",
-        (log_id,),
+        log.sql("SELECT witness_id,checkpoint_size,attempts,witness FROM cll_witnesses WHERE log_id=? ORDER BY checkpoint_size,witness_id").as_str(),
+        (log.id,),
     )?;
     Ok(witness_row_values(rows))
 }
@@ -330,13 +383,13 @@ fn witness_rows(conn: &mut impl Queryable, log_id: &str) -> Result<Vec<WitnessRo
 /// `(log_id, witness_id, checkpoint_size)`.
 fn witness_rows_for(
     conn: &mut impl Queryable,
-    log_id: &str,
+    log: Log<'_>,
     witness_id: &str,
 ) -> Result<Vec<WitnessRow>> {
     let rows: Vec<(String, String, i64, Vec<u8>)> = all(
         conn,
-        "SELECT witness_id,checkpoint_size,attempts,witness FROM cll_witnesses WHERE log_id=? AND witness_id=? ORDER BY checkpoint_size,witness_id",
-        (log_id, witness_id),
+        log.sql("SELECT witness_id,checkpoint_size,attempts,witness FROM cll_witnesses WHERE log_id=? AND witness_id=? ORDER BY checkpoint_size,witness_id").as_str(),
+        (log.id, witness_id),
     )?;
     Ok(witness_row_values(rows))
 }
@@ -352,45 +405,52 @@ fn witness_row_values(rows: Vec<(String, String, i64, Vec<u8>)>) -> Vec<WitnessR
         .collect()
 }
 
-fn metadata(conn: &mut impl Queryable, log_id: &str) -> Result<Vec<u8>> {
-    first::<Vec<u8>>(conn, "SELECT state FROM cll_meta WHERE log_id=?", (log_id,))?
-        .ok_or_else(|| Error::corrupt("missing CLL metadata; call init"))
+fn metadata(conn: &mut impl Queryable, log: Log<'_>) -> Result<Vec<u8>> {
+    first::<Vec<u8>>(
+        conn,
+        log.sql("SELECT state FROM cll_meta WHERE log_id=?")
+            .as_str(),
+        (log.id,),
+    )?
+    .ok_or_else(|| Error::corrupt("missing CLL metadata; call init"))
 }
 
-fn load_state(conn: &mut impl Queryable, log_id: &str, locked: Option<Vec<u8>>) -> Result<State> {
+fn load_state(conn: &mut impl Queryable, log: Log<'_>, locked: Option<Vec<u8>>) -> Result<State> {
     let metadata = match locked {
         Some(locked) => locked,
-        None => metadata(conn, log_id)?,
+        None => metadata(conn, log)?,
     };
     let nodes: Vec<(u64, Vec<u8>)> = all(
         conn,
-        "SELECT position,node FROM cll_nodes WHERE log_id=? ORDER BY position",
-        (log_id,),
+        log.sql("SELECT position,node FROM cll_nodes WHERE log_id=? ORDER BY position")
+            .as_str(),
+        (log.id,),
     )?;
-    sql::state_from_rows(&metadata, nodes, &witness_rows(conn, log_id)?)
+    sql::state_from_rows(log.hash, &metadata, nodes, &witness_rows(conn, log)?)
 }
 
-fn find_entry(conn: &mut impl Queryable, log_id: &str, value: &[u8]) -> Result<Option<Entry>> {
+fn find_entry(conn: &mut impl Queryable, log: Log<'_>, value: &[u8]) -> Result<Option<Entry>> {
     first::<(u64, Vec<u8>, String)>(
         conn,
-        "SELECT seq,value,appended_at FROM cll_entries WHERE log_id=? AND value=?",
-        (log_id, value),
+        log.sql("SELECT seq,value,appended_at FROM cll_entries WHERE log_id=? AND value=?")
+            .as_str(),
+        (log.id, value),
     )?
-    .map(|(seq, value, at)| sql::entry_from_row(i128::from(seq), value, &at))
+    .map(|(seq, value, at)| sql::entry_from_row(i128::from(seq), value, &at, log.hash))
     .transpose()
 }
 
 fn find_witness(
     conn: &mut impl Queryable,
-    log_id: &str,
+    log: Log<'_>,
     witness_id: &str,
     checkpoint_size: u64,
 ) -> Result<Option<WitnessState>> {
     let size = checkpoint_size.to_string();
     first::<(i64, Vec<u8>)>(
         conn,
-        "SELECT attempts,witness FROM cll_witnesses WHERE log_id=? AND witness_id=? AND checkpoint_size=?",
-        (log_id, witness_id, &size),
+        log.sql("SELECT attempts,witness FROM cll_witnesses WHERE log_id=? AND witness_id=? AND checkpoint_size=?").as_str(),
+        (log.id, witness_id, &size),
     )?
     .map(|(attempts, json)| {
         sql::witness_from_row(&WitnessRow {
@@ -398,15 +458,15 @@ fn find_witness(
             checkpoint_size: size.clone(),
             attempts,
             json,
-        })
+        }, log.hash)
     })
     .transpose()
 }
 
-fn append_in(tx: &mut impl Queryable, log_id: &str, input: &AppendInput) -> Result<AppendResult> {
-    engine::validate_append(input)?;
-    lock_metadata(tx, log_id)?;
-    if let Some(entry) = find_entry(tx, log_id, &input.value)? {
+fn append_in(tx: &mut impl Queryable, log: Log<'_>, input: &AppendInput) -> Result<AppendResult> {
+    engine::validate_append(input, log.hash)?;
+    lock_metadata(tx, log)?;
+    if let Some(entry) = find_entry(tx, log, &input.value)? {
         return Ok(AppendResult {
             entry,
             outcome: AppendOutcome::Idempotent,
@@ -415,8 +475,9 @@ fn append_in(tx: &mut impl Queryable, log_id: &str, input: &AppendInput) -> Resu
     // The next seq comes from the entry rows, never the MMR size.
     let last: Option<u64> = first::<Option<u64>>(
         tx,
-        "SELECT MAX(seq) FROM cll_entries WHERE log_id=?",
-        (log_id,),
+        log.sql("SELECT MAX(seq) FROM cll_entries WHERE log_id=?")
+            .as_str(),
+        (log.id,),
     )?
     .flatten();
     let seq = sql::entry_count(last.map(i128::from))? + 1;
@@ -424,9 +485,10 @@ fn append_in(tx: &mut impl Queryable, log_id: &str, input: &AppendInput) -> Resu
         return Err(Error::invalid("entry sequence exceeds the portable range"));
     }
     tx.exec_drop(
-        "INSERT INTO cll_entries(log_id,seq,value,appended_at) VALUES(?,?,?,?)",
+        log.sql("INSERT INTO cll_entries(log_id,seq,value,appended_at) VALUES(?,?,?,?)")
+            .as_str(),
         (
-            log_id,
+            log.id,
             seq,
             &input.value,
             input.appended_at.to_iso_string()?,
@@ -445,32 +507,34 @@ fn append_in(tx: &mut impl Queryable, log_id: &str, input: &AppendInput) -> Resu
 
 fn commit_cll_in(
     tx: &mut impl Queryable,
-    log_id: &str,
+    log: Log<'_>,
     expected_size: u64,
     expected_checkpoint: Option<&[u8]>,
     next: &State,
 ) -> Result<()> {
-    let metadata = lock_metadata(tx, log_id)?;
-    let current = load_state(tx, log_id, Some(metadata))?;
+    let metadata = lock_metadata(tx, log)?;
+    let current = load_state(tx, log, Some(metadata))?;
     let updated = engine::apply_cll(&current, expected_size, expected_checkpoint, next)?;
     tx.exec_drop(
-        "UPDATE cll_meta SET state=? WHERE log_id=?",
-        (sql::metadata_json(&updated)?, log_id),
+        log.sql("UPDATE cll_meta SET state=? WHERE log_id=?")
+            .as_str(),
+        (sql::metadata_json(&updated)?, log.id),
     )
     .map_err(classify)?;
     let (nodes, witnesses) = sql::added_rows(&current, &updated);
     for (offset, node) in nodes.iter().enumerate() {
         tx.exec_drop(
-            "INSERT INTO cll_nodes(log_id,position,node) VALUES(?,?,?)",
-            (log_id, (current.nodes.len() + offset) as u64, node),
+            log.sql("INSERT INTO cll_nodes(log_id,position,node) VALUES(?,?,?)")
+                .as_str(),
+            (log.id, (current.nodes.len() + offset) as u64, node),
         )
         .map_err(classify)?;
     }
     for row in witnesses {
         tx.exec_drop(
-            "INSERT INTO cll_witnesses(log_id,witness_id,checkpoint_size,attempts,witness) VALUES(?,?,?,?,?)",
+            log.sql("INSERT INTO cll_witnesses(log_id,witness_id,checkpoint_size,attempts,witness) VALUES(?,?,?,?,?)").as_str(),
             (
-                log_id,
+                log.id,
                 &row.witness_id,
                 row.checkpoint_size.to_string(),
                 row.attempts,
@@ -486,11 +550,12 @@ fn commit_cll_in(
 /// answers it without a scan.
 impl EntryCounter for MysqlStore {
     fn entry_count(&self) -> Result<u64> {
-        self.read(|conn, log_id| {
+        self.read(|conn, log| {
             let last: Option<u64> = first::<Option<u64>>(
                 conn,
-                "SELECT MAX(seq) FROM cll_entries WHERE log_id=?",
-                (log_id,),
+                log.sql("SELECT MAX(seq) FROM cll_entries WHERE log_id=?")
+                    .as_str(),
+                (log.id,),
             )?
             .flatten();
             sql::entry_count(last.map(i128::from))
@@ -500,15 +565,15 @@ impl EntryCounter for MysqlStore {
 
 impl EntrySource for MysqlStore {
     fn scan_entries(&self, after_seq: u64, limit: usize) -> Result<Vec<Entry>> {
-        self.read(|conn, log_id| {
+        self.read(|conn, log| {
             engine::validate_scan(after_seq, limit)?;
             let rows: Vec<(u64, Vec<u8>, String)> = all(
                 conn,
-                "SELECT seq,value,appended_at FROM cll_entries WHERE log_id=? AND seq>? ORDER BY seq LIMIT ?",
-                (log_id, after_seq, limit as u64),
+                log.sql("SELECT seq,value,appended_at FROM cll_entries WHERE log_id=? AND seq>? ORDER BY seq LIMIT ?").as_str(),
+                (log.id, after_seq, limit as u64),
             )?;
             rows.into_iter()
-                .map(|(seq, value, at)| sql::entry_from_row(i128::from(seq), value, &at))
+                .map(|(seq, value, at)| sql::entry_from_row(i128::from(seq), value, &at, log.hash))
                 .collect()
         })
     }
@@ -516,13 +581,13 @@ impl EntrySource for MysqlStore {
 
 impl EntryStore for MysqlStore {
     fn append(&self, input: &AppendInput) -> Result<AppendResult> {
-        self.write(|tx, log_id| append_in(tx, log_id, input))
+        self.write(|tx, log| append_in(tx, log, input))
     }
 
     fn get_entry(&self, value: &[u8]) -> Result<Entry> {
-        self.read(|conn, log_id| {
-            engine::validate_entry_value(value)?;
-            find_entry(conn, log_id, value)?
+        self.read(|conn, log| {
+            engine::validate_entry_value(value, log.hash)?;
+            find_entry(conn, log, value)?
                 .ok_or_else(|| Error::not_found("no entry holds this value"))
         })
     }
@@ -535,7 +600,7 @@ impl CheckpointStateStore for MysqlStore {
         let options = TxOpts::default()
             .set_isolation_level(Some(IsolationLevel::RepeatableRead))
             .set_access_mode(Some(AccessMode::ReadOnly));
-        self.run(options, |tx, log_id| load_state(tx, log_id, None))
+        self.run(options, |tx, log| load_state(tx, log, None))
     }
 
     fn commit_cll(
@@ -544,7 +609,7 @@ impl CheckpointStateStore for MysqlStore {
         expected_checkpoint: Option<&[u8]>,
         next: &State,
     ) -> Result<()> {
-        self.write(|tx, log_id| commit_cll_in(tx, log_id, expected_size, expected_checkpoint, next))
+        self.write(|tx, log| commit_cll_in(tx, log, expected_size, expected_checkpoint, next))
     }
 
     /// Reads the metadata row and the rows for the keys in `update` only, so
@@ -555,41 +620,41 @@ impl CheckpointStateStore for MysqlStore {
         expected_checkpoint: Option<&[u8]>,
         update: &StateAppend,
     ) -> Result<()> {
-        self.write(|tx, log_id| {
-            let metadata = lock_metadata(tx, log_id)?;
-            let current = sql::header_from_metadata(&metadata)?;
+        self.write(|tx, log| {
+            let metadata = lock_metadata(tx, log)?;
+            let current = sql::header_from_metadata(&metadata, log.hash)?;
             let last = first::<Option<u64>>(
                 tx,
-                "SELECT MAX(position) FROM cll_nodes WHERE log_id=?",
-                (log_id,),
+                log.sql("SELECT MAX(position) FROM cll_nodes WHERE log_id=?").as_str(),
+                (log.id,),
             )?
             .flatten();
             engine::check_header(&current, last)?;
             let next = engine::apply_append(&current, expected_size, expected_checkpoint, update)?;
             let mut added = Vec::new();
             for row in &update.witnesses {
-                let stored = find_witness(tx, log_id, &row.witness_id, row.checkpoint_size)?;
+                let stored = find_witness(tx, log, &row.witness_id, row.checkpoint_size)?;
                 if engine::merge_witness(stored.as_ref(), row)? {
                     added.push(engine::stamp_witness(row));
                 }
             }
             tx.exec_drop(
-                "UPDATE cll_meta SET state=? WHERE log_id=?",
-                (sql::metadata_json(&next)?, log_id),
+                log.sql("UPDATE cll_meta SET state=? WHERE log_id=?").as_str(),
+                (sql::metadata_json(&next)?, log.id),
             )
             .map_err(classify)?;
             for (offset, node) in update.nodes.iter().enumerate() {
                 tx.exec_drop(
-                    "INSERT INTO cll_nodes(log_id,position,node) VALUES(?,?,?)",
-                    (log_id, current.size + offset as u64, node),
+                    log.sql("INSERT INTO cll_nodes(log_id,position,node) VALUES(?,?,?)").as_str(),
+                    (log.id, current.size + offset as u64, node),
                 )
                 .map_err(classify)?;
             }
             for row in &added {
                 tx.exec_drop(
-                    "INSERT INTO cll_witnesses(log_id,witness_id,checkpoint_size,attempts,witness) VALUES(?,?,?,?,?)",
+                    log.sql("INSERT INTO cll_witnesses(log_id,witness_id,checkpoint_size,attempts,witness) VALUES(?,?,?,?,?)").as_str(),
                     (
-                        log_id,
+                        log.id,
                         &row.witness_id,
                         row.checkpoint_size.to_string(),
                         row.attempts,
@@ -605,9 +670,9 @@ impl CheckpointStateStore for MysqlStore {
 
 impl WitnessStateStore for MysqlStore {
     fn pending_witnesses(&self, now: Timestamp, limit: usize) -> Result<Vec<WitnessState>> {
-        self.read(|conn, log_id| {
+        self.read(|conn, log| {
             engine::validate_pending_query(now, limit)?;
-            let rows = sql::witnesses_from_rows(&witness_rows(conn, log_id)?)?;
+            let rows = sql::witnesses_from_rows(&witness_rows(conn, log)?, log.hash)?;
             engine::pending_witnesses(&rows, now, limit)
         })
     }
@@ -618,32 +683,33 @@ impl WitnessStateStore for MysqlStore {
         now: Timestamp,
         limit: usize,
     ) -> Result<Vec<WitnessState>> {
-        self.read(|conn, log_id| {
+        self.read(|conn, log| {
             engine::validate_pending_query_for(witness_id, now, limit)?;
-            let rows = sql::witnesses_from_rows(&witness_rows_for(conn, log_id, witness_id)?)?;
+            let rows =
+                sql::witnesses_from_rows(&witness_rows_for(conn, log, witness_id)?, log.hash)?;
             engine::pending_witnesses_for(&rows, witness_id, now, limit)
         })
     }
 
     fn get_witness(&self, witness_id: &str, checkpoint_size: u64) -> Result<Option<WitnessState>> {
-        self.read(|conn, log_id| {
+        self.read(|conn, log| {
             engine::validate_witness_key(witness_id, checkpoint_size)?;
-            find_witness(conn, log_id, witness_id, checkpoint_size)
+            find_witness(conn, log, witness_id, checkpoint_size)
         })
     }
 
     fn commit_witness(&self, expected_attempts: u32, next: &WitnessState) -> Result<()> {
         let next = &engine::stamp_witness(next);
-        self.write(|tx, log_id| {
-            engine::validate_witness(next, ErrorCode::Invalid)?;
-            let stored = find_witness(tx, log_id, &next.witness_id, next.checkpoint_size)?;
-            let updated = engine::apply_witness(stored.as_ref(), expected_attempts, next)?;
+        self.write(|tx, log| {
+            engine::validate_witness(next, log.hash, ErrorCode::Invalid)?;
+            let stored = find_witness(tx, log, &next.witness_id, next.checkpoint_size)?;
+            let updated = engine::apply_witness(stored.as_ref(), expected_attempts, next, log.hash)?;
             tx.exec_drop(
-                "UPDATE cll_witnesses SET attempts=?,witness=? WHERE log_id=? AND witness_id=? AND checkpoint_size=? AND attempts=?",
+                log.sql("UPDATE cll_witnesses SET attempts=?,witness=? WHERE log_id=? AND witness_id=? AND checkpoint_size=? AND attempts=?").as_str(),
                 (
                     updated.attempts,
                     sql::witness_json(&updated)?,
-                    log_id,
+                    log.id,
                     &updated.witness_id,
                     updated.checkpoint_size.to_string(),
                     expected_attempts,
@@ -701,7 +767,7 @@ impl Transactional for MysqlStore {
             failed: false,
         };
         // Dropping the transaction on failure rolls it back.
-        transaction.operation(|tx, log_id| lock_metadata(tx, log_id).map(drop))?;
+        transaction.operation(|tx, log| lock_metadata(tx, log).map(drop))?;
         Ok(transaction)
     }
 }
@@ -733,12 +799,12 @@ impl MysqlTransaction<'_> {
 
     fn operation<T>(
         &mut self,
-        operation: impl FnOnce(&mut ::mysql::Transaction<'static>, &str) -> Result<T>,
+        operation: impl FnOnce(&mut ::mysql::Transaction<'static>, Log<'_>) -> Result<T>,
     ) -> Result<T> {
         let failed = self.failed;
-        let log_id = &self.store.log_id;
+        let log = self.store.log();
         let (tx, _guard) = self.open.as_mut().ok_or_else(txn::ended)?;
-        let result = txn::check(failed, || in_transaction(tx)).and_then(|()| operation(tx, log_id));
+        let result = txn::check(failed, || in_transaction(tx)).and_then(|()| operation(tx, log));
         self.failed |= result.is_err();
         result
     }
@@ -746,7 +812,7 @@ impl MysqlTransaction<'_> {
 
 impl LogTransaction for MysqlTransaction<'_> {
     fn append(&mut self, input: &AppendInput) -> Result<AppendResult> {
-        self.operation(|tx, log_id| append_in(tx, log_id, input))
+        self.operation(|tx, log| append_in(tx, log, input))
     }
 
     fn commit_cll(
@@ -755,9 +821,7 @@ impl LogTransaction for MysqlTransaction<'_> {
         expected_checkpoint: Option<&[u8]>,
         next: &State,
     ) -> Result<()> {
-        self.operation(|tx, log_id| {
-            commit_cll_in(tx, log_id, expected_size, expected_checkpoint, next)
-        })
+        self.operation(|tx, log| commit_cll_in(tx, log, expected_size, expected_checkpoint, next))
     }
 
     fn commit(&mut self) -> Result<()> {
@@ -829,7 +893,15 @@ mod tests {
         // DDL that yields another engine is caught before the metadata insert.
         let nodes = SCHEMA[2].replace("InnoDB", "MyISAM");
         let schema = [SCHEMA[0], SCHEMA[1], nodes.as_str(), SCHEMA[3]];
-        let error = provision(&mut conn, "default", &schema).unwrap_err();
+        let error = provision(
+            &mut conn,
+            Log {
+                id: "default",
+                hash: LogHash::Sha256,
+            },
+            &schema.map(String::from),
+        )
+        .unwrap_err();
         assert_eq!(error.code(), ErrorCode::Corrupt);
         let rows: Option<u64> = conn.query_first("SELECT COUNT(*) FROM cll_meta").unwrap();
 
@@ -838,7 +910,7 @@ mod tests {
             .0
             .query_drop(format!("KILL {}", conn.connection_id()))
             .unwrap();
-        let error = check_schema(&mut conn, true).unwrap_err();
+        let error = check_schema(&mut conn, LogHash::Sha256, true).unwrap_err();
         assert_eq!(rows, Some(0));
         assert_eq!(error.code(), ErrorCode::Storage);
     }

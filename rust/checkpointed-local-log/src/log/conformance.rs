@@ -424,7 +424,9 @@ fn arg_witness(value: &Value) -> Result<super::WitnessState> {
 
 fn arg_state(value: &Value) -> Result<super::State> {
     let wire: WireState = serde_json::from_value(value.clone()).map_err(|_| unrepresentable())?;
-    wire::decode_state(&wire, ErrorCode::Invalid).map_err(|_| unrepresentable())
+    // The shared backend vectors are over sha256 logs.
+    wire::decode_state(&wire, super::LogHash::Sha256, ErrorCode::Invalid)
+        .map_err(|_| unrepresentable())
 }
 
 fn json<E>(value: std::result::Result<Value, E>) -> Value

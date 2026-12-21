@@ -53,7 +53,7 @@ refuses() {
   local name=$1 want=$2 output
   shift 2
   if output=$("$@" 2>&1); then
-    echo "$name accepted a checkpoint of the other ML-DSA parameter set" >&2
+    echo "$name accepted a checkpoint it must refuse: $*" >&2
     exit 1
   fi
   if ! grep -qF -- "$want" <<<"$output"; then
@@ -70,6 +70,25 @@ for pair in 65:87 87:65; do
     refuses Rust "no trusted key for the statement's log has its kid" \
       rust_interop "verify-mldsa$trusted" "$interop_dir/$statement-mldsa$written.cose"
   done
+done
+# The CNSA 2.0 profile (CLL -05 "The Log Structure" and "Signature Algorithms
+# and Key Identifiers"): ML-DSA-87 only, a SHA-384 thumbprint kid, over an
+# MMR_SHA384 log. Go and Rust each verify the other's grown checkpoint under
+# the fixture's ML-DSA-87 key and that profile alone; signing is hedged, so the
+# bytes are not compared. Neither profile accepts a statement of the other.
+go_interop write-cnsa2 "$interop_dir/go-cnsa2.cose"
+rust_interop write-cnsa2 "$interop_dir/rust-cnsa2.cose"
+for statement in go rust; do
+  go_interop verify-cnsa2 "$interop_dir/$statement-cnsa2.cose"
+  rust_interop verify-cnsa2 "$interop_dir/$statement-cnsa2.cose"
+  refuses Go "Go rejected checkpoint:" \
+    go_interop verify-mldsa87 "$interop_dir/$statement-cnsa2.cose"
+  refuses Rust "Rust rejected checkpoint:" \
+    rust_interop verify-mldsa87 "$interop_dir/$statement-cnsa2.cose"
+  refuses Go "Go rejected checkpoint:" \
+    go_interop verify-cnsa2 "$interop_dir/$statement-mldsa87.cose"
+  refuses Rust "Rust rejected checkpoint:" \
+    rust_interop verify-cnsa2 "$interop_dir/$statement-mldsa87.cose"
 done
 # The draft -01 claim form, the writer option each library offers (Python
 # legacy=True; Go SignCheckpointLegacy; Rust checkpoint_to_cose_legacy;

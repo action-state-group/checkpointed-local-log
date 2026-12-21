@@ -7,8 +7,8 @@
 //! a value for tools that compare logs across languages.
 
 use super::{
-    engine, CheckpointState, Entry, Error, ErrorCode, Result, State, Timestamp, WitnessMarks,
-    WitnessReceiptState, WitnessState, WitnessTip, ENTRY_BYTES, MAX_PORTABLE_INTEGER,
+    engine, CheckpointState, Entry, Error, ErrorCode, LogHash, Result, State, Timestamp,
+    WitnessMarks, WitnessReceiptState, WitnessState, WitnessTip, MAX_PORTABLE_INTEGER,
 };
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
@@ -204,12 +204,13 @@ pub(crate) fn entry_to_wire(entry: &Entry) -> Result<WireEntry> {
     })
 }
 
-/// Decodes a durable entry; malformed fields are `corrupt`.
-pub(crate) fn entry_from_wire(wire: &WireEntry) -> Result<Entry> {
+/// Decodes a durable entry of a log of the hash `hash`; malformed fields are
+/// `corrupt`.
+pub(crate) fn entry_from_wire(wire: &WireEntry, hash: LogHash) -> Result<Entry> {
     let code = ErrorCode::Corrupt;
     let seq = decode_decimal(&wire.seq, code)?;
     let value = decode_bytes(&wire.value, code)?;
-    if seq == 0 || seq > MAX_PORTABLE_INTEGER || value.len() != ENTRY_BYTES {
+    if seq == 0 || seq > MAX_PORTABLE_INTEGER || value.len() != hash.size() {
         return Err(Error::corrupt("stored entry is invalid"));
     }
     Ok(Entry {
@@ -287,10 +288,11 @@ pub(crate) fn witness_to_wire(value: &WitnessState) -> Result<WireWitness> {
     })
 }
 
-/// Decodes a durable witness row and applies the witness rules as `corrupt`.
-pub(crate) fn witness_from_wire(wire: &WireWitness) -> Result<WitnessState> {
+/// Decodes a durable witness row of a log of the hash `hash` and applies the
+/// witness rules as `corrupt`.
+pub(crate) fn witness_from_wire(wire: &WireWitness, hash: LogHash) -> Result<WitnessState> {
     let value = decode_witness(wire, ErrorCode::Corrupt)?;
-    engine::validate_witness(&value, ErrorCode::Corrupt)?;
+    engine::validate_witness(&value, hash, ErrorCode::Corrupt)?;
     Ok(value)
 }
 
@@ -349,9 +351,11 @@ pub(crate) fn state_to_wire(value: &State) -> Result<WireState> {
     })
 }
 
-/// Decodes state without applying the state rules (a journal delta, or a
-/// caller value); encoding errors are reported as `code`.
-pub(crate) fn decode_state(wire: &WireState, code: ErrorCode) -> Result<State> {
+/// Decodes the state of a log of the hash `hash` without applying the state
+/// rules (a journal delta, or a caller value); encoding errors are reported
+/// as `code`. The wire form does not carry the hash: it is the log's, read
+/// from its store.
+pub(crate) fn decode_state(wire: &WireState, hash: LogHash, code: ErrorCode) -> Result<State> {
     let checkpoint = match (
         &wire.checkpoint,
         &wire.checkpoint_size,
@@ -389,6 +393,7 @@ pub(crate) fn decode_state(wire: &WireState, code: ErrorCode) -> Result<State> {
             .iter()
             .map(|w| decode_witness(w, code))
             .collect::<Result<_>>()?,
+        hash,
     })
 }
 
@@ -493,7 +498,10 @@ mod tests {
             "ab".repeat(32)
         )));
         let back: WireWitness = serde_json::from_str(&json).unwrap();
-        assert_eq!(witness_from_wire(&back).unwrap().marks, full);
+        assert_eq!(
+            witness_from_wire(&back, LogHash::Sha256).unwrap().marks,
+            full
+        );
 
         let stamped = marked_witness(WitnessMarks {
             version: 1,
@@ -508,7 +516,7 @@ mod tests {
         assert!(!json.contains("marks"));
         let back: WireWitness = serde_json::from_str(&json).unwrap();
         assert_eq!(
-            witness_from_wire(&back).unwrap().marks,
+            witness_from_wire(&back, LogHash::Sha256).unwrap().marks,
             WitnessMarks::default()
         );
     }
@@ -531,7 +539,7 @@ mod tests {
             );
             let result = serde_json::from_str::<WireWitness>(&json)
                 .map_err(|_| ErrorCode::Corrupt)
-                .and_then(|w| witness_from_wire(&w).map_err(|e| e.code()));
+                .and_then(|w| witness_from_wire(&w, LogHash::Sha256).map_err(|e| e.code()));
             assert_eq!(result.unwrap_err(), ErrorCode::Corrupt, "{marks}");
         }
     }
@@ -548,7 +556,7 @@ mod tests {
             let name = case["name"].as_str().unwrap();
             let result = serde_json::from_str::<WireWitness>(&case["row"].to_string())
                 .map_err(|_| ErrorCode::Corrupt)
-                .and_then(|w| witness_from_wire(&w).map_err(|e| e.code()));
+                .and_then(|w| witness_from_wire(&w, LogHash::Sha256).map_err(|e| e.code()));
             match case["expect"].as_str().unwrap() {
                 "ok" => {
                     result.unwrap_or_else(|e| panic!("{name}: {e:?}"));
@@ -577,13 +585,17 @@ mod tests {
             marks: None,
         };
         assert_eq!(
-            witness_from_wire(&wire).unwrap_err().code(),
+            witness_from_wire(&wire, LogHash::Sha256)
+                .unwrap_err()
+                .code(),
             ErrorCode::Corrupt
         );
         wire.entry_hash = None;
         wire.next_attempt_at = "+275760-09-13T00:00:00.001Z".into();
         assert_eq!(
-            witness_from_wire(&wire).unwrap_err().code(),
+            witness_from_wire(&wire, LogHash::Sha256)
+                .unwrap_err()
+                .code(),
             ErrorCode::Corrupt
         );
         let entry = WireEntry {
@@ -592,7 +604,7 @@ mod tests {
             appended_at: "2026-09-01T12:00:00.000Z".into(),
         };
         assert_eq!(
-            entry_from_wire(&entry).unwrap_err().code(),
+            entry_from_wire(&entry, LogHash::Sha256).unwrap_err().code(),
             ErrorCode::Corrupt
         );
     }

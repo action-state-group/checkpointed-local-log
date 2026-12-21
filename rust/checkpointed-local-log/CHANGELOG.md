@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+`log::State` gains a public `hash` field (default `LogHash::Sha256`) and `DecodedCheckpointCose` gains `log_hash`, `peaks` and `prev_peaks`, so a struct literal of either must add them. `cut_checkpoint` and `cut_checkpoint_legacy` take any `mmr::LogNodeReader`, which every `NodeReader` is.
+
+- **The CNSA 2.0 profile** (checkpointed-local-log#375, CLL -05): `checkpoint::SignatureProfile` (`Default`, `Cnsa2`); `MlDsaSigner::with_profile(SignatureProfile::Cnsa2)` signs with ML-DSA-87 only, with a SHA-384 COSE Key Thumbprint `key_id`, over an MMR_SHA384 log. `checkpoint_to_cose_peaks` writes a statement from peaks of either width and refuses peaks of the wrong width for the signer's profile before signing (`commitment-length`). `verify_checkpoint_cose_with_profile`, `wire02::verify_wire02_checkpoint_with_profile` and `CheckpointRecord::verify_signature_with_profile` verify under a profile; the existing verifiers are the default profile and refuse a CNSA 2.0 statement. Statements match Go's `ProfileCNSA2` (Go and Rust cross-verify).
+- **MMR_SHA384** (`mmr::LogHash`, `mmr::LogNodes`): 48-byte leaves H(0x00 ‖ be64(pos+1) ‖ H("") ‖ entry), interiors and peaks; `LogNodes::from_nodes` checks every interior node; `verify_inclusion_with`, `verify_consistency_with`, `consistency_proof_in` and `decode_commitment_object_with` take the hash. Checked against `mmr-sha384-vectors/`.
+- **`sha384` logs in every store**, as Go writes them: `init_with_hash`, `open_with_hash` and `hash()` on `JsonlStore` (a version 5 journal whose `cll.init` names the hash), `SqliteStore`, `MysqlStore` and `PostgresStore` (the `cll384_*` tables, `BINARY(48)` in MySQL), and `MemoryStore::with_hash`. `open` reads the hash from the store; an ID held under both hashes opens only with `open_with_hash`, and `init` never creates a log under an ID the other hash holds. Entries, nodes, peaks and witness tip roots are the hash's width, and a commit cannot change the hash. Opening a `sha384` log no longer returns `unsupported`.
+- **The runner follows the log's hash**: a CNSA 2.0 signer checkpoints a `sha384` log; a signer whose profile's hash is not the log's, or witness IDs on a `sha384` log (witness delivery reads only sha256 checkpoints), are `unsupported` before anything is written.
+
 ## 0.13.0 — 2026-12-21
 
 Pull requests: #376, #377, #378.

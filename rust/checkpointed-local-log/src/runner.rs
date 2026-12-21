@@ -17,16 +17,25 @@
 //! same key, log, MMR and time; the shared runner vectors
 //! (`runner-conformance-vectors/`) pin them.
 //!
+//! The log's hash is read from the store ([`State::hash`]) and must be the
+//! one the signer's profile writes
+//! ([`SignatureProfile::log_hash`](crate::checkpoint::SignatureProfile::log_hash)):
+//! a CNSA 2.0 signer runs an MMR_SHA384 log, a default one an MMR_SHA256
+//! log. Any other pairing is `unsupported`, naming the log's hash, before
+//! anything is signed or written; moving a log to CNSA 2.0 is a new log with
+//! a new identity, never a conversion. As in Go, a `sha384` log takes no
+//! witness IDs: witness delivery reads only sha256 checkpoints.
+//!
 //! [`CheckpointStateStore::commit_cll`]: crate::log::CheckpointStateStore::commit_cll
 
 use crate::checkpoint::{
-    verify_checkpoint_cose_with_keys, CheckpointError, CheckpointSigner, TrustedKey,
+    verify_checkpoint_cose_with_profile, CheckpointError, CheckpointSigner, TrustedKey,
 };
 use crate::log::{
-    validate_identifier, CheckpointState, CheckpointStore, Error, ErrorCode, Result, State,
-    Timestamp, WitnessState, DEFAULT_SCAN_LIMIT, MAX_SCAN_LIMIT, MAX_WITNESSES,
+    validate_identifier, CheckpointState, CheckpointStore, Error, ErrorCode, LogHash, Result,
+    State, Timestamp, WitnessState, DEFAULT_SCAN_LIMIT, MAX_SCAN_LIMIT, MAX_WITNESSES,
 };
-use crate::mmr::{self, Hash, MemoryNodeStore, NodeAppender, NodeReader};
+use crate::mmr::{self, LogNodes};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -161,7 +170,7 @@ impl Wake {
 /// The state a pass works from: the stored state and its MMR.
 struct Loaded {
     state: State,
-    nodes: MemoryNodeStore,
+    nodes: LogNodes,
 }
 
 /// Advances durable CLL state when its host runs it (Go `checkpoint.Runner`).
@@ -284,6 +293,21 @@ where
 
     fn load(&self) -> Result<Loaded> {
         let state = self.store.load_cll()?;
+        let signer_hash = self.signer.profile().log_hash();
+        if state.hash != signer_hash {
+            return Err(unsupported_hash(
+                state.hash,
+                &format!("the runner's signer writes {signer_hash} logs"),
+            ));
+        }
+        if state.hash != LogHash::Sha256 && !self.config.witness_ids.is_empty() {
+            // The witness delivery runner reads only SHA-256 checkpoints, so a
+            // row queued for it could never be delivered.
+            return Err(unsupported_hash(
+                state.hash,
+                "witness delivery reads only sha256 checkpoints in this library",
+            ));
+        }
         if state.size != state.nodes.len() as u64 {
             return Err(Error::corrupt("MMR size does not match indexed sequence"));
         }
@@ -292,18 +316,14 @@ where
         if leaves != state.indexed_seq {
             return Err(Error::corrupt("MMR size does not match indexed sequence"));
         }
-        let mut nodes = MemoryNodeStore::new();
-        let hashes = state
-            .nodes
-            .iter()
-            .map(|node| to_hash(node).ok_or_else(|| Error::corrupt("MMR node is not 32 bytes")))
-            .collect::<Result<Vec<_>>>()?;
-        nodes.append_nodes(&hashes);
+        let nodes = LogNodes::from_stored(state.hash, state.nodes.clone()).ok_or_else(|| {
+            Error::corrupt(format!("MMR node is not {} bytes", state.hash.size()))
+        })?;
         self.verify_checkpoint(&state, &nodes)?;
         Ok(Loaded { state, nodes })
     }
 
-    fn verify_checkpoint(&self, state: &State, nodes: &MemoryNodeStore) -> Result<()> {
+    fn verify_checkpoint(&self, state: &State, nodes: &LogNodes) -> Result<()> {
         let Some(checkpoint) = &state.checkpoint else {
             return Ok(());
         };
@@ -316,27 +336,28 @@ where
             return Err(position());
         }
         let expected = peak_hashes(nodes, checkpoint.size)?;
-        if !same_peaks(&expected, &checkpoint.peaks) {
+        if expected != checkpoint.peaks {
             return Err(Error::corrupt("stored checkpoint peaks mismatch"));
         }
         self.check_statement(&checkpoint.bytes, checkpoint.size, &expected)
             .map_err(|reason| Error::corrupt(format!("stored checkpoint {reason}")))
     }
 
-    /// Checks that `statement` verifies under this runner's signer key for
-    /// its log (Ed25519 or ML-DSA) and is its checkpoint of `peaks` at
-    /// `size`.
+    /// Checks that `statement` verifies under this runner's signer key and
+    /// profile for its log (Ed25519 or ML-DSA) and is its checkpoint of
+    /// `peaks` at `size`.
     fn check_statement(
         &self,
         statement: &[u8],
         size: u64,
-        peaks: &[Hash],
+        peaks: &[Vec<u8>],
     ) -> std::result::Result<(), &'static str> {
         let key = TrustedKey {
             log_id: self.config.log_id.clone(),
             public_key: self.signer.public_key(),
         };
-        let verified = verify_checkpoint_cose_with_keys(statement, &[key]);
+        let profile = self.signer.profile();
+        let verified = verify_checkpoint_cose_with_profile(statement, &[key], profile);
         let decoded = match verified.decoded {
             Some(decoded) if verified.ok => decoded,
             _ => return Err("signature mismatch"),
@@ -344,8 +365,8 @@ where
         if decoded.log_id != self.config.log_id
             || decoded.key_id != self.signer.key_id()
             || decoded.mmr_size != size
-            || decoded.new_peak_hashes != peaks
-            || decoded.root != hex::encode(mmr::root_from_peaks(peaks))
+            || decoded.peaks != peaks
+            || decoded.root != hex::encode(profile.log_hash().root_from_peaks(peaks))
         {
             return Err("metadata mismatch");
         }
@@ -365,11 +386,13 @@ where
             if Some(entry.seq) != indexed.checked_add(1) || !entry.appended_at.is_portable() {
                 return Err(Error::corrupt("CLL entry sequence or time is invalid"));
             }
-            let value = to_hash(&entry.value)
-                .ok_or_else(|| Error::corrupt("CLL entry value is not 32 bytes"))?;
-            let (_, appended) = mmr::add_leaf(nodes, mmr::leaf_hash(&value))
-                .map_err(|e| Error::with_source(ErrorCode::Corrupt, "append MMR entry", e))?;
-            new_nodes.extend(appended.iter().map(|node| node.to_vec()));
+            let appended = nodes.append(&entry.value).map_err(|_| {
+                Error::corrupt(format!(
+                    "CLL entry value is not {} bytes",
+                    nodes.hash().size()
+                ))
+            })?;
+            new_nodes.extend(appended);
             indexed = entry.seq;
             first_pending.get_or_insert(entry.appended_at);
         }
@@ -384,6 +407,7 @@ where
             first_pending_at: first_pending,
             checkpoint: state.checkpoint.clone(),
             witnesses: state.witnesses.clone(),
+            hash: state.hash,
         };
         if due {
             let statement = self.sign(now, state.checkpoint.as_ref(), nodes, size)?;
@@ -392,7 +416,7 @@ where
                 bytes: statement.clone(),
                 size,
                 indexed_seq: indexed,
-                peaks: peaks.iter().map(|peak| peak.to_vec()).collect(),
+                peaks,
             });
             next.first_pending_at = None;
             next.witnesses
@@ -425,7 +449,7 @@ where
         &self,
         now: Timestamp,
         previous: Option<&CheckpointState>,
-        nodes: &MemoryNodeStore,
+        nodes: &LogNodes,
         size: u64,
     ) -> Result<Vec<u8>> {
         // A size the store does not hold is a corrupt store, as before.
@@ -477,24 +501,22 @@ fn runner_time(now: Timestamp) -> Result<Timestamp> {
     }
 }
 
-fn to_hash(bytes: &[u8]) -> Option<Hash> {
-    bytes.try_into().ok()
+/// `unsupported`, naming the log's hash (Go's `cll.UnsupportedHash`).
+fn unsupported_hash(found: LogHash, reason: &str) -> Error {
+    Error::new(
+        ErrorCode::Unsupported,
+        format!("log hash \"{found}\": {reason}"),
+    )
 }
 
-fn peak_hashes(nodes: &MemoryNodeStore, size: u64) -> Result<Vec<Hash>> {
-    let positions = mmr::peaks(size).map_err(|_| Error::corrupt("invalid MMR size"))?;
+fn peak_hashes(nodes: &LogNodes, size: u64) -> Result<Vec<Vec<u8>>> {
+    mmr::peaks(size).map_err(|_| Error::corrupt("invalid MMR size"))?;
     if size > nodes.size() {
         return Err(Error::corrupt("MMR is smaller than the requested size"));
     }
-    Ok(positions.into_iter().map(|p| nodes.node(p)).collect())
-}
-
-fn same_peaks(expected: &[Hash], stored: &[Vec<u8>]) -> bool {
-    expected.len() == stored.len()
-        && expected
-            .iter()
-            .zip(stored)
-            .all(|(left, right)| left.as_slice() == right.as_slice())
+    nodes
+        .peaks_at(size)
+        .map_err(|_| Error::corrupt("invalid MMR size"))
 }
 
 #[cfg(test)]

@@ -4,7 +4,8 @@
 use super::engine::{self, Engine};
 use super::{
     AppendInput, AppendOutcome, AppendResult, Backend, CheckpointStateStore, Entry, EntryCounter,
-    EntrySource, EntryStore, Error, Result, State, Timestamp, WitnessState, WitnessStateStore,
+    EntrySource, EntryStore, Error, LogHash, Result, State, Timestamp, WitnessState,
+    WitnessStateStore,
 };
 use std::sync::{Mutex, MutexGuard};
 
@@ -25,6 +26,16 @@ impl MemoryStore {
     /// An empty log.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// An empty log of the hash `hash` (`sha384` for the CNSA 2.0 profile).
+    pub fn with_hash(hash: LogHash) -> Self {
+        Self {
+            inner: Mutex::new(Inner {
+                engine: Engine::with_hash(hash),
+                closed: false,
+            }),
+        }
     }
 
     fn open(&self) -> Result<MutexGuard<'_, Inner>> {
@@ -83,7 +94,7 @@ impl CheckpointStateStore for MemoryStore {
             expected_checkpoint,
             next,
         )?;
-        inner.engine.set_state(updated);
+        inner.engine.set_state(updated)?;
         Ok(())
     }
 }
