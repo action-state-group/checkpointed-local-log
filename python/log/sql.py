@@ -25,6 +25,7 @@ from . import (
     Entry,
     InvalidError,
     NotFoundError,
+    UnsupportedError,
     WitnessState,
 )
 from .engine import (
@@ -67,6 +68,22 @@ class DatabaseIdentity(tuple):
 
     def __repr__(self) -> str:
         return "DatabaseIdentity(...)"
+
+
+def refuse_sha384_log(cursor: Any, log_id: str, table_exists: Callable[[str], bool], placeholder: str = "?") -> None:
+    """Refuse a log that lives in the ``cll384_*`` tables (an MMR_SHA384 log),
+    which this library cannot handle: ``unsupported``, naming the hash. Reads
+    only, and only when ``cll384_meta`` exists, so a SHA-256 database gains
+    nothing. A log ID present in ``cll_meta`` is the SHA-256 log, as before."""
+    if not table_exists("cll384_meta"):
+        return
+    if table_exists("cll_meta"):
+        cursor.execute(f"SELECT 1 FROM cll_meta WHERE log_id={placeholder}", (log_id,))
+        if cursor.fetchone() is not None:
+            return
+    cursor.execute(f"SELECT 1 FROM cll384_meta WHERE log_id={placeholder}", (log_id,))
+    if cursor.fetchone() is not None:
+        raise UnsupportedError(f"log hash 'sha384': log {log_id!r} is an MMR_SHA384 log, which this library cannot handle")
 
 
 def metadata(state: CllState) -> bytes:

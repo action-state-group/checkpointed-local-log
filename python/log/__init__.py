@@ -55,6 +55,11 @@ __all__ = [
     "CheckpointState",
     "WitnessReceipt",
     "WitnessState",
+    "WitnessMarks",
+    "WitnessTip",
+    "WITNESS_MARKS_VERSION",
+    "MAX_MARK_NAMES",
+    "MAX_MARKS_REASON_BYTES",
     "CllState",
     "CllError",
     "NotFoundError",
@@ -77,6 +82,11 @@ __all__ = [
 
 ENTRY_BYTES = 32
 MAX_WITNESSES = 32
+# The ``WitnessMarks.version`` a store stamps on every witness row it writes;
+# a row with version 0 predates marks.
+WITNESS_MARKS_VERSION = 1
+MAX_MARK_NAMES = 8
+MAX_MARKS_REASON_BYTES = 256
 MAX_CHECKPOINT_BYTES = 65536
 MAX_JOURNAL_EVENT_BYTES = 4194304
 MAX_WITNESS_RESPONSE_BYTES = 2097152
@@ -215,6 +225,33 @@ class WitnessReceipt:
 
 
 @dataclass(frozen=True)
+class WitnessTip:
+    """A witness's tip: a tree size (0 allowed) and its root as lowercase hex
+    of the log hash width (64 characters for SHA-256)."""
+
+    size: int
+    root: str
+
+
+@dataclass(frozen=True)
+class WitnessMarks:
+    """The structured delivery outcome of one witness row, beside
+    ``last_error``. ``version`` is stamped by the store on write (a caller may
+    leave it 0); ``names`` are portable identifiers without duplicates, stored
+    sorted; ``http_status`` is 0 (unset) or 100..599; ``tip`` and
+    ``timed_out_at`` (UTC) are optional; ``reason`` is at most
+    ``MAX_MARKS_REASON_BYTES`` UTF-8 bytes. The all-default value means no
+    marks."""
+
+    version: int = 0
+    names: tuple = ()
+    http_status: int = 0
+    tip: WitnessTip | None = None
+    timed_out_at: datetime | None = None
+    reason: str = ""
+
+
+@dataclass(frozen=True)
 class WitnessState:
     """Durable delivery state for one witness and checkpoint, keyed by
     (``witness_id``, ``checkpoint_size``)."""
@@ -227,6 +264,7 @@ class WitnessState:
     receipt: WitnessReceipt | None = None
     permanent: bool = False
     last_error: str | None = None
+    marks: WitnessMarks = WitnessMarks()
 
 
 @dataclass(frozen=True)

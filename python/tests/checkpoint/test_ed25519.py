@@ -123,7 +123,11 @@ def test_receipts_forged_for_identity_key_are_refused_on_every_path():
     )
 
     ok, errors = verify_receipt_offline(witness, ts_pubkey_pem=identity_pem)
-    assert not ok and any("small order" in e for e in errors)
+    # The refusal is what matters, not which check makes it: scitt-cose 0.6
+    # passed this receipt to our small-order check, 0.7 refuses it first with
+    # its own message. Our check is asserted on its own below.
+    assert not ok and errors
+    assert not acceptable_signature(IDENTITY, _identity_forgery())
     ok, _ = ledger_verify_receipt_offline(witness, ts_pubkey_pem=identity_pem)
     assert not ok
     verdict, _ = verify_witness_stamp_tristate(cp, witness, ts_pubkey_pem=identity_pem)

@@ -1,18 +1,23 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Receipt continuity vectors
 
-Known-answer vectors for two sections proposed for the CLL draft in pull
-request #194 (issue #142): **Receipt Requirements**, what a Transparency
-Service applying a Consistency Registration Policy puts in a Receipt for a
-checkpoint, and **Counting Receipts**, which Receipts a verifier relying on
-continuity counts.
+Known-answer vectors for two sections of the CLL draft,
+`draft-mih-scitt-checkpointed-local-log-04` (`../spec/`): **Receipt
+Requirements**, what a Transparency Service applying a Consistency
+Registration Policy puts in a Receipt for a checkpoint, and **Counting
+Receipts**, which Receipts a verifier relying on continuity counts.
 
-No posted revision of the draft carries this text yet. These vectors follow
-pull request #194 at `ca8bfab62bb64e403af291b42cfc1c390f62d578`; they will
-name the draft revision and its sections once one does.
+The cases were written from an earlier text of those two sections, as the
+draft's Implementation Status says. The posted -04 (15 December 2026) differs
+from that text in two clarifications, and neither changes a case. A producer
+that signs a checkpoint again after a registration whose response it did not
+receive gets a Receipt that is not counted, or a refusal: `cp3-signed-again`
+and `cp2-signed-again` pin both. The checkpoint digest is SHA-256 whatever the
+checkpoint's signature profile: every case here is Ed25519 and hashes with
+SHA-256, so none exercises the CNSA 2.0 profile.
 
-They are generated from that text, **without importing any of this
-repository's implementations**. The `counting` and `sets` cases are also run
+They are generated **without importing any of this repository's
+implementations**. The `counting` and `sets` cases are also run
 by the Python, Go, TypeScript and Rust test suites against each library's
 counting API. `generate.py` evaluates every case with its own
 reference service and verifier on each run, against expectations written by
@@ -58,8 +63,16 @@ general Receipt rules are pinned by `../checkpoint-conformance-vectors/`
   payload, one inclusion proof `[tree_size, leaf_index, path]`, and
   `iat` in CWT_Claims (label 15, claim 6).
 - The service's log entry for a checkpoint is the SHA-256 of its COSE_Sign1
-  bytes. That is a convention of these vectors; the draft leaves it to the
-  service.
+  with tag 18 kept and the unprotected header replaced by an empty map, the
+  protected header, payload and signature as received (CCF profile -07
+  data-hash; MMR profile -01 section 4.1; checkpointed-local-log#348). That is a
+  convention of these vectors; the draft leaves it to the service. A Receipt
+  issued for a checkpoint with an empty header still counts after a header
+  (label 99, 394 or 11) is added (`pos-header-added-*`), and is refused for
+  the same checkpoint under another signature, payload or protected header
+  (`neg-receipt-for-*`). A Receipt issued for a statement that already
+  carried an unprotected header was bound to the hash of the whole statement
+  and no longer counts.
 - `cp1` to `cp4` are the chain of `../cll-02-vectors/`. The other
   checkpoints are those claims with one change, signed by the same producer
   key (seed `0x07` repeated). Service keys are fixed seeds, and Ed25519 is
@@ -96,6 +109,17 @@ valid signature is not one.
 | `cp4-fork`: `cp4`'s sizes over a different history: the expected `prev_size`, a different `prev_commitment` | not continuous: refused; `cp4` is then registered |
 | `cp3-again`: a different idle checkpoint | continuity checked, a new registration |
 | `cp2` to a service that has not seen this log before | start of history: registered, no assertion; the same on resubmission |
+
+`unprotected_header` is cp2 with its unprotected header replaced by raw CBOR
+(`header_hex`), as a whole statement (`statement_hex`), and whether each
+library's -04 checkpoint verifier accepts it (`accepted`). The signature does
+not cover that header, so every statement verifies alike. The -04 form judges
+the header as the -01 form does (checkpointed-local-log#346, the ruling
+recorded on the issue): as sent, in any key order, as an unknown claim's value is read. A tag,
+a simple value, an integer of any size and a `crit` it holds are accepted and
+ignored; a non-map, a bad or repeated key at any depth, a non-shortest integer
+or float, a NaN with a payload, an indefinite length, bad UTF-8 and nesting
+past 16 levels from the tag are refused. All four suites run every case.
 
 `counting` gives one Receipt, the checkpoint it is presented for, the time
 of evaluation and the verdict. Positive cases: status 1 on a later
@@ -140,6 +164,7 @@ that nothing is registered and no new registration time or assertion is
 issued.
 
 For `cp4-other-unprotected` that Receipt is for the entry registered
-originally. Under the entry convention above (the hash of the whole
-COSE_Sign1) it proves inclusion of the original `cp4` bytes, not of the
-resubmitted envelope, whose unprotected header differs.
+originally. Under the entry convention above (the hash of the statement with its
+unprotected header emptied) the resubmitted envelope has the same entry, so
+the Receipt proves inclusion of that entry whichever unprotected header it
+carries.

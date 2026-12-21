@@ -1,5 +1,4 @@
-//! "Counting Receipts" of draft-mih-scitt-checkpointed-local-log-04 (in-tree,
-//! not yet posted).
+//! "Counting Receipts" of draft-mih-scitt-checkpointed-local-log-04.
 
 use std::collections::BTreeSet;
 
@@ -54,7 +53,7 @@ pub struct ContinuityResult {
 /// form, as of `now` (seconds). `producer_key` is the raw Ed25519 or ML-DSA
 /// key the verifier trusts for the log. A checkpoint that fails the checkpoint checks counts
 /// nothing. A service's log entry for a checkpoint is taken to be the SHA-256
-/// of its signed COSE_Sign1 bytes. A service key of another length is a
+/// of its signed COSE_Sign1 with the unprotected header emptied. A service key of another length is a
 /// configuration error.
 pub fn count_receipts(
     checkpoint: &[u8],
@@ -84,7 +83,13 @@ pub fn count_receipts(
             return Ok(result);
         }
     };
-    let entry: [u8; 32] = Sha256::digest(checkpoint).into();
+    // The log entry is the statement with its unprotected header emptied: that
+    // header is not signed and may grow after registration (#348). The
+    // checkpoint passed `verify_wire02_checkpoint`, so the header is well formed.
+    let Some(statement) = crate::checkpoint::with_empty_unprotected(checkpoint) else {
+        return Err("checkpoint has no well-formed unprotected header".to_string());
+    };
+    let entry: [u8; 32] = Sha256::digest(&statement).into();
     for receipt in receipts {
         let mut reason = Some("service not configured".to_string());
         for service in services

@@ -266,7 +266,10 @@ fn the_reason_is_named_only_for_key_order_under_a_covering_key() {
             "ed25519 grown claims out of order with a broken proof",
             Some(vec!["ed25519"]),
         ),
-        ("ed25519 unknown tagged value", Some(vec!["ed25519"])),
+        (
+            "ed25519 unknown integer not in its shortest form",
+            Some(vec!["ed25519"]),
+        ),
     ] {
         let statement = unhex(&doc["statements"][name]);
         let result = match keys {
@@ -282,6 +285,29 @@ fn the_reason_is_named_only_for_key_order_under_a_covering_key() {
                 .any(|e| e.contains("claims-not-deterministic")),
             "{name}: {:?}",
             result.errors
+        );
+    }
+}
+
+// A map key of the unprotected header that is not an integer or a text
+// string, or a repeated one, is named in the diagnostic (the protected header
+// is a byte string and is read on its own).
+#[test]
+fn a_bad_map_key_is_named_in_the_error() {
+    let doc = vectors();
+    for name in [
+        "ed25519 unprotected CWT claims with a boolean key",
+        "ed25519 unprotected unknown header value with a byte string key",
+        "ed25519 unprotected unknown header value array with a float key",
+        "ed25519 unprotected unknown header value with a repeated integer key",
+    ] {
+        let statement = unhex(&doc["statements"][name]);
+        let verified = verify_checkpoint_cose_offline(&statement);
+        assert!(!verified.ok, "{name}");
+        assert_eq!(
+            verified.errors,
+            ["statement has an indefinite length, a repeated map key or a map key that is not an integer or a text string"],
+            "{name}"
         );
     }
 }

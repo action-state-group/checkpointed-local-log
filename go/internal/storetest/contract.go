@@ -168,6 +168,57 @@ func Run(t *testing.T, store cll.Backend) {
 	require.NotNil(t, storedReceipt.Receipt)
 	require.Equal(t, []byte("receipt"), storedReceipt.Receipt.Bytes)
 
+	// Marks: a witness row new to CommitCLL is stamped with the current version;
+	// a caller sets and reads marks without touching LastError.
+	secondRow, err := store.GetWitness(ctx, "secondary", 1)
+	require.NoError(t, err)
+	require.Equal(t, cll.WitnessMarksVersion, secondRow.Marks.Version)
+	require.Empty(t, secondRow.Marks.Names)
+	tipRoot := strings.Repeat("ab", 32)
+	timedOut := contractTime.Add(5 * time.Second)
+	timedOutInput := timedOut
+	marked := secondRow
+	marked.Attempts++
+	marked.LastError = "cause text"
+	marked.Marks = cll.WitnessMarks{
+		Names: []string{"timed-out", "answered"}, HTTPStatus: 503,
+		Tip: &cll.WitnessTip{Size: 0, Root: tipRoot}, TimedOutAt: &timedOutInput, Reason: "not re-anchored",
+	}
+	require.NoError(t, store.CommitWitness(ctx, secondRow.Attempts, marked))
+	marked.Marks.Names[0] = "mutated"
+	marked.Marks.Tip.Root = "mutated"
+	*marked.Marks.TimedOutAt = contractTime
+	secondRow, err = store.GetWitness(ctx, "secondary", 1)
+	require.NoError(t, err)
+	require.Equal(t, "cause text", secondRow.LastError)
+	require.Equal(t, cll.WitnessMarks{
+		Version: cll.WitnessMarksVersion, Names: []string{"answered", "timed-out"}, HTTPStatus: 503,
+		Tip: &cll.WitnessTip{Size: 0, Root: tipRoot}, TimedOutAt: &timedOut, Reason: "not re-anchored",
+	}, secondRow.Marks)
+	secondRow.Marks.Names[0] = "mutated"
+	secondRow.Marks.Tip.Size = 9
+	again, err := store.GetWitness(ctx, "secondary", 1)
+	require.NoError(t, err)
+	require.Equal(t, []string{"answered", "timed-out"}, again.Marks.Names)
+	require.Equal(t, uint64(0), again.Marks.Tip.Size)
+	for name, change := range map[string]func(*cll.WitnessMarks){
+		"duplicate name": func(m *cll.WitnessMarks) { m.Names = []string{"a", "a"} },
+		"nine names":     func(m *cll.WitnessMarks) { m.Names = strings.Split("a,b,c,d,e,f,g,h,i", ",") },
+		"bad identifier": func(m *cll.WitnessMarks) { m.Names = []string{"bad name"} },
+		"status 99":      func(m *cll.WitnessMarks) { m.HTTPStatus = 99 },
+		"status 600":     func(m *cll.WitnessMarks) { m.HTTPStatus = 600 },
+		"short root":     func(m *cll.WitnessMarks) { m.Tip = &cll.WitnessTip{Root: strings.Repeat("a", 62)} },
+		"sha384 root":    func(m *cll.WitnessMarks) { m.Tip = &cll.WitnessTip{Root: strings.Repeat("a", 96)} },
+		"uppercase root": func(m *cll.WitnessMarks) { m.Tip = &cll.WitnessTip{Root: strings.Repeat("A", 64)} },
+		"long reason":    func(m *cll.WitnessMarks) { m.Reason = strings.Repeat("x", cll.MaxMarksReasonBytes+1) },
+		"future version": func(m *cll.WitnessMarks) { m.Version = cll.WitnessMarksVersion + 1 },
+	} {
+		bad := again
+		bad.Attempts++
+		bad.Marks = cll.WitnessMarks{}
+		change(&bad.Marks)
+		require.ErrorIs(t, store.CommitWitness(ctx, again.Attempts, bad), cll.ErrInvalid, name)
+	}
 	err = store.CommitWitness(ctx, 0, cll.WitnessState{WitnessID: "missing", CheckpointSize: 1, Checkpoint: checkpoint, NextAttemptAt: contractTime})
 	require.ErrorIs(t, err, cll.ErrContention)
 	// Validation precedes the stored-row lookup.

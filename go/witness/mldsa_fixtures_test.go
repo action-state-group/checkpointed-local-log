@@ -85,21 +85,30 @@ func mldsaEncodings(t *testing.T, payload []byte) (string, []mldsaEncoding) {
 	var out []mldsaEncoding
 	// add signs protected and body, then rewrite changes the outer bytes,
 	// which the signature does not cover.
-	add := func(why string, accepted bool, protected, body []byte, rewrite func([]byte) []byte) {
+	// addUnprotected is add with the encoded unprotected header given.
+	addUnprotected := func(why string, accepted bool, protected, unprotected, body []byte, rewrite func([]byte) []byte) {
 		message := canonical(t, []any{"Signature1", protected, []byte{}, body})
-		cose := canonical(t, cbor.Tag{Number: 18, Content: []any{protected, map[int]any{}, body, ed25519.Sign(key, message)}})
+		cose := append([]byte{0xd2, 0x84}, canonical(t, protected)...)
+		cose = append(cose, unprotected...)
+		cose = append(cose, canonical(t, body)...)
+		cose = append(cose, canonical(t, ed25519.Sign(key, message))...)
 		if rewrite != nil {
 			cose = rewrite(cose)
 		}
 		out = append(out, mldsaEncoding{Why: why, COSE: hex.EncodeToString(cose), Accepted: accepted})
 	}
+	add := func(why string, accepted bool, protected, body []byte, rewrite func([]byte) []byte) {
+		addUnprotected(why, accepted, protected, []byte{0xa0}, body, rewrite)
+	}
 	protected := canonical(t, header)
 	require.Less(t, int(payload[0]&31), 23, "the payload map has a short head")
 	require.Equal(t, byte(5), payload[0]>>5)
-	// claim is the payload with one more claim, "x", encoded as value.
+	// claim is the payload with one more claim, "x", encoded as value. "x" goes
+	// first: its encoded key is shorter than any other claim's, so this is the
+	// order RFC 8949 Section 4.2.1 gives.
 	claim := func(value []byte) []byte {
-		body := append([]byte{payload[0] + 1}, payload[1:]...)
-		return append(append(body, 0x61, 'x'), value...)
+		body := append([]byte{payload[0] + 1, 0x61, 'x'}, value...)
+		return append(body, payload[1:]...)
 	}
 	// array is a claim holding n zeros.
 	array := func(n int) []byte { return canonical(t, make([]int, n)) }
@@ -150,11 +159,22 @@ func mldsaEncodings(t *testing.T, payload []byte) (string, []mldsaEncoding) {
 	require.Less(t, int(proof[1]), 24, "tree-size-1 is a one-byte integer")
 	claims["consistency_proof"] = append([]byte{0x84, 0x18}, proof[1:]...)
 	add("a non-shortest integer in the consistency proof", false, protected, canonical(t, claims), nil)
-	add("the undefined simple value", false, protected, claim([]byte{0xf7}), nil)
+	add("the undefined simple value in an unknown claim", true, protected, claim([]byte{0xf7}), nil)
 	add("an integer below -2^63", false, protected, claim([]byte{0x3b, 0x80, 0, 0, 0, 0, 0, 0, 0}), nil)
 	add("an indefinite-length array", false, protected, claim([]byte{0x9f, 0xff}), nil)
-	add("a tag inside the payload", false, protected, claim([]byte{0xc1, 0x01}), nil)
-	add("a one-byte simple value", false, protected, claim([]byte{0xf8, 0x20}), nil)
+	add("a tag in an unknown claim", true, protected, claim([]byte{0xc1, 0x01}), nil)
+	add("a tag holding a non-shortest integer", false, protected, claim([]byte{0xc1, 0x18, 0x01}), nil)
+	add("a tag holding a map", true, protected, claim([]byte{0xd9, 0xff, 0xff, 0xa2, 0x61, 0x61, 0x00, 0x61, 0x62, 0x01}), nil)
+	add("a tag holding a repeated map key", false, protected, claim([]byte{0xd9, 0xff, 0xff, 0xa2, 0x61, 0x61, 0x00, 0x61, 0x61, 0x01}), nil)
+	add("a tag holding a tagged map key", false, protected, claim([]byte{0xd9, 0xff, 0xff, 0xa1, 0xd9, 0xd9, 0xf7, 0x00, 0x00}), nil)
+	add("a tag the decoder would validate", true, protected, claim([]byte{0xc0, 0x00}), nil)
+	add("a bignum tag holding nothing", true, protected, claim([]byte{0xc2, 0x40}), nil)
+	add("text that is not UTF-8 in an unknown claim", false, protected, claim([]byte{0x61, 0xff}), nil)
+	add("a tag holding text that is not UTF-8", false, protected, claim([]byte{0xc1, 0x61, 0xff}), nil)
+	add("a tag in a tag", true, protected, claim([]byte{0xc1, 0xc1, 0x00}), nil)
+	twice := append([]byte{payload[0] + 2, 0x61, 'x', 0x00, 0x61, 'x', 0x01}, payload[1:]...)
+	add("two unknown claims with one name", false, protected, twice, nil)
+	add("a one-byte simple value in an unknown claim", true, protected, claim([]byte{0xf8, 0x20}), nil)
 	add("the integer -2^63", true, protected, claim([]byte{0x3b, 0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}), nil)
 	add("a non-shortest outer tag", false, protected, payload, func(cose []byte) []byte {
 		return append([]byte{0xd8, 0x12}, cose[1:]...)
@@ -162,6 +182,58 @@ func mldsaEncodings(t *testing.T, payload []byte) (string, []mldsaEncoding) {
 	add("a non-shortest outer array", false, protected, payload, func(cose []byte) []byte {
 		return append([]byte{cose[0], 0x98, 0x04}, cose[2:]...)
 	})
+	// Every CBOR map of a checkpoint has integer or text keys and repeats none:
+	// the protected and unprotected headers, the CWT claims, and a map inside a
+	// header value or claim the verifier does not read.
+	type pair [2][]byte
+	encode := func(v any) []byte { return canonical(t, v) }
+	rawMap := func(pairs ...pair) []byte {
+		out := []byte{0xa0 | byte(len(pairs))}
+		for _, p := range pairs {
+			out = append(append(out, p[0]...), p[1]...)
+		}
+		return out
+	}
+	cwtPairs := []pair{{encode(1), encode("https://producer.example")}, {encode(2), encode("https://producer.example/logs/1")}}
+	headerPairs := []pair{{encode(1), encode(-19)}, {encode(4), encode(public)}, {encode(15), rawMap(cwtPairs...)}}
+	zero := encode(0)
+	faults := []struct {
+		why  string
+		keys []pair
+		ok   bool
+	}{
+		{"a byte string key", []pair{{encode([]byte{0}), zero}}, false},
+		{"a float key", []pair{{{0xf9, 0x3e, 0x00}, zero}}, false},
+		{"a boolean key", []pair{{{0xf4}, zero}}, false},
+		{"a repeated integer key", []pair{{encode(99), zero}, {encode(99), encode(1)}}, false},
+		{"a repeated text key", []pair{{encode("x"), zero}, {encode("x"), encode(1)}}, false},
+		{"an integer key and the same text key", []pair{{encode(99), zero}, {encode(-99), encode(1)}, {encode("99"), encode(2)}}, true},
+	}
+	for _, f := range faults {
+		extra := rawMap(f.keys...)
+		// The header maps hold the faulty entries after the ones every checkpoint has,
+		// in an order deterministic encoding allows.
+		withExtra := func(base []pair) []pair { return append(append([]pair{}, base...), f.keys...) }
+		add("protected header with "+f.why, f.ok, rawMap(withExtra(headerPairs)...), payload, nil)
+		addUnprotected("unprotected header with "+f.why, f.ok, protected, extra, payload, nil)
+		cwt := rawMap(withExtra(cwtPairs)...)
+		add("CWT claims with "+f.why, f.ok, rawMap(headerPairs[0], headerPairs[1], pair{encode(15), cwt}), payload, nil)
+		addUnprotected("unprotected CWT claims with "+f.why, f.ok, protected, rawMap(pair{encode(15), extra}), payload, nil)
+		for _, nest := range []struct {
+			name string
+			wrap func([]byte) []byte
+		}{{"unknown header value", func(m []byte) []byte { return m }}, {"unknown header value array", func(m []byte) []byte { return append([]byte{0x81}, m...) }}} {
+			add("protected "+nest.name+" with "+f.why, f.ok, rawMap(append(append([]pair{}, headerPairs...), pair{encode(99), nest.wrap(extra)})...), payload, nil)
+			addUnprotected("unprotected "+nest.name+" with "+f.why, f.ok, protected, rawMap(pair{encode(99), nest.wrap(extra)}), payload, nil)
+		}
+	}
+	// A map inside an unknown claim of the payload.
+	for _, f := range faults[:3] {
+		add("unknown claim holding a map with "+f.why, false, protected, claim(rawMap(f.keys...)), nil)
+		add("unknown claim holding an array of maps with "+f.why, false, protected, claim(append([]byte{0x81}, rawMap(f.keys...)...)), nil)
+	}
+	add("unknown claim holding a map with a repeated text key", false, protected, claim(rawMap(faults[4].keys...)), nil)
+	add("unknown claim holding a map with an integer key and the same text key", true, protected, claim(rawMap(faults[5].keys...)), nil)
 	return hex.EncodeToString(public), out
 }
 

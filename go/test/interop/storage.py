@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Python storage interop driver for go/scripts/check-storage-interop.sh.
 
-    storage.py <advance|verify|summary|hold|expect-contention> <jsonl|sqlite|mysql|postgres> <target> <log-id> [argument...]
+    storage.py <advance|verify|summary|hold|expect-contention|expect-unsupported> <jsonl|sqlite|mysql|postgres> <target> <log-id> [argument...]
 
 Reproduces the deterministic fixture of storage.mjs and the Go driver exactly
 (identities, times, checkpoints, witness receipts), so a log any language
@@ -26,8 +26,10 @@ from cll.log import (
     CheckpointState,
     CllState,
     ContentionError,
+    WitnessMarks,
     WitnessReceipt,
     WitnessState,
+    WitnessTip,
 )
 from cll.log.wire import entry_to_wire, state_to_wire
 
@@ -53,6 +55,21 @@ def backend_module(name: str):
 
         return postgres
     raise SystemExit(f"unsupported backend {name}")
+
+
+def marks_for(sequence: int, stored: bool) -> WitnessMarks:
+    """The fixture marks of the witness row for ``sequence``, as a caller
+    writes them (version 0, names unsorted) and as a store keeps them. Every
+    language's driver writes and checks the same values."""
+    names = ("alpha-mark", "zeta-mark") if stored else ("zeta-mark", "alpha-mark")
+    return WitnessMarks(
+        version=1 if stored else 0,
+        names=names,
+        http_status=400 + sequence,
+        tip=WitnessTip(size=sequence, root=bytes([sequence]).hex() * 32),
+        timed_out_at=time_for(sequence),
+        reason=f"interop marks {sequence}",
+    )
 
 
 def identity_for(sequence: int) -> bytes:
@@ -105,6 +122,7 @@ def advance(store) -> None:
         attempts=0,
         next_attempt_at=time_for(sequence),
         permanent=False,
+        marks=marks_for(sequence, stored=False),
     )
     following = CllState(
         size=nodes.size(),
@@ -142,6 +160,7 @@ def complete_witness(store, checkpoint_size: int, checkpoint_sequence: int, curr
             ),
             permanent=False,
             last_error=current.last_error,
+            marks=current.marks,
         ),
     )
 
@@ -191,6 +210,8 @@ def verify(store, expected: int) -> None:
         item = store.get_witness(WITNESS_ID, size)
         if item is None or item.checkpoint != checkpoint_for(sequence):
             raise SystemExit(f"witness {sequence} checkpoint mismatch")
+        if item.marks != marks_for(sequence, stored=True):
+            raise SystemExit(f"witness {sequence} marks mismatch: {item.marks!r}")
         if sequence == expected:
             if item.attempts != 0 or item.receipt is not None:
                 raise SystemExit("latest witness is not pending")
@@ -260,6 +281,20 @@ def main(argv: list) -> int:
             return 0
         store.close()
         raise SystemExit("second writer unexpectedly opened")
+    if mode == "expect-unsupported":
+        # A SHA-384 log, which only Go builds: both init and open refuse it,
+        # naming the hash, and neither changes it.
+        from cll.log import UnsupportedError
+
+        for call in (module.init, module.open):
+            try:
+                call(*target_args)
+            except UnsupportedError as error:
+                if "sha384" not in str(error):
+                    raise SystemExit(f"{call.__name__} refused without naming sha384: {error}")
+            else:
+                raise SystemExit(f"{call.__name__} unexpectedly accepted a sha384 log")
+        return 0
     store = module.open(*target_args)
     try:
         if mode == "advance":

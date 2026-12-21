@@ -21,12 +21,10 @@ The vectors in ``mmr-profile-01-vectors/`` pin every value these produce.
 """
 from __future__ import annotations
 
-import hashlib
-
 import cbor2
 
 from ..cbor import ReceiptEncodingError, receipt_item
-from .core import DIGEST_LEN, InvalidArgumentError, height_at, interior_hash
+from .core import InvalidArgumentError, height_at, interior_hash, node_size, positional_leaf_hash
 
 __all__ = [
     "MAX_PEAK_HEIGHT",
@@ -40,8 +38,6 @@ __all__ = [
 #: ``index_height(index) + len(path)`` by it.
 MAX_PEAK_HEIGHT = 62
 
-_EMPTY_TS_DIGEST = hashlib.sha256(b"").digest()
-
 
 def _require_index(index: object) -> int:
     if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < 2**64 - 1:
@@ -49,71 +45,73 @@ def _require_index(index: object) -> int:
     return index
 
 
-def _require_value(value: object, what: str) -> bytes:
-    if not isinstance(value, (bytes, bytearray)) or len(value) != DIGEST_LEN:
-        raise InvalidArgumentError(f"{what} must be {DIGEST_LEN} bytes")
+def _require_value(value: object, what: str, algo: str) -> bytes:
+    size = node_size(algo)
+    if not isinstance(value, (bytes, bytearray)) or len(value) != size:
+        raise InvalidArgumentError(f"{what} must be {size} bytes")
     return bytes(value)
 
 
-def leaf_value(index: int, ts_leaf_data: bytes, entry_digest: bytes) -> bytes:
-    """SHA-256(0x00 || be64(index + 1) || SHA-256(ts_leaf_data) || entry_digest).
+def leaf_value(index: int, ts_leaf_data: bytes, entry_digest: bytes, algo: str = "sha256") -> bytes:
+    """H(0x00 || be64(index + 1) || H(ts_leaf_data) || entry_digest), with H
+    SHA-256 or, for ``algo="sha384"`` (MMR_SHA384), SHA-384.
 
     ``index`` is the zero-based MMR node index the leaf occupies (Section 4.3).
     """
     _require_index(index)
-    if not isinstance(ts_leaf_data, (bytes, bytearray)):
-        raise InvalidArgumentError("ts_leaf_data must be bytes")
-    digest = _require_value(entry_digest, "entry_digest")
-    ts_digest = _EMPTY_TS_DIGEST if not ts_leaf_data else hashlib.sha256(ts_leaf_data).digest()
-    return hashlib.sha256(b"\x00" + (index + 1).to_bytes(8, "big") + ts_digest + digest).digest()
+    return positional_leaf_hash(index, ts_leaf_data, entry_digest, algo)
 
 
-def included_peak(index: int, node_value: bytes, path: list[bytes]) -> bytes:
+def included_peak(index: int, node_value: bytes, path: list[bytes], algo: str = "sha256") -> bytes:
     """The peak ``path`` implies for ``node_value`` at ``index`` (Section 6.2).
 
-    Raises :class:`InvalidArgumentError` when a path element is not 32 bytes
-    or the path is longer than Section 6.1 step 2 allows.
+    Raises :class:`InvalidArgumentError` when a path element is not the node
+    value size of ``algo`` (32 bytes for SHA-256, 48 for SHA-384) or the path
+    is longer than Section 6.1 step 2 allows.
     """
     i = _require_index(index)
-    root = _require_value(node_value, "node_value")
+    root = _require_value(node_value, "node_value", algo)
     g = height_at(i)
     if g + len(path) > MAX_PEAK_HEIGHT:
         raise InvalidArgumentError("inclusion path is longer than any peak allows")
     for sibling in path:
-        sibling = _require_value(sibling, "inclusion path element")
+        sibling = _require_value(sibling, "inclusion path element", algo)
         if height_at(i + 1) > g:
             i += 1  # the parent of a right sibling is stored immediately after it
-            root = interior_hash(sibling, root, i)
+            root = interior_hash(sibling, root, i, algo)
         else:
             i += 2 << g  # the parent of a left sibling follows its right sibling
-            root = interior_hash(root, sibling, i)
+            root = interior_hash(root, sibling, i, algo)
         g += 1
     return root
 
 
-def encode_inclusion_proof(index: int, path: list[bytes], ts_leaf_data: bytes = b"") -> bytes:
+def encode_inclusion_proof(index: int, path: list[bytes], ts_leaf_data: bytes = b"", algo: str = "sha256") -> bytes:
     """Deterministic CBOR ``[index, inclusion-path, ? ts-leaf-data]``.
 
     ts-leaf-data is omitted when empty, so the proof has one encoding
     (Section 5). A receipt carries these bytes wrapped in a CBOR byte string.
     """
+    node_size(algo)  # an unknown hash is an error even when the path is empty
     _require_index(index)
-    elems = [_require_value(x, "inclusion path element") for x in path]
+    elems = [_require_value(x, "inclusion path element", algo) for x in path]
     content: list = [index, elems]
     if ts_leaf_data:
         content.append(bytes(ts_leaf_data))
     return cbor2.dumps(content, canonical=True)
 
 
-def decode_inclusion_proof(blob: bytes) -> tuple[int, list[bytes], bytes]:
+def decode_inclusion_proof(blob: bytes, algo: str = "sha256") -> tuple[int, list[bytes], bytes]:
     """Decode ``inclusion-proof-content``; return ``(index, path, ts_leaf_data)``.
 
     Refuses (with :class:`InvalidArgumentError`) bytes that are not one
-    deterministically encoded array of an unsigned index, an array of 32-byte
-    node values and, optionally, a non-empty byte string. An empty
+    deterministically encoded array of an unsigned index, an array of node
+    values of ``algo``'s size (32 bytes, or 48 for ``"sha384"``) and,
+    optionally, a non-empty byte string. An empty
     ts-leaf-data element is refused because the profile requires it to be
     omitted, which gives a proof one encoding.
     """
+    size = node_size(algo)  # an unknown hash is an error whatever the blob holds
     try:
         item = receipt_item(blob)
     except ReceiptEncodingError as exc:
@@ -125,8 +123,8 @@ def decode_inclusion_proof(blob: bytes) -> tuple[int, list[bytes], bytes]:
         raise InvalidArgumentError("inclusion proof index must be an unsigned integer")
     if not isinstance(path, list):
         raise InvalidArgumentError("inclusion-path must be an array")
-    if not all(isinstance(x, bytes) and len(x) == DIGEST_LEN for x in path):
-        raise InvalidArgumentError(f"every inclusion-path element must be {DIGEST_LEN} bytes")
+    if not all(isinstance(x, bytes) and len(x) == size for x in path):
+        raise InvalidArgumentError(f"every inclusion-path element must be {size} bytes")
     ts = b""
     if len(item) == 3:
         ts = item[2]

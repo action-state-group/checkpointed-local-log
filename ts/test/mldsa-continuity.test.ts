@@ -61,7 +61,7 @@ describe.each([
 });
 
 it("accepts and refuses the shared encodings", async () => {
-  expect(doc.encodings).toHaveLength(19);
+  expect(doc.encodings).toHaveLength(85);
   for (const c of doc.encodings) {
     const verified = verifyWire02Checkpoint(
       unhex(c.cose_hex),
@@ -94,7 +94,7 @@ it("counts Receipts under ML-DSA and Ed25519 service keys", async () => {
   }
 });
 
-it("keeps the witness receipt profile at -8", () => {
+it("takes the witness receipt profile at -8 and -19 (Ed25519)", () => {
   const ed = unhex(doc.services["ts-ed"]!);
   const seen: string[] = [];
   for (const c of doc.receipts) {
@@ -103,7 +103,7 @@ it("keeps the witness receipt profile at -8", () => {
       .update(unhex(doc.checkpoints[c.producer]!.cose_hex))
       .digest();
     const verified = verifyReceiptInclusion(ed, entry, unhex(c.receipt_hex));
-    expect(verified !== undefined, c.why).toBe(c.why.endsWith("-8"));
+    expect(verified !== undefined, c.why).toBe(true);
     seen.push(c.why);
   }
   expect(seen).toHaveLength(4);

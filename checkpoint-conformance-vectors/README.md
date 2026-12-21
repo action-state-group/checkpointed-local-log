@@ -49,7 +49,7 @@ encoding, and the signed checkpoint record that wraps a root.
   every verifier MUST accept it. The protected header is not pinned across
   producers (its map order is each COSE library's own), so a producer's own
   statement is checked by verifying it and comparing its payload with
-  `claims_hex`. `pre02_cose_hex` is the same statement with the pre-02 per-checkpoint `sub` `<log>#<size>`; every verifier MUST still accept it and no producer emits it. `reference_verifier.py` regenerates both byte-for-byte;
+  `claims_hex`. `pre02_cose_hex` is the same checkpoint in the -01 claims form (a CBOR array of peaks, a map-shaped consistency proof) with the pre-02 per-checkpoint `sub` `<log>#<size>`; every verifier MUST still accept it and no producer emits it. `reference_verifier.py` regenerates both byte-for-byte;
   `rust/checkpointed-local-log/tests/checkpoint_cose_vectors.rs` checks the Rust crate.
 
 - `vectors.json` contains 2 cases: `checkpoint-first-2-leaves` (a log's
@@ -78,14 +78,15 @@ encoding, and the signed checkpoint record that wraps a root.
   `witness.ReceiptVerifier`, Python `ReceiptVerifier`, TypeScript
   `ReceiptVerifier`) decides each case as `accept` says, which is how
   agent-action-capsule's `VerifyCOSEReceipt` decides it since
-  agent-action-capsule#523 (in its `go/v0.19.0`; `go/v0.18.0` still accepts an undefined
-  payload): a tag-18 COSE_Sign1 whose message, protected
+  agent-action-capsule#523 as far as the encoding rule goes (in its `go/v0.19.0`;
+  `go/v0.18.0` still accepts an undefined payload; neither release accepts alg
+  -19, which the `-19` cases here add): a tag-18 COSE_Sign1 whose message, protected
   header and each inclusion-proof blob are one CBOR item under the receipt
   encoding rule of the AAC interop profile v1 §6.2.2 (definite lengths,
   shortest arguments, no repeated key, integer or text keys, valid UTF-8,
   integers from -2^63, no float, no simple value but false, true and null,
   no tag but the outer 18, at most 16 levels; map order is not checked),
-  with a detached (null) payload, protected `vds` 1 and `alg` EdDSA, `crit`
+  with a detached (null) payload, protected `vds` 1 and `alg` EdDSA (-8) or Ed25519 (-19), `crit`
   naming only present, understood labels, and 1 to 16 inclusion proofs that
   all decode and fit their tree, one of which rebuilds the root the
   signature covers. A holder also refuses a receipt whose stored position is
@@ -134,12 +135,38 @@ encoding, and the signed checkpoint record that wraps a root.
   `go/witness/testdata/checkpoint_key.json`, `cose-vectors.json` and
   `mldsa-unordered-header.json`; `--check` fails when the file is out of date.
 
+  The `empty log` cases are statements of size 0: every library verifies the
+  zero-length commitment (draft -04, "Commitment Encoding") and the -01 form's
+  `h'80'`, and refuses a null commitment, a peak in the commitment, a non-empty
+  previous commitment and a size above 0 with a zero-length commitment.
+
+  Every CBOR map of a statement has integer or text keys and repeats none
+  (the map key rule of #338, pending in draft -05): cases put a byte string, float, boolean or
+  array key and a repeated integer or text key in the protected header, the
+  unprotected header, the CWT claims and a map nested in a header value the
+  verifier does not read (directly or in an array), each `malformed`; the
+  controls (an integer key and the same text key) verify in every header map,
+  the unprotected header included.
+
+  The unprotected header is not signed and its contents never change the
+  verdict. Every library reads it as sent, as an unknown claim's value is read
+  (#294) but in any key order: a tag, a big integer, `undefined`, any simple
+  value, an integer past 64 bits and a `crit` that names a label it holds are
+  accepted and ignored, and so are a label this verifier does not read, a
+  receipts label (394) and a countersignature (11, draft -01 Witnessing). Still
+  refused: a map key that is not an integer or text or repeats, an argument,
+  key or float not in its shortest form, an indefinite length, text that is not
+  UTF-8, and nesting past 16 levels counted from the tag (the map is at depth
+  2, so 13 arrays around a value verify and 14 are `malformed`). The draft -04
+  form reads its unprotected header by -04's own rule, which this does not
+  change.
+
   The cases pin one rule in all four libraries for what draft -04 leaves open
   or what they used to read differently:
 
   | Input | Rule |
   |---|---|
-  | A claim the verifier does not know | Ignored. The whole claims map must still be deterministic CBOR (RFC 8949 Section 4.2.1): text claim names, integer or text keys at every level in bytewise order, none repeated, definite lengths, shortest integers and floats, no tags, no simple value but false, true and null, at most 16 levels and 10,000 array elements and map entries |
+  | A claim the verifier does not know | Ignored. The whole claims map must still be deterministic CBOR (RFC 8949 Section 4.2.1): text claim names, integer or text keys at every level in bytewise order, none repeated, definite lengths, shortest integers and floats, valid UTF-8, at most 16 levels and 10,000 array elements and map entries. Inside an unknown claim's value a tag (its content one level deeper, not interpreted) and a simple value are allowed, except an extended simple value below 32; a known claim and the protected header take no tag and no simple value but false, true and null |
   | `issued_at` | An RFC 3339 `date-time` with a real calendar date, upper-case `T` and `Z`, seconds 00-59 and an offset of at most 23:59, whose UTC year is 0000-9999. This narrows RFC 3339: it is these libraries' restriction |
   | `cadence` | Never fails a checkpoint. An unsigned integer up to 2^53-1, 0 included, is returned; anything else is reported as present and invalid |
   | Statement size | At most 65,536 bytes for the whole COSE statement, a limit of these implementations rather than of the draft |

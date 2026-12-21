@@ -7,6 +7,93 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+## Python 0.18.0, TypeScript 0.11.0, Rust crate 0.12.0 and Go module 0.10.0 — 2026-12-17
+
+Tags `python/v0.18.0`, `ts/v0.11.0`, `crates/checkpointed-local-log-v0.12.0` and
+`go/v0.10.0`. Pull requests in this release: #343, #345, #350, #351 (the -04 checkpoint
+form, `Checkpoint-Key` and the entry hash), #354, #355, #357, #359 (the -01 claim form
+writers), #362 (`WitnessState.marks`) and #363 (Go and Python refuse a `null` optional witness member as `corrupt`; a behavior change, see Fixed). Rust callers: `WitnessState` gains a public
+`marks` field, so a struct literal must add it.
+
+### Added
+
+- Go, Python, Rust and TypeScript: `WitnessState.marks` is a structured outcome stored and returned beside `lastError`, so a caller marks a delivery row without searching or rewriting the cause text (checkpointed-local-log#360). It carries a `version`, up to 8 named `names`, an `httpStatus`, a witness `tip` (`size`, `root`), a `timedOutAt` time and a `reason` of at most 256 bytes. A store stamps `version` 1 on every witness row it writes for a caller, and never on a row it replays, so rows written before read with empty marks of version 0. The stored form gains an optional `marks` member of the witness; a reader from before this change drops it when it rewrites a row. The Go store functions `backend.ValidateWitness`, `WitnessFromWire` and `UnmarshalWitness` (internal) take the log hash, which the tip's root width depends on. The rules are in `docs/backend-contract.md` ("Witness marks"). The backend and runner conformance vectors are regenerated.
+- Go, Rust and TypeScript: a checkpoint writer option writes the draft -01 claim form, as Python's `checkpoint_to_cose(..., legacy=True)` does: each commitment a CBOR array of peaks and the `consistency_proof` a map, with no `leaf_count` (checkpointed-local-log#358). Go `Ed25519Signer.SignCheckpointLegacy` and `SignCheckpointLegacyWithCadence`; Rust `checkpoint_to_cose_legacy`; TypeScript `legacy: true` on `signCheckpoint`. The default stays -04. It exists for a consumer that reads only -01, such as the AAC interop profiles v0 to v2. The four writers' claims are byte for byte the same, and Go, Rust and TypeScript statements are too (`.github/scripts/check_checkpoint_interop.sh`); the emitted checkpoints pass the AAC profile's CLL checkpoint, inclusion and consistency checks.
+- Go: builds, persists and reloads an MMR_SHA384 log (48-byte entries, nodes and peaks, the -01 positional leaf only) and cuts ML-DSA-87 CNSA 2.0 checkpoints over it, with a consistency proof from the previous one (checkpointed-local-log#342). The log hash is a property of the log, chosen when it is created and read from the store: `mmr.NewWithHash`, `checkpoint.ParseRecordWith`, `cll.State.Hash`, and `NewWithHash`, `InitWithHash` and `OpenWithHash` on the stores. A SHA-384 JSONL journal is version 5 with `"hash":"sha384"` in its `cll.init`; SQLite, MySQL and PostgreSQL keep a SHA-384 log in `cll384_*` tables with 48-byte values and never create a log under an ID the other hash uses. A runner whose signer's hash is not the store's refuses with `unsupported`, naming the hash, before it signs or writes. SHA-256 logs, their tables, journals (version 4) and bytes are unchanged. `cnsa2-log-vectors/` holds a Go-written log and its two checkpoints, and Python's CNSA 2.0 verifier checks them.
+- Go and Rust: the SCRAPI clients send the `Checkpoint-Key` request header with an ML-DSA checkpoint's public key on `POST /entries` (never on a poll), once the checkpoint verifies under a key the caller trusts (Rust `ScrapiClient::with_trusted_keys`; Go `SCRAPIClient.WithTrustedSigners`, which already existed). Library comments and READMEs in all four languages now point to draft -05, section "The Checkpoint-Key Header Field" (checkpointed-local-log#344).
+- Go, TypeScript, Python and Rust: a SHA-384 log is refused as `unsupported`, naming `sha384`, in every storage format, empty or after a checkpoint, and is not changed: a version 5 JSONL journal, or an ID that is in `cll384_meta` and not in `cll_meta` (also for `init`). The storage rules are in `docs/backend-contract.md` ("Log hash"). Releases before this one report a version 5 journal as `corrupt`, without changing it.
+- Go: reads and verifies an empty-log checkpoint (size 0, zero-length commitment in the -04 form, `h'80'` in the -01 form), as draft -04 "Commitment Encoding" says and the Python, Rust and TypeScript verifiers already do (checkpointed-local-log#352, #354). Go still never writes one. The shared `checkpoint-conformance-vectors/outcome-vectors.json` gains the empty-log cases, which all four libraries run.
+
+### Changed
+
+- Go, TypeScript, Python and Rust: the libraries emit the draft's current checkpoint wire form (-04, "The Checkpoint", checkpointed-local-log#261): each `commitment` and `prev_commitment` is the peaks concatenated, tallest first, and the `consistency_proof` is a byte string holding the MMR profile's `[tree-size-1, tree-size-2, consistency-paths, right-peaks]` (the right-peaks are the new peaks no path reaches). `leaf_count` is not written. All four still read the -01 form (a CBOR array of peaks, a map-shaped proof), so stored and pending checkpoints verify and a log continues from one into the other; each statement is read as one form or the other, never a mix. Python `checkpoint_to_cose(..., legacy=True)` writes -01. The checkpoint, runner and cll-02 conformance vectors are regenerated, and the cll-02 wire tests are now equality tests.
+
+- Draft -05 (`spec/`): the implementation-status paragraph now says a Receipt's log entry for a checkpoint is SHA-256 of the statement with tag 18 kept, its unprotected header replaced by an empty map and its protected header, payload and signature as received (MMR profile -01 section 4.1), and that the four libraries emit the -04 checkpoint form and still read -01, so Receipts for the checkpoints they emit under the default profile are counted. It also states the vector adoption check against the emitted claims bytes (apart from `leaf_count`) and the 48 `counting` cases of `receipt-continuity-vectors`, where it said 42. It also says the Go implementation builds an MMR_SHA384 log and the other three refuse it, where it said no implementation builds one (checkpointed-local-log#353). Published revisions -00 to -04 are unchanged (agent-action-capsule#1007).
+
+### Fixed
+
+- Go and Python: a stored witness row that carries an optional member (`receipt`, `entryHash`, `entryHashScheme`, `leafIndex`, `treeSize`, `lastError`) as JSON `null` is refused as `corrupt`, as Rust and TypeScript already refused it and as `marks` is in all four; Go and Python used to read `null` as absent. An optional value is absent, never `null` (`docs/backend-contract.md`, "Portable encodings"). Their own writers never emit `null`, so only a foreign or hand-edited row is affected. The backend conformance vectors gain `witnessRows` (each optional member null, absent and present), read by a wire test in each language (checkpointed-local-log#361).
+- Go, TypeScript, Python and Rust: a Receipt's entry hash is SHA-256 of the checkpoint statement with its unprotected header emptied (tag 18 kept; protected header, payload and signature as received), per the ruling recorded on checkpointed-local-log#348 (CCF profile -07 `data-hash`; MMR profile -01 section 4.1). Receipt counting uses it in all four libraries, and the Go `SCRAPIClient` and Rust `ScrapiClient` POST that representation and record its hash as `EntryHash`, so a witness countersignature, Receipts or any other header added after registration no longer invalidates earlier Receipts. Receipts issued for an empty header keep counting; a Receipt a service issued for a statement that already carried an unprotected header was bound to the old hash (SHA-256 of the whole statement) and no longer counts. Go gains `checkpoint.EntryStatement`. `receipt-continuity-vectors` gains six counting cases (`pos-header-added-*`, `neg-receipt-for-*`); the draft's text for it is in the Draft entry under Changed.
+- Go, TypeScript, Python and Rust: the -04 checkpoint form reads its unprotected header as the -01 form does (checkpointed-local-log#346, the ruling recorded on the issue): as sent, in any key order, as an unknown claim's value is read. A tag, a simple value, an integer below -2^63 and a `crit` it holds are now accepted there and ignored; a float not in shortest form and a NaN with a payload are now refused. Shared cases in `receipt-continuity-vectors` (`unprotected_header`, 29 headers) run in all four suites.
+- Go, TypeScript, Python and Rust: all four read a -01 checkpoint's unprotected header the same way (checkpointed-local-log#341). Go and TypeScript refused any content there, which draft -01 allows (a witness countersignature travels in it), so a non-empty one now verifies. The header is not signed: nothing in it is read or reported, it is read as sent in any key order, and it is read as an unknown claim's value is (#294): a tag, a big integer, `undefined`, any simple value, an integer past 64 bits and a `crit` it holds are accepted and ignored, where Python refused a tag and Rust refused a simple value 0 or 32, a non-shortest argument or float and a `crit`. A map key that is not an integer or text or repeats, anything not in its shortest form, an indefinite length, invalid UTF-8 and nesting past 16 levels counted from the tag are refused in all four. The draft -04 form is unchanged. The shared outcome vectors cover each case.
+
+## Python 0.17.0, TypeScript 0.10.0, Rust crate 0.11.0 and Go module 0.9.0 — 2026-12-16
+
+Tags `python/v0.17.0`, `ts/v0.10.0`, `crates/checkpointed-local-log-v0.11.0` and
+`go/v0.9.0`. Pull requests in this release: #283, #333, #335, #337 (COSE alg -19 beside
+-8 in Go, TypeScript and Rust), #339 (Python CNSA 2.0 profile), #340 (bad map
+key in nested header values, Python and Rust), #217 and #336 (draft -05 spec and
+vectors) and #331 (draft -04 wording). Go 0.9.0 carries the breaking CNSA 2.0
+`MLDSASigner` change listed under Changed.
+
+### Added
+
+- Go, TypeScript and Rust: receipt verification and the SCRAPI client's receipt structure check accept COSE alg -19 (Ed25519, RFC 9864) beside -8; the strict Ed25519 check that ran for -8 runs for -19, receipts under -8 verify as before, and an ML-DSA alg under the pinned Ed25519 key is still refused. The receipt vectors (`checkpoint-conformance-vectors/receipt-vectors.json`) gain -19 cases. AAC Producer Envelopes stay at -8 (checkpointed-local-log#334).
+- Python: every public checkpoint verification path takes an explicit `profile` (`"default"` or `"cnsa2"`): the COSE and draft-form verifiers, the record signature, the bundle, the witness client, receipt verifier and delivery runner, receipt counting and the checkpoint runner, with SHA-384 trees (MMR_SHA384: 48-byte nodes, positional SHA-384 leaves, checks 4 and 8 per draft -05) and ML-DSA-87 only under `"cnsa2"`. An unknown profile name raises `ValueError`, never the default, and default behavior is unchanged. `CheckpointRunner(profile="cnsa2")` is verification-only: it refuses to build or persist a SHA-384 tree, because Python's log storage holds 32-byte values. Witness entry hashes, the continuity digest and record digests stay SHA-256 (checkpointed-local-log#273).
+
+### Fixed
+
+- Python and Rust, `-01` form: a checkpoint whose unprotected header holds a map with a byte string, float or boolean key inside the CWT claims (label 15) or inside a header value the verifier does not read, nested at any depth, is `malformed`, by the map key rule of #338 (Steven's 2026-10-27 rule, pending in draft -05) that every CBOR map in a checkpoint has integer or text keys; both accepted it. Rust also accepted an array key in those places (Python already refused it at every depth); both already refused such a key at the top level of the unprotected header and anywhere in the protected header. Go and TypeScript already refused all of these (they refuse any non-empty unprotected header on this form), and all four libraries already refuse these keys, and a repeated key, in every map of the draft -04 form. New vectors in `checkpoint-conformance-vectors/outcome-vectors.json` (bad and repeated keys in the protected header, the unprotected header, the CWT claims and nested header values) and 56 encodings in the ML-DSA continuity fixtures (`mldsa_continuity.json`) pin it in all four libraries (checkpointed-local-log#338).
+- Python, Rust, Go and TypeScript: a checkpoint whose claims map holds an unknown claim with a CBOR tag or a simple value inside its value (an unassigned simple value, `undefined`, an extended simple value from 32) verifies, as draft -04 says to ignore an unknown claim. The last releases refused it as malformed. The tag's number and content are not interpreted; the unknown claim's bytes still have to be deterministic CBOR (RFC 8949 Section 4.2.1), so a repeated or non-integer-or-text map key (a tagged key included) or a non-shortest argument inside a tag is still refused, an unordered map inside a tag is refused as `claims-not-deterministic` on the `-01` form this package emits (the draft -04 form read by `VerifyWire02` and its equivalents never checks map order, for known or unknown claims), and a tag counts as a nesting level. Known claims, `cadence` and the protected header keep their rules. The `-01` and draft -04 decoders accept the same unknown-claim values. Vectors in `checkpoint-conformance-vectors/` change with it (`unknown tagged value` is now `verified`) (Fixes #294).
+- TypeScript: `countReceipts` rejects with `HashFailureError`, keeping its cause, when the platform hash throws while it checks a Receipt's proof, in place of refusing the Receipt as "receipt does not verify". A Receipt whose proof really is invalid is still refused (checkpointed-local-log#312).
+
+### Changed
+
+- Draft -05 (`spec/`) defines the `Checkpoint-Key` HTTP request header field that the four witness clients send with an ML-DSA checkpoint when the caller supplies its public key: one field line holding the raw public key in unpadded base64url, never with Ed25519; a Transparency Service checks its length and that its thumbprint is the `kid`, never reads it for a resubmission, and trusts the key only as its Registration Policy authorizes (first-use acceptance is a policy it may apply, with the risk stated in Security Considerations), and makes a key it used available to Auditors. The draft requests its registration in the HTTP Field Name Registry. -04 left key discovery outside the document (checkpointed-local-log#276).
+- Draft -05 (`spec/`) states the map key rule for every map in a checkpoint: the protected and unprotected header maps, the CWT_Claims map, the payload and any map nested within them (an ignored claim's value included) have only integer or text-string keys and repeat none, and the payload's own keys are text strings. -04 said only that the payload has text-string keys (checkpointed-local-log#294).
+- The Receipt continuity vectors (`receipt-continuity-vectors/`) name draft
+  -04 and its Receipt Requirements and Counting Receipts sections as the text
+  they follow, in place of the pull request that proposed it. No case changes
+  (checkpointed-local-log#253).
+- The Rust crate README's install examples name `0.11`, the current release, in place of `0.8` (checkpointed-local-log#309).
+- **Draft -05 (working copy, `spec/draft-mih-scitt-checkpointed-local-log-05.*`)**
+  makes MMR_SHA384, which the MMR profile registers (H = SHA-384, 48-byte node
+  values), the log hash of the CNSA 2.0 profile; it makes no IANA registration
+  for it. A CNSA 2.0 checkpoint over an MMR_SHA256 log, which -04 allowed, is
+  rejected, and the producer starts a new log. The posted -04 is unchanged and
+  defines MMR_SHA256 logs only (checkpointed-local-log#217).
+- **`mmr-sha384-vectors/`**: MMR_SHA384 vectors for -05, for a 21-leaf log, with
+  its commitment's payload-binding digest, inclusion and consistency proofs, and
+  negatives that mix SHA-256 material into a SHA-384 check. No implementation
+  builds an MMR_SHA384 log yet.
+- `cll-03-signature-vectors/`: the CNSA 2.0 checkpoints are now over the
+  MMR_SHA384 log, with negatives for checkpoints that mix the two hashes, and Go
+  `checkpoint.CheckCommitmentLengths` applies -05 check 4 with each profile's
+  node value size.
+- **Go `MLDSASigner` under `checkpoint.ProfileCNSA2` no longer signs this
+  module's MMR_SHA256 trees**, and `Record.VerifySignatureWith` and
+  `MLDSASigner.VerifyCheckpoint` refuse a CNSA 2.0 checkpoint whose peaks are
+  not 48 bytes (`commitment-length`, `checkpoint.CheckNodeValues`). -05 makes a
+  CNSA 2.0 log MMR_SHA384, which Go does not build yet. Default-profile ML-DSA
+  and Ed25519 signing are unchanged. **Breaking for Go 0.8.0 data:** a CNSA 2.0
+  checkpoint that 0.8.0 signed over SHA-256 peaks no longer verifies, and a
+  pending witness record of that kind is sealed as a failure
+  (`commitment-length`) instead of being retried. A log that 0.8.0 signed under
+  `ProfileCNSA2` cannot continue; -05 treats a move to the CNSA 2.0 profile as a
+  new log, so start a new log identity. -05 requires an MMR_SHA384 log under the
+  profile, and no user of `ProfileCNSA2` outside this repository
+  is known.
+
 ## Python 0.16.0, TypeScript 0.9.0, Rust crate 0.10.0 and Go module 0.8.0 — 2026-12-15
 
 Tags `python/v0.16.0`, `ts/v0.9.0`, `crates/checkpointed-local-log-v0.10.0` and

@@ -101,7 +101,7 @@ func TestAppendApplicationNeutralValue(t *testing.T) {
 	require.False(t, VerifyInclusion(root, tree.Size(), 0, []byte("short"), proof))
 
 	_, err = tree.Append(nil)
-	require.EqualError(t, err, "CLL leaf value must be exactly 32 bytes")
+	require.EqualError(t, err, "CLL leaf value must be exactly 32 bytes (sha256)")
 }
 
 func TestCommitmentObject(t *testing.T) {

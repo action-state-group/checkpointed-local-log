@@ -1,13 +1,14 @@
 package checkpoint
 
-// Verify-only support for the checkpoint wire form of draft-mih-scitt-checkpointed-local-log-04
-// (in-tree, not yet posted), "Checking a Checkpoint". This package still emits
-// and parses the -01 form (ParseRecord).
+// Support for the checkpoint wire form of draft-mih-scitt-checkpointed-local-log-04,
+// "Checking a Checkpoint". VerifyWire02 verifies it against a trusted key;
+// this package emits it and ParseRecord reads it, and the -01 form too.
 
 import (
 	"bytes"
 	"crypto/sha256"
 	"fmt"
+	"unicode/utf8"
 
 	"github.com/action-state-group/checkpointed-local-log/go/mmr"
 	dtmmr "github.com/datatrails/go-datatrails-merklelog/mmr"
@@ -63,6 +64,13 @@ func VerifyWire02(statement, producer []byte) (Wire02, error) {
 	if len(statement) == 0 || len(statement) > wire02MaxBytes || statement[0] != wire02TagSign1 {
 		return out, fmt.Errorf("checkpoint is not a tagged COSE_Sign1 within the size limit")
 	}
+	// The unprotected header is not signed and is judged as the -01 form's is
+	// (checkUnprotectedHeader, as an unknown claim's value is read, in any key
+	// order); the rest of the statement is checked with its header empty.
+	statement, err = withEmptyUnprotected(statement)
+	if err != nil {
+		return out, fmt.Errorf("decode checkpoint: %w", err)
+	}
 	if err := wire02Check(statement, true); err != nil {
 		return out, fmt.Errorf("decode checkpoint: %w", err)
 	}
@@ -117,9 +125,18 @@ func VerifyWire02(statement, producer []byte) (Wire02, error) {
 	if !issuerOK || !subjectOK {
 		return out, fmt.Errorf("checkpoint CWT claims lack a text iss and sub")
 	}
-	claims, err := wire02Map(payload, "payload")
+	known, opaque, err := wire02KnownClaims(payload)
 	if err != nil {
 		return out, err
+	}
+	claims, err := wire02Map(known, "payload")
+	if err != nil {
+		return out, err
+	}
+	// An unknown claim holding a tag or a simple value is kept as its encoded
+	// item: it is signed, and its tag is not interpreted.
+	for name, value := range opaque {
+		claims[name] = cbor.RawMessage(value)
 	}
 	out = Wire02{Issuer: issuer, Subject: subject, Claims: claims, Digest: sha256.Sum256(sigStructure)}
 	if err := checkWire02Claims(&out); err != nil {
@@ -258,43 +275,48 @@ func splitPeaks(commitment []byte) ([][]byte, error) {
 	return peaks, nil
 }
 
-// checkWire02Consistency verifies the MMR profile's consistency proof,
-// [tree-size-1, tree-size-2, consistency-paths, right-peaks].
-func checkWire02Consistency(raw any, prevSize, logSize uint64, prevPeaks, newPeaks [][]byte) error {
-	data, ok := raw.([]byte)
-	if !ok {
-		return fmt.Errorf("checkpoint consistency_proof is not a byte string")
-	}
+// parseWire02Proof reads the MMR profile's consistency proof,
+// [tree-size-1, tree-size-2, consistency-paths, right-peaks], whose nodes are
+// width bytes: the paths (one per old peak) and the right peaks.
+func parseWire02Proof(data []byte, prevSize, logSize uint64, width int) ([][][]byte, [][]byte, error) {
 	var content []any
 	if err := wire02Check(data, false); err != nil {
-		return fmt.Errorf("decode consistency proof: %w", err)
+		return nil, nil, fmt.Errorf("decode consistency proof: %w", err)
 	}
 	if err := wire02Decoding.Unmarshal(data, &content); err != nil || len(content) != 4 {
-		return fmt.Errorf("checkpoint consistency_proof shape is invalid")
+		return nil, nil, fmt.Errorf("checkpoint consistency_proof shape is invalid")
 	}
 	size1, ok1 := content[0].(uint64)
 	size2, ok2 := content[1].(uint64)
 	if !ok1 || !ok2 || size1 != prevSize || size2 != logSize {
-		return fmt.Errorf("checkpoint consistency_proof sizes are invalid")
+		return nil, nil, fmt.Errorf("checkpoint consistency_proof sizes are invalid")
 	}
 	paths, ok := content[2].([]any)
 	if !ok {
-		return fmt.Errorf("checkpoint consistency_proof paths are not an array")
+		return nil, nil, fmt.Errorf("checkpoint consistency_proof paths are not an array")
 	}
 	witness := make([][][]byte, len(paths))
 	for i, path := range paths {
-		nodes, err := wire02Nodes(path)
+		nodes, err := wire02Nodes(path, width)
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
 		witness[i] = nodes
 	}
-	right, err := wire02Nodes(content[3])
+	right, err := wire02Nodes(content[3], width)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	// The right peaks are the new peaks no path reaches. The paths cover a
-	// prefix of the new accumulator, so they are its tail.
+	return witness, right, nil
+}
+
+// wire02Covered is the number of new peaks that hold at least one old peak:
+// the paths reach exactly these, so the right peaks are the new peaks after
+// them. prevSize and logSize are complete MMR sizes with 0 < prevSize < logSize.
+func wire02Covered(prevSize, logSize uint64) int {
+	if prevSize == 0 || logSize == 0 {
+		return 0
+	}
 	newPositions := dtmmr.Peaks(logSize - 1)
 	covered := map[int]bool{}
 	for _, old := range dtmmr.Peaks(prevSize - 1) {
@@ -305,8 +327,31 @@ func checkWire02Consistency(raw any, prevSize, logSize uint64, prevPeaks, newPea
 			}
 		}
 	}
-	if len(right) != len(newPeaks)-len(covered) || !equalPeaks(right, newPeaks[len(newPeaks)-len(right):]) {
+	return len(covered)
+}
+
+// checkRightPeaks requires right to be the new peaks no path reaches: the tail
+// of the new accumulator after the covered ones.
+func checkRightPeaks(right, newPeaks [][]byte, prevSize, logSize uint64) error {
+	if len(right) != len(newPeaks)-wire02Covered(prevSize, logSize) || !equalPeaks(right, newPeaks[len(newPeaks)-len(right):]) {
 		return fmt.Errorf("checkpoint consistency_proof right-peaks are invalid")
+	}
+	return nil
+}
+
+// checkWire02Consistency verifies the MMR profile's consistency proof,
+// [tree-size-1, tree-size-2, consistency-paths, right-peaks].
+func checkWire02Consistency(raw any, prevSize, logSize uint64, prevPeaks, newPeaks [][]byte) error {
+	data, ok := raw.([]byte)
+	if !ok {
+		return fmt.Errorf("checkpoint consistency_proof is not a byte string")
+	}
+	witness, right, err := parseWire02Proof(data, prevSize, logSize, sha256.Size)
+	if err != nil {
+		return err
+	}
+	if err := checkRightPeaks(right, newPeaks, prevSize, logSize); err != nil {
+		return err
 	}
 	proof := mmr.ConsistencyProof{
 		V: 1, Kind: "consistency", OldSize: prevSize, NewSize: logSize,
@@ -318,7 +363,7 @@ func checkWire02Consistency(raw any, prevSize, logSize uint64, prevPeaks, newPea
 	return nil
 }
 
-func wire02Nodes(value any) ([][]byte, error) {
+func wire02Nodes(value any, width int) ([][]byte, error) {
 	items, ok := value.([]any)
 	if !ok {
 		return nil, fmt.Errorf("checkpoint consistency_proof path is not an array")
@@ -326,10 +371,153 @@ func wire02Nodes(value any) ([][]byte, error) {
 	nodes := make([][]byte, len(items))
 	for i, item := range items {
 		node, ok := item.([]byte)
-		if !ok || len(node) != sha256.Size {
-			return nil, fmt.Errorf("checkpoint consistency_proof node is not 32 bytes")
+		if !ok || len(node) != width {
+			return nil, fmt.Errorf("checkpoint consistency_proof node is not %d bytes", width)
 		}
 		nodes[i] = node
 	}
 	return nodes, nil
+}
+
+// wire02ClaimSet is the claims the reader treats as known; the value of any
+// other top-level claim may hold tags and simple values.
+var wire02ClaimSet = map[string]bool{
+	"kind": true, "log_size": true, "commitment": true, "prev_size": true, "prev_commitment": true,
+	"issued_at": true, "consistency_proof": true, "leaf_count": true, "cadence": true,
+}
+
+// wire02KnownClaims checks each unknown claim of the payload map with its
+// value read in opaque mode (any tag, content one level deeper and not
+// interpreted, and any simple value from the second byte up) and every other
+// encoding rule kept. It returns the payload map without the unknown claims
+// whose value holds a tag or a simple value, which keep the rules of
+// wire02Check no longer; those are returned by name as their encoded items.
+// A payload that is not a well-formed map is returned as it is, for wire02Map
+// to refuse.
+func wire02KnownClaims(payload []byte) ([]byte, map[any][]byte, error) {
+	if len(payload) == 0 || payload[0]>>5 != 5 || payload[0]&31 >= 23 {
+		return payload, nil, nil
+	}
+	count := int(payload[0] & 31)
+	rest := payload[1:]
+	left := uint64(wire02MaxItems) - uint64(count)
+	var kept []byte
+	n := 0
+	opaque := map[any][]byte{}
+	seen := map[string]bool{}
+	for range count {
+		keyStart := rest
+		var err error
+		if len(rest) == 0 || rest[0]>>5 > 3 || rest[0]>>5 == 2 {
+			return payload, nil, nil
+		}
+		if rest, err = wire02Item(rest, 1, false, false, &left); err != nil {
+			return payload, nil, nil
+		}
+		key := keyStart[:len(keyStart)-len(rest)]
+		if seen[string(key)] {
+			return payload, nil, nil
+		}
+		seen[string(key)] = true
+		name, unknown := "", false
+		if key[0]>>5 == 3 {
+			if err := wire02Decoding.Unmarshal(key, &name); err != nil {
+				return payload, nil, nil
+			}
+			unknown = !wire02ClaimSet[name]
+		}
+		valueStart := rest
+		if rest, err = wire02Item(rest, 1, false, unknown, &left); err != nil {
+			if unknown {
+				return nil, nil, fmt.Errorf("decode checkpoint payload: %w", err)
+			}
+			return payload, nil, nil
+		}
+		value := valueStart[:len(valueStart)-len(rest)]
+		if unknown {
+			if err := wire02OpaqueKeys(value); err != nil {
+				return nil, nil, fmt.Errorf("decode checkpoint payload: %w", err)
+			}
+			// A value the strict decoder reads keeps its decoded form in Claims.
+			var plain any
+			if wire02Check(value, false) != nil || wire02Decoding.Unmarshal(value, &plain) != nil {
+				opaque[name] = value
+				continue
+			}
+		}
+		kept = append(append(kept, key...), value...)
+		n++
+	}
+	if len(rest) != 0 {
+		return payload, nil, nil
+	}
+	return append([]byte{0xa0 + byte(n)}, kept...), opaque, nil
+}
+
+// wire02OpaqueKeys checks the map keys inside one item wire02Item has passed:
+// each is an integer or text (no tag, not even a self-describing one), and
+// none is repeated within its map. It never decodes a tag.
+func wire02OpaqueKeys(data []byte) error {
+	_, err := wire02WalkKeys(data)
+	return err
+}
+
+func wire02WalkKeys(data []byte) ([]byte, error) {
+	major, info := data[0]>>5, data[0]&31
+	head := 1
+	arg := uint64(info)
+	if info >= 24 {
+		width := 1 << (info - 24)
+		head += width
+		arg = 0
+		for _, b := range data[1:head] {
+			arg = arg<<8 | uint64(b)
+		}
+	}
+	rest := data[head:]
+	var err error
+	switch major {
+	case 2:
+		return rest[arg:], nil
+	case 3:
+		if !utf8.Valid(rest[:arg]) {
+			return nil, fmt.Errorf("CBOR text is not UTF-8")
+		}
+		return rest[arg:], nil
+	case 4:
+		for range arg {
+			if rest, err = wire02WalkKeys(rest); err != nil {
+				return nil, err
+			}
+		}
+	case 5:
+		seen := map[string]bool{}
+		for range arg {
+			if m := rest[0] >> 5; m != 0 && m != 1 && m != 3 {
+				return nil, fmt.Errorf("checkpoint map key is not an integer or text")
+			}
+			keyStart := rest
+			if rest, err = wire02WalkKeys(rest); err != nil {
+				return nil, err
+			}
+			key := string(keyStart[:len(keyStart)-len(rest)])
+			if seen[key] {
+				return nil, fmt.Errorf("checkpoint map key is repeated")
+			}
+			seen[key] = true
+			if rest, err = wire02WalkKeys(rest); err != nil {
+				return nil, err
+			}
+		}
+	case 6:
+		return wire02WalkKeys(rest)
+	case 7:
+		if info == 24 {
+			return rest, nil
+		}
+		if info >= 25 && info <= 27 {
+			return rest, nil
+		}
+	}
+	return rest, nil
 }

@@ -159,7 +159,6 @@ func TestRunnerCutsSignsPersistsAndRereadsMLDSACheckpoints(t *testing.T) {
 	}{
 		{"ml-dsa-65", mldsa.MLDSA65(), checkpoint.ProfileDefault, checkpoint.AlgMLDSA65, 64},
 		{"ml-dsa-87", mldsa.MLDSA87(), checkpoint.ProfileDefault, checkpoint.AlgMLDSA87, 64},
-		{"cnsa2", mldsa.MLDSA87(), checkpoint.ProfileCNSA2, checkpoint.AlgMLDSA87, 96},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			store := memory.New()
@@ -198,6 +197,44 @@ func TestRunnerCutsSignsPersistsAndRereadsMLDSACheckpoints(t *testing.T) {
 			trusted, err := signer.TrustedSigner("mldsa-log")
 			require.NoError(t, err)
 			require.NoError(t, secondRecord.VerifySignatureWith(trusted))
+		})
+	}
+}
+
+// A CNSA 2.0 signer writes MMR_SHA384 logs: a runner whose signer's hash is
+// not the store's refuses before it signs or writes anything, and names the
+// hash it found.
+func TestRunnerRefusesASignerOfAnotherLogHash(t *testing.T) {
+	started := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	cnsa := mldsaSigner(t, mldsa.MLDSA87(), checkpoint.ProfileCNSA2)
+	_, defaultSigner := runnerFixture(t)
+	for _, test := range []struct {
+		name   string
+		hash   cll.Hash
+		signer checkpoint.Signer
+		found  string
+	}{
+		{"cnsa signer on a sha256 log", cll.HashSHA256, cnsa, `"sha256"`},
+		{"default signer on a sha384 log", cll.HashSHA384, defaultSigner, `"sha384"`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			store, err := memory.NewWithHash(test.hash)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, store.Close()) })
+			config := checkpoint.DefaultRunnerConfig("cnsa-log")
+			config.Cadence.CadenceEntries = 1
+			runner, err := checkpoint.NewRunner(config, store, test.signer)
+			require.NoError(t, err)
+			value := bytes.Repeat([]byte{1}, test.hash.Width())
+			_, err = store.Append(t.Context(), cll.AppendInput{Value: value, AppendedAt: started})
+			require.NoError(t, err)
+			_, err = runner.RunOnce(t.Context(), started)
+			require.ErrorIs(t, err, cll.ErrUnsupported)
+			require.ErrorContains(t, err, test.found)
+			state, err := store.LoadCLL(t.Context())
+			require.NoError(t, err)
+			require.Nil(t, state.Checkpoint, "no checkpoint is stored")
+			require.Empty(t, state.Nodes, "nothing is written")
 		})
 	}
 }

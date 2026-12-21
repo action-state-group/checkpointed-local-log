@@ -7,8 +7,8 @@
 //! a value for tools that compare logs across languages.
 
 use super::{
-    engine, CheckpointState, Entry, Error, ErrorCode, Result, State, Timestamp,
-    WitnessReceiptState, WitnessState, ENTRY_BYTES, MAX_PORTABLE_INTEGER,
+    engine, CheckpointState, Entry, Error, ErrorCode, Result, State, Timestamp, WitnessMarks,
+    WitnessReceiptState, WitnessState, WitnessTip, ENTRY_BYTES, MAX_PORTABLE_INTEGER,
 };
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
@@ -67,6 +67,51 @@ pub(crate) struct WireWitness {
         skip_serializing_if = "Option::is_none"
     )]
     pub last_error: Option<String>,
+    /// Absent on a row written before marks existed.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub marks: Option<WireMarks>,
+}
+
+/// The stored form of [`WitnessMarks`]; optional members are omitted when
+/// empty.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WireMarks {
+    #[serde(default)]
+    pub version: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub names: Vec<String>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub http_status: u16,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub tip: Option<WireTip>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub timed_out_at: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub reason: String,
+}
+
+/// The stored form of [`WitnessTip`]; the size is a decimal string.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct WireTip {
+    pub size: String,
+    pub root: String,
+}
+
+fn is_zero(value: &u16) -> bool {
+    *value == 0
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -174,6 +219,55 @@ pub(crate) fn entry_from_wire(wire: &WireEntry) -> Result<Entry> {
     })
 }
 
+fn marks_to_wire(marks: &WitnessMarks) -> Result<Option<WireMarks>> {
+    if *marks == WitnessMarks::default() {
+        return Ok(None);
+    }
+    Ok(Some(WireMarks {
+        version: marks.version,
+        names: marks.names.clone(),
+        http_status: marks.http_status,
+        tip: marks.tip.as_ref().map(|tip| WireTip {
+            size: tip.size.to_string(),
+            root: tip.root.clone(),
+        }),
+        timed_out_at: marks
+            .timed_out_at
+            .map(Timestamp::to_iso_string)
+            .transpose()?,
+        reason: marks.reason.clone(),
+    }))
+}
+
+fn marks_from_wire(wire: Option<&WireMarks>, code: ErrorCode) -> Result<WitnessMarks> {
+    let Some(wire) = wire else {
+        return Ok(WitnessMarks::default());
+    };
+    let tip = wire
+        .tip
+        .as_ref()
+        .map(|tip| {
+            Ok::<_, Error>(WitnessTip {
+                size: decode_decimal(&tip.size, code)?,
+                root: tip.root.clone(),
+            })
+        })
+        .transpose()?;
+    let timed_out_at = wire
+        .timed_out_at
+        .as_deref()
+        .map(|t| Timestamp::parse(t).map_err(|e| e.recode(code)))
+        .transpose()?;
+    Ok(WitnessMarks {
+        version: wire.version,
+        names: wire.names.clone(),
+        http_status: wire.http_status,
+        tip,
+        timed_out_at,
+        reason: wire.reason.clone(),
+    })
+}
+
 pub(crate) fn witness_to_wire(value: &WitnessState) -> Result<WireWitness> {
     let receipt = value.receipt.as_ref();
     Ok(WireWitness {
@@ -189,6 +283,7 @@ pub(crate) fn witness_to_wire(value: &WitnessState) -> Result<WireWitness> {
         tree_size: receipt.and_then(|r| r.tree_size),
         permanent: value.permanent,
         last_error: value.last_error.clone(),
+        marks: marks_to_wire(&value.marks)?,
     })
 }
 
@@ -228,6 +323,7 @@ pub(crate) fn decode_witness(wire: &WireWitness, code: ErrorCode) -> Result<Witn
         receipt,
         permanent: wire.permanent,
         last_error: wire.last_error.clone(),
+        marks: marks_from_wire(wire.marks.as_ref(), code)?,
     })
 }
 
@@ -363,6 +459,106 @@ mod tests {
         );
     }
 
+    fn marked_witness(marks: WitnessMarks) -> WitnessState {
+        WitnessState {
+            witness_id: "w".into(),
+            checkpoint_size: 1,
+            checkpoint: vec![1],
+            attempts: 0,
+            next_attempt_at: Timestamp::parse("2026-09-01T12:00:00.000Z").unwrap(),
+            receipt: None,
+            permanent: false,
+            last_error: Some("cause".into()),
+            marks,
+        }
+    }
+
+    #[test]
+    fn marks_encode_in_go_field_order_and_omit_what_is_empty() {
+        let full = WitnessMarks {
+            version: 1,
+            names: vec!["a".into(), "b".into()],
+            http_status: 503,
+            tip: Some(WitnessTip {
+                size: 9,
+                root: "ab".repeat(32),
+            }),
+            timed_out_at: Some(Timestamp::parse("2026-09-01T12:00:00.123Z").unwrap()),
+            reason: "late".into(),
+        };
+        let wire = witness_to_wire(&marked_witness(full.clone())).unwrap();
+        let json = serde_json::to_string(&wire).unwrap();
+        assert!(json.ends_with(&format!(
+            r#""lastError":"cause","marks":{{"version":1,"names":["a","b"],"httpStatus":503,"tip":{{"size":"9","root":"{}"}},"timedOutAt":"2026-09-01T12:00:00.123Z","reason":"late"}}}}"#,
+            "ab".repeat(32)
+        )));
+        let back: WireWitness = serde_json::from_str(&json).unwrap();
+        assert_eq!(witness_from_wire(&back).unwrap().marks, full);
+
+        let stamped = marked_witness(WitnessMarks {
+            version: 1,
+            ..WitnessMarks::default()
+        });
+        assert!(serde_json::to_string(&witness_to_wire(&stamped).unwrap())
+            .unwrap()
+            .ends_with(r#""marks":{"version":1}}"#));
+        // A row with no marks has no marks member, and decodes as version 0.
+        let legacy = marked_witness(WitnessMarks::default());
+        let json = serde_json::to_string(&witness_to_wire(&legacy).unwrap()).unwrap();
+        assert!(!json.contains("marks"));
+        let back: WireWitness = serde_json::from_str(&json).unwrap();
+        assert_eq!(
+            witness_from_wire(&back).unwrap().marks,
+            WitnessMarks::default()
+        );
+    }
+
+    #[test]
+    fn stored_marks_that_break_the_rules_are_corrupt() {
+        let root = "ab".repeat(32);
+        let cases = [
+            r#"{"version":2}"#.to_string(),
+            r#"{"version":1,"names":["a","a"]}"#.into(),
+            r#"{"version":1,"httpStatus":99}"#.into(),
+            format!(r#"{{"version":1,"tip":{{"size":"01","root":"{root}"}}}}"#),
+            r#"{"version":1,"tip":{"size":"1","root":"AB"}}"#.into(),
+            r#"{"version":1,"timedOutAt":"2026-09-01"}"#.into(),
+            r#"{"version":1,"tip":null}"#.into(),
+        ];
+        for marks in cases {
+            let json = format!(
+                r#"{{"witnessId":"w","checkpointSize":"1","checkpoint":"AQ==","attempts":0,"nextAttemptAt":"2026-09-01T12:00:00.000Z","permanent":false,"marks":{marks}}}"#
+            );
+            let result = serde_json::from_str::<WireWitness>(&json)
+                .map_err(|_| ErrorCode::Corrupt)
+                .and_then(|w| witness_from_wire(&w).map_err(|e| e.code()));
+            assert_eq!(result.unwrap_err(), ErrorCode::Corrupt, "{marks}");
+        }
+    }
+
+    /// The shared `witnessRows` vectors: an optional member null is corrupt,
+    /// absent or present decodes.
+    #[test]
+    fn stored_witness_rows_follow_the_shared_vectors() {
+        let doc: serde_json::Value =
+            serde_json::from_str(include_str!("conformance/vectors.json")).unwrap();
+        let cases = doc["witnessRows"].as_array().unwrap();
+        assert_eq!(cases.len(), 21);
+        for case in cases {
+            let name = case["name"].as_str().unwrap();
+            let result = serde_json::from_str::<WireWitness>(&case["row"].to_string())
+                .map_err(|_| ErrorCode::Corrupt)
+                .and_then(|w| witness_from_wire(&w).map_err(|e| e.code()));
+            match case["expect"].as_str().unwrap() {
+                "ok" => {
+                    result.unwrap_or_else(|e| panic!("{name}: {e:?}"));
+                }
+                "corrupt" => assert_eq!(result.unwrap_err(), ErrorCode::Corrupt, "{name}"),
+                other => panic!("{name}: unknown expectation {other}"),
+            }
+        }
+    }
+
     #[test]
     fn durable_decoding_is_corrupt_and_checks_receipt_metadata() {
         let mut wire = WireWitness {
@@ -378,6 +574,7 @@ mod tests {
             tree_size: None,
             permanent: false,
             last_error: None,
+            marks: None,
         };
         assert_eq!(
             witness_from_wire(&wire).unwrap_err().code(),

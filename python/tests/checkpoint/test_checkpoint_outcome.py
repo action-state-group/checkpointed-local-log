@@ -137,7 +137,7 @@ def test_a_signed_statement_out_of_key_order_names_the_reason(name, keys):
         ("ed25519 claims out of order with a flipped signature", ["ed25519"]),
         ("ed25519 claims out of order with a repeated claim", ["ed25519"]),
         ("ed25519 grown claims out of order with a broken proof", ["ed25519"]),
-        ("ed25519 unknown tagged value", ["ed25519"]),
+        ("ed25519 unknown claim holding a tag with no content", ["ed25519"]),
     ],
 )
 def test_the_reason_is_named_only_for_key_order_under_a_covering_key(name, keys):

@@ -206,11 +206,11 @@ func TestStatementOutcomeNamesClaimsOutOfKeyOrder(t *testing.T) {
 	assert.Error(t, err)
 
 	for name, signers := range map[string][]checkpoint.TrustedSigner{
-		"ed25519 claims out of order":                           {},
-		"ed25519 claims out of order with a flipped signature":  nil,
-		"ed25519 claims out of order with a repeated claim":     keyed,
-		"ed25519 grown claims out of order with a broken proof": keyed,
-		"ed25519 unknown tagged value":                          keyed,
+		"ed25519 claims out of order":                                    {},
+		"ed25519 claims out of order with a flipped signature":           nil,
+		"ed25519 claims out of order with a repeated claim":              keyed,
+		"ed25519 grown claims out of order with a broken proof":          keyed,
+		"ed25519 unknown claim holding a tag holding a repeated map key": keyed,
 	} {
 		assert.Equal(t, checkpoint.OutcomeMalformed, checkpoint.StatementOutcome(decode(name), signers), name)
 	}

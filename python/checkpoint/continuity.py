@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 """Which Transparency Service Receipts a verifier relying on continuity
-counts: "Counting Receipts" of draft-mih-scitt-checkpointed-local-log-04
-(in-tree, not yet posted).
+counts: "Counting Receipts" of draft-mih-scitt-checkpointed-local-log-04.
 
 Configure only services known to apply a Consistency Registration Policy;
 ``cll-continuity`` from any other service means nothing. Receipt keys are raw
 Ed25519, ML-DSA-65 or ML-DSA-87 public keys, and a service's log entry for a checkpoint is taken to be the
-SHA-256 of the checkpoint's signed COSE_Sign1 bytes.
+SHA-256 of the checkpoint's signed COSE_Sign1 with its unprotected header emptied. Those, and the checkpoint
+digest a Receipt's ``cll-continuity`` names, are SHA-256 under every profile;
+only the checkpoint's own tree and signature follow the profile.
 """
 from __future__ import annotations
 
@@ -14,9 +15,9 @@ import hashlib
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
-from ..cbor import receipt_item
+from ..cbor import receipt_item, strip_unprotected
 from ..log import RejectedError
-from .sigprofile import ALG_ML_DSA_65, ALG_ML_DSA_87, TrustedKey, key_fits_alg, raw_trusted_key
+from .sigprofile import ALG_ML_DSA_65, ALG_ML_DSA_87, TrustedKey, check_profile, key_fits_alg, raw_trusted_key
 from .witness import MAX_WITNESS_RESPONSE_BYTES, _check_receipt_rules
 from .wire02 import Wire02Checkpoint, Wire02Error, verify_wire02_checkpoint
 
@@ -84,21 +85,30 @@ def count_receipts(
     policy: ContinuityPolicy,
     producer_key: bytes,
     now: int,
+    profile: str = "default",
 ) -> ContinuityResult:
     """Count ``receipts`` (``(service_id, receipt bytes)``) for ``checkpoint``,
     a signed statement in the current wire form, as of ``now`` (integer
     seconds). ``producer_key`` is the raw Ed25519 or ML-DSA key the verifier trusts
-    for the log. A checkpoint that fails the checkpoint checks counts nothing."""
+    for the log. A checkpoint that fails the checkpoint checks counts nothing.
+
+    ``profile`` (default ``"default"``; ``"cnsa2"`` for CNSA 2.0, anything else
+    ``ValueError``, checked first) is the checkpoint's signature profile and
+    log hash, as for :func:`~cll.checkpoint.wire02.verify_wire02_checkpoint`.
+    It does not change the Receipts: a service's Receipt is over SHA-256."""
+    check_profile(profile)
     if type(now) is not int:
         raise ValueError("now must be an integer")
     receipts = list(receipts)
     checkpoint = bytes(checkpoint)
     try:
-        decoded = verify_wire02_checkpoint(checkpoint, producer_key)
+        decoded = verify_wire02_checkpoint(checkpoint, producer_key, profile)
         cadence = _cadence(decoded, policy)
     except Wire02Error as exc:
         return ContinuityResult(frozenset(), tuple((sid, f"checkpoint: {exc}") for sid, _ in receipts))
-    entry = hashlib.sha256(checkpoint).hexdigest()
+    # The log entry is the statement with its unprotected header emptied: that
+    # header is not signed and may grow after registration (#348).
+    entry = hashlib.sha256(strip_unprotected(checkpoint)).hexdigest()
     counted, refused = set(), []
     for service_id, receipt in receipts:
         keys = [s.public_key for s in services if s.service_id == service_id]

@@ -11,7 +11,7 @@ The crate is published as `checkpointed-local-log`; the library is named
 
 ```toml
 [dependencies]
-checkpointed-local-log = "0.8"
+checkpointed-local-log = "0.12"
 ```
 
 ```rust
@@ -61,16 +61,17 @@ returns `SubmitError::Untrusted` so the row is retried. With keys, a checkpoint
 verifies only under a key trusted for its log, Ed25519 checkpoints included,
 and an empty list trusts nothing. A checkpoint no key covers is not sent and
 its row is retried. The checkpoint runner in this crate does not sign ML-DSA
-checkpoints, and `ScrapiClient` takes no trusted keys.
+checkpoints. `ScrapiClient` takes keys the same way (`with_trusted_keys`)
+and sends the header on `POST /entries` only.
 
 For an ML-DSA checkpoint the client also sends the public key, in unpadded
 base64url, in an optional `Checkpoint-Key` request header, which a witness
-holding no key for the log needs. Any witness may read it. It is a convention of
-these libraries, not part of the CLL draft, and says nothing about whether the
-key should be trusted: that is the witness's decision.
+holding no key for the log needs. Any witness may read it. It is defined by
+the working draft -05 (not yet posted; -04 is the latest posted), section "The Checkpoint-Key Header Field", and says nothing about
+whether the key should be trusted: that is the witness's decision.
 
 ```toml
-checkpointed-local-log = { version = "0.8", features = ["sqlite"] }
+checkpointed-local-log = { version = "0.12", features = ["sqlite"] }
 ```
 
 ```rust
@@ -88,8 +89,8 @@ assert_eq!(result.entry.seq, 1);
 `cll::continuity::count_receipts`, with the checkpoint verifier
 `cll::wire02::verify_wire02_checkpoint`.
 
-This implements "Counting Receipts" of draft-mih-scitt-checkpointed-local-log-04
-(in-tree, not yet posted). You pass the checkpoint, the Receipts, the services
+This implements "Counting Receipts" of draft-mih-scitt-checkpointed-local-log-04.
+You pass the checkpoint, the Receipts, the services
 you configured, your policy, the producer's key and the time, and get back the
 services counted. Configure only services you know apply a Consistency
 Registration Policy. The result is not a pass or fail: relying on continuity
@@ -102,21 +103,24 @@ code applies that number.
   (32 bytes), ML-DSA-65 (1952) or ML-DSA-87 (2592), told apart by length. An
   ML-DSA checkpoint's `kid` is the key's SHA-256 COSE Key Thumbprint
   (RFC 9679). A service signs Receipts under COSE `-8` or `-19` (Ed25519),
-  `-49` or `-50`, matching its key. The posted draft (-03) does not
-  report this ML-DSA support; the -04 working copy does. The CNSA 2.0 profile, whose `kid` is a
-  SHA-384 thumbprint, is not supported here yet (checkpointed-local-log#273).
+  `-49` or `-50`, matching its key. The posted draft -03 does not
+  report this ML-DSA support; the posted -04 does. The CNSA 2.0 profile, whose
+  `kid` is a SHA-384 thumbprint, is not supported here yet (checkpointed-local-log#273).
 - The checkpoint verifier takes at most 16 levels of CBOR nesting and 10,000
   array elements and map entries in each separately encoded object. These are
   this library's limits, not rules of the draft.
 - A service's log entry for a checkpoint is taken to be the SHA-256 of the
-  signed COSE_Sign1 bytes (the draft leaves this to the service).
+  signed COSE_Sign1 with its unprotected header replaced by an empty map (tag
+  18, protected header, payload and signature as received; the draft leaves
+  this to the service). A header added after registration, such as a witness
+  countersignature or Receipts, does not change what a Receipt binds.
 - `cll-continuity` is read under label -65538, a private-use stand-in for the
   draft's `TBD1`, to be replaced once IANA assigns a label. Do not pin it.
 - The checkpoint must be in the form introduced in draft -02 and still current
   in -04 (the one `cll-02-vectors/` tests; "Wire02" in the names refers to it).
-  This library verifies that form but does not yet emit it
-  (checkpointed-local-log#261). Checkpoints in the -01 form this library emits
-  count nothing.
+  This library emits that form and verifies it. A checkpoint in the older -01
+  form (a CBOR array of peaks, a map-shaped proof) is still read as a
+  checkpoint but counts nothing here.
 
 ## Tests
 

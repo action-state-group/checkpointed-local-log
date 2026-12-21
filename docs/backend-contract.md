@@ -10,8 +10,8 @@ shared conformance suite in
 [`backend-conformance-vectors/`](../backend-conformance-vectors/) turns the
 rules below into cases that every backend runs.
 
-The log stores opaque 32-byte identities. It does not know what an identity
-names. Record bodies, signatures, admission and application indexes stay with
+The log stores opaque identities of one fixed width, 32 bytes unless its
+[log hash](#log-hash) says otherwise. It does not know what an identity names. Record bodies, signatures, admission and application indexes stay with
 the application.
 
 ## Interfaces and names
@@ -71,15 +71,43 @@ Rust trait methods take `&self` and borrow their inputs (`&AppendInput`,
 `&State`, `&WitnessState`); backends synchronize internally, so one handle can
 be shared across threads like a Go backend.
 
+## Log hash
+
+A log has one log hash, the hash behind its MMR: `sha256` (MMR_SHA256, 32-byte
+nodes) or `sha384` (MMR_SHA384, 48-byte nodes, the log hash of the CNSA 2.0
+profile of CLL -05). The hash is a property of the log:
+
+- It is chosen when the log is created and read from the store afterwards. A
+  library never infers it from the width of a value, and never changes it. A
+  log is not converted from one hash to the other: moving to CNSA 2.0 is a new
+  log with a new log identity.
+- It sets the width of every entry `value`, node and checkpoint peak: 32 bytes
+  for `sha256`, 48 for `sha384`. A value of the other width is `invalid`.
+- `sha256` is the default. A `sha256` log's tables, files and bytes are exactly
+  what they were before log hashes existed.
+- A checkpoint runner writes only the log hash of its signer's profile: the
+  default profile writes `sha256` logs and the CNSA 2.0 profile `sha384` logs. A
+  runner whose signer's hash is not the store's log hash refuses before it signs
+  or writes anything.
+- A library or store that does not handle a log's hash refuses it as
+  `unsupported`, and the message names the hash found (for example
+  `sha384`). It refuses before it reads a value of that width as 32 bytes, and
+  leaves the log unchanged: no write, no repair, no truncation, no table
+  created. Only the Go library builds `sha384` logs; the TypeScript, Python and
+  Rust libraries refuse them in every storage format.
+- A witness receipt's `entryHash` is 64 hexadecimal digits in a log of either
+  hash. It binds the signed checkpoint payload with SHA-256 and is not a tree
+  node, so the log hash does not change it.
+
 ## Values
 
 | Value | Fields | Rules |
 |---|---|---|
-| Entry | `seq`, `value`, `appendedAt` | `seq` is dense and 1-based. `value` is exactly 32 bytes. `appendedAt` is UTC with millisecond precision. |
+| Entry | `seq`, `value`, `appendedAt` | `seq` is dense and 1-based. `value` is exactly the log hash's width, 32 bytes for `sha256`. `appendedAt` is UTC with millisecond precision. |
 | AppendInput | `value`, `appendedAt` | The application supplies the observation time. |
 | AppendResult | `entry`, `outcome` | `outcome` is `inserted` or `idempotent`. |
-| State | `size`, `nodes`, `indexedSeq`, `firstPendingAt?`, checkpoint?, `witnesses` | `size` equals the node count. The optional checkpoint is a complete tuple of `bytes`, `size`, `indexedSeq` and `peaks`, or absent. |
-| WitnessState | `witnessId`, `checkpointSize`, `checkpoint`, `attempts`, `nextAttemptAt`, receipt?, `permanent`, `lastError?` | The key is (`witnessId`, `checkpointSize`). The optional receipt has `bytes` and optional `entryHash`, `entryHashScheme`, `leafIndex` and `treeSize`. |
+| State | `hash?`, `size`, `nodes`, `indexedSeq`, `firstPendingAt?`, checkpoint?, `witnesses` | `hash` is the [log hash](#log-hash), `sha256` when absent; it never changes. `size` equals the node count. The optional checkpoint is a complete tuple of `bytes`, `size`, `indexedSeq` and `peaks`, or absent. |
+| WitnessState | `witnessId`, `checkpointSize`, `checkpoint`, `attempts`, `nextAttemptAt`, receipt?, `permanent`, `lastError?`, `marks?` | The key is (`witnessId`, `checkpointSize`). The optional receipt has `bytes` and optional `entryHash`, `entryHashScheme`, `leafIndex` and `treeSize`. `marks` is the [structured outcome](#witness-marks) beside `lastError`. |
 
 TypeScript flattens the checkpoint tuple into `checkpoint`, `checkpointSize`,
 `checkpointIndexedSeq` and `checkpointPeaks`, and the receipt into `receipt`,
@@ -103,7 +131,7 @@ Every failure carries exactly one code.
 | `closed` | The backend was closed | `ErrClosed` | `closed` | `ClosedError` | `ErrorCode::Closed` |
 | `contention` | A compare-and-set failed, or another writer holds the log | `ErrContention` | `contention` | `ContentionError` | `ErrorCode::Contention` |
 | `rejected` | A witness or offline verification permanently rejected a response | `ErrRejected` | `rejected` | `RejectedError` | `ErrorCode::Rejected` |
-| `unsupported` | The store does not offer this operation (see [capabilities](#capabilities)) | `ErrUnsupported` | `unsupported` | `UnsupportedError` | `ErrorCode::Unsupported` |
+| `unsupported` | The store does not offer this operation (see [capabilities](#capabilities)), or the library does not handle the log's [log hash](#log-hash) (the message names it) | `ErrUnsupported` | `unsupported` | `UnsupportedError` | `ErrorCode::Unsupported` |
 
 Go errors wrap the sentinel, so callers test with `errors.Is`. TypeScript
 throws `CllError` with a `code`. Python raises a subclass of `CllError`, whose
@@ -175,12 +203,12 @@ same code when one call breaks several rules.
 
 | Operation or condition | Result |
 |---|---|
-| `append` of a new 32-byte value | Allocate the next dense 1-based `seq`, truncate `appendedAt` to whole UTC milliseconds, return `inserted`. Append is atomic. |
+| `append` of a new value of the log hash's width (32 bytes for `sha256`) | Allocate the next dense 1-based `seq`, truncate `appendedAt` to whole UTC milliseconds, return `inserted`. Append is atomic. |
 | `append` of a value already in the log | Return the original entry, with its original `seq` and `appendedAt`, and `idempotent`. The new time is ignored. |
-| `append` with a value that is not 32 bytes, or a time outside the [portable range](#limits) | `invalid` |
+| `append` with a value that is not the log hash's width, or a time outside the [portable range](#limits) | `invalid` |
 | `getEntry` of a stored value | The entry |
 | `getEntry` of an absent value | `not_found` |
-| `getEntry` of a value that is not 32 bytes | `invalid` |
+| `getEntry` of a value that is not the log hash's width | `invalid` |
 | `scanEntries(afterSeq, limit)` | Entries with `seq > afterSeq` in ascending order, at most `limit`. `afterSeq` beyond the last entry returns an empty list. |
 | `scanEntries` with `afterSeq` above `MaxPortableInteger`, or `limit` outside 1..`MaxScanLimit` | `invalid` |
 | `entryCount` | The number of entries: 0 for a new log, otherwise the last `seq`, because sequences are dense. An idempotent `append`, or one that fails validation, leaves it unchanged. SQL backends answer it from `MAX(seq)` rather than by counting rows. |
@@ -195,9 +223,9 @@ state has no checkpoint.
 |---|---|
 | `loadCll` on a new backend | `size` 0, `indexedSeq` 0, no nodes, no checkpoint, no witnesses |
 | `expectedSize` or `expectedCheckpoint` differs from the current state | `contention` |
-| `next.size` differs from the node count, a node is not 32 bytes, or `size` is not a complete MMR whose leaf count is `indexedSeq` | `invalid` |
+| `next.size` differs from the node count, a node is not the log hash's width, or `size` is not a complete MMR whose leaf count is `indexedSeq` | `invalid` |
 | `next` changes an existing node, or `size` or `indexedSeq` moves backward | `invalid` |
-| The checkpoint tuple is incomplete, its bytes are empty or exceed `MaxCheckpointBytes`, its size is 0 or above `next.size`, its `indexedSeq` is above `next.indexedSeq`, or a peak is not 32 bytes | `invalid` |
+| The checkpoint tuple is incomplete, its bytes are empty or exceed `MaxCheckpointBytes`, its size is 0 or above `next.size`, its `indexedSeq` is above `next.indexedSeq`, or a peak is not the log hash's width | `invalid` |
 | A checkpoint is removed, its size or `indexedSeq` moves backward, or its bytes, `indexedSeq` or peaks change at the same size | `contention` |
 | `next` contains a witness key twice, or a witness row breaks the witness rules | `invalid` |
 | `next` adds a witness key | Insert the complete row |
@@ -229,7 +257,29 @@ Witness rules: a valid identifier, `checkpointSize` above 0, checkpoint bytes of
 1..`MaxWitnessResponseBytes`, an `entryHash` of 64 lowercase hex digits,
 `entryHashScheme` equal to `legacy`, and `leafIndex` and `treeSize` within
 0..`MaxPortableInteger`. Receipt metadata without receipt bytes is not
-representable.
+representable. `marks` follow the rules below.
+
+#### Witness marks
+
+`marks` carries a delivery row's outcome beside `lastError`, so a caller sets and
+reads it without touching the cause text. Its members: `version`, `names`,
+`httpStatus`, `tip` (`size`, `root`), `timedOutAt` and `reason`.
+
+- `version` is 0 for a row written before marks existed and 1 for a row a
+  current build wrote. A store stamps 1 on every witness row it writes for a
+  caller, in `commitWitness` and for each witness row `commitCLL` adds; it never
+  stamps a row it replays from a log or keeps. A version above 1 is `invalid`
+  (`corrupt` when read).
+- `names` are at most 8 identifiers without duplicates, stored sorted.
+- `httpStatus` is 0 (unset) or 100..599.
+- `tip` is absent or has a `size` within 0..`MaxPortableInteger` and a `root` of
+  lowercase hex, 64 characters for a SHA-256 log and 96 for a SHA-384 log.
+- `timedOutAt` is a portable UTC time. `reason` is at most 256 UTF-8 bytes.
+
+On the wire `marks` follows `lastError` and every member but `version` is
+omitted when empty; `tip.size` is a decimal string. A row with no `marks`, or a
+`marks` member without `version`, reads as version 0. `lastError`'s meaning and cap are unchanged, and a
+change to `marks` never changes it.
 
 #### Held and permanent witness rows
 
@@ -388,7 +438,7 @@ do not need it.
 
 | Name | Value |
 |---|---|
-| `EntryBytes` | 32 |
+| `EntryBytes` | 32 (the `sha256` width; 48 for `sha384`) |
 | `MaxWitnesses` | 32 |
 | `MaxCheckpointBytes` | 65536 |
 | `MaxJournalEventBytes` | 4194304 |
@@ -428,6 +478,12 @@ JSON they repeat.
 | `attempts`, `leafIndex`, `treeSize` | JSON numbers |
 | Optional values | Field absent, never `null` |
 
+A reader refuses a stored witness row that carries an optional member (`receipt`, `entryHash`,
+`entryHashScheme`, `leafIndex`, `treeSize`, `lastError`, `marks`) as `null`: it is
+`corrupt`, not absent. The `witnessRows` vectors in
+`backend-conformance-vectors/vectors.json` run each member as null, absent and
+present.
+
 Entry:
 
 ```json
@@ -440,7 +496,7 @@ State field names: `size`, `nodes`, `indexedSeq`, `firstPendingAt`,
 
 Witness field names: `witnessId`, `checkpointSize`, `checkpoint`, `attempts`,
 `nextAttemptAt`, `receipt`, `entryHash`, `entryHashScheme`, `leafIndex`,
-`treeSize`, `permanent`, `lastError`.
+`treeSize`, `permanent`, `lastError`, `marks`.
 
 ### JSONL v4
 
@@ -476,6 +532,25 @@ newline:
   [Lifecycle](#lifecycle)). A malformed complete line is `corrupt`. A
   version 3 journal is legacy data and is also `corrupt`.
 - No event may exceed `MaxJournalEventBytes`.
+
+### JSONL v5
+
+A journal of a log hash other than `sha256` is version 5; a `sha256` journal is
+version 4, byte for byte as above. Version 5 differs only in the header: every
+event carries `version: 5`, and the first line names the hash, which is
+required:
+
+```json
+{"version":5,"type":"cll.init","hash":"sha384"}
+```
+
+Entry values, nodes and peaks in a version 5 journal are the hash's width. A
+version 5 header without a `hash` string, a `hash` of `sha256` (that journal is
+version 4), or a `hash` in a version 4 header is `corrupt`. A library that does
+not handle the named hash refuses the journal as `unsupported`, naming it, in
+both `open` and `init`, and does not change the file. Every library released
+before log hashes reads only version 4 and reports a version 5 journal as
+`corrupt`, also without changing it.
 
 ### Relational schema
 
@@ -624,7 +699,39 @@ language, serialize on `pg_advisory_xact_lock(1668050015)`.
   An application constraint that fails at commit keeps the driver's own error.
 - Other tables in the same database belong to the application and are never
   read, changed or used to classify the database. An existing `cll_*` table
-  with an incompatible shape is an error.
+  with an incompatible shape is an error. The one exception is the
+  [`cll384_*` tables](#sha-384-tables), which a library reads only to tell
+  whether a log ID belongs to a `sha384` log.
+
+#### SHA-384 tables
+
+A `sha384` log lives in its own tables, `cll384_meta`, `cll384_entries`,
+`cll384_nodes` and `cll384_witnesses`, with the DDL above under those names and
+48-byte values (`BINARY(48)` in MySQL; `BYTEA` and `BLOB` have no width). The
+index and key names follow (`uq_cll384_entry`). A `sha256` log's tables and DDL
+are unchanged, and initializing a `sha256` log creates no `cll384_*` table. The
+hash of a log is the set of tables that holds its ID.
+
+- A library that handles `sha384` creates a log under an ID only if neither set
+  of tables holds it: it never creates a `sha384` log under an ID a `sha256`
+  log has, or the reverse. The attempt is `unsupported`, names the hash found
+  and creates nothing. `init` for a hash whose log already exists succeeds
+  without change, even when the other hash's log has the same ID, so an
+  application that runs `init` at every start is not locked out.
+- If an ID is in both sets, which a release that does not know `cll384_*` (it
+  sees only `cll_*`) can cause, and so can two initializers that pick different
+  hashes for one ID at the same moment on MySQL or SQLite (PostgreSQL
+  serializes initializers on its advisory lock, and each checks under it), a
+  library opens only the hash the caller
+  asked for. Go's `Open` without a hash refuses it as `unsupported`, naming
+  both; use `OpenWithHash`. A library that handles only `sha256` opens the
+  `cll_*` log and does not touch the other.
+- A library that does not handle `sha384` refuses an ID that is in
+  `cll384_meta` and not in `cll_meta` as `unsupported`, naming `sha384`, in
+  `open` and in `init`, and writes nothing. It reads `cll384_meta` only if the
+  table exists. A release that does not know `cll384_*` never looks: its `open`
+  of that ID is `corrupt` or creates a new `sha256` log under it, in neither
+  case changing the `sha384` log, whose rows it does not touch.
 
 ## Checks outside the vectors
 
@@ -637,7 +744,11 @@ backend tests also cover, against every backend that supports them:
 - reopen recovers the same entries and state;
 - corrupt files, rows and events fail to open with `corrupt`;
 - JSONL writer exclusion, torn-tail handling and version 3 rejection;
-- SQL coexistence with application tables and other logs.
+- SQL coexistence with application tables and other logs;
+- a `sha384` log, empty and after a checkpoint, in every storage format: the
+  Go library reads it back, and every other library refuses it as `unsupported`
+  naming `sha384` without changing it; a `sha256` log's bytes, tables and files
+  are the same as before.
 
 ## Cross-language storage interop
 
@@ -652,5 +763,7 @@ vectors, then
 [`go/scripts/check-storage-interop.sh`](../go/scripts/check-storage-interop.sh),
 which, for every ordered pair of languages, creates a log in one, continues it
 in the other, and requires every language to read byte-identical entries,
-state, witness rows and checkpoint root. A pull request that adds a language's
+state, witness rows and checkpoint root. It also has Go write a `sha384` log,
+empty and after a checkpoint, and requires every other language to refuse it
+as `unsupported` and a JSONL journal to stay byte for byte as written. A pull request that adds a language's
 backend adds its driver and conformance step to both.

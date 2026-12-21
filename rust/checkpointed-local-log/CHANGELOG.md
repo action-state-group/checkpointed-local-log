@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+## 0.12.0 — 2026-12-17
+
+Pull requests: #343, #350, #351, #354, #359, #362. `WitnessState` gains a public `marks` field, so a struct literal must add it.
+
+A Receipt issued for a statement that already carried an unprotected header was bound to the old entry hash and no longer counts (#351). Opening a SHA-384 log returns `unsupported` and leaves it unchanged (#350).
+
+- **`WitnessState` carries `marks`** (checkpointed-local-log#360): a structured outcome beside `last_error` (a `version` the store stamps, `names`, an HTTP status, a witness tip, a timed-out time and a short reason), so a caller marks a delivery row without touching the cause text. Rows written before read with empty marks. Rules: `docs/backend-contract.md` "Witness marks".
+- **`checkpoint_to_cose_legacy` writes the draft -01 claim form** (checkpointed-local-log#358): each commitment a CBOR array of peaks and the `consistency_proof` a map, as Python's `checkpoint_to_cose(..., legacy=True)` does, for a consumer that reads only -01 (the AAC interop profiles v0 to v2). `checkpoint_to_cose` still writes -04. Its statements are byte for byte the Go and TypeScript writers'.
+- **Checkpoints are written in the draft's current wire form** (checkpointed-local-log#261): `encode_checkpoint_claims` writes each commitment as the peaks concatenated and the `consistency_proof` as a byte string holding `[tree-size-1, tree-size-2, consistency-paths, right-peaks]`, with no `leaf_count`. The verifiers still read the -01 form, each statement as one form or the other. `mmr::commitment_concat`, `decode_commitment_concat` and `covered_new_peaks` are new.
+- **A Receipt's entry hash covers the statement with its unprotected header emptied** (checkpointed-local-log#348): `continuity::count_receipts` and `ScrapiClient::submit` hash, and `ScrapiClient` POSTs, the statement with tag 18 kept and an empty unprotected header, so a header added after registration (a witness countersignature, Receipts) does not change what a Receipt binds. Receipts issued for an empty header keep counting.
+- **The -04 checkpoint form reads its unprotected header as the -01 form does** (checkpointed-local-log#346): `verify_wire02_checkpoint` accepts a tag, a simple value, an integer below -2^63 and a held `crit` there, and refuses a float not in shortest form and a NaN with a payload.
+- **`ScrapiClient` sends `Checkpoint-Key`** (checkpointed-local-log#344): `ScrapiClient::with_trusted_keys` verifies a checkpoint under keys the caller trusts and sends an ML-DSA checkpoint's public key in the `Checkpoint-Key` header of `POST /entries`, never on a poll; an uncovered ML-DSA checkpoint is `SubmitError::Untrusted` and is not sent. Comments and the README point to draft -05, section "The Checkpoint-Key Header Field".
+- **The COSE checkpoint verifiers read a -01 checkpoint's unprotected header as an unknown claim's value is read** (checkpointed-local-log#341): a simple value 0 or 32, a `crit` it holds and a tag are accepted and ignored, and an integer, key or float not in its shortest form is refused. The header is not signed, so nothing in it is read or reported; Go and TypeScript now accept it as Python and this crate already did.
+
+## 0.11.0 — 2026-12-16
+
+Pull requests: #333, #335, #337 (COSE alg -19 beside -8), #340.
+
+- **`checkpoint_outcome` and the COSE checkpoint verifiers refuse a map key that is not an integer or a text string, at any depth of the statement's headers** (checkpointed-local-log#338). A byte string, float, boolean or array key inside the CWT claims or a header value in the unprotected header was accepted before; the statement is now `Malformed`, by the map key rule of #338 (Steven's 2026-10-27 rule, pending in draft -05) that every CBOR map in a checkpoint has integer or text keys. The `errors` text of such a statement now names the invalid key type beside the indefinite length and repeated key it already named.
+
+- **The SCRAPI client's receipt structure check accepts COSE alg -19** (Ed25519, RFC 9864) beside -8 and ES256 (checkpointed-local-log#334). It checks the Receipt's form only and verifies no signature; the keyed verification of a Receipt under -19 is the host's, as it is under -8.
+
 ## 0.10.0 — 2026-12-15
 
 - **`checkpoint::checkpoint_outcome_detail` and `CheckpointOutcomeDetail`** (checkpointed-local-log#325): `checkpoint_outcome` plus `rust_0_2_0_order`, true only for a `ClaimsNotDeterministic` statement whose claims are in one of the four key orders crate 0.2.0 (and 0.1.0) wrote: the six claims it always wrote, then `cadence` and `consistency_proof` when given. It says the order matches, not which software wrote the statement. `CheckpointOutcomeDetail` also has `claims`: the decoded claims as signed (`timestamp` the original text) for a `ClaimsNotDeterministic` statement, `None` for every other outcome (checkpointed-local-log#326). `checkpoint_outcome` is unchanged.

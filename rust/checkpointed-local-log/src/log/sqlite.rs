@@ -154,6 +154,7 @@ impl SqliteStore {
         // for WAL.
         conn.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL")
             .map_err(classify)?;
+        refuse_sha384(&conn, log_id)?;
         if initialize {
             conn.pragma_update(None, "journal_mode", "WAL")
                 .map_err(classify)?;
@@ -210,6 +211,37 @@ impl SqliteStore {
     fn write<T>(&self, operation: impl FnOnce(&Transaction<'_>, &str) -> Result<T>) -> Result<T> {
         self.run(TransactionBehavior::Immediate, operation)
     }
+}
+
+/// A log kept in the `cll384_*` tables is a SHA-384 log, which this crate does
+/// not build: `unsupported`, naming the hash, before anything is written. A log
+/// ID that `cll_meta` also holds is the SHA-256 log, as before.
+fn refuse_sha384(conn: &Connection, log_id: &str) -> Result<()> {
+    let has_table = |name: &str| -> Result<bool> {
+        conn.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?",
+            [name],
+            |row| row.get::<_, i64>(0),
+        )
+        .map(|n| n > 0)
+        .map_err(classify)
+    };
+    let holds = |table: &str| -> Result<bool> {
+        if !has_table(table)? {
+            return Ok(false);
+        }
+        conn.query_row(
+            &format!("SELECT COUNT(*) FROM {table} WHERE log_id=?"),
+            [log_id],
+            |row| row.get::<_, i64>(0),
+        )
+        .map(|n| n > 0)
+        .map_err(classify)
+    };
+    if holds("cll384_meta")? && !holds("cll_meta")? {
+        return Err(sql::sha384_log(log_id));
+    }
+    Ok(())
 }
 
 /// Opening requires the four tables; their absence is uninitialized durable
@@ -569,7 +601,7 @@ impl SqliteStore {
         for row in &update.witnesses {
             let stored = find_witness(tx, log_id, &row.witness_id, row.checkpoint_size)?;
             if engine::merge_witness(stored.as_ref(), row)? {
-                added.push(row);
+                added.push(engine::stamp_witness(row));
             }
         }
         tx.execute(
@@ -584,7 +616,7 @@ impl SqliteStore {
             )
             .map_err(classify)?;
         }
-        for row in added {
+        for row in &added {
             tx.execute(
                 "INSERT INTO cll_witnesses(log_id,witness_id,checkpoint_size,attempts,witness) VALUES(?,?,?,?,?)",
                 params![
@@ -632,6 +664,7 @@ impl WitnessStateStore for SqliteStore {
     }
 
     fn commit_witness(&self, expected_attempts: u32, next: &WitnessState) -> Result<()> {
+        let next = &engine::stamp_witness(next);
         self.write(|tx, log_id| {
             engine::validate_witness(next, ErrorCode::Invalid)?;
             let stored = find_witness(tx, log_id, &next.witness_id, next.checkpoint_size)?;
@@ -834,6 +867,7 @@ mod tests {
                     receipt: None,
                     permanent: false,
                     last_error: None,
+                    marks: Default::default(),
                 })
                 .to_vec(),
             ..StateAppend::default()

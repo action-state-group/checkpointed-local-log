@@ -79,7 +79,8 @@ def test_a_signed_statement_with_an_integer_node_is_refused(cose_signer, node: i
         prev_size=size_a, prev_root_hex=root_a, key_id=cose_signer.key_id,
     )
     good = checkpoint_to_cose(
-        cp, cose_signer, _peak_hashes(store, size_b), prev_peak_hashes=old_peaks, consistency_proof=proof
+        cp, cose_signer, _peak_hashes(store, size_b), prev_peak_hashes=old_peaks, consistency_proof=proof,
+        legacy=True,
     )
     protected, unprotected, payload, _ = cbor2.loads(good).value
     claims = cbor2.loads(payload)
@@ -101,7 +102,7 @@ def _signed(signer, *, claims_edit=None, unprotected: bytes = b"\xa0", payload: 
     cp = _checkpoint(
         log_id="log-a", mmr_size=store.size(), root_hex=_root_hex(store, store.size()), key_id=signer.key_id
     )
-    good = checkpoint_to_cose(cp, signer, _peak_hashes(store, store.size()))
+    good = checkpoint_to_cose(cp, signer, _peak_hashes(store, store.size()), legacy=True)
     protected, _, original, _ = cbor2.loads(good).value
     if payload is None:
         claims = cbor2.loads(original)
@@ -132,25 +133,42 @@ SHARED = b"\x82\xd8\x1c\x81\x00\xd8\x1d\x00"
 def test_an_unsigned_statement_with_a_wrong_element_is_refused_cheaply(position: int, element: bytes) -> None:
     elements = [b"\x40", b"\xa0", b"\x40", b"\x40"]
     elements[position] = element
+    if position == 1 and element == SHARED:
+        return  # an unsigned header's tags are opaque; see the test above
     result = verify_checkpoint_cose_offline(b"\xd2\x84" + b"".join(elements))
     assert not result.ok
     assert any("not allowed" in e or "not a COSE_Sign1" in e for e in result.errors), result.errors
 
 
-@pytest.mark.parametrize(
-    "statement",
-    [
-        b"\xd2\x84\x40\xa1\x01" + SHARED + b"\x40\x40",
-        b"\xd2\x84" + cbor2.dumps(b"\xa1\x01" + SHARED) + b"\xa0\x40\x40",
-    ],
-    ids=["unprotected", "protected"],
-)
-def test_a_shared_value_in_a_header_is_refused(statement: bytes) -> None:
-    _refused(statement, "CBOR tag 28 is not allowed")
+def test_a_shared_value_in_the_protected_header_is_refused() -> None:
+    _refused(b"\xd2\x84" + cbor2.dumps(b"\xa1\x01" + SHARED) + b"\xa0\x40\x40", "CBOR tag 28 is not allowed")
 
 
-def test_a_shared_value_in_the_claims_is_refused(cose_signer) -> None:
-    _refused(_signed(cose_signer, payload=b"\xa1\x61x" + SHARED), "CBOR tag is not allowed")
+def test_a_shared_value_in_the_unprotected_header_is_opaque(cose_signer) -> None:
+    # The unprotected header is not signed and is read as an unknown claim's
+    # value is: its tags are accepted and never acted on, so nothing expands.
+    result = verify_checkpoint_cose_offline(_signed(cose_signer, unprotected=b"\xa1\x18\x63" + SHARED))
+    assert result.ok, result.errors
+
+
+def test_a_shared_value_in_a_claim_the_reader_knows_is_refused(cose_signer) -> None:
+    _refused(_signed(cose_signer, payload=b"\xa1\x64kind" + SHARED), "CBOR tag is not allowed")
+
+
+def test_a_shared_value_in_an_unknown_claim_is_opaque(cose_signer) -> None:
+    # An unknown claim's tags are accepted and never acted on, so the shared
+    # reference inside it does not expand.
+    def add(claims: dict) -> None:
+        claims["x"] = None
+
+    spliced = _signed(cose_signer, claims_edit=add)
+    protected, _, payload, _ = cbor2.loads(spliced).value
+    payload = payload.replace(b"\x61x\xf6", b"\x61x" + SHARED)
+    assert b"\x61x" + SHARED in payload
+    signature = cose_signer._private_key.sign(cbor2.dumps(["Signature1", protected, b"", payload]))
+    statement = b"\xd2\x84" + cbor2.dumps(protected) + b"\xa0" + cbor2.dumps(payload) + cbor2.dumps(signature)
+    result = verify_checkpoint_cose_offline(statement)
+    assert result.ok, result.errors
 
 
 @pytest.mark.parametrize("name", ["commitment", "prev_commitment"])

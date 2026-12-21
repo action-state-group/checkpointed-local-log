@@ -5,6 +5,7 @@
 import { decode, encode, rfc8949EncodeOptions } from "cborg";
 import { guardHash, HashFailureError } from "./errors.js";
 import {
+  coveredPeaks,
   leafCount,
   rootFromPeaks,
   verifyConsistency,
@@ -191,13 +192,22 @@ const fitsHalf = (value: number): boolean => {
  * text map keys with none repeated, at most 16 levels and 10000 array elements
  * and map entries. `ordered` also requires the map keys of RFC 8949 Section
  * 4.2.1: ascending by their encoded bytes. `int64Only`, for the protected
- * header, refuses an integer outside int64. Returns the encoded key and value
- * of each entry when the item is a map; throws when the rule is broken.
+ * header, refuses an integer outside int64. `claims` marks `data` as a claims
+ * map: the value of a top-level claim the library does not read is opaque,
+ * where any tag and any simple value but an extended one below 32 is accepted
+ * and a tag's content is not interpreted, but every other rule above still
+ * holds. Returns the encoded key and value of each entry when the item is a
+ * map; throws when the rule is broken.
  */
 function readStrictCbor(
   data: Uint8Array,
   ordered: boolean,
   int64Only = false,
+  claims = false,
+  startDepth = 0,
+  // Read the first item only, set `end` to where it stops, and read it as an
+  // unknown claim's value is: tags and simple values are accepted.
+  prefix?: { end: number; opaque: boolean },
 ): [key: Uint8Array, value: Uint8Array][] {
   let offset = 0;
   let left = MAX_ITEMS;
@@ -210,7 +220,7 @@ function readStrictCbor(
     offset += length;
     return data.subarray(offset - length, offset);
   };
-  const item = (depth: number): void => {
+  const item = (depth: number, opaque = false): void => {
     if (depth > MAX_DEPTH) bad();
     const first = take(1)[0]!;
     const major = first >>> 5;
@@ -220,7 +230,10 @@ function readStrictCbor(
     if (info >= 24) {
       const bytes = take(1 << (info - 24));
       if (major === 7) {
-        if (info === 24 || !shortestFloat(bytes)) bad();
+        if (info === 24) {
+          // An extended simple value: 0..31 is written in one byte.
+          if (!opaque || bytes[0]! < 32) bad();
+        } else if (!shortestFloat(bytes)) bad();
         return;
       }
       let wide = 0n;
@@ -233,13 +246,16 @@ function readStrictCbor(
     if (int64Only && major <= 1 && info === 27 && data[offset - 8]! > 127)
       bad();
     if (major === 7) {
-      if (info < 20 || info === 23) bad();
+      if (!opaque && (info < 20 || info === 23)) bad();
     } else if (major === 2) {
       take(argument);
     } else if (major === 3) {
       utf8.decode(take(argument));
     } else if (major === 6) {
-      bad();
+      // The tag number is read; its content is one level deeper, as an
+      // array's elements are, and not interpreted.
+      if (!opaque) bad();
+      item(depth + 1, true);
     } else if (major === 4 || major === 5) {
       if (argument > left) bad();
       left -= argument;
@@ -247,13 +263,13 @@ function readStrictCbor(
       const seen = new Set<string>();
       for (let i = 0; i < argument; i += 1) {
         if (major === 4) {
-          item(depth + 1);
+          item(depth + 1, opaque);
           continue;
         }
         const start = offset;
         const keyType = (data[offset] ?? 0xff) >>> 5;
         if (keyType !== 0 && keyType !== 1 && keyType !== 3) bad();
-        item(depth + 1);
+        item(depth + 1, opaque);
         const key = data.subarray(start, offset);
         if (ordered && previous && compareBytes(previous, key) >= 0) bad();
         // Every argument is in its shortest form: equal keys are equal bytes.
@@ -262,13 +278,18 @@ function readStrictCbor(
         seen.add(identity);
         previous = key;
         const valueStart = offset;
-        item(depth + 1);
-        if (depth === 0) top.push([key, data.subarray(valueStart, offset)]);
+        item(
+          depth + 1,
+          opaque || (claims && depth === startDepth && unknownClaim(key)),
+        );
+        if (depth === startDepth)
+          top.push([key, data.subarray(valueStart, offset)]);
       }
     }
   };
-  item(0);
-  if (offset !== data.length) bad();
+  item(startDepth, prefix?.opaque ?? false);
+  if (prefix) prefix.end = offset;
+  else if (offset !== data.length) bad();
   return top;
 }
 
@@ -280,8 +301,17 @@ const KNOWN_CLAIMS = [
   "prev_size",
   "prev_commitment",
   "issued_at",
+  "leaf_count",
   "consistency_proof",
 ] as const;
+
+// Whether an encoded top-level claim name is one this library does not read:
+// text that is neither a known claim nor `cadence`.
+const unknownClaim = (key: Uint8Array): boolean =>
+  key[0]! >>> 5 === 3 &&
+  ![...KNOWN_CLAIMS, "cadence"].some((name) =>
+    bytesEqual(key, encodeCanonical(name)),
+  );
 
 const PROOF_MEMBERS = [
   "size_a",
@@ -314,7 +344,7 @@ function decodeClaims(
     }
   | undefined {
   if ((payload[0] ?? 0) >>> 5 !== 5) return undefined;
-  const entries = readStrictCbor(payload, ordered);
+  const entries = readStrictCbor(payload, ordered, false, true);
   if (entries.some(([key]) => key[0]! >>> 5 !== 3)) return undefined;
   const raw = (name: string): Uint8Array | undefined => {
     const encoded = encodeCanonical(name);
@@ -374,6 +404,60 @@ const understandsCritical = (headers: Map<unknown, unknown>): boolean => {
         [1, 2, 3, 4, 15].includes(label as number) && headers.has(label),
     )
   );
+};
+
+// The statement with its unprotected header cut out and an empty one put in
+// its place, or undefined when the header is not one. The header is not signed,
+// so nothing in it is read or reported, and the draft lets it carry a witness
+// countersignature. It is read as sent, from the tag's depth as the other
+// libraries count it, as an unknown claim's value is (tags, simple values and
+// integers of any size are accepted and ignored), in any map order, with the
+// map key rule and every encoding rule. The rest is decoded as before.
+const UNPROTECTED_DEPTH = 2;
+
+/**
+ * A signed checkpoint as a log entry: tag 18 kept, the unprotected header
+ * replaced by an empty map, the protected header, payload and signature as
+ * received. The signature covers none of the unprotected header, so a header
+ * added after registration does not change the entry. Its SHA-256 is the entry
+ * hash a Receipt binds. Undefined when the unprotected header is not well formed.
+ */
+export const entryStatement = (cose: Uint8Array): Uint8Array | undefined => {
+  if (cose[0] !== 0xd2) return undefined;
+  const body = withEmptyUnprotected(cose);
+  if (body === undefined) return undefined;
+  const out = new Uint8Array(body.length + 1);
+  out[0] = 0xd2;
+  out.set(body, 1);
+  return out;
+};
+
+const withEmptyUnprotected = (cose: Uint8Array): Uint8Array | undefined => {
+  const body = cose.subarray(1);
+  try {
+    if (body[0] !== 0x84) return undefined;
+    const protectedEnd = { end: 0, opaque: false };
+    readStrictCbor(body.subarray(1), false, false, false, 1, protectedEnd);
+    const start = 1 + protectedEnd.end;
+    if (body[start]! >>> 5 !== 5) return undefined;
+    const unprotectedEnd = { end: 0, opaque: true };
+    readStrictCbor(
+      body.subarray(start),
+      false,
+      false,
+      false,
+      UNPROTECTED_DEPTH,
+      unprotectedEnd,
+    );
+    const rest = start + unprotectedEnd.end;
+    const out = new Uint8Array(body.length - unprotectedEnd.end + 1);
+    out.set(body.subarray(0, start));
+    out[start] = 0xa0;
+    out.set(body.subarray(rest), start + 1);
+    return out;
+  } catch {
+    return undefined;
+  }
 };
 
 // The rule every library applies to the headers it does not read: no IV,
@@ -466,7 +550,9 @@ function decodeCheckpointStatement(
     cose[0] !== 0xd2
   )
     return undefined;
-  const items = decode(cose.subarray(1), {
+  const emptied = withEmptyUnprotected(cose);
+  if (emptied === undefined) return undefined;
+  const items = decode(emptied, {
     allowIndefinite: false,
     coerceUndefinedToNull: false,
     useMaps: true,
@@ -476,11 +562,10 @@ function decodeCheckpointStatement(
     items.length !== 4 ||
     !(items[0] instanceof Uint8Array) ||
     !(items[1] instanceof Map) ||
-    items[1].size !== 0 ||
     !(items[2] instanceof Uint8Array) ||
     !(items[3] instanceof Uint8Array) ||
-    // Every head of the envelope is in its shortest form; cose[0] is the tag.
-    !bytesEqual(encodeCanonical(items), cose.subarray(1))
+    // Every head of the envelope is in its shortest form.
+    !bytesEqual(encodeCanonical(items), emptied)
   )
     return undefined;
   const headers = decode(items[0], {
@@ -554,9 +639,30 @@ export function coveringKey(
  */
 export function isMlDsaStatement(cose: Uint8Array): boolean {
   try {
-    const [header] = decode(cose.subarray(1), { useMaps: true }) as [
-      Uint8Array,
-    ];
+    // The protected header is read whatever the rest holds: the statement as
+    // a whole when the decoder reads it, else its first element alone, so a
+    // malformed or tagged unprotected header does not hide the algorithm.
+    let header: Uint8Array;
+    try {
+      [header] = decode(cose.subarray(1), { useMaps: true }) as [Uint8Array];
+    } catch {
+      const body = cose.subarray(1);
+      if (body[0]! >>> 5 !== 4) return false;
+      const head = 1 << ((body[0]! & 31) - 24);
+      const protectedEnd = { end: 0, opaque: false };
+      const start = (body[0]! & 31) < 24 ? 1 : 1 + head;
+      readStrictCbor(
+        body.subarray(start),
+        false,
+        false,
+        false,
+        1,
+        protectedEnd,
+      );
+      header = decode(body.subarray(start, start + protectedEnd.end), {
+        useMaps: true,
+      }) as Uint8Array;
+    }
     const alg = (
       decode(header, { useMaps: true }) as Map<unknown, unknown>
     ).get(1);
@@ -622,6 +728,82 @@ export async function checkpointRejectionFieldWith(
 // (MAX_MMR_SIZE). prev_size is at most log_size, so one bound covers both.
 const MAX_LOG_SIZE = 2 ** 50;
 
+// The draft -01 commitment is a canonical array of 32-byte nodes; the draft
+// -04 one is the nodes concatenated. A commitment that reads as the first is
+// the first form, any other the second, and the whole claims set must then
+// keep to that form: the consistency proof is a map in -01 and a byte
+// string in -04.
+const decodePeaks01 = (value: unknown): Uint8Array[] | undefined => {
+  if (!(value instanceof Uint8Array)) return undefined;
+  let decoded: unknown;
+  try {
+    decoded = decode(value, {
+      allowIndefinite: false,
+      coerceUndefinedToNull: false,
+    });
+  } catch {
+    return undefined;
+  }
+  if (
+    !Array.isArray(decoded) ||
+    decoded.some(
+      (peak) => !(peak instanceof Uint8Array) || peak.length !== 32,
+    ) ||
+    !bytesEqual(encodeCanonical(decoded), value)
+  )
+    return undefined;
+  return decoded as Uint8Array[];
+};
+const decodePeaks04 = (value: unknown): Uint8Array[] | undefined => {
+  if (!(value instanceof Uint8Array) || value.length % 32 !== 0)
+    return undefined;
+  const out: Uint8Array[] = [];
+  for (let i = 0; i < value.length; i += 32)
+    out.push(value.subarray(i, i + 32));
+  return out;
+};
+
+/**
+ * The wire form of a statement's claims and the peaks its commitments hold, or
+ * undefined when they are neither form. The two forms can read the same bytes
+ * (a canonical array of 31 peaks is also 33 concatenated ones), so the form is
+ * chosen by what the claims say and then held to: a consistency proof that is
+ * a map is -01 and a byte string is -04; with no proof, the commitment is -01
+ * when it reads as an array of exactly the peaks `log_size` has, else -04.
+ * Every commitment and the proof must keep to that one form.
+ */
+function claimPeaks(claims: Map<string, unknown>):
+  | {
+      form01: boolean;
+      peaks: Uint8Array[];
+      previousPeaks: Uint8Array[];
+    }
+  | undefined {
+  const logSize = claims.get("log_size");
+  const previousSize = claims.get("prev_size");
+  if (!Number.isSafeInteger(logSize) || !Number.isSafeInteger(previousSize))
+    return undefined;
+  const commitment = claims.get("commitment");
+  const previousCommitment = claims.get("prev_commitment");
+  const proof = claims.get("consistency_proof");
+  const form01 =
+    proof instanceof Map
+      ? true
+      : proof instanceof Uint8Array
+        ? false
+        : decodePeaks01(commitment)?.length ===
+          peakCount(BigInt(logSize as number));
+  const decodePeaks = form01 ? decodePeaks01 : decodePeaks04;
+  const peaks = decodePeaks(commitment);
+  if (peaks === undefined || !(previousCommitment instanceof Uint8Array))
+    return undefined;
+  // Empty is the first checkpoint's (or the empty log's) commitment in both forms.
+  const previousPeaks =
+    previousCommitment.length === 0 ? [] : decodePeaks(previousCommitment);
+  if (previousPeaks === undefined) return undefined;
+  return { form01, peaks, previousPeaks };
+}
+
 /**
  * The checks on a decoded statement's claims, which need no key: sizes, the
  * subject, `issued_at`, the commitments and the consistency proof.
@@ -636,7 +818,7 @@ async function checkpointClaimsHold(
   const issuedAt = claims.get("issued_at");
   if (
     !Number.isSafeInteger(logSize) ||
-    (logSize as number) < 1 ||
+    (logSize as number) < 0 ||
     (logSize as number) >= MAX_LOG_SIZE ||
     !Number.isSafeInteger(previousSize) ||
     (previousSize as number) < 0 ||
@@ -651,25 +833,18 @@ async function checkpointClaimsHold(
       ))
   )
     return false;
-  const decodePeaks = (value: unknown): Uint8Array[] | undefined => {
-    if (!(value instanceof Uint8Array)) return undefined;
-    const decoded = decode(value, {
-      allowIndefinite: false,
-      coerceUndefinedToNull: false,
-    }) as unknown;
-    if (
-      !Array.isArray(decoded) ||
-      decoded.some(
-        (peak) => !(peak instanceof Uint8Array) || peak.length !== 32,
-      ) ||
-      !bytesEqual(encodeCanonical(decoded), value)
-    )
-      return undefined;
-    return decoded as Uint8Array[];
-  };
-  const peaks = decodePeaks(claims.get("commitment"));
-  if (peaks === undefined) return false;
-  if (peaks.length !== peakCount(BigInt(logSize as number))) return false;
+  const logSizeBig = BigInt(logSize as number);
+  const previousSizeBig = BigInt(previousSize as number);
+  const commitmentClaim = claims.get("commitment");
+  const leaves = claims.get("leaf_count");
+  // CLL -04 check 5: an entry count that is stated must be the log size's.
+  if (leaves !== undefined && leaves !== Number(leafCount(logSizeBig)))
+    return false;
+  const selected = claimPeaks(claims);
+  if (selected === undefined) return false;
+  const { form01, peaks } = selected;
+  const decodePeaks = form01 ? decodePeaks01 : decodePeaks04;
+  if (peaks.length !== peakCount(logSizeBig)) return false;
 
   const previousCommitment = claims.get("prev_commitment");
   if (!(previousCommitment instanceof Uint8Array)) return false;
@@ -681,54 +856,110 @@ async function checkpointClaimsHold(
     // repeats its previous commitment.
     if (
       claims.has("consistency_proof") ||
-      !bytesEqual(previousCommitment, claims.get("commitment") as Uint8Array)
+      !bytesEqual(previousCommitment, commitmentClaim as Uint8Array)
     )
       return false;
   } else {
     const previousPeaks = decodePeaks(previousCommitment);
     if (
       previousPeaks === undefined ||
-      previousPeaks.length !== peakCount(BigInt(previousSize as number))
+      previousPeaks.length !== peakCount(previousSizeBig)
     )
       return false;
     const proof = claims.get("consistency_proof");
-    if (previousPeaks === undefined || !(proof instanceof Map)) return false;
-    const sizeA = proof.get("size_a");
-    const sizeB = proof.get("size_b");
-    const oldPeaks = proof.get("old_peaks");
-    const witness = proof.get("witness");
-    const newPeaks = proof.get("new_peaks");
+    let witness: Uint8Array[][];
+    if (form01) {
+      if (!(proof instanceof Map)) return false;
+      const sizeA = proof.get("size_a");
+      const sizeB = proof.get("size_b");
+      const oldPeaks = proof.get("old_peaks");
+      const wit = proof.get("witness");
+      const newPeaks = proof.get("new_peaks");
+      if (
+        sizeA !== previousSize ||
+        sizeB !== logSize ||
+        !Array.isArray(oldPeaks) ||
+        !Array.isArray(newPeaks) ||
+        !Array.isArray(wit) ||
+        oldPeaks.some(
+          (peak) => !(peak instanceof Uint8Array) || peak.length !== 32,
+        ) ||
+        newPeaks.some(
+          (peak) => !(peak instanceof Uint8Array) || peak.length !== 32,
+        ) ||
+        wit.some(
+          (path) =>
+            !Array.isArray(path) ||
+            path.some(
+              (hash) => !(hash instanceof Uint8Array) || hash.length !== 32,
+            ),
+        ) ||
+        !bytesEqual(
+          encodeCanonical(oldPeaks),
+          encodeCanonical(previousPeaks),
+        ) ||
+        !bytesEqual(encodeCanonical(newPeaks), encodeCanonical(peaks))
+      )
+        return false;
+      witness = wit as Uint8Array[][];
+    } else {
+      // [size-1, size-2, consistency-paths, right-peaks], canonically encoded.
+      if (!(proof instanceof Uint8Array)) return false;
+      let content: unknown;
+      try {
+        content = decode(proof, {
+          allowIndefinite: false,
+          coerceUndefinedToNull: false,
+        });
+      } catch {
+        return false;
+      }
+      const isNode = (node: unknown): boolean =>
+        node instanceof Uint8Array && node.length === 32;
+      if (
+        !Array.isArray(content) ||
+        content.length !== 4 ||
+        !bytesEqual(encodeCanonical(content), proof) ||
+        content[0] !== previousSize ||
+        content[1] !== logSize
+      )
+        return false;
+      const [, , paths, right] = content as [
+        unknown,
+        unknown,
+        unknown,
+        unknown,
+      ];
+      if (
+        !Array.isArray(paths) ||
+        !Array.isArray(right) ||
+        paths.some((path) => !Array.isArray(path) || !path.every(isNode)) ||
+        !right.every(isNode)
+      )
+        return false;
+      // The right peaks are the new peaks no path reaches: the tail of them.
+      const covered = coveredPeaks(previousSizeBig, logSizeBig);
+      if (
+        covered === undefined ||
+        right.length !== peaks.length - covered ||
+        !right.every((node, i) =>
+          bytesEqual(node as Uint8Array, peaks[covered + i]!),
+        )
+      )
+        return false;
+      witness = paths as Uint8Array[][];
+    }
     if (
-      sizeA !== previousSize ||
-      sizeB !== logSize ||
-      !Array.isArray(oldPeaks) ||
-      !Array.isArray(newPeaks) ||
-      !Array.isArray(witness) ||
-      oldPeaks.some(
-        (peak) => !(peak instanceof Uint8Array) || peak.length !== 32,
-      ) ||
-      newPeaks.some(
-        (peak) => !(peak instanceof Uint8Array) || peak.length !== 32,
-      ) ||
-      witness.some(
-        (path) =>
-          !Array.isArray(path) ||
-          path.some(
-            (hash) => !(hash instanceof Uint8Array) || hash.length !== 32,
-          ),
-      ) ||
-      !bytesEqual(encodeCanonical(oldPeaks), encodeCanonical(previousPeaks)) ||
-      !bytesEqual(encodeCanonical(newPeaks), encodeCanonical(peaks)) ||
       !(await verifyConsistency(
         crypto.hash,
         await rootFromPeaks(crypto.hash, previousPeaks),
         await rootFromPeaks(crypto.hash, peaks),
         {
-          oldSize: BigInt(previousSize as number),
-          newSize: BigInt(logSize as number),
-          oldPeaks: oldPeaks as Uint8Array[],
-          witness: witness as Uint8Array[][],
-          newPeaks: newPeaks as Uint8Array[],
+          oldSize: previousSizeBig,
+          newSize: logSizeBig,
+          oldPeaks: previousPeaks,
+          witness,
+          newPeaks: peaks,
         },
       ))
     )
@@ -950,7 +1181,7 @@ export async function checkpointOutcomeDetailWith(
     return { outcome, rust020Order: false };
   try {
     const statement = decodeCheckpointStatement(bytes, true, undefined, false)!;
-    const names = readStrictCbor(statement.items[2], false).map(
+    const names = readStrictCbor(statement.items[2], false, false, true).map(
       ([key]) => decodeItem(key) as string,
     );
     return {
@@ -995,16 +1226,8 @@ async function metadataOf(
   decoded: NonNullable<ReturnType<typeof decodeCheckpointStatement>>,
 ): Promise<CheckpointMetadata> {
   const { claims, kid, logId } = decoded;
-  const decodeCommittedPeaks = (value: Uint8Array): Uint8Array[] =>
-    decode(value, {
-      allowIndefinite: false,
-      coerceUndefinedToNull: false,
-    }) as Uint8Array[];
   const previousSize = BigInt(claims.get("prev_size") as number);
-  const previousCommitment = claims.get("prev_commitment") as Uint8Array;
-  const peaks = decodeCommittedPeaks(claims.get("commitment") as Uint8Array);
-  const previousPeaks =
-    previousSize === 0n ? [] : decodeCommittedPeaks(previousCommitment);
+  const { peaks, previousPeaks } = claimPeaks(claims)!;
   return {
     logId,
     size: BigInt(claims.get("log_size") as number),

@@ -6,7 +6,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import { CllError, MemoryStore, type CllBackend } from "../src/index.js";
 import { JsonlStore } from "../src/jsonl.js";
 import { SqliteStore } from "../src/sqlite.js";
-import { backendContract, crossHandleContract } from "./backend-contract.js";
+import {
+  backendContract,
+  crossHandleContract,
+  marksContract,
+} from "./backend-contract.js";
 
 const open: CllBackend[] = [];
 afterEach(async () => {
@@ -18,6 +22,18 @@ describe("shared backend contract", () => {
     const backend = new MemoryStore();
     open.push(backend);
     await backendContract(backend);
+  });
+
+  it("witness marks: Memory, JSONL and SQLite", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "cll-marks-"));
+    for (const backend of [
+      new MemoryStore(),
+      await JsonlStore.open(join(dir, "cll.jsonl")),
+      SqliteStore.open(join(dir, "cll.sqlite")),
+    ]) {
+      open.push(backend);
+      await marksContract(backend);
+    }
   });
 
   it("JSONL", async () => {

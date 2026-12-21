@@ -30,10 +30,10 @@ dev / JSON (CheckpointRecord)  wire / CBOR (this module)
 ``mmr_size``                   ``log_size``
 ``root`` (hex, bagged fold --   ``commitment`` -- NOT the bagged root: the
   internal fast-path only)       conformant peak-list accumulator
-                                (``core.commitment_object`` -- [cll-
-                                commitment-interop]), canonical CBOR
-                                ``[ *bstr ]`` of the peak hashes at
-                                ``log_size``, carried as a bstr claim value
+                                (-04: the peak hashes at ``log_size``
+                                concatenated, tallest first; -01 wrote
+                                ``core.commitment_object``, a canonical CBOR
+                                ``[ *bstr ]``, which is still read)
 ``prev_size``                  ``prev_size``
 ``prev_root`` (hex, ``""`` for  ``prev_commitment`` -- same peak-list
   the first checkpoint)          encoding at ``prev_size``, empty bstr for
@@ -72,7 +72,7 @@ verifying; the writer never emits it.
 bespoke convention no external MMRIVER-family tool can reproduce (see
 ``core.commitment_object``'s docstring). The wire form's ``commitment``/
 ``prev_commitment`` claims therefore carry the CONFORMANT commitment object
-instead -- the ordered peak-hash list itself, canonical-CBOR-encoded -- so a
+instead -- the ordered peak-hash list itself (concatenated since -04, canonical-CBOR-encoded in -01) -- so a
 stranger holding only the COSE bytes gets the same accumulator an
 independent draft-bryce-cose-receipts-mmr-profile implementation signs.
 ``root_from_peaks`` is never removed from this module's OWN offline
@@ -135,8 +135,9 @@ import cbor2
 
 from .errors import HashFailureError
 from ..cbor import loads as cbor_loads
-from ..cbor import check_structure
+from ..cbor import check_structure, strip_unprotected
 from .core import MAX_MMR_SIZE, ConsistencyProof, commitment_object, root_from_peaks, verify_consistency
+from .core import _find_containing_peak, leaf_count
 from .core import peaks as mmr_peaks
 from .emit import CheckpointRecord
 from .sigprofile import (
@@ -145,7 +146,11 @@ from .sigprofile import (
     ALG_ML_DSA_65,
     ALG_ML_DSA_87,
     TrustedKey,
+    accepted,
+    check_profile,
     key_fits_alg,
+    log_hash,
+    node_size,
     signature_length,
     verify_signature_profile,
 )
@@ -175,7 +180,8 @@ CLL_CHECKPOINT_CONTENT_TYPE = "application/cll-checkpoint+cbor"
 #: An optional witness request header: the ML-DSA public key of the statement
 #: being submitted, in unpadded base64url. An ML-DSA ``kid`` is a thumbprint,
 #: so a witness holding no key for the log needs it to check the statement.
-#: Any witness may read it; it is not part of the CLL draft.
+#: Defined by the working draft -05 (not yet posted), section "The Checkpoint-Key Header Field"; any
+#: witness may read it.
 CHECKPOINT_KEY_HEADER = "Checkpoint-Key"
 
 #: The CBOR claims map's ``kind`` value -- the CLL I-D §3 spec name, always
@@ -196,6 +202,30 @@ _HDR_KID = 4
 _HDR_CWT_CLAIMS = 15
 
 
+def _commitment(peaks: list, legacy: bool) -> bytes:
+    """The ``commitment`` claim: the peaks concatenated, tallest first (-04), or
+    a CBOR array of them (-01)."""
+    return commitment_object(peaks) if legacy else b"".join(peaks)
+
+
+def _covered_peaks(prev_size: int, log_size: int) -> int:
+    """How many of the new accumulator's peaks hold a peak of the previous
+    one: the consistency paths reach those, and the right-peaks are the rest."""
+    new_positions = mmr_peaks(log_size)
+    return len({_find_containing_peak(p, new_positions) for p in mmr_peaks(prev_size)})
+
+
+def _profile_proof(p: ConsistencyProof) -> bytes:
+    """The MMR profile's ``consistency-proof`` as a byte string: ``[tree-size-1,
+    tree-size-2, consistency-paths, right-peaks]``. The package's own proof
+    carries it losslessly: its per-old-peak witnesses are the paths and the
+    right-peaks are the new peaks no path reaches."""
+    new = [bytes.fromhex(h) for h in p.new_peaks]
+    right = new[_covered_peaks(p.size_a, p.size_b):]
+    paths = [[bytes.fromhex(h) for h in w] for w in p.witness]
+    return cbor2.dumps([p.size_a, p.size_b, paths, right], canonical=True)
+
+
 def _consistency_proof_to_cbor(p: ConsistencyProof) -> dict:
     return {
         "size_a": p.size_a,
@@ -213,7 +243,10 @@ _MAX_PROOF_ENTRIES = 64
 #: any other.
 _KNOWN_CLAIMS = (
     "kind", "log_size", "commitment", "prev_size", "prev_commitment", "issued_at", "consistency_proof",
+    "leaf_count",
 )
+#: Every claim name the reader looks at; the value of any other is opaque.
+_CLAIMS_READ = frozenset((*_KNOWN_CLAIMS, "cadence"))
 _MAX_CADENCE = (1 << 53) - 1
 
 
@@ -226,12 +259,13 @@ def _proof_array(value: object, what: str) -> "list | tuple":
     return value
 
 
-def _proof_nodes(value: object, what: str) -> tuple:
-    """The hex form of an array of 32-byte nodes, every node checked before use:
-    ``bytes(n)`` on an integer would allocate ``n`` bytes."""
+def _proof_nodes(value: object, what: str, width: int = 32) -> tuple:
+    """The hex form of an array of ``width``-byte nodes (check 8: the log hash's
+    node size), every node checked before use: ``bytes(n)`` on an integer would
+    allocate ``n`` bytes."""
     nodes = _proof_array(value, what)
-    if not all(isinstance(n, bytes) and len(n) == 32 for n in nodes):
-        raise ValueError(f"consistency_proof claim is malformed: a {what} node is not a 32-byte string")
+    if not all(isinstance(n, bytes) and len(n) == width for n in nodes):
+        raise ValueError(f"consistency_proof claim is malformed: a {what} node is not a {width}-byte string")
     return tuple(n.hex() for n in nodes)
 
 
@@ -241,13 +275,13 @@ def _proof_size(value: object, what: str) -> int:
     return value
 
 
-def _consistency_proof_from_cbor(d: dict) -> ConsistencyProof:
+def _consistency_proof_from_cbor(d: dict, width: int = 32) -> ConsistencyProof:
     if not isinstance(d, dict):
         raise ValueError("consistency_proof claim is not a map")
     try:
-        old_peaks = _proof_nodes(d["old_peaks"], "old_peaks")
-        witness = tuple(_proof_nodes(w, "witness") for w in _proof_array(d["witness"], "witness"))
-        new_peaks = _proof_nodes(d["new_peaks"], "new_peaks")
+        old_peaks = _proof_nodes(d["old_peaks"], "old_peaks", width)
+        witness = tuple(_proof_nodes(w, "witness", width) for w in _proof_array(d["witness"], "witness"))
+        new_peaks = _proof_nodes(d["new_peaks"], "new_peaks", width)
         return ConsistencyProof(
             v=1,
             kind="consistency",
@@ -268,6 +302,7 @@ def encode_checkpoint_claims(
     prev_peak_hashes: list | None = None,
     consistency_proof: ConsistencyProof | None = None,
     cadence_seconds: int | None = None,
+    legacy: bool = False,
 ) -> dict:
     """Build the CBOR claims map (I-D §3 field names) for ``cp`` -- the
     payload that :func:`checkpoint_to_cose` wraps in a COSE_Sign1 envelope.
@@ -301,6 +336,14 @@ def encode_checkpoint_claims(
     span exactly ``(cp.prev_size, cp.mmr_size)`` -- a proof for the wrong
     range would silently misrepresent what this checkpoint's continuity
     claim is backed by.
+
+    The claims are the draft's current checkpoint form (-04, "The Checkpoint"):
+    each commitment is the peaks concatenated, tallest first, and the
+    ``consistency_proof`` is a byte string holding the MMR profile's
+    ``[tree-size-1, tree-size-2, consistency-paths, right-peaks]``. ``legacy``
+    writes the -01 form instead (a CBOR array of peaks and a map-shaped proof),
+    which :func:`verify_checkpoint_cose_offline` still reads: it exists to build
+    the -01 statements that stored logs and vectors hold.
     """
     if consistency_proof is not None and (
         consistency_proof.size_a != cp.prev_size or consistency_proof.size_b != cp.mmr_size
@@ -329,9 +372,9 @@ def encode_checkpoint_claims(
                 f"({cp.prev_root!r}) -- pass the SAME peak set the prior checkpoint's own "
                 "root was computed from, e.g. MmrLedger.peak_hashes_at(cp.prev_size)"
             )
-        prev_commitment = commitment_object(prev_peak_hashes)
+        prev_commitment = _commitment(prev_peak_hashes, legacy)
         # CLL -02 check 7: a log that did not grow repeats its commitment.
-        if cp.prev_size == cp.mmr_size and prev_commitment != commitment_object(new_peak_hashes):
+        if cp.prev_size == cp.mmr_size and prev_commitment != _commitment(new_peak_hashes, legacy):
             raise ValueError(
                 f"checkpoint at mmr_size={cp.mmr_size} did not grow (prev_size == mmr_size) "
                 "but prev_peak_hashes differ from new_peak_hashes"
@@ -344,7 +387,7 @@ def encode_checkpoint_claims(
     claims: dict = {
         "kind": WIRE_KIND,
         "log_size": cp.mmr_size,
-        "commitment": commitment_object(new_peak_hashes),
+        "commitment": _commitment(new_peak_hashes, legacy),
         "prev_size": cp.prev_size,
         "prev_commitment": prev_commitment,
         "issued_at": cp.timestamp,
@@ -352,7 +395,9 @@ def encode_checkpoint_claims(
     if cadence_seconds is not None:
         claims["cadence"] = cadence_seconds
     if consistency_proof is not None:
-        claims["consistency_proof"] = _consistency_proof_to_cbor(consistency_proof)
+        claims["consistency_proof"] = (
+            _consistency_proof_to_cbor(consistency_proof) if legacy else _profile_proof(consistency_proof)
+        )
     return claims
 
 
@@ -364,6 +409,7 @@ def checkpoint_to_cose(
     prev_peak_hashes: list | None = None,
     consistency_proof: ConsistencyProof | None = None,
     cadence_seconds: int | None = None,
+    legacy: bool = False,
 ) -> bytes:
     """Serialize ``cp`` as a COSE_Sign1 statement over the CBOR claims map
     (:func:`encode_checkpoint_claims`), signed by ``signer`` -- the wire
@@ -418,6 +464,7 @@ def checkpoint_to_cose(
         prev_peak_hashes=prev_peak_hashes,
         consistency_proof=consistency_proof,
         cadence_seconds=cadence_seconds,
+        legacy=legacy,
     )
     payload = cbor2.dumps(claims, canonical=True)
 
@@ -552,6 +599,16 @@ def _acceptable_labels(header: dict) -> bool:
     return isinstance(typ, str) and typ.count("/") == 1 and typ == typ.strip(" ")
 
 
+def _read(data: object) -> bytes:
+    """The statement as every reader below sees it: copied, its structure
+    checked with its unprotected header read as sent, and that header, which is
+    not signed and which a decoder might act on (a tag), replaced by an empty
+    map. Raises ``ValueError`` for a statement that is not one."""
+    cose = _snapshot(data)
+    check_structure(cose, top_tag=18, unprotected_opaque=True)
+    return strip_unprotected(cose)
+
+
 def _extract_kid(cose_bytes: bytes) -> bytes | None:
     """Pull the raw ``kid`` bytes (protected header label 4) out of a
     COSE_Sign1 message WITHOUT verifying the signature -- needed to look up
@@ -617,15 +674,20 @@ def _check_text_fields(protected) -> None:
 
 
 def _check_labels(header: object, what: str) -> None:
-    """Refuse a header map (or the CWT claims map) with a label that is not
-    an integer or a text string (RFC 9052 §3 ``label = int / tstr``; RFC 8392
-    §3 claim keys). Without this, a ``true`` label is found by a lookup of
-    label 1 (``alg``, or ``iss`` among the CWT claims), since ``True == 1``."""
-    if not hasattr(header, "keys"):
-        return
-    for label in header.keys():
-        if isinstance(label, bool) or not isinstance(label, (int, str)):
-            raise ValueError(f"{what} has a label that is not an integer or a text string")
+    """Refuse a header map (or the CWT claims map), or any map nested in one,
+    with a label that is not an integer or a text string (RFC 9052 §3
+    ``label = int / tstr``; RFC 8392 §3 claim keys). Without this, a ``true``
+    label is found by a lookup of label 1 (``alg``, or ``iss`` among the CWT
+    claims), since ``True == 1``. :func:`cll.cbor.loads` has already refused a
+    repeated key."""
+    if isinstance(header, (list, tuple)):
+        for item in header:
+            _check_labels(item, what)
+    elif hasattr(header, "keys"):
+        for label, value in header.items():
+            if isinstance(label, bool) or not isinstance(label, (int, str)):
+                raise ValueError(f"{what} has a label that is not an integer or a text string")
+            _check_labels(value, what)
 
 
 def _ed25519_pubkey_pem(raw: bytes) -> bytes:
@@ -636,12 +698,14 @@ def _ed25519_pubkey_pem(raw: bytes) -> bytes:
     return key.public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)
 
 
-def _decode_commitment(raw: bytes, *, what: str) -> tuple:
+def _decode_commitment(raw: bytes, *, what: str, profile: str = "default") -> tuple:
     """Decode a ``core.commitment_object``-encoded bstr claim back into its
     peak-hash list. ``commitment_object`` is exactly ``cbor2.dumps(peaks,
     canonical=True)`` (see its docstring/tests), so decoding is the inverse:
     :func:`cll.cbor.loads`, then the same shape checks ``commitment_object`` itself
-    enforces on encode (a list of 32-byte strings)."""
+    enforces on encode (a list of strings of the log hash's node size: 32 bytes,
+    48 under ``"cnsa2"``; check 4)."""
+    width = node_size(profile)
     try:
         check_structure(raw)
         peaks = cbor_loads(raw)
@@ -650,13 +714,58 @@ def _decode_commitment(raw: bytes, *, what: str) -> tuple:
     if isinstance(peaks, list) and len(peaks) > _MAX_PROOF_ENTRIES:
         raise ValueError(f"{what} holds more than {_MAX_PROOF_ENTRIES} peaks")
     if not isinstance(peaks, list) or not all(
-        isinstance(p, (bytes, bytearray)) and len(p) == 32 for p in peaks
+        isinstance(p, (bytes, bytearray)) and len(p) == width for p in peaks
     ):
-        raise ValueError(f"{what} is not a CBOR array of 32-byte peak hashes")
+        raise ValueError(f"{what} is not a CBOR array of {width}-byte peak hashes")
     decoded = tuple(bytes(p) for p in peaks)
-    if commitment_object(list(decoded)) != bytes(raw):
+    if commitment_object(list(decoded), log_hash(profile)) != bytes(raw):
         raise ValueError(f"{what} is not in its shortest CBOR form")
     return decoded
+
+
+def _split_commitment(raw: bytes, *, what: str, profile: str = "default") -> tuple:
+    """The -04 ``commitment``: the peaks concatenated, tallest first. Its length
+    is a whole number of the log hash's nodes (32 bytes, 48 under ``"cnsa2"``);
+    the peak count is checked against the size by the caller."""
+    width = node_size(profile)
+    if len(raw) % width:
+        raise ValueError(f"{what} is not a whole number of {width}-byte peak hashes")
+    if len(raw) // width > _MAX_PROOF_ENTRIES:
+        raise ValueError(f"{what} holds more than {_MAX_PROOF_ENTRIES} peaks")
+    return tuple(bytes(raw[i : i + width]) for i in range(0, len(raw), width))
+
+
+def _profile_proof_from_bytes(
+    raw: object, prev_size: int, log_size: int, old_peaks: tuple, new_peaks: tuple, width: int
+) -> ConsistencyProof:
+    """The package's own proof from the MMR profile's ``consistency-proof`` byte
+    string ``[tree-size-1, tree-size-2, consistency-paths, right-peaks]``. Its
+    per-old-peak paths are the witness and the right-peaks must be the new
+    peaks no path reaches; whether the proof then proves anything is checked
+    by the caller, as for any proof."""
+    if not isinstance(raw, (bytes, bytearray)):
+        raise ValueError("consistency_proof claim is not a byte string")
+    try:
+        check_structure(bytes(raw))
+        content = cbor_loads(bytes(raw))
+    except Exception as exc:  # noqa: BLE001 -- total verifier, never raises
+        raise ValueError(f"consistency_proof claim is not valid CBOR: {exc}") from exc
+    if not isinstance(content, (list, tuple)) or len(content) != 4:
+        raise ValueError("consistency_proof claim is malformed: not [size, size, paths, right-peaks]")
+    size_a, size_b, paths, right = content
+    size_a, size_b = _proof_size(size_a, "tree-size-1"), _proof_size(size_b, "tree-size-2")
+    witness = tuple(_proof_nodes(path, "consistency-paths", width) for path in _proof_array(paths, "consistency-paths"))
+    right_hex = _proof_nodes(right, "right-peaks", width)
+    new_hex = tuple(p.hex() for p in new_peaks)
+    covered = len(new_peaks) - len(right_hex)
+    if covered < 0 or new_hex[covered:] != right_hex:
+        raise ValueError("consistency_proof right-peaks are not the new peaks no path reaches")
+    if size_a == prev_size and size_b == log_size and covered != _covered_peaks(prev_size, log_size):
+        raise ValueError("consistency_proof right-peaks count does not match the sizes")
+    return ConsistencyProof(
+        v=1, kind="consistency", size_a=size_a, size_b=size_b,
+        old_peaks=tuple(p.hex() for p in old_peaks), witness=witness, new_peaks=new_hex,
+    )
 
 
 def _check_sizes_and_peaks(log_size: int, prev_size: int, new_peaks, prev_peaks) -> None:
@@ -705,11 +814,18 @@ def _is_issued_at(text: str) -> bool:
 
 
 def _decode_claims(
-    payload: bytes, *, issuer: str | None, subject: str | None, key_id: str, ml_dsa: bool, ordered: bool = True
+    payload: bytes,
+    *,
+    issuer: str | None,
+    subject: str | None,
+    key_id: str,
+    ml_dsa: bool,
+    ordered: bool = True,
+    profile: str = "default",
 ) -> DecodedCheckpointCose:
     # A claim this library does not know is ignored, but the whole map must be
     # deterministically encoded.
-    entries = claim_entries(payload, ordered=ordered)
+    entries = claim_entries(payload, ordered=ordered, known=_CLAIMS_READ)
     claims = {name: cbor_loads(entries[name]) for name in _KNOWN_CLAIMS if name in entries}
     if claims.get("kind") != WIRE_KIND:
         raise ValueError(f"claims 'kind' is not {WIRE_KIND!r}")
@@ -728,16 +844,42 @@ def _decode_claims(
         raise ValueError("prev_size must be a non-negative integer")
     if not isinstance(commitment, (bytes, bytearray)):
         raise ValueError("commitment must be a CBOR byte string")
-    new_peak_hashes = _decode_commitment(commitment, what="commitment")
-    root = root_from_peaks(list(new_peak_hashes)).hex()
+    algo = log_hash(profile)
+    # Each statement is one of two forms, never a mix: -01 (a CBOR array of
+    # peaks, a map-shaped proof) or -04 (the peaks concatenated, a proof byte
+    # string). A proof claim decides it. Without one the commitment does: it is
+    # -01 only if it is a canonical CBOR array holding exactly the peaks of
+    # ``log_size``, since an array of peaks can also be read as a concatenation
+    # of a different number of nodes.
+    try:
+        expected_peaks = len(mmr_peaks(mmr_size))
+    except Exception as exc:  # noqa: BLE001 -- any invalid size is the same refusal
+        raise ValueError(f"checkpoint sizes ({prev_size}, {mmr_size}) are not complete MMR sizes") from exc
+    proof_claim = claims.get("consistency_proof")
+    if "consistency_proof" in claims:
+        legacy = not isinstance(proof_claim, (bytes, bytearray))
+    else:
+        try:
+            array = _decode_commitment(commitment, what="commitment", profile=profile)
+            # A wrong count is still the -01 fault unless the bytes are whole nodes.
+            legacy = len(array) == expected_peaks or len(commitment) % node_size(profile) != 0
+        except ValueError:
+            # Not a -01 array. Whole nodes can still be -04's concatenation;
+            # anything else is reported as the -01 fault.
+            if len(commitment) % node_size(profile):
+                raise
+            legacy = False
+    decode_peaks = _decode_commitment if legacy else _split_commitment
+    new_peak_hashes = decode_peaks(commitment, what="commitment", profile=profile)
+    root = root_from_peaks(list(new_peak_hashes), algo).hex()
     if not isinstance(prev_commitment, (bytes, bytearray)):
         raise ValueError("prev_commitment must be present, a CBOR byte string (empty for the first checkpoint)")
     if prev_commitment:
-        prev_peak_hashes = _decode_commitment(prev_commitment, what="prev_commitment")
+        prev_peak_hashes = decode_peaks(prev_commitment, what="prev_commitment", profile=profile)
         # "Zero-length for the first" checkpoint: an encoded empty array is not.
         if not prev_peak_hashes:
             raise ValueError("prev_commitment of a first checkpoint must be empty, not an empty array")
-        prev_root = root_from_peaks(list(prev_peak_hashes)).hex()
+        prev_root = root_from_peaks(list(prev_peak_hashes), algo).hex()
     else:
         prev_peak_hashes = ()
         prev_root = ""
@@ -761,6 +903,11 @@ def _decode_claims(
             cadence_invalid = True
 
     _check_sizes_and_peaks(mmr_size, prev_size, new_peak_hashes, prev_peak_hashes)
+    if "leaf_count" in claims:
+        # -04 check 5: an optional count that must be the leaves of log_size.
+        leaves = claims["leaf_count"]
+        if type(leaves) is not int or leaves != (leaf_count(mmr_size) if mmr_size else 0):
+            raise ValueError("leaf_count does not match log_size")
 
     # Absence is the key's absence: an explicit null is a present proof.
     has_proof = "consistency_proof" in claims
@@ -774,7 +921,12 @@ def _decode_claims(
 
     consistency_proof = None
     if has_proof:
-        consistency_proof = _consistency_proof_from_cbor(claims["consistency_proof"])
+        if legacy:
+            consistency_proof = _consistency_proof_from_cbor(proof_claim, node_size(profile))
+        else:
+            consistency_proof = _profile_proof_from_bytes(
+                proof_claim, prev_size, mmr_size, prev_peak_hashes, new_peak_hashes, node_size(profile)
+            )
         if consistency_proof.size_a != prev_size or consistency_proof.size_b != mmr_size:
             raise ValueError(
                 "consistency_proof does not span this checkpoint's own prev_size/log_size"
@@ -797,11 +949,12 @@ def _decode_claims(
 
 
 def verify_checkpoint_cose_offline(
-    cose_bytes: bytes, *, trusted_keys: Sequence[TrustedKey] | None = None
+    cose_bytes: bytes, *, trusted_keys: Sequence[TrustedKey] | None = None, profile: str = "default"
 ) -> CoseCheckpointVerification:
     """Verify a COSE-wire checkpoint statement using ONLY the bytes
     themselves -- no registry, no network, no live MMR reader. Raises only HashFailureError,
-    when the platform hash fails: that is not an invalid statement.
+    when the platform hash fails: that is not an invalid statement, and ``ValueError``
+    for an unknown ``profile``.
 
     The signing key is read straight from the envelope's own protected-
     header ``kid`` (raw 32-byte Ed25519 public key) -- this proves "the
@@ -845,14 +998,24 @@ def verify_checkpoint_cose_offline(
     :func:`~cll.checkpoint.sigprofile.verify_signature_profile`, and the
     claims' log must be the log that key is trusted for. An empty sequence
     trusts nothing. Every other check below is the same.
+
+    **``profile``** (default ``"default"``; ``"cnsa2"`` is the CNSA 2.0
+    profile, anything else ``ValueError``) is the -03 signature profile and
+    the log hash it fixes. Under ``"cnsa2"`` only ML-DSA-87 verifies, the
+    ``kid`` is the 48-byte SHA-384 thumbprint, the statement needs
+    ``trusted_keys`` (there is no key to read out of a ``kid``), and the
+    commitments, and the consistency proof's nodes, are 48 bytes per node
+    over an MMR_SHA384 log: a statement over a SHA-256 tree is refused, as one
+    that mixes the two widths.
     """
     from scitt_cose.cose_sign1 import CoseError
     from scitt_cose.statement import parse_signed_statement
 
+    check_profile(profile)
     result = CoseCheckpointVerification()
 
     try:
-        cose_bytes = _snapshot(cose_bytes)
+        cose_bytes = _read(cose_bytes)
         kid = _extract_kid(cose_bytes)
     except CoseError as exc:
         result.errors.append(f"malformed COSE checkpoint statement: {exc}")
@@ -862,7 +1025,17 @@ def verify_checkpoint_cose_offline(
         return result
 
     if trusted_keys is not None:
-        return _verify_trusted(cose_bytes, kid, trusted_keys, result)
+        return _verify_trusted(cose_bytes, kid, trusted_keys, result, profile)
+
+    if profile != "default":
+        # Ed25519 is not a CNSA 2.0 algorithm, and an ML-DSA kid is a thumbprint, not a key.
+        if _wrong_signature_shape(cose_bytes, profile):
+            result.errors.append("COSE checkpoint statement has an unaccepted algorithm or a wrong signature length")
+            return result
+        # A malformed statement waits for no key: none would make it verify.
+        result.unverifiable = checkpoint_outcome(cose_bytes, profile=profile) != "malformed"
+        result.errors.append("a CNSA 2.0 checkpoint statement needs trusted_keys to verify")
+        return result
 
     if kid is None or len(kid) != 32:
         result.errors.append(
@@ -906,7 +1079,9 @@ def verify_checkpoint_cose_offline(
     return _check_parsed(parsed, kid, result)
 
 
-def checkpoint_outcome(cose_bytes: bytes, *, trusted_keys: Sequence[TrustedKey] | None = None) -> str:
+def checkpoint_outcome(
+    cose_bytes: bytes, *, trusted_keys: Sequence[TrustedKey] | None = None, profile: str = "default"
+) -> str:
     """Why :func:`verify_checkpoint_cose_offline` would or would not accept a
     statement, as one of:
 
@@ -932,17 +1107,27 @@ def checkpoint_outcome(cose_bytes: bytes, *, trusted_keys: Sequence[TrustedKey] 
 
     Raises ``cryptography.exceptions.UnsupportedAlgorithm`` when a covering
     ML-DSA key exists but this runtime has no ML-DSA: that says nothing about
-    the statement. Raises HashFailureError when the platform hash fails.
+    the statement. Raises HashFailureError when the platform hash fails, and
+    ``ValueError`` for an unknown ``profile`` (checked first). Under
+    ``"cnsa2"`` an algorithm other than ML-DSA-87, a ``kid`` that is not 48
+    bytes and a statement over a SHA-256 tree are ``"malformed"``, and a
+    covering key is an ML-DSA-87 key whose SHA-384 thumbprint is the ``kid``.
     """
+    check_profile(profile)
     try:
-        cose = _snapshot(cose_bytes)
+        cose = _read(cose_bytes)
         kid = _extract_kid(cose)
         protected_bstr, _, payload, _ = cbor_loads(cose).value
         header = cbor2.loads(protected_bstr)
         alg = header.get(1)
-        if kid is None or len(kid) != 32 or type(alg) is not int or _wrong_signature_shape(cose):
+        if (
+            kid is None
+            or len(kid) != node_size(profile)  # the kid is the key, or its hash under the profile
+            or type(alg) is not int
+            or _wrong_signature_shape(cose, profile)
+        ):
             return "malformed"
-        claims = _check_parsed(_verified_fields(cose, payload), kid, CoseCheckpointVerification())
+        claims = _check_parsed(_verified_fields(cose, payload), kid, CoseCheckpointVerification(), profile)
         order_only = claims.reason == CLAIMS_NOT_DETERMINISTIC
         if not claims.ok and not order_only:
             return "malformed"
@@ -962,18 +1147,18 @@ def checkpoint_outcome(cose_bytes: bytes, *, trusted_keys: Sequence[TrustedKey] 
     if trusted_keys is None:
         if alg in (ALG_ML_DSA_65, ALG_ML_DSA_87):
             return named("no-covering-key")
-        offline = verify_checkpoint_cose_offline(cose)
+        offline = verify_checkpoint_cose_offline(cose, profile=profile)
         holds = offline.ok or offline.reason == CLAIMS_NOT_DETERMINISTIC
         return named("verified" if holds else "signature-invalid")
 
     codes = [
-        verify_signature_profile(cose, key)[1]
+        verify_signature_profile(cose, key, profile)[1]
         for key in trusted_keys
         if isinstance(key, TrustedKey)
         and key.fits()
         and key.log_id == log_id
-        and key_fits_alg(key, alg)
-        and key.key_id() == kid
+        and key_fits_alg(key, alg, profile)
+        and key.key_id(profile) == kid
     ]
     if not codes:
         return named("no-covering-key")
@@ -1016,44 +1201,50 @@ class CheckpointOutcomeDetail:
 
 
 def checkpoint_outcome_detail(
-    cose_bytes: bytes, *, trusted_keys: Sequence[TrustedKey] | None = None
+    cose_bytes: bytes, *, trusted_keys: Sequence[TrustedKey] | None = None, profile: str = "default"
 ) -> CheckpointOutcomeDetail:
     """:func:`checkpoint_outcome`, with whether a ``"claims-not-deterministic"``
     statement's claim order is one the Rust 0.2.0 writer produced. Raises what
     :func:`checkpoint_outcome` raises."""
+    check_profile(profile)
     try:
         # One copy for both reads, so a buffer changed meanwhile cannot make
         # the order describe other bytes than the outcome did.
-        cose = _snapshot(cose_bytes)
+        cose = _read(cose_bytes)
     except ValueError:
         return CheckpointOutcomeDetail("malformed", False)
-    outcome = checkpoint_outcome(cose, trusted_keys=trusted_keys)
+    outcome = checkpoint_outcome(cose, trusted_keys=trusted_keys, profile=profile)
     if outcome != CLAIMS_NOT_DETERMINISTIC:
         return CheckpointOutcomeDetail(outcome, False)
     payload = cbor_loads(cose).value[2]
-    order = tuple(claim_entries(payload, ordered=False)) in _RUST_0_2_0_CLAIM_ORDERS
+    order = tuple(claim_entries(payload, ordered=False, known=_CLAIMS_READ)) in _RUST_0_2_0_CLAIM_ORDERS
     # The signature held and only the order failed, so the claims read as they
     # do for a verified statement once the order check is dropped.
-    read = _check_parsed_with(_verified_fields(cose, payload), _extract_kid(cose), CoseCheckpointVerification(), ordered=False)
+    read = _check_parsed_with(_verified_fields(cose, payload), _extract_kid(cose), CoseCheckpointVerification(), ordered=False, profile=profile)
     return CheckpointOutcomeDetail(outcome, order, read.decoded if read.ok else None)
 
 
-def checkpoint_key_header(statement: bytes, trusted_keys: Sequence[TrustedKey] | None) -> dict[str, str]:
+def checkpoint_key_header(
+    statement: bytes, trusted_keys: Sequence[TrustedKey] | None, profile: str = "default"
+) -> dict[str, str]:
     """The :data:`CHECKPOINT_KEY_HEADER` to send with ``statement``: the key in
     ``trusted_keys`` for the statement's log (CWT ``iss``), algorithm and
-    ``kid``, for ML-DSA (-49, -50) only. ``{}`` for any other statement, or when
-    no key matches. This selects a key by what the statement says about itself
-    and checks no signature: the witness does that. Raises only
-    HashFailureError, when hashing a key identifier fails."""
+    ``kid`` under ``profile``, for ML-DSA only (-49 and -50; -50 under
+    ``"cnsa2"``). ``{}`` for any other statement, or when no key matches. This
+    selects a key by what the statement says about itself and checks no
+    signature: the witness does that. Raises only HashFailureError, when
+    hashing a key identifier fails, and ``ValueError`` for an unknown
+    ``profile``."""
+    check_profile(profile)
     try:
-        cose = _snapshot(statement)
+        cose = _read(statement)
         kid = _extract_kid(cose)
         protected = cbor_loads(cbor_loads(cose).value[0])
         alg = protected.get(1)
         log_id = _text(protected.get(_HDR_CWT_CLAIMS).get(1))
     except Exception:  # noqa: BLE001 -- an unreadable statement has no key to name
         return {}
-    if alg not in (ALG_ML_DSA_65, ALG_ML_DSA_87):
+    if alg not in (ALG_ML_DSA_65, ALG_ML_DSA_87) or not accepted(alg, profile):
         return {}
     for key in trusted_keys or ():
         if (
@@ -1061,7 +1252,7 @@ def checkpoint_key_header(statement: bytes, trusted_keys: Sequence[TrustedKey] |
             and key.log_id == log_id
             and key.fits()
             and key.alg == alg
-            and key.key_id() == kid
+            and key.key_id(profile) == kid
         ):
             encoded = base64.urlsafe_b64encode(key.public_key).rstrip(b"=").decode("ascii")
             return {CHECKPOINT_KEY_HEADER: encoded}
@@ -1076,15 +1267,15 @@ def _header_alg(cose_bytes: bytes) -> object:
         return None
 
 
-def _wrong_signature_shape(cose_bytes: bytes) -> bool:
-    """Whether the statement's algorithm is not accepted or its signature has
-    the wrong length for it: both are known without any key, so such a
-    statement is bad, not merely unverifiable here."""
+def _wrong_signature_shape(cose_bytes: bytes, profile: str = "default") -> bool:
+    """Whether the statement's algorithm is not accepted (under ``profile``) or
+    its signature has the wrong length for it: both are known without any key,
+    so such a statement is bad, not merely unverifiable here."""
     from ..ed25519 import cose_sign1_signature
 
     signature = cose_sign1_signature(cose_bytes)
     alg = _header_alg(cose_bytes)
-    expected = signature_length(alg) if isinstance(alg, int) and not isinstance(alg, bool) else 0
+    expected = signature_length(alg) if isinstance(alg, int) and not isinstance(alg, bool) and accepted(alg, profile) else 0
     return signature is None or expected == 0 or len(signature) != expected
 
 
@@ -1093,6 +1284,7 @@ def _verify_trusted(
     kid: bytes | None,
     trusted_keys: Sequence[TrustedKey],
     result: CoseCheckpointVerification,
+    profile: str = "default",
 ) -> CoseCheckpointVerification:
     """The ``trusted_keys`` branch of :func:`verify_checkpoint_cose_offline`.
     ``cose_bytes`` is the snapshot whose structure and labels ``_extract_kid``
@@ -1103,26 +1295,26 @@ def _verify_trusted(
     candidates = [
         key
         for key in trusted_keys
-        if isinstance(key, TrustedKey) and key.fits() and key.key_id() == kid
+        if isinstance(key, TrustedKey) and key.fits() and key.key_id(profile) == kid
     ]
     if not candidates:
-        if _wrong_signature_shape(cose_bytes):
+        if _wrong_signature_shape(cose_bytes, profile):
             result.errors.append("COSE checkpoint statement has an unaccepted algorithm or a wrong signature length")
             return result
         # A malformed statement waits for no key: none would make it verify.
-        result.unverifiable = checkpoint_outcome(cose_bytes, trusted_keys=[]) != "malformed"
+        result.unverifiable = checkpoint_outcome(cose_bytes, trusted_keys=[], profile=profile) != "malformed"
         result.errors.append("no trusted key has the statement's kid")
         return result
     errors: list = []
     reason = None
     unverifiable = True
     for key in candidates:
-        payload, code = verify_signature_profile(cose_bytes, key)
+        payload, code = verify_signature_profile(cose_bytes, key, profile)
         if code is not None:
             unverifiable = unverifiable and code == "backend-unavailable"
             errors.append(f"COSE checkpoint signature profile: {code}")
             continue
-        checked = _check_parsed(_verified_fields(cose_bytes, payload), kid, CoseCheckpointVerification())
+        checked = _check_parsed(_verified_fields(cose_bytes, payload), kid, CoseCheckpointVerification(), profile)
         statement_log = checked.decoded.log_id if checked.ok else _statement_log(cose_bytes)
         if (checked.ok or checked.reason) and statement_log != key.log_id:
             errors.append("the statement's log is not the log its trusted key is for")
@@ -1137,7 +1329,7 @@ def _verify_trusted(
         unverifiable = True
     # A malformed statement waits for no key or backend. With an empty key list
     # the outcome runs every check that needs neither.
-    result.unverifiable = unverifiable and checkpoint_outcome(cose_bytes, trusted_keys=[]) != "malformed"
+    result.unverifiable = unverifiable and checkpoint_outcome(cose_bytes, trusted_keys=[], profile=profile) != "malformed"
     result.errors.extend(errors)
     result.reason = reason
     return result
@@ -1169,20 +1361,22 @@ def _text(value: object) -> str | None:
     return value if isinstance(value, str) else None
 
 
-def _check_parsed(parsed: dict, kid: bytes, result: CoseCheckpointVerification) -> CoseCheckpointVerification:
+def _check_parsed(
+    parsed: dict, kid: bytes, result: CoseCheckpointVerification, profile: str = "default"
+) -> CoseCheckpointVerification:
     """The checks after a verified signature: content type, claims, and the
     consistency proof the claims carry. A statement that fails only for the
     order of its claims (it passes every check with that one dropped) carries
     ``reason`` ``CLAIMS_NOT_DETERMINISTIC``."""
-    _check_parsed_with(parsed, kid, result, ordered=True)
-    if not result.ok and _check_parsed_with(parsed, kid, CoseCheckpointVerification(), ordered=False).ok:
+    _check_parsed_with(parsed, kid, result, ordered=True, profile=profile)
+    if not result.ok and _check_parsed_with(parsed, kid, CoseCheckpointVerification(), ordered=False, profile=profile).ok:
         result.reason = CLAIMS_NOT_DETERMINISTIC
         result.errors.append(CLAIMS_NOT_DETERMINISTIC)
     return result
 
 
 def _check_parsed_with(
-    parsed: dict, kid: bytes, result: CoseCheckpointVerification, *, ordered: bool
+    parsed: dict, kid: bytes, result: CoseCheckpointVerification, *, ordered: bool, profile: str = "default"
 ) -> CoseCheckpointVerification:
     if parsed["content_type"] != CLL_CHECKPOINT_CONTENT_TYPE:
         result.errors.append("unexpected content_type")
@@ -1194,6 +1388,7 @@ def _check_parsed_with(
             # Absent on the keyless path, which reads Ed25519 only.
             ml_dsa=parsed.get("checkpoint_alg") in _ML_DSA_ALGS,
             ordered=ordered,
+            profile=profile,
         )
     except HashFailureError:
         raise
@@ -1209,7 +1404,7 @@ def _check_parsed_with(
             result.errors.append(f"commitment/prev_commitment is not valid hex: {exc}")
             return result
         if not verify_consistency(
-            root_a, decoded.prev_size, root_b, decoded.mmr_size, decoded.consistency_proof
+            root_a, decoded.prev_size, root_b, decoded.mmr_size, decoded.consistency_proof, log_hash(profile)
         ):
             result.errors.append(
                 f"consistency proof does not bridge prev_size={decoded.prev_size} to "

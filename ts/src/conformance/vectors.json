@@ -15,6 +15,431 @@
   "reopen": "the runner can close the backend and open the same durable state again (the reopen step)",
   "extended-years": "times outside years 0001..9999 are representable"
  },
+ "witnessRowsNote": "witnessRows are stored witness rows, outside the store steps. Each row is the JSON of one witness; expect ok means a reader decodes it, corrupt means it refuses it as corrupt. An optional member is absent, never null.",
+ "witnessRows": [
+  {
+   "name": "receipt/absent",
+   "row": {
+    "witnessId": "primary",
+    "checkpointSize": "1",
+    "checkpoint": "Y2hlY2twb2ludC0x",
+    "attempts": 2,
+    "nextAttemptAt": "2026-09-01T13:00:00.000Z",
+    "permanent": false,
+    "lastError": "cause",
+    "marks": {
+     "version": 1
+    }
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "receipt/null",
+   "row": {
+    "witnessId": "primary",
+    "checkpointSize": "1",
+    "checkpoint": "Y2hlY2twb2ludC0x",
+    "attempts": 2,
+    "nextAttemptAt": "2026-09-01T13:00:00.000Z",
+    "permanent": false,
+    "lastError": "cause",
+    "marks": {
+     "version": 1
+    },
+    "receipt": null
+   },
+   "expect": "corrupt"
+  },
+  {
+   "name": "receipt/present",
+   "row": {
+    "witnessId": "primary",
+    "checkpointSize": "1",
+    "checkpoint": "Y2hlY2twb2ludC0x",
+    "attempts": 2,
+    "nextAttemptAt": "2026-09-01T13:00:00.000Z",
+    "permanent": false,
+    "receipt": "cmVjZWlwdA==",
+    "lastError": "cause",
+    "marks": {
+     "version": 1
+    },
+    "entryHash": "abababababababababababababababababababababababababababababababab",
+    "entryHashScheme": "legacy",
+    "leafIndex": 0,
+    "treeSize": 1
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "entryHash/absent",
+   "row": {
+    "witnessId": "primary",
+    "checkpointSize": "1",
+    "checkpoint": "Y2hlY2twb2ludC0x",
+    "attempts": 2,
+    "nextAttemptAt": "2026-09-01T13:00:00.000Z",
+    "permanent": false,
+    "receipt": "cmVjZWlwdA==",
+    "lastError": "cause",
+    "marks": {
+     "version": 1
+    },
+    "entryHashScheme": "legacy",
+    "leafIndex": 0,
+    "treeSize": 1
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "entryHash/null",
+   "row": {
+    "witnessId": "primary",
+    "checkpointSize": "1",
+    "checkpoint": "Y2hlY2twb2ludC0x",
+    "attempts": 2,
+    "nextAttemptAt": "2026-09-01T13:00:00.000Z",
+    "permanent": false,
+    "receipt": "cmVjZWlwdA==",
+    "lastError": "cause",
+    "marks": {
+     "version": 1
+    },
+    "entryHash": null,
+    "entryHashScheme": "legacy",
+    "leafIndex": 0,
+    "treeSize": 1
+   },
+   "expect": "corrupt"
+  },
+  {
+   "name": "entryHash/present",
+   "row": {
+    "witnessId": "primary",
+    "checkpointSize": "1",
+    "checkpoint": "Y2hlY2twb2ludC0x",
+    "attempts": 2,
+    "nextAttemptAt": "2026-09-01T13:00:00.000Z",
+    "permanent": false,
+    "receipt": "cmVjZWlwdA==",
+    "lastError": "cause",
+    "marks": {
+     "version": 1
+    },
+    "entryHash": "abababababababababababababababababababababababababababababababab",
+    "entryHashScheme": "legacy",
+    "leafIndex": 0,
+    "treeSize": 1
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "entryHashScheme/absent",
+   "row": {
+    "witnessId": "primary",
+    "checkpointSize": "1",
+    "checkpoint": "Y2hlY2twb2ludC0x",
+    "attempts": 2,
+    "nextAttemptAt": "2026-09-01T13:00:00.000Z",
+    "permanent": false,
+    "receipt": "cmVjZWlwdA==",
+    "lastError": "cause",
+    "marks": {
+     "version": 1
+    },
+    "entryHash": "abababababababababababababababababababababababababababababababab",
+    "leafIndex": 0,
+    "treeSize": 1
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "entryHashScheme/null",
+   "row": {
+    "witnessId": "primary",
+    "checkpointSize": "1",
+    "checkpoint": "Y2hlY2twb2ludC0x",
+    "attempts": 2,
+    "nextAttemptAt": "2026-09-01T13:00:00.000Z",
+    "permanent": false,
+    "receipt": "cmVjZWlwdA==",
+    "lastError": "cause",
+    "marks": {
+     "version": 1
+    },
+    "entryHash": "abababababababababababababababababababababababababababababababab",
+    "entryHashScheme": null,
+    "leafIndex": 0,
+    "treeSize": 1
+   },
+   "expect": "corrupt"
+  },
+  {
+   "name": "entryHashScheme/present",
+   "row": {
+    "witnessId": "primary",
+    "checkpointSize": "1",
+    "checkpoint": "Y2hlY2twb2ludC0x",
+    "attempts": 2,
+    "nextAttemptAt": "2026-09-01T13:00:00.000Z",
+    "permanent": false,
+    "receipt": "cmVjZWlwdA==",
+    "lastError": "cause",
+    "marks": {
+     "version": 1
+    },
+    "entryHash": "abababababababababababababababababababababababababababababababab",
+    "entryHashScheme": "legacy",
+    "leafIndex": 0,
+    "treeSize": 1
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "leafIndex/absent",
+   "row": {
+    "witnessId": "primary",
+    "checkpointSize": "1",
+    "checkpoint": "Y2hlY2twb2ludC0x",
+    "attempts": 2,
+    "nextAttemptAt": "2026-09-01T13:00:00.000Z",
+    "permanent": false,
+    "receipt": "cmVjZWlwdA==",
+    "lastError": "cause",
+    "marks": {
+     "version": 1
+    },
+    "entryHash": "abababababababababababababababababababababababababababababababab",
+    "entryHashScheme": "legacy",
+    "treeSize": 1
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "leafIndex/null",
+   "row": {
+    "witnessId": "primary",
+    "checkpointSize": "1",
+    "checkpoint": "Y2hlY2twb2ludC0x",
+    "attempts": 2,
+    "nextAttemptAt": "2026-09-01T13:00:00.000Z",
+    "permanent": false,
+    "receipt": "cmVjZWlwdA==",
+    "lastError": "cause",
+    "marks": {
+     "version": 1
+    },
+    "entryHash": "abababababababababababababababababababababababababababababababab",
+    "entryHashScheme": "legacy",
+    "leafIndex": null,
+    "treeSize": 1
+   },
+   "expect": "corrupt"
+  },
+  {
+   "name": "leafIndex/present",
+   "row": {
+    "witnessId": "primary",
+    "checkpointSize": "1",
+    "checkpoint": "Y2hlY2twb2ludC0x",
+    "attempts": 2,
+    "nextAttemptAt": "2026-09-01T13:00:00.000Z",
+    "permanent": false,
+    "receipt": "cmVjZWlwdA==",
+    "lastError": "cause",
+    "marks": {
+     "version": 1
+    },
+    "entryHash": "abababababababababababababababababababababababababababababababab",
+    "entryHashScheme": "legacy",
+    "leafIndex": 0,
+    "treeSize": 1
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "treeSize/absent",
+   "row": {
+    "witnessId": "primary",
+    "checkpointSize": "1",
+    "checkpoint": "Y2hlY2twb2ludC0x",
+    "attempts": 2,
+    "nextAttemptAt": "2026-09-01T13:00:00.000Z",
+    "permanent": false,
+    "receipt": "cmVjZWlwdA==",
+    "lastError": "cause",
+    "marks": {
+     "version": 1
+    },
+    "entryHash": "abababababababababababababababababababababababababababababababab",
+    "entryHashScheme": "legacy",
+    "leafIndex": 0
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "treeSize/null",
+   "row": {
+    "witnessId": "primary",
+    "checkpointSize": "1",
+    "checkpoint": "Y2hlY2twb2ludC0x",
+    "attempts": 2,
+    "nextAttemptAt": "2026-09-01T13:00:00.000Z",
+    "permanent": false,
+    "receipt": "cmVjZWlwdA==",
+    "lastError": "cause",
+    "marks": {
+     "version": 1
+    },
+    "entryHash": "abababababababababababababababababababababababababababababababab",
+    "entryHashScheme": "legacy",
+    "leafIndex": 0,
+    "treeSize": null
+   },
+   "expect": "corrupt"
+  },
+  {
+   "name": "treeSize/present",
+   "row": {
+    "witnessId": "primary",
+    "checkpointSize": "1",
+    "checkpoint": "Y2hlY2twb2ludC0x",
+    "attempts": 2,
+    "nextAttemptAt": "2026-09-01T13:00:00.000Z",
+    "permanent": false,
+    "receipt": "cmVjZWlwdA==",
+    "lastError": "cause",
+    "marks": {
+     "version": 1
+    },
+    "entryHash": "abababababababababababababababababababababababababababababababab",
+    "entryHashScheme": "legacy",
+    "leafIndex": 0,
+    "treeSize": 1
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "lastError/absent",
+   "row": {
+    "witnessId": "primary",
+    "checkpointSize": "1",
+    "checkpoint": "Y2hlY2twb2ludC0x",
+    "attempts": 2,
+    "nextAttemptAt": "2026-09-01T13:00:00.000Z",
+    "permanent": false,
+    "receipt": "cmVjZWlwdA==",
+    "marks": {
+     "version": 1
+    },
+    "entryHash": "abababababababababababababababababababababababababababababababab",
+    "entryHashScheme": "legacy",
+    "leafIndex": 0,
+    "treeSize": 1
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "lastError/null",
+   "row": {
+    "witnessId": "primary",
+    "checkpointSize": "1",
+    "checkpoint": "Y2hlY2twb2ludC0x",
+    "attempts": 2,
+    "nextAttemptAt": "2026-09-01T13:00:00.000Z",
+    "permanent": false,
+    "receipt": "cmVjZWlwdA==",
+    "lastError": null,
+    "marks": {
+     "version": 1
+    },
+    "entryHash": "abababababababababababababababababababababababababababababababab",
+    "entryHashScheme": "legacy",
+    "leafIndex": 0,
+    "treeSize": 1
+   },
+   "expect": "corrupt"
+  },
+  {
+   "name": "lastError/present",
+   "row": {
+    "witnessId": "primary",
+    "checkpointSize": "1",
+    "checkpoint": "Y2hlY2twb2ludC0x",
+    "attempts": 2,
+    "nextAttemptAt": "2026-09-01T13:00:00.000Z",
+    "permanent": false,
+    "receipt": "cmVjZWlwdA==",
+    "lastError": "cause",
+    "marks": {
+     "version": 1
+    },
+    "entryHash": "abababababababababababababababababababababababababababababababab",
+    "entryHashScheme": "legacy",
+    "leafIndex": 0,
+    "treeSize": 1
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "marks/absent",
+   "row": {
+    "witnessId": "primary",
+    "checkpointSize": "1",
+    "checkpoint": "Y2hlY2twb2ludC0x",
+    "attempts": 2,
+    "nextAttemptAt": "2026-09-01T13:00:00.000Z",
+    "permanent": false,
+    "receipt": "cmVjZWlwdA==",
+    "lastError": "cause",
+    "entryHash": "abababababababababababababababababababababababababababababababab",
+    "entryHashScheme": "legacy",
+    "leafIndex": 0,
+    "treeSize": 1
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "marks/null",
+   "row": {
+    "witnessId": "primary",
+    "checkpointSize": "1",
+    "checkpoint": "Y2hlY2twb2ludC0x",
+    "attempts": 2,
+    "nextAttemptAt": "2026-09-01T13:00:00.000Z",
+    "permanent": false,
+    "receipt": "cmVjZWlwdA==",
+    "lastError": "cause",
+    "marks": null,
+    "entryHash": "abababababababababababababababababababababababababababababababab",
+    "entryHashScheme": "legacy",
+    "leafIndex": 0,
+    "treeSize": 1
+   },
+   "expect": "corrupt"
+  },
+  {
+   "name": "marks/present",
+   "row": {
+    "witnessId": "primary",
+    "checkpointSize": "1",
+    "checkpoint": "Y2hlY2twb2ludC0x",
+    "attempts": 2,
+    "nextAttemptAt": "2026-09-01T13:00:00.000Z",
+    "permanent": false,
+    "receipt": "cmVjZWlwdA==",
+    "lastError": "cause",
+    "marks": {
+     "version": 1
+    },
+    "entryHash": "abababababababababababababababababababababababababababababababab",
+    "entryHashScheme": "legacy",
+    "leafIndex": 0,
+    "treeSize": 1
+   },
+   "expect": "ok"
+  }
+ ],
  "cases": [
   {
    "name": "entries/empty-log",
@@ -689,7 +1114,10 @@
          "checkpoint": "Y2hlY2twb2ludC0x",
          "attempts": 0,
          "nextAttemptAt": "2026-09-01T12:00:00.000Z",
-         "permanent": false
+         "permanent": false,
+         "marks": {
+          "version": 1
+         }
         }
        ]
       }
@@ -748,7 +1176,10 @@
          "checkpoint": "Y2hlY2twb2ludC0x",
          "attempts": 0,
          "nextAttemptAt": "2026-09-01T12:00:00.000Z",
-         "permanent": false
+         "permanent": false,
+         "marks": {
+          "version": 1
+         }
         }
        ]
       }
@@ -1982,7 +2413,10 @@
        "checkpoint": "Y2hlY2twb2ludC0x",
        "attempts": 0,
        "nextAttemptAt": "2026-09-01T12:00:00.000Z",
-       "permanent": false
+       "permanent": false,
+       "marks": {
+        "version": 1
+       }
       }
      }
     },
@@ -2164,7 +2598,10 @@
        "attempts": 1,
        "nextAttemptAt": "2026-09-01T13:00:00.000Z",
        "permanent": false,
-       "lastError": "timeout"
+       "lastError": "timeout",
+       "marks": {
+        "version": 1
+       }
       }
      }
     },
@@ -2224,7 +2661,10 @@
        "entryHash": "abababababababababababababababababababababababababababababababab",
        "entryHashScheme": "legacy",
        "leafIndex": 0,
-       "treeSize": 1
+       "treeSize": 1,
+       "marks": {
+        "version": 1
+       }
       }
      }
     },
@@ -2302,7 +2742,10 @@
        "checkpoint": "Y2hlY2twb2ludC0x",
        "attempts": 0,
        "nextAttemptAt": "2026-09-01T12:00:00.000Z",
-       "permanent": false
+       "permanent": false,
+       "marks": {
+        "version": 1
+       }
       }
      }
     },
@@ -2350,7 +2793,10 @@
        "attempts": 1,
        "nextAttemptAt": "2026-09-01T13:00:00.000Z",
        "permanent": false,
-       "lastError": "timeout"
+       "lastError": "timeout",
+       "marks": {
+        "version": 1
+       }
       }
      }
     }
@@ -2610,7 +3056,10 @@
        "checkpoint": "Y2hlY2twb2ludC0x",
        "attempts": 0,
        "nextAttemptAt": "2026-09-01T12:00:00.000Z",
-       "permanent": false
+       "permanent": false,
+       "marks": {
+        "version": 1
+       }
       }
      }
     },
@@ -2631,6 +3080,363 @@
      },
      "expect": {
       "result": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "witness/marks",
+   "description": "marks are stored and returned beside lastError: version is stamped, names are stored sorted, and a change to marks leaves lastError alone.",
+   "interfaces": [
+    "checkpoint",
+    "witness"
+   ],
+   "steps": [
+    {
+     "op": "commitCll",
+     "expectedSize": "0",
+     "next": {
+      "size": "1",
+      "indexedSeq": "1",
+      "nodes": [
+       "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
+      ],
+      "checkpoint": "Y2hlY2twb2ludC0x",
+      "checkpointSize": "1",
+      "checkpointIndexedSeq": "1",
+      "checkpointPeaks": [
+       "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
+      ],
+      "witnesses": [
+       {
+        "witnessId": "primary",
+        "checkpointSize": "1",
+        "checkpoint": "Y2hlY2twb2ludC0x",
+        "attempts": 0,
+        "nextAttemptAt": "2026-09-01T12:00:00.000Z",
+        "permanent": false
+       }
+      ]
+     },
+     "expect": {
+      "result": null
+     }
+    },
+    {
+     "op": "commitWitness",
+     "expectedAttempts": 0,
+     "next": {
+      "witnessId": "primary",
+      "checkpointSize": "1",
+      "checkpoint": "Y2hlY2twb2ludC0x",
+      "attempts": 1,
+      "nextAttemptAt": "2026-09-01T13:00:00.000Z",
+      "permanent": false,
+      "lastError": "cause text",
+      "marks": {
+       "names": [
+        "timed-out",
+        "answered"
+       ],
+       "httpStatus": 503,
+       "tip": {
+        "size": "0",
+        "root": "abababababababababababababababababababababababababababababababab"
+       },
+       "timedOutAt": "2026-09-01T13:00:00.000Z",
+       "reason": "not re-anchored"
+      }
+     },
+     "expect": {
+      "result": null
+     }
+    },
+    {
+     "op": "getWitness",
+     "witnessId": "primary",
+     "checkpointSize": "1",
+     "expect": {
+      "result": {
+       "witnessId": "primary",
+       "checkpointSize": "1",
+       "checkpoint": "Y2hlY2twb2ludC0x",
+       "attempts": 1,
+       "nextAttemptAt": "2026-09-01T13:00:00.000Z",
+       "permanent": false,
+       "lastError": "cause text",
+       "marks": {
+        "names": [
+         "answered",
+         "timed-out"
+        ],
+        "httpStatus": 503,
+        "tip": {
+         "size": "0",
+         "root": "abababababababababababababababababababababababababababababababab"
+        },
+        "timedOutAt": "2026-09-01T13:00:00.000Z",
+        "reason": "not re-anchored",
+        "version": 1
+       }
+      }
+     }
+    },
+    {
+     "op": "commitWitness",
+     "expectedAttempts": 1,
+     "next": {
+      "witnessId": "primary",
+      "checkpointSize": "1",
+      "checkpoint": "Y2hlY2twb2ludC0x",
+      "attempts": 2,
+      "nextAttemptAt": "2026-09-01T13:00:00.000Z",
+      "permanent": false,
+      "lastError": "cause text",
+      "marks": {
+       "version": 1,
+       "names": [
+        "rearmed"
+       ]
+      }
+     },
+     "expect": {
+      "result": null
+     }
+    },
+    {
+     "op": "getWitness",
+     "witnessId": "primary",
+     "checkpointSize": "1",
+     "expect": {
+      "result": {
+       "witnessId": "primary",
+       "checkpointSize": "1",
+       "checkpoint": "Y2hlY2twb2ludC0x",
+       "attempts": 2,
+       "nextAttemptAt": "2026-09-01T13:00:00.000Z",
+       "permanent": false,
+       "lastError": "cause text",
+       "marks": {
+        "version": 1,
+        "names": [
+         "rearmed"
+        ]
+       }
+      }
+     }
+    },
+    {
+     "op": "commitWitness",
+     "expectedAttempts": 2,
+     "next": {
+      "witnessId": "primary",
+      "checkpointSize": "1",
+      "checkpoint": "Y2hlY2twb2ludC0x",
+      "attempts": 3,
+      "nextAttemptAt": "2026-09-01T13:00:00.000Z",
+      "permanent": false,
+      "lastError": "cause text",
+      "marks": {
+       "names": [
+        "a",
+        "a"
+       ]
+      }
+     },
+     "expect": {
+      "error": "invalid"
+     }
+    },
+    {
+     "op": "commitWitness",
+     "expectedAttempts": 2,
+     "next": {
+      "witnessId": "primary",
+      "checkpointSize": "1",
+      "checkpoint": "Y2hlY2twb2ludC0x",
+      "attempts": 3,
+      "nextAttemptAt": "2026-09-01T13:00:00.000Z",
+      "permanent": false,
+      "lastError": "cause text",
+      "marks": {
+       "names": [
+        "a b"
+       ]
+      }
+     },
+     "expect": {
+      "error": "invalid"
+     }
+    },
+    {
+     "op": "commitWitness",
+     "expectedAttempts": 2,
+     "next": {
+      "witnessId": "primary",
+      "checkpointSize": "1",
+      "checkpoint": "Y2hlY2twb2ludC0x",
+      "attempts": 3,
+      "nextAttemptAt": "2026-09-01T13:00:00.000Z",
+      "permanent": false,
+      "lastError": "cause text",
+      "marks": {
+       "names": [
+        "a",
+        "b",
+        "c",
+        "d",
+        "e",
+        "f",
+        "g",
+        "h",
+        "i"
+       ]
+      }
+     },
+     "expect": {
+      "error": "invalid"
+     }
+    },
+    {
+     "op": "commitWitness",
+     "expectedAttempts": 2,
+     "next": {
+      "witnessId": "primary",
+      "checkpointSize": "1",
+      "checkpoint": "Y2hlY2twb2ludC0x",
+      "attempts": 3,
+      "nextAttemptAt": "2026-09-01T13:00:00.000Z",
+      "permanent": false,
+      "lastError": "cause text",
+      "marks": {
+       "httpStatus": 99
+      }
+     },
+     "expect": {
+      "error": "invalid"
+     }
+    },
+    {
+     "op": "commitWitness",
+     "expectedAttempts": 2,
+     "next": {
+      "witnessId": "primary",
+      "checkpointSize": "1",
+      "checkpoint": "Y2hlY2twb2ludC0x",
+      "attempts": 3,
+      "nextAttemptAt": "2026-09-01T13:00:00.000Z",
+      "permanent": false,
+      "lastError": "cause text",
+      "marks": {
+       "httpStatus": 600
+      }
+     },
+     "expect": {
+      "error": "invalid"
+     }
+    },
+    {
+     "op": "commitWitness",
+     "expectedAttempts": 2,
+     "next": {
+      "witnessId": "primary",
+      "checkpointSize": "1",
+      "checkpoint": "Y2hlY2twb2ludC0x",
+      "attempts": 3,
+      "nextAttemptAt": "2026-09-01T13:00:00.000Z",
+      "permanent": false,
+      "lastError": "cause text",
+      "marks": {
+       "tip": {
+        "size": "0",
+        "root": "ababababababababababababababababababababababababababababababab"
+       }
+      }
+     },
+     "expect": {
+      "error": "invalid"
+     }
+    },
+    {
+     "op": "commitWitness",
+     "expectedAttempts": 2,
+     "next": {
+      "witnessId": "primary",
+      "checkpointSize": "1",
+      "checkpoint": "Y2hlY2twb2ludC0x",
+      "attempts": 3,
+      "nextAttemptAt": "2026-09-01T13:00:00.000Z",
+      "permanent": false,
+      "lastError": "cause text",
+      "marks": {
+       "tip": {
+        "size": "0",
+        "root": "ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB"
+       }
+      }
+     },
+     "expect": {
+      "error": "invalid"
+     }
+    },
+    {
+     "op": "commitWitness",
+     "expectedAttempts": 2,
+     "next": {
+      "witnessId": "primary",
+      "checkpointSize": "1",
+      "checkpoint": "Y2hlY2twb2ludC0x",
+      "attempts": 3,
+      "nextAttemptAt": "2026-09-01T13:00:00.000Z",
+      "permanent": false,
+      "lastError": "cause text",
+      "marks": {
+       "reason": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      }
+     },
+     "expect": {
+      "error": "invalid"
+     }
+    },
+    {
+     "op": "commitWitness",
+     "expectedAttempts": 2,
+     "next": {
+      "witnessId": "primary",
+      "checkpointSize": "1",
+      "checkpoint": "Y2hlY2twb2ludC0x",
+      "attempts": 3,
+      "nextAttemptAt": "2026-09-01T13:00:00.000Z",
+      "permanent": false,
+      "lastError": "cause text",
+      "marks": {
+       "version": 2
+      }
+     },
+     "expect": {
+      "error": "invalid"
+     }
+    },
+    {
+     "op": "getWitness",
+     "witnessId": "primary",
+     "checkpointSize": "1",
+     "expect": {
+      "result": {
+       "witnessId": "primary",
+       "checkpointSize": "1",
+       "checkpoint": "Y2hlY2twb2ludC0x",
+       "attempts": 2,
+       "nextAttemptAt": "2026-09-01T13:00:00.000Z",
+       "permanent": false,
+       "lastError": "cause text",
+       "marks": {
+        "version": 1,
+        "names": [
+         "rearmed"
+        ]
+       }
+      }
      }
     }
    ]
@@ -2740,7 +3546,10 @@
        "attempts": 1,
        "nextAttemptAt": "2026-09-01T13:00:00.000Z",
        "permanent": false,
-       "lastError": "timeout"
+       "lastError": "timeout",
+       "marks": {
+        "version": 1
+       }
       }
      }
     },
@@ -2755,7 +3564,10 @@
        "checkpoint": "Y2hlY2twb2ludC0x",
        "attempts": 0,
        "nextAttemptAt": "2026-09-01T12:00:00.000Z",
-       "permanent": false
+       "permanent": false,
+       "marks": {
+        "version": 1
+       }
       }
      }
     },
@@ -2804,7 +3616,10 @@
          "attempts": 1,
          "nextAttemptAt": "2026-09-01T13:00:00.000Z",
          "permanent": false,
-         "lastError": "timeout"
+         "lastError": "timeout",
+         "marks": {
+          "version": 1
+         }
         },
         {
          "witnessId": "secondary",
@@ -2812,7 +3627,10 @@
          "checkpoint": "Y2hlY2twb2ludC0x",
          "attempts": 0,
          "nextAttemptAt": "2026-09-01T12:00:00.000Z",
-         "permanent": false
+         "permanent": false,
+         "marks": {
+          "version": 1
+         }
         }
        ]
       }
@@ -2860,7 +3678,10 @@
        "checkpoint": "Y2hlY2twb2ludC0x",
        "attempts": 0,
        "nextAttemptAt": "2026-09-01T12:00:00.000Z",
-       "permanent": false
+       "permanent": false,
+       "marks": {
+        "version": 1
+       }
       }
      }
     }
@@ -2959,7 +3780,10 @@
         "checkpoint": "Y2hlY2twb2ludC0x",
         "attempts": 0,
         "nextAttemptAt": "2026-09-01T12:00:00.000Z",
-        "permanent": false
+        "permanent": false,
+        "marks": {
+         "version": 1
+        }
        },
        {
         "witnessId": "alpha",
@@ -2967,7 +3791,10 @@
         "checkpoint": "Y2hlY2twb2ludC0x",
         "attempts": 0,
         "nextAttemptAt": "2026-09-01T12:00:00.000Z",
-        "permanent": false
+        "permanent": false,
+        "marks": {
+         "version": 1
+        }
        },
        {
         "witnessId": "beta",
@@ -2975,7 +3802,10 @@
         "checkpoint": "Y2hlY2twb2ludC0x",
         "attempts": 0,
         "nextAttemptAt": "2026-09-01T12:00:00.000Z",
-        "permanent": false
+        "permanent": false,
+        "marks": {
+         "version": 1
+        }
        },
        {
         "witnessId": "zeta",
@@ -2983,7 +3813,10 @@
         "checkpoint": "Y2hlY2twb2ludC0x",
         "attempts": 0,
         "nextAttemptAt": "2026-09-01T12:00:00.000Z",
-        "permanent": false
+        "permanent": false,
+        "marks": {
+         "version": 1
+        }
        }
       ]
      }
@@ -3000,7 +3833,10 @@
         "checkpoint": "Y2hlY2twb2ludC0x",
         "attempts": 0,
         "nextAttemptAt": "2026-09-01T12:00:00.000Z",
-        "permanent": false
+        "permanent": false,
+        "marks": {
+         "version": 1
+        }
        },
        {
         "witnessId": "alpha",
@@ -3008,7 +3844,10 @@
         "checkpoint": "Y2hlY2twb2ludC0x",
         "attempts": 0,
         "nextAttemptAt": "2026-09-01T12:00:00.000Z",
-        "permanent": false
+        "permanent": false,
+        "marks": {
+         "version": 1
+        }
        }
       ]
      }
@@ -3033,7 +3872,10 @@
         "checkpoint": "Y2hlY2twb2ludC0x",
         "attempts": 0,
         "nextAttemptAt": "2026-09-01T13:00:00.000Z",
-        "permanent": false
+        "permanent": false,
+        "marks": {
+         "version": 1
+        }
        }
       ]
      }
@@ -3142,7 +3984,10 @@
         "checkpoint": "Y2hlY2twb2ludC0x",
         "attempts": 0,
         "nextAttemptAt": "2026-09-01T12:00:00.000Z",
-        "permanent": false
+        "permanent": false,
+        "marks": {
+         "version": 1
+        }
        },
        {
         "witnessId": "alpha",
@@ -3150,7 +3995,10 @@
         "checkpoint": "Y2hlY2twb2ludC0x",
         "attempts": 0,
         "nextAttemptAt": "2026-09-01T12:00:00.000Z",
-        "permanent": false
+        "permanent": false,
+        "marks": {
+         "version": 1
+        }
        }
       ]
      }
@@ -3168,7 +4016,10 @@
         "checkpoint": "Y2hlY2twb2ludC0x",
         "attempts": 0,
         "nextAttemptAt": "2026-09-01T12:00:00.000Z",
-        "permanent": false
+        "permanent": false,
+        "marks": {
+         "version": 1
+        }
        }
       ]
      }
@@ -3186,7 +4037,10 @@
         "checkpoint": "Y2hlY2twb2ludC0x",
         "attempts": 0,
         "nextAttemptAt": "2026-09-01T13:00:00.000Z",
-        "permanent": false
+        "permanent": false,
+        "marks": {
+         "version": 1
+        }
        }
       ]
      }
@@ -3204,7 +4058,10 @@
         "checkpoint": "Y2hlY2twb2ludC0x",
         "attempts": 0,
         "nextAttemptAt": "2026-09-01T12:00:00.000Z",
-        "permanent": false
+        "permanent": false,
+        "marks": {
+         "version": 1
+        }
        }
       ]
      }
@@ -3743,7 +4600,10 @@
          "checkpoint": "Y2hlY2twb2ludC0y",
          "attempts": 1,
          "nextAttemptAt": "2026-09-01T13:00:00.000Z",
-         "permanent": false
+         "permanent": false,
+         "marks": {
+          "version": 1
+         }
         }
        ],
        "firstPendingAt": "2026-09-01T12:00:02.000Z"
@@ -3812,7 +4672,10 @@
        "checkpoint": "Y2hlY2twb2ludC0y",
        "attempts": 1,
        "nextAttemptAt": "2026-09-01T13:00:00.000Z",
-       "permanent": false
+       "permanent": false,
+       "marks": {
+        "version": 1
+       }
       }
      }
     }
@@ -3940,7 +4803,10 @@
          "checkpoint": "Y2hlY2twb2ludC0x",
          "attempts": 0,
          "nextAttemptAt": "2026-09-01T12:00:00.000Z",
-         "permanent": false
+         "permanent": false,
+         "marks": {
+          "version": 1
+         }
         }
        ]
       }

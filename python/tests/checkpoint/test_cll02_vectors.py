@@ -2,10 +2,9 @@
 """The -02 vectors (cll-02-vectors/) against this package.
 
 Two layers. The log layer (node values, sizes, peaks, the consistency proof's
-paths and right-peaks) must match today: -02 changes no tree arithmetic. The
-wire layer (the -02 claims bytes and the CWT sub) is ahead of this package,
-so those tests are strict xfails: they turn into failures, and must be
-flipped to plain tests, the day the package emits the -02 wire form.
+paths and right-peaks) must match: -02 changes no tree arithmetic. The wire
+layer (the claims bytes and the CWT sub) is the form the package emits since
+the checkpoint wire form of draft -04 (checkpointed-local-log#261).
 """
 from __future__ import annotations
 
@@ -22,7 +21,6 @@ from cll.checkpoint.store import MemoryNodeStore
 ROOT = Path(__file__).parents[3]
 VECTORS = json.loads((ROOT / "cll-02-vectors" / "vectors.json").read_text())
 PROFILE_03 = json.loads((ROOT / "mmr-profile-vectors" / "manifest.json").read_text())
-WIRE_PENDING = "CLL 0.2 wire release pending: the package still emits the -01 wire form"
 
 
 def _store() -> MemoryNodeStore:
@@ -119,7 +117,6 @@ def _record(claims: dict, store: MemoryNodeStore):
     return cp, peaks, prev_peaks, proof
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=WIRE_PENDING)
 @pytest.mark.parametrize("cp", VECTORS["checkpoints"], ids=lambda cp: cp["id"])
 def test_wire_claims_match_02(cp):
     import cbor2

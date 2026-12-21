@@ -7,6 +7,10 @@
 //! storage_interop advance|verify|summary|hold|expect-contention <jsonl|sqlite|mysql|postgres> <target> <log-id> [argument...]
 //! ```
 //!
+//! `advance` writes the non-empty fixture marks of [`marks_for`] on every new
+//! witness row and `verify` checks that each row carries them (stamped, names
+//! sorted), so the cross-language run covers `WitnessState.marks` as well.
+//!
 //! The MySQL target is a `mysql://user:password@host:port/database` URL, the
 //! PostgreSQL target a `postgresql://` one.
 //! The JSONL backend is Unix-only; elsewhere `jsonl` is an unsupported backend.
@@ -18,7 +22,8 @@ use cll::log::postgres::PostgresStore;
 use cll::log::sqlite::SqliteStore;
 use cll::log::{
     wire, AppendInput, AppendOutcome, Backend, CheckpointState, ErrorCode, State, Timestamp,
-    WitnessReceiptState, WitnessState, MAX_SCAN_LIMIT, MAX_WITNESSES,
+    WitnessMarks, WitnessReceiptState, WitnessState, WitnessTip, MAX_SCAN_LIMIT, MAX_WITNESSES,
+    WITNESS_MARKS_VERSION,
 };
 use cll::mmr::{
     add_leaf, leaf_hash, peaks, root_from_peaks, Hash, MemoryNodeStore, NodeAppender, NodeReader,
@@ -42,7 +47,7 @@ fn main() {
 
 fn run(args: &[String]) -> Result<(), Failure> {
     let [mode, backend, target, log_id, rest @ ..] = args else {
-        return Err("usage: storage_interop <advance|verify|summary|hold|expect-contention> <jsonl|sqlite|mysql|postgres> <target> <log-id> [argument...]".into());
+        return Err("usage: storage_interop <advance|verify|summary|hold|expect-contention|expect-unsupported> <jsonl|sqlite|mysql|postgres> <target> <log-id> [argument...]".into());
     };
     if mode == "advance" || mode == "hold" {
         match backend.as_str() {
@@ -62,6 +67,39 @@ fn run(args: &[String]) -> Result<(), Failure> {
             }
             Err(error) if error.code() == ErrorCode::Contention => Ok(()),
             Err(error) => Err(format!("expected contention, got {error}").into()),
+        };
+    }
+    if mode == "expect-unsupported" {
+        // A SHA-384 log, which only Go builds: both init and open refuse it,
+        // naming the hash, and neither changes it.
+        let refused = |what: &str, error: cll::log::Error| -> Result<(), Failure> {
+            if error.code() == ErrorCode::Unsupported && error.to_string().contains("sha384") {
+                Ok(())
+            } else {
+                Err(
+                    format!("{what} refused with {error}, expected unsupported naming sha384")
+                        .into(),
+                )
+            }
+        };
+        let initialized = match backend.as_str() {
+            #[cfg(unix)]
+            "jsonl" => JsonlStore::init(target),
+            "sqlite" => SqliteStore::init(target, log_id),
+            "mysql" => MysqlStore::init(target, log_id),
+            "postgres" => PostgresStore::init(target, log_id),
+            other => return Err(format!("unsupported backend {other}").into()),
+        };
+        match initialized {
+            Ok(()) => return Err("init unexpectedly accepted a sha384 log".into()),
+            Err(error) => refused("init", error)?,
+        }
+        return match open(backend, target, log_id) {
+            Ok(store) => {
+                store.close()?;
+                Err("open unexpectedly accepted a sha384 log".into())
+            }
+            Err(error) => refused("open", error),
         };
     }
     let store = open(backend, target, log_id)?;
@@ -107,6 +145,26 @@ fn receipt_for(sequence: u8) -> Vec<u8> {
 
 fn time_for(sequence: u8) -> Timestamp {
     Timestamp::from_unix_millis(BASE_MILLIS + i64::from(sequence) * 1000)
+}
+
+/// The fixture marks of the witness row for `sequence`, as a caller writes
+/// them (version 0, names unsorted) and as a store keeps them.
+fn marks_for(sequence: u8, stored: bool) -> WitnessMarks {
+    let mut names = vec!["zeta-mark".to_string(), "alpha-mark".to_string()];
+    if stored {
+        names.sort();
+    }
+    WitnessMarks {
+        version: if stored { WITNESS_MARKS_VERSION } else { 0 },
+        names,
+        http_status: 400 + u16::from(sequence),
+        tip: Some(WitnessTip {
+            size: u64::from(sequence),
+            root: hex::encode(vec![sequence; 32]),
+        }),
+        timed_out_at: Some(time_for(sequence)),
+        reason: format!("interop marks {sequence}"),
+    }
 }
 
 fn hash(bytes: &[u8]) -> Result<Hash, Failure> {
@@ -164,6 +222,7 @@ fn advance(store: &dyn Backend) -> Result<(), Failure> {
         receipt: None,
         permanent: false,
         last_error: None,
+        marks: marks_for(sequence, false),
     });
     let next = State {
         size: mmr.size(),
@@ -264,6 +323,9 @@ fn verify(store: &dyn Backend, expected: usize) -> Result<(), Failure> {
             .ok_or_else(|| format!("witness {sequence} is missing"))?;
         if item.checkpoint != checkpoint_for(sequence) {
             return Err(format!("witness {sequence} checkpoint mismatch").into());
+        }
+        if item.marks != marks_for(sequence, true) {
+            return Err(format!("witness {sequence} marks mismatch: {:?}", item.marks).into());
         }
         if sequence == latest {
             if item.attempts != 0 || item.receipt.is_some() {

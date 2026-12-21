@@ -31,6 +31,11 @@ const v = read<{
     counted: boolean;
     policy?: Policy;
   }[];
+  unprotected_header: {
+    id: string;
+    statement_hex: string;
+    accepted: boolean;
+  }[];
   sets: {
     id: string;
     checkpoint: string;
@@ -61,7 +66,7 @@ const cose = (name: string): Uint8Array => hex(v.checkpoints[name]!.cose_hex);
 
 describe("counting Receipts", () => {
   it("has the vectors' cases", () => {
-    expect(v.counting).toHaveLength(42);
+    expect(v.counting).toHaveLength(48);
     expect(v.sets.length).toBeGreaterThan(0);
     expect(v.conventions.label).toContain(String(CLL_CONTINUITY_LABEL));
   });
@@ -113,7 +118,11 @@ const producerPrivate = createPrivateKey({
 });
 
 /** cp1 with its claims changed, signed again. */
-const variant = (change: (claims: Map<string, unknown>) => void) => {
+const variant = (
+  change: (claims: Map<string, unknown>) => void,
+  // The claims as encoded, rewritten before they are signed.
+  patch: (encoded: Uint8Array) => Uint8Array = (encoded) => encoded,
+) => {
   const tag = decode(cose("cp1"), {
     useMaps: true,
     tags: { 18: (value: () => unknown) => ({ value: value() }) },
@@ -121,7 +130,7 @@ const variant = (change: (claims: Map<string, unknown>) => void) => {
   const [protectedBytes, , payload] = tag.value;
   const claims = decode(payload, { useMaps: true }) as Map<string, unknown>;
   change(claims);
-  const changed = encode(claims, rfc8949EncodeOptions);
+  const changed = patch(encode(claims, rfc8949EncodeOptions));
   const signature = sign(
     null,
     encode(
@@ -145,6 +154,63 @@ describe("the current checkpoint wire form", () => {
       variant((claims) => claims.set("x", 1.5)),
       producerKey,
     );
+  });
+  // The value of a claim this verifier does not read is opaque: any tag and
+  // simple value, none interpreted, with the rest of the encoding rule held.
+  const withUnknown = (hexValue: string) =>
+    variant(
+      (claims) => claims.set("zz", 0x77777777),
+      (encoded) => {
+        const marker = hex("1a77777777");
+        for (let i = 0; i < encoded.length; i += 1)
+          if (marker.every((byte, j) => encoded[i + j] === byte))
+            return Uint8Array.from([
+              ...encoded.subarray(0, i),
+              ...hex(hexValue),
+              ...encoded.subarray(i + marker.length),
+            ]);
+        throw new Error("marker not found");
+      },
+    );
+  it.each([
+    ["a tag", "c100"],
+    ["a tag in a tag", "c1c100"],
+    ["undefined", "f7"],
+    ["an extended simple value", "f820"],
+    ["15 tags", `${"c1".repeat(15)}00`],
+  ])("ignores an unknown claim holding %s", async (_, value) => {
+    await verifyWire02Checkpoint(withUnknown(value), producerKey);
+  });
+  it.each([
+    ["an extended simple value below 32", "f81f"],
+    ["a tag with no content", "c1"],
+    ["a tag holding a non-shortest integer", "c11801"],
+    ["16 tags", `${"c1".repeat(16)}00`],
+  ])("refuses an unknown claim holding %s", async (_, value) => {
+    await expect(
+      verifyWire02Checkpoint(withUnknown(value), producerKey),
+    ).rejects.toThrow();
+  });
+  it("refuses a tag in a claim it reads", async () => {
+    await expect(
+      verifyWire02Checkpoint(
+        variant(
+          (claims) => claims.set("issued_at", "QQQQ"),
+          (encoded) => {
+            const text = new TextEncoder().encode("QQQQ");
+            for (let i = 1; i < encoded.length; i += 1)
+              if (text.every((byte, j) => encoded[i + j] === byte))
+                return Uint8Array.from([
+                  ...encoded.subarray(0, i - 1),
+                  0xc1,
+                  ...encoded.subarray(i - 1),
+                ]);
+            throw new Error("marker not found");
+          },
+        ),
+        producerKey,
+      ),
+    ).rejects.toThrow();
   });
   it("refuses a log size of 2^50", async () => {
     await expect(
@@ -187,6 +253,12 @@ describe("the current checkpoint wire form", () => {
     await expect(
       verifyWire02Checkpoint(cose("cp1"), new Uint8Array(32)),
     ).rejects.toThrow("kid");
+  });
+  // The -04 form judges the unprotected header as the -01 form does (#346).
+  it.each(v.unprotected_header)("unprotected header $id", async (c) => {
+    const verdict = verifyWire02Checkpoint(hex(c.statement_hex), producerKey);
+    if (c.accepted) await verdict;
+    else await expect(verdict).rejects.toThrow();
   });
   it.each(cll02.checkpoints)("accepts cll-02 $id", async (c) => {
     await verifyWire02Checkpoint(hex(c.cose_hex), hex(cll02.kid));

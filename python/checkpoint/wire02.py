@@ -1,26 +1,37 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Verify a checkpoint in the draft's current wire form, as of draft -04
-(in-tree, not yet posted): "Checking a Checkpoint". Verify only. This package
-still emits and stores the -01 form (:mod:`cll.checkpoint.cose_wire`).
+"""Verify a checkpoint in the draft's current wire form, as of draft -04:
+"Checking a Checkpoint". Verify only. This package still emits and stores the
+-01 form (:mod:`cll.checkpoint.cose_wire`).
 
 The producer key is a raw public key: Ed25519 (COSE -19 or -8), ML-DSA-65
-(-49) or ML-DSA-87 (-50), told apart by its length.
+(-49) or ML-DSA-87 (-50), told apart by its length. Under the ``"cnsa2"``
+profile (CLL -05: ML-DSA-87 only, a SHA-384 ``kid``, an MMR_SHA384 log with
+48-byte nodes) only an ML-DSA-87 key verifies. The digest, the SHA-256 of the
+Sig_structure, is the same under both profiles.
 """
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from .. import cbor as cll_cbor
 from . import core
-from .sigprofile import key_fits_alg, raw_trusted_key, verify_raw_signature
+from .sigprofile import check_profile, key_fits_alg, log_hash, node_size, raw_trusted_key, verify_raw_signature
 
 __all__ = ["Wire02Checkpoint", "Wire02Error", "verify_wire02_checkpoint"]
 
 _ALG, _CRIT, _KID, _CWT = 1, 2, 4, 15
 _CWT_ISS, _CWT_SUB = 1, 2
 _UNDERSTOOD_LABELS = (1, 3, 4, 15)
+#: The claims this verifier reads. The value of any other claim is opaque: a
+#: tag or simple value in it is accepted, and a tag's content is not read.
+_CLAIMS_READ = frozenset(
+    (
+        "kind", "log_size", "prev_size", "commitment", "prev_commitment", "issued_at", "leaf_count",
+        "consistency_proof", "cadence",
+    )
+)
 _MAX_CHECKPOINT_BYTES = 1 << 20
 _MAX_UINT = (1 << 64) - 1
 
@@ -45,16 +56,29 @@ class Wire02Checkpoint:
     digest: bytes
 
 
-def verify_wire02_checkpoint(statement: bytes, producer_key: bytes) -> Wire02Checkpoint:
+def verify_wire02_checkpoint(statement: bytes, producer_key: bytes, profile: str = "default") -> Wire02Checkpoint:
     """Check ``statement`` against ``producer_key``, the raw Ed25519, ML-DSA-65
-    or ML-DSA-87 public key the caller already trusts for the log. Raises
-    :class:`Wire02Error`."""
+    or ML-DSA-87 public key the caller already trusts for the log, under
+    ``profile`` (``"default"`` or ``"cnsa2"``). Raises :class:`Wire02Error`, and
+    ``ValueError`` for an unknown ``profile``, checked first. Under ``"cnsa2"``
+    the key must be ML-DSA-87, the ``kid`` its SHA-384 thumbprint, and the
+    commitments and consistency proof nodes 48 bytes (checks 4 and 8): a
+    checkpoint over a SHA-256 tree, or mixing the two, is refused."""
+    check_profile(profile)
     key = raw_trusted_key(producer_key)
     if key is None:
         raise Wire02Error("producer key must be a raw Ed25519 or ML-DSA public key")
     statement = bytes(statement)
     if len(statement) > _MAX_CHECKPOINT_BYTES:
         raise Wire02Error("checkpoint is too large")
+    # The unprotected header is not signed. It is judged as the -01 form's is
+    # (as an unknown claim's value is read, in any key order), and the rest of
+    # the statement is checked with it empty.
+    try:
+        cll_cbor.check_structure(statement, top_tag=18, unprotected_opaque=True)
+        statement = cll_cbor.strip_unprotected(statement)
+    except Exception as exc:  # noqa: BLE001 -- any decode failure is a refusal
+        raise Wire02Error(f"not valid CBOR: {exc}") from exc
     parts = _decode(statement, top_tag=18)
     if getattr(parts, "tag", None) != 18:
         raise Wire02Error("not a tagged COSE_Sign1")
@@ -69,10 +93,10 @@ def verify_wire02_checkpoint(statement: bytes, producer_key: bytes) -> Wire02Che
     if not isinstance(headers, Mapping):
         raise Wire02Error("protected header is not a map")
     alg = headers.get(_ALG)
-    if not key_fits_alg(key, alg):
+    if not key_fits_alg(key, alg, profile):
         raise Wire02Error("alg does not fit the trusted producer key")
     _check_crit(headers)
-    if headers.get(_KID) != key.key_id():
+    if headers.get(_KID) != key.key_id(profile):
         raise Wire02Error("kid is not the trusted producer key")
     sig_structure = _sig_structure(protected, payload)
     if not verify_raw_signature(key, sig_structure, signature):
@@ -84,13 +108,13 @@ def verify_wire02_checkpoint(statement: bytes, producer_key: bytes) -> Wire02Che
     if not isinstance(iss, str) or not isinstance(sub, str):
         raise Wire02Error("CWT_Claims lacks a text iss and sub")
 
-    claims = _decode(payload)
+    claims = _decode(payload, known=_CLAIMS_READ)
     if not isinstance(claims, Mapping):
         raise Wire02Error("payload is not a map")
-    return _check_claims(claims, iss, sub, hashlib.sha256(sig_structure).digest())
+    return _check_claims(claims, iss, sub, hashlib.sha256(sig_structure).digest(), profile)
 
 
-def _check_claims(claims: Mapping, iss: str, sub: str, digest: bytes) -> Wire02Checkpoint:
+def _check_claims(claims: Mapping, iss: str, sub: str, digest: bytes, profile: str = "default") -> Wire02Checkpoint:
     if claims.get("kind") != "cll-checkpoint":
         raise Wire02Error("kind")
     log_size, prev_size = _uint(claims, "log_size"), _uint(claims, "prev_size")
@@ -100,9 +124,10 @@ def _check_claims(claims: Mapping, iss: str, sub: str, digest: bytes) -> Wire02C
     peaks, prev_peaks = _peaks(log_size, "log_size"), _peaks(prev_size, "prev_size")
     if prev_size > log_size:
         raise Wire02Error("prev_size is greater than log_size")
-    if len(commitment) != 32 * len(peaks):
+    width = node_size(profile)
+    if len(commitment) != width * len(peaks):
         raise Wire02Error("commitment length")
-    if len(prev_commitment) != 32 * len(prev_peaks):
+    if len(prev_commitment) != width * len(prev_peaks):
         raise Wire02Error("prev_commitment length")
     if "leaf_count" in claims:
         entries = core.leaf_count(log_size) if log_size else 0
@@ -117,11 +142,13 @@ def _check_claims(claims: Mapping, iss: str, sub: str, digest: bytes) -> Wire02C
     else:
         if not has_proof:
             raise Wire02Error("consistency_proof is missing")
-        _check_consistency(claims["consistency_proof"], prev_size, log_size, prev_commitment, commitment)
+        _check_consistency(claims["consistency_proof"], prev_size, log_size, prev_commitment, commitment, profile)
     return Wire02Checkpoint(iss, sub, log_size, prev_size, commitment, prev_commitment, claims, digest)
 
 
-def _check_consistency(raw: object, prev_size: int, log_size: int, prev_commitment: bytes, commitment: bytes) -> None:
+def _check_consistency(
+    raw: object, prev_size: int, log_size: int, prev_commitment: bytes, commitment: bytes, profile: str = "default"
+) -> None:
     """The MMR profile's consistency proof: [tree-size-1, tree-size-2,
     consistency-paths, right-peaks]."""
     if not isinstance(raw, bytes):
@@ -136,10 +163,11 @@ def _check_consistency(raw: object, prev_size: int, log_size: int, prev_commitme
         raise Wire02Error("consistency_proof shape")
     if not all(isinstance(path, (list, tuple)) for path in paths):
         raise Wire02Error("consistency_proof path is not an array")
-    if not all(isinstance(node, bytes) and len(node) == 32 for path in [*paths, right] for node in path):
-        raise Wire02Error("consistency_proof node is not 32 bytes")
-    old = [prev_commitment[i:i + 32] for i in range(0, len(prev_commitment), 32)]
-    new = [commitment[i:i + 32] for i in range(0, len(commitment), 32)]
+    width, algo = node_size(profile), log_hash(profile)
+    if not all(isinstance(node, bytes) and len(node) == width for path in [*paths, right] for node in path):
+        raise Wire02Error(f"consistency_proof node is not {width} bytes")
+    old = [prev_commitment[i:i + width] for i in range(0, len(prev_commitment), width)]
+    new = [commitment[i:i + width] for i in range(0, len(commitment), width)]
     # The right peaks are the new peaks no path reaches. The paths cover a
     # prefix of the new accumulator, so they are its tail.
     right_nodes = list(right)
@@ -155,7 +183,9 @@ def _check_consistency(raw: object, prev_size: int, log_size: int, prev_commitme
         tuple(tuple(node.hex() for node in path) for path in paths),
         tuple(node.hex() for node in new),
     )
-    if not core.verify_consistency(core.root_from_peaks(old), prev_size, core.root_from_peaks(new), log_size, proof):
+    if not core.verify_consistency(
+        core.root_from_peaks(old, algo), prev_size, core.root_from_peaks(new, algo), log_size, proof, algo
+    ):
         raise Wire02Error("consistency_proof does not verify")
 
 
@@ -191,34 +221,49 @@ def _check_crit(headers: Mapping) -> None:
             raise Wire02Error("crit names a header this verifier does not understand")
 
 
-def _check_encoding(data: bytes) -> None:
+def _check_encoding(data: bytes, spans: Sequence[tuple[int, int]] = ()) -> bytes:
     """Refuse an integer, tag or length not in its shortest form, an integer
     below -2^63 and a simple value other than false, true and null (floats are
     allowed). ``check_structure`` has already passed ``data``: definite
-    lengths, depth and element limits."""
+    lengths, depth and element limits. Inside ``spans``, the opaque values of
+    claims this verifier does not read, any simple value but an extended one
+    below 32 is allowed. Returns ``data`` with the heads of the tags in those
+    spans dropped, so a tag's number is never acted on when it is decoded."""
+    out = bytearray()
     i = 0
+    spans = sorted(spans)
+    cursor = 0
     while i < len(data):
+        start = i
+        # Offsets only grow, so one cursor walks the sorted spans once.
+        while cursor < len(spans) and spans[cursor][1] <= i:
+            cursor += 1
+        opaque = cursor < len(spans) and spans[cursor][0] <= i
         major, info = data[i] >> 5, data[i] & 31
         width = 1 << (info - 24) if 24 <= info <= 27 else 0
         arg = int.from_bytes(data[i + 1 : i + 1 + width], "big") if width else info
         i += 1 + width
         if major == 7:
-            if info not in (20, 21, 22, 25, 26, 27):
+            if opaque and (info < 24 or (info == 24 and arg >= 32)):
+                pass
+            elif info not in (20, 21, 22, 25, 26, 27):
                 raise ValueError("a CBOR simple value is not allowed")
-            continue
-        if width and arg < (24, 1 << 8, 1 << 16, 1 << 32)[info - 24]:
-            raise ValueError("a CBOR argument is not in its shortest form")
-        if major == 1 and arg >= 1 << 63:
-            raise ValueError("a CBOR integer is below -2^63")
-        if major in (2, 3):
-            i += arg
+        else:
+            if width and arg < (24, 1 << 8, 1 << 16, 1 << 32)[info - 24]:
+                raise ValueError("a CBOR argument is not in its shortest form")
+            if major == 1 and arg >= 1 << 63:
+                raise ValueError("a CBOR integer is below -2^63")
+            if major in (2, 3):
+                i += arg
+        if not (major == 6 and opaque):
+            out += data[start:i]
+    return bytes(out)
 
 
-def _decode(data: bytes, top_tag: int | None = None):
+def _decode(data: bytes, top_tag: int | None = None, known: frozenset[str] | None = None):
     try:
-        cll_cbor.check_structure(data, top_tag)
-        _check_encoding(data)
-        item = cll_cbor.loads(data)
+        spans = cll_cbor.check_structure(data, top_tag, known=known)
+        item = cll_cbor.loads(_check_encoding(data, spans))
     except Exception as exc:  # noqa: BLE001 -- any decode failure is a refusal
         raise Wire02Error(f"not valid CBOR: {exc}") from exc
     _check_keys(item)

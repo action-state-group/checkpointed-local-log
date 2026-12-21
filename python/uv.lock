@@ -340,7 +340,7 @@ wheels = [
 
 [[package]]
 name = "checkpointed-local-log"
-version = "0.16.0"
+version = "0.18.0"
 source = { editable = "." }
 dependencies = [
     { name = "agent-action-capsule" },

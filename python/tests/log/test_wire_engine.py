@@ -195,3 +195,51 @@ def test_validate_witness_maps_surrogates_to_the_error_class():
             validate_witness(row)
         with pytest.raises(CorruptError):
             validate_witness(row, CorruptError)
+
+
+def test_marks_wire_omits_empty_marks_and_orders_keys():
+    from cll.log import WitnessMarks, WitnessTip
+    from cll.log.wire import marks_to_wire
+
+    row = WitnessState("w", 1, b"a", 0, datetime(2026, 9, 1, tzinfo=UTC))
+    assert "marks" not in witness_to_wire(row)
+    assert witness_from_wire(witness_to_wire(row)).marks == WitnessMarks()
+    assert marks_to_wire(WitnessMarks(version=1)) == {"version": 1}
+    full = WitnessMarks(1, ("a",), 200, WitnessTip(0, "0" * 64), datetime(2026, 9, 1, tzinfo=UTC), "r")
+    wire = witness_to_wire(WitnessState("w", 1, b"a", 0, datetime(2026, 9, 1, tzinfo=UTC), last_error="e", marks=full))
+    assert list(wire)[-2:] == ["lastError", "marks"]
+    assert list(wire["marks"]) == ["version", "names", "httpStatus", "tip", "timedOutAt", "reason"]
+    assert wire["marks"]["tip"] == {"size": "0", "root": "0" * 64}
+    assert witness_from_wire(wire).marks == full
+
+
+def test_validate_witness_marks_uses_the_given_hash_width():
+    from cll.log import WitnessMarks, WitnessTip
+
+    row = WitnessState("w", 1, b"a", 0, datetime(2026, 9, 1, tzinfo=UTC), marks=WitnessMarks(tip=WitnessTip(1, "ab" * 48)))
+    with pytest.raises(InvalidError):
+        validate_witness(row)
+    assert validate_witness(row, InvalidError, 48).marks.tip.root == "ab" * 48
+    with pytest.raises(CorruptError):
+        validate_witness(row, CorruptError)
+
+
+def _shared_witness_rows():
+    import json
+    from importlib import resources
+
+    text = resources.files("cll.log").joinpath("vectors.json").read_text(encoding="utf-8")
+    return json.loads(text)["witnessRows"]
+
+
+@pytest.mark.parametrize("case", _shared_witness_rows(), ids=lambda case: case["name"])
+def test_stored_witness_rows_from_shared_vectors(case):
+    if case["expect"] == "corrupt":
+        with pytest.raises(CorruptError):
+            witness_from_wire(case["row"])
+    else:
+        witness_from_wire(case["row"])
+
+
+def test_shared_witness_row_vectors_cover_every_optional_member():
+    assert len(_shared_witness_rows()) == 21

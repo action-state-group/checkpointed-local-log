@@ -180,6 +180,31 @@ fn check_schema(client: &mut impl GenericClient) -> Result<usize> {
     Ok(rows.len())
 }
 
+/// A log kept in the `cll384_*` tables is a SHA-384 log, which this crate does
+/// not build: `unsupported`, naming the hash, before anything is written. A log
+/// ID that `cll_meta` also holds is the SHA-256 log, as before.
+fn refuse_sha384(client: &mut impl GenericClient, log_id: &str) -> Result<()> {
+    let mut holds = |table: &str| -> Result<bool> {
+        let present = client
+            .query_one("SELECT to_regclass($1) IS NOT NULL", &[&table])
+            .map_err(classify)?;
+        if !column::<bool>(&present, 0)? {
+            return Ok(false);
+        }
+        let rows = client
+            .query_one(
+                &format!("SELECT COUNT(*) FROM {table} WHERE log_id=$1"),
+                &[&log_id],
+            )
+            .map_err(classify)?;
+        Ok(column::<i64>(&rows, 0)? > 0)
+    };
+    if holds("cll384_meta")? && !holds("cll_meta")? {
+        return Err(sql::sha384_log(log_id));
+    }
+    Ok(())
+}
+
 /// Bounds the transaction's lock waits and locks the log's row, returning its
 /// metadata.
 fn lock_log(client: &mut impl GenericClient, log_id: &str) -> Result<Vec<u8>> {
@@ -475,6 +500,7 @@ impl PostgresStore {
             log_id: log_id.to_owned(),
         };
         store.with(|client, log_id| {
+            refuse_sha384(client, log_id)?;
             if check_schema(client)? != SCHEMA.len() {
                 return Err(Error::corrupt("missing CLL schema; call init"));
             }
@@ -540,6 +566,7 @@ fn provision(client: &mut Client, log_id: &str) -> Result<()> {
     tx.execute(LOCK_TIMEOUT, &[]).map_err(classify)?;
     tx.execute("SELECT pg_advisory_xact_lock($1)", &[&SCHEMA_LOCK])
         .map_err(classify)?;
+    refuse_sha384(&mut tx, log_id)?;
     match check_schema(&mut tx)? {
         0 => {
             for statement in SCHEMA {
@@ -664,14 +691,14 @@ impl CheckpointStateStore for PostgresStore {
             for row in &update.witnesses {
                 let stored = find_witness(tx, log_id, &row.witness_id, row.checkpoint_size)?;
                 if engine::merge_witness(stored.as_ref(), row)? {
-                    added.push(row);
+                    added.push(engine::stamp_witness(row));
                 }
             }
             update_metadata(tx, log_id, &next)?;
             for (offset, node) in update.nodes.iter().enumerate() {
                 insert_node(tx, log_id, current.size + offset as u64, node)?;
             }
-            for row in added {
+            for row in &added {
                 insert_witness(tx, log_id, row)?;
             }
             Ok(())
@@ -709,6 +736,7 @@ impl WitnessStateStore for PostgresStore {
     }
 
     fn commit_witness(&self, expected_attempts: u32, next: &WitnessState) -> Result<()> {
+        let next = &engine::stamp_witness(next);
         self.with(|_, _| engine::validate_witness(next, ErrorCode::Invalid))?;
         self.write(|tx, log_id, _| {
             let stored = find_witness(tx, log_id, &next.witness_id, next.checkpoint_size)?;
@@ -1079,6 +1107,7 @@ mod tests {
             receipt: None,
             permanent: false,
             last_error: None,
+            marks: Default::default(),
         };
         std::thread::scope(|scope| {
             let writer = scope.spawn(|| second.commit_witness(0, &witness));
@@ -1270,6 +1299,7 @@ mod tests {
                 receipt: None,
                 permanent: false,
                 last_error: None,
+                marks: Default::default(),
             }],
             ..StateAppend::default()
         };
@@ -1299,7 +1329,10 @@ mod tests {
             loaded.nodes,
             [full.nodes.clone(), extension.nodes.clone()].concat()
         );
-        assert_eq!(loaded.witnesses, update.witnesses);
+        // A store stamps the marks version on a witness row it adds.
+        let mut stamped = update.witnesses.clone();
+        stamped[0].marks.version = crate::log::WITNESS_MARKS_VERSION;
+        assert_eq!(loaded.witnesses, stamped);
     }
 
     #[test]

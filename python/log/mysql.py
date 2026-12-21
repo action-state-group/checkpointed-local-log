@@ -139,6 +139,14 @@ def database_identity(connection: Any) -> tuple:
 _TABLES = ("cll_meta", "cll_entries", "cll_nodes", "cll_witnesses")
 
 
+def _refuse_sha384(cursor: Any, log_id: str) -> None:
+    def exists(name: str) -> bool:
+        cursor.execute("SELECT 1 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?", (name,))
+        return cursor.fetchone() is not None
+
+    sql.refuse_sha384_log(cursor, log_id, exists)
+
+
 def _check_schema(cursor: Any, *, require_all: bool) -> None:
     """Refuse a ``cll_*`` table that is not on InnoDB, whose transactions and
     ``REPEATABLE READ`` snapshots the backend relies on. ``require_all`` also
@@ -234,6 +242,7 @@ class MysqlStore:
             if initialize:
                 with store._classified():
                     with connection.cursor() as cursor:
+                        _refuse_sha384(_Cursor(cursor), log_id)
                         # Refuse a table of another engine before creating the
                         # missing ones.
                         _check_schema(_Cursor(cursor), require_all=False)
@@ -245,6 +254,7 @@ class MysqlStore:
                             (log_id, sql.metadata(CllState())),
                         )
             with store._transaction("START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY") as cursor:
+                _refuse_sha384(cursor, log_id)
                 _check_schema(cursor, require_all=True)
                 if validate:
                     sql.validate_entries(cursor, log_id, "OCTET_LENGTH")

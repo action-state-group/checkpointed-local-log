@@ -54,7 +54,13 @@ _MAX_DEPTH = 16
 _MAX_ITEMS = 10_000
 
 
-def check_structure(data: bytes, top_tag: int | None = None) -> None:
+def check_structure(
+    data: bytes,
+    top_tag: int | None = None,
+    *,
+    known: frozenset[str] | None = None,
+    unprotected_opaque: bool = False,
+) -> list[tuple[int, int]]:
     """Raise ``ValueError`` unless ``data`` is one CBOR item that is safe to
     hand to a decoder. Run it on untrusted bytes *before* any decoder:
     ``cbor2`` acts on tags while decoding (value sharing, tags 28 and 29, lets
@@ -62,46 +68,95 @@ def check_structure(data: bytes, top_tag: int | None = None) -> None:
     and hashes array and map keys that can be made to collide. So: no tag but
     ``top_tag`` around the whole item, definite lengths that the input really
     holds, no array or map as a map key, at most 16 levels and 10,000 array
-    elements and map entries in all, no trailing bytes."""
+    elements and map entries in all, no trailing bytes.
+
+    ``known`` names the claims of a claims map that the caller reads. The value
+    of any other text-keyed entry of that top-level map is opaque: it may hold
+    tags, whose content counts one level deeper. The ``(start, end)`` offsets
+    of those values are returned; nothing else changes.
+
+    ``unprotected_opaque`` reads the unprotected header of a COSE_Sign1 (the
+    ``top_tag`` 18 item's second element) as the draft -01 form does: as sent,
+    in any key order, as an unknown claim's value is read, with every encoding
+    rule and the map key rule, and with an element budget of its own."""
     data = bytes(data)
+    spans: list[tuple[int, int]] = []
     try:
-        end = _structure_walk(data, 0, 0, top_tag, [_MAX_ITEMS])
+        end = _structure_walk(data, 0, 0, top_tag, [_MAX_ITEMS], False, known, spans, unprotected_opaque)
     except IndexError:
         raise ValueError("CBOR item is truncated") from None
     if end != len(data):
         raise ValueError("trailing bytes after the CBOR item")
+    return spans
 
 
-def _structure_walk(data: bytes, i: int, depth: int, top_tag: int | None, left: list) -> int:
+def _structure_walk(
+    data: bytes,
+    i: int,
+    depth: int,
+    top_tag: int | None,
+    left: list,
+    opaque: bool = False,
+    known: frozenset[str] | None = None,
+    spans: list | None = None,
+    cose: bool = False,
+    shortest: bool = False,
+) -> int:
     if depth > _MAX_DEPTH:
         raise ValueError(f"CBOR nested more than {_MAX_DEPTH} levels deep")
-    major, arg, i = _head(data, i)
+    major, arg, i = _head(data, i, shortest)
     if arg is None:
         raise ValueError("an indefinite CBOR length is not allowed here")
     if major in (0, 1, 7):
         return i
     if major == 6:
-        if depth != 0 or arg != top_tag:
+        if not opaque and (depth != 0 or arg != top_tag):
             raise ValueError(f"CBOR tag {arg} is not allowed here")
-        return _structure_walk(data, i, depth + 1, None, left)
+        return _structure_walk(data, i, depth + 1, None, left, opaque, None, None, cose, shortest)
     # A string byte, array element or map entry takes at least one input byte.
     if arg > len(data) - i:
         raise ValueError("CBOR item is truncated")
     if major in (2, 3):
+        if shortest and major == 3:
+            data[i:i + arg].decode("utf-8")
         return i + arg
     left[0] -= arg
     if left[0] < 0:
         raise ValueError(f"CBOR item holds more than {_MAX_ITEMS} elements")
-    for _ in range(arg):
+    seen_keys: set[bytes] = set()
+    for index in range(arg):
+        value_opaque = opaque
+        # A COSE_Sign1's unprotected header is not signed: it is read as an
+        # unknown claim's value is, so it may hold tags and simple values.
+        if cose and depth == 1 and major == 4 and index == 1:
+            value_opaque = True
         if major == 5:
-            if data[i] >> 5 in (4, 5):
-                raise ValueError("an array or map as a CBOR map key is not allowed here")
-            i = _structure_walk(data, i, depth + 1, None, left)
-        i = _structure_walk(data, i, depth + 1, None, left)
+            if data[i] >> 5 in (4, 5, 6):
+                raise ValueError("an array, map or tag as a CBOR map key is not allowed here")
+            key_start = i
+            if shortest and data[i] >> 5 not in (0, 1, 3):
+                raise ValueError("a CBOR map key is not an integer or text")
+            i = _structure_walk(data, i, depth + 1, None, left, False, None, None, False, shortest)
+            if known is not None and depth == 0 and data[key_start] >> 5 == 3:
+                _, length, text = _head(data, key_start)
+                value_opaque = data[text:text + length].decode("utf-8") not in known
+        if major == 5 and shortest:
+            # Every head is in its shortest form, so equal keys are equal bytes.
+            if data[key_start:i] in seen_keys:
+                raise ValueError("a CBOR map key repeats")
+            seen_keys.add(data[key_start:i])
+        value_start = i
+        unprotected = cose and depth == 1 and major == 4 and index == 1
+        i = _structure_walk(
+            data, i, depth + 1, None, [_MAX_ITEMS] if unprotected else left, value_opaque, None, None, False,
+            shortest or unprotected,
+        )
+        if value_opaque and not opaque and spans is not None:
+            spans.append((value_start, i))
     return i
 
 
-def _head(data: bytes, i: int) -> tuple[int, int | None, int]:
+def _head(data: bytes, i: int, shortest: bool = False) -> tuple[int, int | None, int]:
     """The major type, argument (``None`` for indefinite length) and the
     offset after the head of the item at ``i``. Simple values and floats
     (major type 7) return their raw argument, which callers skip over."""
@@ -117,7 +172,59 @@ def _head(data: bytes, i: int) -> tuple[int, int | None, int]:
     end = i + 1 + width
     if end > len(data):
         raise ValueError("CBOR item is truncated")
-    return major, int.from_bytes(data[i + 1:end], "big"), end
+    arg = int.from_bytes(data[i + 1:end], "big")
+    if shortest:
+        _check_shortest(major, info, arg, data[i + 1:end])
+    return major, arg, end
+
+
+def _check_shortest(major: int, info: int, arg: int, raw: bytes) -> None:
+    """Raise ``ValueError`` unless the head is in its shortest form (RFC 8949
+    Sections 4.2.1 and 4.2.2): an argument in the narrowest width, an extended
+    simple value from 32 up, and a float in the narrowest width that holds it,
+    with 0x7e00 the one NaN."""
+    if major != 7:
+        if arg < (24, 1 << 8, 1 << 16, 1 << 32)[info - 24]:
+            raise ValueError("a CBOR argument is not in its shortest form")
+        return
+    if info == 24:
+        if arg < 32:
+            raise ValueError("a CBOR simple value is not in its shortest form")
+        return
+    import struct
+
+    def holds(fmt: str, value: float) -> bool:
+        try:
+            return struct.unpack(">" + fmt, struct.pack(">" + fmt, value))[0] == value
+        except OverflowError:
+            return False
+
+    if info == 25:
+        if arg & 0x7C00 == 0x7C00 and arg & 0x03FF and arg != 0x7E00:
+            raise ValueError("a CBOR float is not in its shortest form")
+        return
+    value = struct.unpack(">f" if info == 26 else ">d", raw)[0]
+    if value != value or (holds("e", value) if info == 26 else holds("f", value)):
+        raise ValueError("a CBOR float is not in its shortest form")
+
+
+def strip_unprotected(data: bytes) -> bytes:
+    """``data``, a COSE_Sign1 that :func:`check_structure` accepted, with its
+    unprotected header replaced by an empty map. That header is not signed, so
+    a library that reads the rest of the statement (and refuses a tag anywhere)
+    sees the same statement without it."""
+    major, _, i = _head(data, 0)
+    if major != 6 or data[i] != 0x84:
+        raise ValueError("not a COSE_Sign1")
+    i += 1
+    major, length, start = _head(data, i)
+    if major != 2:
+        raise ValueError("the protected header is not a byte string: not a COSE_Sign1")
+    start += length
+    if data[start] >> 5 != 5:
+        raise ValueError("the unprotected header is not a map: not a COSE_Sign1")
+    end = _structure_walk(data, start, 2, None, [_MAX_ITEMS], True, None, None, False, True)
+    return data[:start] + b"\xa0" + data[end:]
 
 
 #: Tags whose decoded value depends on other parts of the item: stringref

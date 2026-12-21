@@ -154,6 +154,14 @@ def sign_header_19(seed: bytes, protected: bytes, payload: bytes) -> bytes:
     return cbor2.dumps(cbor2.CBORTag(18, [protected, {}, payload, signature]), canonical=True)
 
 
+def sign_with_unprotected(seed: bytes, protected: bytes, unprotected: bytes, payload: bytes) -> bytes:
+    """``payload`` signed under exactly the header bytes given, with the encoded
+    unprotected header ``unprotected`` (which the signature does not cover)."""
+    to_sign = canonical(["Signature1", protected, b"", payload])
+    signature = Ed25519PrivateKey.from_private_bytes(seed).sign(to_sign)
+    return b"\xd2\x84" + canonical(protected) + unprotected + canonical(payload) + canonical(signature)
+
+
 def sign_minus_19(
     seed: bytes, log_id: str, payload: bytes, *, ordered: bool = True, extra: dict | None = None
 ) -> bytes:
@@ -379,6 +387,7 @@ def build() -> dict:
     signed_payload(
         "claims out of order with an unknown tagged value",
         raw_map(ordered_entries[::-1] + [(canonical("zz"), bytes.fromhex("c100"))]),
+        UNORDERED,
     )
     grown_claims = dict(cbor2.loads(parts(bytes.fromhex(eddsa["statements_hex"][1]))[2]))
     # Only the consistency proof's own map is out of order; the claims are in order
@@ -487,11 +496,33 @@ def build() -> dict:
     )
     signed_payload("unknown float in its shortest form", with_entry("zz", bytes.fromhex("f93e00")), VERIFIED)
     signed_payload("unknown float that fits fewer bytes", with_entry("zz", bytes.fromhex("fb3ff8000000000000")))
-    signed_payload("unknown tagged value", with_entry("zz", bytes.fromhex("c100")))
+    signed_payload("unknown tagged value", with_entry("zz", bytes.fromhex("c100")), VERIFIED)
     signed_payload("unknown integer not in its shortest form", with_entry("zz", bytes.fromhex("1801")))
     signed_payload("unknown indefinite-length array", with_entry("zz", bytes.fromhex("9fff")))
     signed_payload("unknown text that is not UTF-8", with_entry("zz", bytes.fromhex("61ff")))
     signed_payload("log_size written as a float", with_entry("log_size", bytes.fromhex("f93c00")))
+    # A claim the reader knows takes no tag, and cadence, which never fails a
+    # checkpoint by value, still fails it when its encoding is not plain.
+    signed_payload("log_size holding a tag", with_entry("log_size", bytes.fromhex("c1") + canonical(base["log_size"])))
+    signed_payload("cadence holding a tag", with_entry("cadence", bytes.fromhex("c100")))
+    signed_payload("kind holding a tag", with_entry("kind", bytes.fromhex("c1") + canonical(base["kind"])))
+
+    # The empty log (size 0): -04 Commitment Encoding gives it a zero-length
+    # commitment, and the -01 form's empty peak array is h'80'. The first
+    # checkpoint's previous commitment is zero-length in both.
+    empty_log = {"log_size": 0, "commitment": b"", "prev_size": 0, "prev_commitment": b""}
+    signed_claims("empty log with a zero-length commitment", **empty_log)
+    signed_claims("empty log with an empty peak array commitment", **{**empty_log, "commitment": b"\x80"})
+    signed_payload(
+        "empty log with a null commitment",
+        deterministic({**base, **empty_log, "commitment": Raw(bytes.fromhex("f6"))}),
+    )
+    signed_claims("empty log with a peak in its commitment", MALFORMED, **{**empty_log, "commitment": bytes(32)})
+    signed_claims("empty log with an empty array previous commitment", MALFORMED, **{**empty_log, "prev_commitment": b"\x80"})
+    signed_claims(
+        "empty log after a previous checkpoint", MALFORMED, **{**empty_log, "prev_size": 1, "prev_commitment": bytes(32)}
+    )
+    signed_claims("log of one leaf with a zero-length commitment", MALFORMED, **{**empty_log, "log_size": 1})
 
     # issued_at: RFC 3339 with upper-case T and Z, no leap second, an offset up
     # to 23:59, and a UTC year of 0000 to 9999.
@@ -620,9 +651,29 @@ def build() -> dict:
         ("infinity written as a single", "fa7f800000", MALFORMED),
         ("NaN", "f97e00", VERIFIED),
         ("NaN with a payload", "f97e01", MALFORMED),
-        ("undefined", "f7", MALFORMED),
-        ("an unassigned simple value", "f0", MALFORMED),
+        ("undefined", "f7", VERIFIED),
+        ("an unassigned simple value", "f0", VERIFIED),
+        ("an extended simple value", "f820", VERIFIED),
+        ("an extended simple value below 32", "f81f", MALFORMED),
         ("a map with a boolean key", "a1f500", MALFORMED),
+        # A tag is opaque in an unknown claim: its number and content are not
+        # interpreted, but its bytes still have to be deterministic CBOR.
+        ("a tag with a number no registry assigns", "d9ffff00", VERIFIED),
+        ("a recognized tag holding content it does not fit", "c000", VERIFIED),
+        ("a tag in a tag", "c1c100", VERIFIED),
+        ("a tag in an array", "81c100", VERIFIED),
+        ("a tag holding a simple value", "c1f7", VERIFIED),
+        ("a tag whose number is not in its shortest form", "d80100", MALFORMED),
+        ("a tag with no content", "c1", MALFORMED),
+        ("a tag holding an integer not in its shortest form", "c11801", MALFORMED),
+        ("a tag holding a repeated map key", "c1a2616100616101", MALFORMED),
+        ("a tag holding a map with a boolean key", "c1a1f500", MALFORMED),
+        ("a tag holding a map in length-first order", "d903e8a220001818" + "00", UNORDERED),
+        ("a tag holding an indefinite-length array", "c19fff", MALFORMED),
+        ("a tag holding text that is not UTF-8", "c161ff", MALFORMED),
+        ("a tag holding a float that fits fewer bytes", "c1fb3ff8000000000000", MALFORMED),
+        ("15 tags in a row", "c1" * 15 + "00", VERIFIED),
+        ("16 tags in a row", "c1" * 16 + "00", MALFORMED),
     ):
         signed_payload(f"unknown claim holding {label}", with_entry("zz", bytes.fromhex(encoded)), expected)
 
@@ -703,6 +754,123 @@ def build() -> dict:
 
     signed_cwt("extra CWT claim iat", {6: 946684800})
     signed_cwt("extra CWT claim with a text key", {"x": "y"})
+
+    # Every CBOR map of a statement (the protected and unprotected header, the
+    # CWT claims, a map nested in a header value the verifier does not read)
+    # has integer or text keys and repeats none (the map key rule of #338).
+    bad_keys = (
+        ("a byte string key", canonical(b"\x00")),
+        ("a float key", bytes.fromhex("f93e00")),
+        ("a boolean key", bytes.fromhex("f4")),
+        ("an array key", bytes.fromhex("80")),
+    )
+    repeats = (
+        ("a repeated integer key", [(canonical(99), canonical(0)), (canonical(99), canonical(1))]),
+        ("a repeated text key", [(canonical("x"), canonical(0)), (canonical("x"), canonical(1))]),
+    )
+    # An integer and the text of the same digits are two keys.
+    distinct = [(canonical(99), canonical(0)), (canonical(-99), canonical(1)), (canonical("99"), canonical(2))]
+
+    def map_faults(where: str, build, control: bool = True) -> None:
+        """``build(entries)`` is a statement whose map at ``where`` holds the extra
+        entries, with a control of valid keys that every verifier accepts."""
+        for label, key in bad_keys:
+            three(f"ed25519 {where} with {label}", build([(key, canonical(0))]), "ed25519", self_keyed=True, expected=MALFORMED)
+        for label, entries in repeats:
+            three(f"ed25519 {where} with {label}", build(entries), "ed25519", self_keyed=True, expected=MALFORMED)
+        if control:
+            three(f"ed25519 {where} with an integer key and the same text key", build(distinct), "ed25519", self_keyed=True)
+
+    def in_protected(entries: list) -> bytes:
+        return sign_header_19(seed_19, raw_map(pairs + entries), payload_19)
+
+    def in_unprotected(entries: list) -> bytes:
+        return sign_with_unprotected(seed_19, header_19, raw_map(entries), payload_19)
+
+    def in_cwt(entries: list) -> bytes:
+        return sign_header_19(seed_19, header_with(15, raw_map([cwt_pair, (canonical(2), canonical(log_19))] + entries)), payload_19)
+
+    def in_unprotected_cwt(entries: list) -> bytes:
+        return sign_with_unprotected(seed_19, header_19, raw_map([(canonical(15), raw_map(entries))]), payload_19)
+
+    map_faults("protected header", in_protected)
+    map_faults("unprotected header", in_unprotected)
+    map_faults("CWT claims", in_cwt)
+    map_faults("unprotected CWT claims", in_unprotected_cwt)
+    # The unprotected header is not signed and its contents never change the
+    # verdict: a label this verifier does not read, a receipts label (394) and a
+    # witness countersignature (11, draft -01 Witnessing) are accepted.
+    for label, value in (("label 99", canonical(0)), ("receipts label 394", canonical([b"r"])), ("countersignature label 11", canonical([canonical({1: -8}), {}, bytes(64)]))):
+        three(f"ed25519 unprotected header with {label}", in_unprotected([(canonical(int(label.split()[-1])), value)]), "ed25519", self_keyed=True)
+    # The unprotected header is judged as sent: its map order, a value another
+    # library would interpret (label 11 holding an integer) and a half float
+    # are all accepted, and it counts nesting from the tag (the map is at
+    # depth 2, so 13 arrays around a value fit and 14 do not).
+    three("ed25519 unprotected header out of key order", in_unprotected([(canonical(100), canonical(0)), (canonical(99), canonical(0))]), "ed25519", self_keyed=True)
+    three("ed25519 unprotected header with label 11 holding an integer", in_unprotected([(canonical(11), canonical(0))]), "ed25519", self_keyed=True)
+    three("ed25519 unprotected header with a half float value", in_unprotected([(canonical(99), bytes.fromhex("f93c00"))]), "ed25519", self_keyed=True)
+    three("ed25519 unprotected header nested 13 levels", in_unprotected([(canonical(99), head(4, 1) * 12 + canonical([0]))]), "ed25519", self_keyed=True)
+    three("ed25519 unprotected header nested 14 levels", in_unprotected([(canonical(99), head(4, 1) * 13 + canonical([0]))]), "ed25519", self_keyed=True, expected=MALFORMED)
+    # The unprotected header's values are read as an unknown claim's value is
+    # (#294), without the map order check: a tag, a big integer, `undefined`,
+    # any simple value and an integer past 64 bits are accepted and ignored, and
+    # so is a `crit` that names a label it holds. An argument, a key or a float
+    # not in its shortest form is refused.
+    for label, value in (
+        ("a tagged big integer", bytes.fromhex("c241" "01")),
+        ("undefined", bytes.fromhex("f7")),
+        ("an unsigned integer past int64", bytes.fromhex("1bffffffffffffffff")),
+        ("a negative integer past int64", bytes.fromhex("3bffffffffffffffff")),
+        ("simple value 0", bytes.fromhex("e0")),
+        ("simple value 32", bytes.fromhex("f820")),
+        ("a tag around a tag", bytes.fromhex("d903e8d903e900")),
+        ("a negative big integer", bytes.fromhex("c34101")),
+        ("null and true in an array", bytes.fromhex("82f6f5")),
+        ("the NaN in its shortest form", bytes.fromhex("f97e00")),
+        ("a single float with no half form", bytes.fromhex("fa47c35000")),
+        ("undefined inside an array", bytes.fromhex("81f7")),
+    ):
+        three(f"ed25519 unprotected header with {label}", in_unprotected([(canonical(99), value)]), "ed25519", self_keyed=True)
+    three("ed25519 unprotected header with a crit naming a label it holds", in_unprotected([(canonical(2), canonical([99])), (canonical(99), canonical(0))]), "ed25519", self_keyed=True)
+    for label, entries in (
+        ("an integer value not in shortest form", [(canonical(99), bytes.fromhex("1800"))]),
+        ("a key not in shortest form", [(bytes.fromhex("1863" if False else "180a"), canonical(0))]),
+        ("a float value not in shortest form", [(canonical(99), bytes.fromhex("fa3f800000"))]),
+        ("an indefinite length value", [(canonical(99), bytes.fromhex("9fff"))]),
+        ("a text value that is not UTF-8", [(canonical(99), bytes.fromhex("61ff"))]),
+        ("an extended simple value below 32", [(canonical(99), bytes.fromhex("f800"))]),
+        ("a double float that a single holds", [(canonical(99), bytes.fromhex("fb3ff0000000000000"))]),
+        ("a NaN with a payload", [(canonical(99), bytes.fromhex("f97e01"))]),
+        ("a key that is a byte string", [(bytes.fromhex("4100"), canonical(0))]),
+        ("a repeated key", [(canonical(99), canonical(0)), (canonical(99), canonical(1))]),
+    ):
+        three(f"ed25519 unprotected header with {label}", in_unprotected(entries), "ed25519", self_keyed=True, expected=MALFORMED)
+    # The unprotected header has an element budget of its own, 10,000 array
+    # elements and map entries: the map's one entry and an array of 9,999 fit.
+    three("ed25519 unprotected header with 10000 elements", in_unprotected([(canonical(99), head(4, 9999) + b"\x00" * 9999)]), "ed25519", self_keyed=True)
+    three("ed25519 unprotected header with 10001 elements", in_unprotected([(canonical(99), head(4, 10000) + b"\x00" * 10000)]), "ed25519", self_keyed=True, expected=MALFORMED)
+    # A map inside a header value the verifier does not read, directly or in an array.
+    for where, nest in (("unknown header value", lambda m: m), ("unknown header value array", lambda m: head(4, 1) + m)):
+        map_faults(
+            f"protected {where}",
+            lambda entries, nest=nest: sign_header_19(seed_19, raw_map(pairs + [(canonical(99), nest(raw_map(entries)))]), payload_19),
+        )
+        map_faults(
+            f"unprotected {where}",
+            lambda entries, nest=nest: sign_with_unprotected(seed_19, header_19, raw_map([(canonical(99), nest(raw_map(entries)))]), payload_19),
+        )
+    # Two levels down: a valid map around the faulty one.
+    def deep(inner: bytes) -> bytes:
+        return head(4, 1) + raw_map([(canonical("a"), inner)])
+
+    for label, key in bad_keys[:3]:
+        three(
+            f"ed25519 protected unknown header value holding {label} two levels down",
+            sign_header_19(seed_19, raw_map(pairs + [(canonical(99), deep(raw_map([(key, canonical(0))])))]), payload_19),
+            "ed25519",
+            self_keyed=True,
+            expected=MALFORMED,
+        )
 
     # The protected header is strictly encoded, with or without a key list.
     for label, protected in (

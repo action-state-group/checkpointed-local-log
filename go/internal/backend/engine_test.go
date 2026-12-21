@@ -2,6 +2,7 @@ package backend
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 	"time"
 
@@ -46,6 +47,7 @@ func TestSnapshotRestoresMutationAndBuildsDelta(t *testing.T) {
 
 	require.NoError(t, engine.Restore(snapshot))
 	require.Len(t, engine.Entries(), 1)
+	first.Witnesses[0].Marks.Version = cll.WitnessMarksVersion // stamped on write
 	require.Equal(t, first, engine.State())
 }
 
@@ -103,4 +105,61 @@ func engineWithState(t *testing.T, size, indexed uint64) *Engine {
 	engine := New()
 	require.NoError(t, engine.CommitCLL(0, nil, cll.State{Size: size, Nodes: nodes, IndexedSeq: indexed}))
 	return engine
+}
+
+func TestMarksStampedOnWriteNotOnReplay(t *testing.T) {
+	now := time.Date(2026, time.September, 3, 12, 0, 0, 0, time.UTC)
+	node := bytes.Repeat([]byte{1}, cll.EntryBytes)
+	row := cll.WitnessState{WitnessID: "w", CheckpointSize: 1, Checkpoint: []byte{1}, NextAttemptAt: now}
+	state := cll.State{Size: 1, Nodes: [][]byte{node}, IndexedSeq: 1, Witnesses: []cll.WitnessState{row}}
+
+	// A delta replayed from a log keeps its rows as written (version 0).
+	replayed := New()
+	require.NoError(t, replayed.CommitCLLDelta(0, nil, state))
+	require.Equal(t, uint32(0), replayed.State().Witnesses[0].Marks.Version)
+	require.NoError(t, replayed.ReplayWitness(0, replayed.State().Witnesses[0]))
+	require.Equal(t, uint32(0), replayed.State().Witnesses[0].Marks.Version)
+
+	// A caller's write is stamped, sorted, and an existing row is not re-stamped.
+	live := New()
+	require.NoError(t, live.CommitCLLDelta(0, nil, state))
+	next := live.State().Witnesses[0]
+	next.Marks.Names = []string{"b", "a"}
+	require.NoError(t, live.CommitWitness(0, next))
+	got := live.State().Witnesses[0].Marks
+	require.Equal(t, cll.WitnessMarksVersion, got.Version)
+	require.Equal(t, []string{"a", "b"}, got.Names)
+}
+
+func TestMarksWireRoundTripAndCorruptTip(t *testing.T) {
+	now := time.Date(2026, time.September, 3, 12, 0, 0, 0, time.UTC)
+	at := now.Add(time.Second)
+	row := cll.WitnessState{WitnessID: "w", CheckpointSize: 1, Checkpoint: []byte{1}, NextAttemptAt: now, Marks: cll.WitnessMarks{
+		Version: 1, Names: []string{"answered"}, HTTPStatus: 409, Tip: &cll.WitnessTip{Size: 0, Root: strings.Repeat("0f", 32)}, TimedOutAt: &at, Reason: "r",
+	}}
+	data, err := MarshalWitness(row)
+	require.NoError(t, err)
+	require.Contains(t, string(data), `"marks":{"version":1,"names":["answered"],"httpStatus":409,"tip":{"size":"0","root":"`)
+	decoded, err := UnmarshalWitness(cll.HashSHA256, data)
+	require.NoError(t, err)
+	require.Equal(t, row, decoded)
+	// A SHA-256 root in a SHA-384 log is corrupt.
+	_, err = UnmarshalWitness(cll.HashSHA384, data)
+	require.ErrorIs(t, err, cll.ErrCorrupt)
+	// A legacy row has no marks member and reads empty.
+	row.Marks = cll.WitnessMarks{}
+	data, err = MarshalWitness(row)
+	require.NoError(t, err)
+	require.NotContains(t, string(data), "marks")
+	decoded, err = UnmarshalWitness(cll.HashSHA256, data)
+	require.NoError(t, err)
+	require.Equal(t, cll.WitnessMarks{}, decoded.Marks)
+}
+
+func TestStampWitnessNormalizesTimedOutAtLikeAReopen(t *testing.T) {
+	zone := time.FixedZone("x", 3600)
+	at := time.Date(2026, time.September, 3, 13, 0, 0, 123456789, zone)
+	stamped := StampWitness(cll.WitnessState{Marks: cll.WitnessMarks{TimedOutAt: &at}})
+	require.Equal(t, time.Date(2026, time.September, 3, 12, 0, 0, 123000000, time.UTC), *stamped.Marks.TimedOutAt)
+	require.Equal(t, at, time.Date(2026, time.September, 3, 13, 0, 0, 123456789, zone), "the caller's value is untouched")
 }

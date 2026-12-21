@@ -101,9 +101,18 @@ describe("checkpointOutcome", () => {
       ["ed25519 claims out of order with a flipped signature", covering],
       ["ed25519 claims out of order with a repeated claim", covering],
       ["ed25519 grown claims out of order with a broken proof", covering],
-      ["ed25519 unknown tagged value", covering],
     ] as const)
       expect(await checkpointOutcome(cose(name), keys), name).toBe("malformed");
+    // A tag in an unknown claim is opaque, so the order is what fails.
+    expect(
+      await checkpointOutcome(
+        cose("ed25519 claims out of order with an unknown tagged value"),
+        covering,
+      ),
+    ).toBe("claims-not-deterministic");
+    expect(
+      await checkpointOutcome(cose("ed25519 unknown tagged value"), covering),
+    ).toBe("verified");
   });
 
   // Delivery retries a statement only when a key could still make it verify.
@@ -125,6 +134,44 @@ describe("checkpointOutcome", () => {
         (c) => c.statement === `ml-dsa-65 ${name}`,
       )!;
       await expect(client.submit(cose), name).rejects.toThrow(
+        /key|verification/,
+      );
+    }
+    expect(sent).not.toHaveBeenCalled();
+    sent.mockRestore();
+  });
+
+  it("never sends an ML-DSA statement whatever its unprotected header holds", async () => {
+    const sent = vi.spyOn(globalThis, "fetch");
+    const client = new HttpWitnessClient("w", new URL("https://w.example"));
+    const { cose } = outcomeCases(vectors).find(
+      (c) => c.statement === "ml-dsa-65 valid",
+    )!;
+    // The statement's unprotected header is the empty map `a0` right after its
+    // protected header: replace it with one that is malformed or holds a tag.
+    const body = cose.subarray(1);
+    const info = body[1]! & 31;
+    const head = info < 24 ? 1 : 1 + (1 << (info - 24));
+    const length =
+      info < 24 ? info : info === 24 ? body[2]! : (body[2]! << 8) | body[3]!;
+    const start = 1 + head + length;
+    expect(body[start]).toBe(0xa0);
+    for (const header of [
+      "a1186300", // a valid one
+      "a118631800", // an integer not in its shortest form
+      "a1410000", // a byte string key
+      "a2186300186300", // a repeated key
+      "b8010000", // a map head not in its shortest form
+      "a11863d903e800", // a tag
+    ]) {
+      const bytes = Buffer.from(header, "hex");
+      const edited = new Uint8Array([
+        0xd2,
+        ...body.subarray(0, start),
+        ...bytes,
+        ...body.subarray(start + 1),
+      ]);
+      await expect(client.submit(edited), header).rejects.toThrow(
         /key|verification/,
       );
     }

@@ -13,6 +13,7 @@ import (
 
 	"github.com/action-state-group/checkpointed-local-log/go/cll"
 	"github.com/action-state-group/checkpointed-local-log/go/mmr"
+	"github.com/fxamacker/cbor/v2"
 	"github.com/stretchr/testify/require"
 	"github.com/veraison/go-cose"
 )
@@ -85,7 +86,6 @@ func TestMLDSASignerSignsVerifiableCheckpoints(t *testing.T) {
 	}{
 		{"ml-dsa-65", mldsa.MLDSA65(), ProfileDefault, AlgMLDSA65, 32},
 		{"ml-dsa-87", mldsa.MLDSA87(), ProfileDefault, AlgMLDSA87, 32},
-		{"cnsa2", mldsa.MLDSA87(), ProfileCNSA2, AlgMLDSA87, 48},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			signer := newTestMLDSASigner(t, test.params, test.profile)
@@ -398,4 +398,52 @@ func TestParseRecordRefusesTheLegacySubjectForMLDSA(t *testing.T) {
 	require.NoError(t, err)
 	_, err = ParseRecord(encoded)
 	require.ErrorContains(t, err, "subject")
+}
+
+// Under the CNSA 2.0 profile the log is MMR_SHA384 (48-byte node values,
+// -05 "The Log Structure"). This package builds MMR_SHA256 trees only, so the
+// CNSA 2.0 signer refuses to sign one, and the read paths refuse a CNSA 2.0
+// checkpoint over 32-byte peaks even when its signature and kid are right.
+func TestCNSA2RefusesAnMMRSHA256Tree(t *testing.T) {
+	cnsa := newTestMLDSASigner(t, mldsa.MLDSA87(), ProfileCNSA2)
+	require.Len(t, cnsa.KeyID(), 96)
+	payload, peak := testPayload(t, cnsa.KeyID())
+	_, err := cnsa.SignCheckpoint(t.Context(), payload, [][]byte{peak}, nil, nil)
+	require.True(t, IsSignatureError(err, "commitment-length"), "sign: got %v", err)
+
+	payload, statement := forge(t, AlgMLDSA87, cnsa.kid, cnsa.private, cnsa.KeyID())
+	_, err = VerifySignatureProfile(statement, cnsa.trusted.key, ProfileCNSA2)
+	require.NoError(t, err, "the signature and kid alone are valid")
+	require.True(t, IsSignatureError(cnsa.VerifyCheckpoint(payload, statement), "commitment-length"))
+	record, err := ParseRecord(statement)
+	require.NoError(t, err)
+	require.True(t, IsSignatureError(record.VerifySignatureWith(trustedFor(t, cnsa, "mldsa-log")), "commitment-length"))
+	require.NoError(t, CheckNodeValues(ProfileCNSA2, [][]byte{bytes.Repeat([]byte{1}, 48)}))
+
+	// The width is read from the signed payload: emptying the exported peak
+	// fields of a parsed record does not make 32-byte peaks pass.
+	record.NewPeaks, record.PrevPeaks = nil, nil
+	require.True(t, IsSignatureError(record.VerifySignatureWith(trustedFor(t, cnsa, "mldsa-log")), "commitment-length"))
+}
+
+// CheckCommitmentLengths counts only CBOR byte strings: an array of 48
+// integers, which the decoder would convert to a []byte, is malformed.
+func TestCheckCommitmentLengthsRequiresByteStrings(t *testing.T) {
+	good := map[string]any{"log_size": uint64(1), "prev_size": uint64(0), "commitment": bytes.Repeat([]byte{1}, 48), "prev_commitment": []byte{}}
+	enc := func(m map[string]any) []byte {
+		b, err := cbor.Marshal(m)
+		require.NoError(t, err)
+		return b
+	}
+	require.NoError(t, CheckCommitmentLengths(enc(good), ProfileCNSA2))
+
+	ints := make([]any, 48)
+	for i := range ints {
+		ints[i] = uint64(1)
+	}
+	bad := map[string]any{"log_size": uint64(1), "prev_size": uint64(0), "commitment": ints, "prev_commitment": []byte{}}
+	require.True(t, IsSignatureError(CheckCommitmentLengths(enc(bad), ProfileCNSA2), "payload-malformed"))
+
+	wrongCase := map[string]any{"log_size": uint64(1), "prev_size": uint64(0), "COMMITMENT": bytes.Repeat([]byte{1}, 48), "prev_commitment": []byte{}}
+	require.True(t, IsSignatureError(CheckCommitmentLengths(enc(wrongCase), ProfileCNSA2), "payload-malformed"))
 }

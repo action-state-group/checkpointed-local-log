@@ -397,13 +397,10 @@ def test_segment_verification_raises_when_the_hash_fails(tmp_path, monkeypatch):
 #: on a verifier path fails here. They hash on a path that is not a verifier,
 #: or raise the platform error themselves rather than turning it into a negative.
 _RAW_HASH_ALLOWED = {
-    "checkpoint/profile01.py": {
-        "_EMPTY_TS_DIGEST = hashlib.sha256(b\"\").digest()",
-        "ts_digest = _EMPTY_TS_DIGEST if not ts_leaf_data else hashlib.sha256(ts_leaf_data).digest()",
-        "return hashlib.sha256(b\"\\x00\" + (index + 1).to_bytes(8, \"big\") + ts_digest + digest).digest()",
+    "checkpoint/continuity.py": {"entry = hashlib.sha256(strip_unprotected(checkpoint)).hexdigest()"},
+    "checkpoint/wire02.py": {
+        "return _check_claims(claims, iss, sub, hashlib.sha256(sig_structure).digest(), profile)"
     },
-    "checkpoint/continuity.py": {"entry = hashlib.sha256(checkpoint).hexdigest()"},
-    "checkpoint/wire02.py": {"return _check_claims(claims, iss, sub, hashlib.sha256(sig_structure).digest())"},
     "ledger/store.py": {"sha256_of_segment=hashlib.sha256(segment_bytes).hexdigest(),"},
     "signing.py": {"return hmac.new(secret, message, hashlib.sha256).hexdigest()"},
 }

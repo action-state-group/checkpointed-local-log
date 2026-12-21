@@ -5,6 +5,7 @@ package checkpoint
 import (
 	"slices"
 
+	"github.com/action-state-group/checkpointed-local-log/go/mmr"
 	"github.com/veraison/go-cose"
 )
 
@@ -58,13 +59,13 @@ func statementOutcome(statement []byte, trusted []TrustedSigner) (outcome Outcom
 	record, err := ParseRecord(statement)
 	if err != nil {
 		// Fails only for the order of its claims when it reads without it.
-		if record, err = parseRecord(statement, false); err != nil {
+		if record, err = parseRecord(mmr.SHA256, statement, false); err != nil {
 			return OutcomeMalformed, false
 		}
 		orderOnly = true
 	}
 	var message cose.Sign1Message
-	if err := message.UnmarshalCBOR(statement); err != nil || len(message.Signature) != SignatureLength(record.Alg) {
+	if err := unmarshalSign1(statement, &message); err != nil || len(message.Signature) != SignatureLength(record.Alg) {
 		return OutcomeMalformed, orderOnly
 	}
 	// Only a key list can verify ML-DSA, so its rules apply to such a
@@ -144,11 +145,11 @@ func StatementOutcomeDetail(statement []byte, trusted []TrustedSigner) OutcomeDe
 	if detail.Outcome != OutcomeClaimsNotDeterministic {
 		return detail
 	}
-	if record, err := parseRecord(statement, false); err == nil {
+	if record, err := parseRecord(mmr.SHA256, statement, false); err == nil {
 		detail.Claims, detail.ClaimsIssuedAt = &record, record.issuedAt
 	}
 	var message cose.Sign1Message
-	if err := message.UnmarshalCBOR(statement); err != nil {
+	if err := unmarshalSign1(statement, &message); err != nil {
 		return detail
 	}
 	names, err := claimNames(message.Payload)

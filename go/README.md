@@ -1,14 +1,14 @@
 # Go CLL
 
 Go CLL is an embeddable Go implementation of a Checkpointed Local Log
-(CLL). It stores a dense sequence of opaque 32-byte identities, commits those
+(CLL). It stores a dense sequence of opaque identities (32 bytes, or 48 for a SHA-384 log), commits those
 identities to an MMR, signs checkpoints, and can submit checkpoints to external
 witnesses.
 
 The library is application-neutral. It does not understand record bodies,
 signatures, authorization, application indexes, or business workflows. An
 application verifies and stores its complete record first, then appends the
-record's 32-byte identity to CLL.
+record's identity to CLL.
 
 This neutrality is by decision, not omission. The [Python reference](../python/)
 additionally ships a **ledger layer** — three-state
@@ -245,7 +245,9 @@ signatures literally.
 ### Sign with ML-DSA
 
 `checkpoint.NewMLDSASigner` signs with ML-DSA-65 (COSE `-49`) or ML-DSA-87
-(`-50`); `checkpoint.ProfileCNSA2` takes ML-DSA-87 only. An ML-DSA checkpoint
+(`-50`). `checkpoint.ProfileCNSA2` takes ML-DSA-87 only, and its log is
+MMR_SHA384 (48-byte node values, CLL -05). See
+[CNSA 2.0 and SHA-384 logs](#cnsa-20-and-sha-384-logs). An ML-DSA checkpoint
 names its key by thumbprint, so every reader needs the public key from you, as
 a trusted signer bound to the log ID. Continuing the Ed25519 log above under an
 ML-DSA key keeps its log ID and MMR, and the runner needs the old public key in
@@ -253,6 +255,39 @@ ML-DSA key keeps its log ID and MMR, and the runner needs the old public key in
 
 Move a log you witness to ML-DSA only if its witness accepts ML-DSA
 checkpoints.
+
+### CNSA 2.0 and SHA-384 logs
+
+A log has one hash, chosen when it is created and read from its store, never
+inferred from a value's width: SHA-256 (the default, 32-byte entries, nodes
+and peaks) or SHA-384 (48 bytes, the MMR_SHA384 log of the CNSA 2.0 profile).
+Create a SHA-384 log with `NewWithHash(cll.HashSHA384)` on the memory store or
+`InitWithHash` on the JSONL, SQLite, MySQL and PostgreSQL stores, then run the
+checkpoint runner with an ML-DSA-87 signer built with `checkpoint.ProfileCNSA2`:
+
+```go
+store, err := memory.NewWithHash(cll.HashSHA384)
+signer, err := checkpoint.NewMLDSASigner(key, checkpoint.ProfileCNSA2)
+runner, err := checkpoint.NewRunner(checkpoint.DefaultRunnerConfig("my-log"), store, signer)
+```
+
+Entries are 48-byte SHA-384 digests, and the log uses the -01 positional leaf
+only. `mmr.NewWithHash(mmr.SHA384, nodes)` builds the tree directly, and
+`checkpoint.ParseRecordWith(mmr.SHA384, statement)` reads its checkpoints. A
+SHA-384 log is stored in its own place: version 5 JSONL journals, and
+`cll384_*` tables in SQLite, MySQL and PostgreSQL. SHA-256 journals, tables and
+bytes are unchanged. `Open` reads the hash from the store; `OpenWithHash` asks
+for one when an ID is in both sets of tables.
+
+A log is never converted: a runner refuses a store of the other hash with
+`cll.ErrUnsupported`, naming the hash it found, before it signs or writes
+anything, so moving to CNSA 2.0 is a new log with a new log identity. The
+runner refuses `WitnessIDs` on a SHA-384 log, since this module's witness
+client and `checkpoint.StatementOutcome` read only SHA-256 checkpoints. The TypeScript, Python and Rust
+libraries do not handle SHA-384 logs and refuse them as `unsupported` without
+changing them. Python verifies the checkpoints Go writes
+(`cnsa2-log-vectors/` at the repository root). The storage rules are in
+[docs/backend-contract.md](../docs/backend-contract.md#log-hash).
 
 This example delivers the Ed25519 checkpoints first, with the first example
 under [External witnesses](#external-witnesses). Then append enough new
@@ -348,9 +383,10 @@ A witness holding no key for a log cannot check that log's ML-DSA checkpoint
 from its thumbprint `kid`, so for one `witness.Client` also sends the matching
 trusted signer's public key, in unpadded base64url, in an optional
 `Checkpoint-Key` request header (`witness.KeyHeader`). Any witness may read it.
-It is a convention of these libraries, not part of the CLL draft, and says
+It is defined by the working draft -05 (not yet posted; -04 is the latest posted), section "The Checkpoint-Key Header Field", and says
 nothing about whether the key should be trusted: that is the witness's
-decision. An Ed25519 checkpoint sends no header.
+decision. An Ed25519 checkpoint sends no header. `SCRAPIClient` sends it the
+same way on `POST /entries`, never on a poll of the Location.
 
 Once a signer list is given, a checkpoint whose key is not listed for its log
 is rejected, even an Ed25519 checkpoint that carries its own key, so keep each
@@ -371,14 +407,17 @@ not read.
 
 `witness.NewSCRAPIClient` is a `Submitter` for a SCITT Transparency Service
 (`POST /entries`, draft-ietf-scitt-scrapi). It sends the checkpoint's COSE
-statement octets exactly as signed, so its Receipt's leaf entry is SHA-256 of
-those octets, the anchor digest that agent-action-capsule interop profile v1
-§6.2.2 checks. It follows `202`, `302` and `303` answers only within the
+statement with its unprotected header emptied (`checkpoint.EntryStatement`; the
+protected header, payload and signature as signed), so its Receipt's leaf entry
+is SHA-256 of those octets, and `Receipt.EntryHash` is the same, whatever the
+unprotected header holds. For a statement whose header is empty that is the
+anchor digest that agent-action-capsule interop profile v1 §6.2.2 checks. It follows `202`, `302` and `303` answers only within the
 service's origin, reads the Location again after a `204`, and one
 registration, its polls included, takes at most the client's request timeout.
-It accepts a Receipt signed with EdDSA or ES256 and checks no signature: the
-Receipt is for the host to verify. It carries no entry hash scheme and is not
-checked by `ReceiptVerifier`, which verifies EdDSA only; pair it with a
+It accepts a Receipt whose protected alg is EdDSA (-8), Ed25519 (-19) or ES256
+(-7) and checks no signature: the Receipt is for the host to verify. It
+carries no entry hash scheme and is not checked by `ReceiptVerifier`, which
+verifies Ed25519 under -8 or -19 only; pair it with a
 `Verifier` for that profile's `anchor_witnessed` check under the witness's
 key.
 
@@ -391,8 +430,8 @@ checkpoint. It does not independently prove application-record semantics.
 `witness.CountReceipts`, with the checkpoint verifier
 `checkpoint.VerifyWire02`.
 
-This implements "Counting Receipts" of draft-mih-scitt-checkpointed-local-log-04
-(in-tree, not yet posted). You pass the checkpoint, the Receipts, the services
+This implements "Counting Receipts" of draft-mih-scitt-checkpointed-local-log-04.
+You pass the checkpoint, the Receipts, the services
 you configured, your policy, the producer's key and the time, and get back the
 services counted. Configure only services you know apply a Consistency
 Registration Policy. The result is not a pass or fail: relying on continuity
@@ -405,21 +444,25 @@ code applies that number.
   (32 bytes), ML-DSA-65 (1952) or ML-DSA-87 (2592), told apart by length. An
   ML-DSA checkpoint's `kid` is the key's SHA-256 COSE Key Thumbprint
   (RFC 9679). A service signs Receipts under COSE `-8` or `-19` (Ed25519),
-  `-49` or `-50`, matching its key. The posted draft (-03) does not
-  report this ML-DSA support; the -04 working copy does. The CNSA 2.0 profile, whose `kid` is a
-  SHA-384 thumbprint, is not supported here yet (checkpointed-local-log#273).
+  `-49` or `-50`, matching its key. The posted draft -03 does not
+  report this ML-DSA support; the posted -04 does. The CNSA 2.0 profile, whose
+  `kid` is a SHA-384 thumbprint, is supported for checkpoints, but
+  `CountReceipts` does not support CNSA 2.0 checkpoints yet (checkpointed-local-log#273).
 - The checkpoint verifier takes at most 16 levels of CBOR nesting and 10,000
   array elements and map entries in each separately encoded object. These are
   this library's limits, not rules of the draft.
 - A service's log entry for a checkpoint is taken to be the SHA-256 of the
-  signed COSE_Sign1 bytes (the draft leaves this to the service).
+  signed COSE_Sign1 with its unprotected header replaced by an empty map (tag
+  18, protected header, payload and signature as received; the draft leaves
+  this to the service). A header added after registration, such as a witness
+  countersignature or Receipts, does not change what a Receipt binds.
 - `cll-continuity` is read under label -65538, a private-use stand-in for the
   draft's `TBD1`, to be replaced once IANA assigns a label. Do not pin it.
 - The checkpoint must be in the form introduced in draft -02 and still current
   in -04 (the one `cll-02-vectors/` tests; "Wire02" in the names refers to it).
-  This library verifies that form but does not yet emit it
-  (checkpointed-local-log#261). Checkpoints in the -01 form this library emits
-  count nothing.
+  This library emits that form and verifies it. A checkpoint in the older -01
+  form (a CBOR array of peaks, a map-shaped proof) is still read as a
+  checkpoint but counts nothing here.
 
 ## Add a backend
 
@@ -439,7 +482,7 @@ type Backend interface {
 
 A new backend must preserve:
 
-- exact 32-byte identities and dense 1-based sequence allocation;
+- exact identities (32 bytes, or 48 for a SHA-384 log) and dense 1-based sequence allocation;
 - duplicate append idempotence with the original timestamp;
 - defensive copies at public boundaries;
 - compare-and-set behavior for CLL and witness state;

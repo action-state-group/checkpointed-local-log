@@ -38,9 +38,12 @@ var ErrSCRAPIPending = errors.New("SCRAPI registration did not complete")
 // SCRAPIClient registers signed checkpoints with a SCITT Transparency Service
 // through SCRAPI's POST /entries (draft-ietf-scitt-scrapi).
 //
-// It sends the checkpoint's COSE statement octets exactly as signed, so the
-// service's leaf entry is SHA-256 of the cll-checkpoint octets: the anchor
-// digest that agent-action-capsule interop profile v1 section 6.2.2 checks.
+// It sends the checkpoint's COSE statement with its unprotected header emptied
+// (checkpoint.EntryStatement; the protected header, payload and signature as
+// signed), so the service's leaf entry is SHA-256 of those octets, and that
+// is the Receipt's EntryHash, whatever the unprotected header holds. For a
+// statement whose unprotected header is empty that is the anchor digest that
+// agent-action-capsule interop profile v1 section 6.2.2 checks.
 // The returned Receipt has no entry hash scheme; a caller tells it apart from
 // a cll binding Receipt by the witness URL it came from. It is checked with
 // that profile's anchor_witnessed verifier, not with ReceiptVerifier.
@@ -93,7 +96,7 @@ func NewSCRAPIClient(baseURL string, client *http.Client, maxResponseBytes int64
 // Location. A 204 to the POST is an error.
 //
 // The Receipt is checked against the receipt profile ReceiptVerifier applies,
-// except that its alg may be ES256 as well as EdDSA, and not for the
+// except that its alg may be ES256 as well as EdDSA (-8) or Ed25519 (-19), and not for the
 // service's signature, which needs the relying party's witness key; without
 // it, nothing binds the Receipt to this statement. A returned Receipt is
 // accepted for the host to verify, not verified. ReceiptVerifier refuses
@@ -106,13 +109,24 @@ func (c *SCRAPIClient) Submit(ctx context.Context, signedCheckpoint []byte) (Rec
 	if err := verifyCheckpointSignature(signedCheckpoint, record, c.trusted); err != nil {
 		return Receipt{}, err
 	}
+	// The registered entry is the statement with its unprotected header emptied
+	// (checkpoint.EntryStatement): that header is not signed and may grow after
+	// registration, so neither the service's leaf nor the Receipt's entry hash
+	// may depend on it.
+	entryStatement, err := checkpoint.EntryStatement(signedCheckpoint)
+	if err != nil {
+		return Receipt{}, err
+	}
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.entries, bytes.NewReader(signedCheckpoint))
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.entries, bytes.NewReader(entryStatement))
 	if err != nil {
 		return Receipt{}, err
 	}
 	request.Header.Set("Content-Type", SCRAPIContentType)
+	if key := checkpointKey(record, c.trusted); key != "" {
+		request.Header.Set(KeyHeader, key)
+	}
 	status, location, raw, err := c.do(request)
 	// A 204 means "still running" only on a read of the Location.
 	for polls := 0; err == nil && (status == http.StatusAccepted || status == http.StatusFound || status == http.StatusSeeOther || status == http.StatusNoContent && polls > 0); polls++ {
@@ -143,7 +157,7 @@ func (c *SCRAPIClient) Submit(ctx context.Context, signedCheckpoint []byte) (Rec
 	if status != http.StatusOK && status != http.StatusCreated {
 		return Receipt{}, &HTTPError{StatusCode: status, Body: boundedText(strings.TrimSpace(string(raw)))}
 	}
-	entry := sha256.Sum256(signedCheckpoint)
+	entry := sha256.Sum256(entryStatement)
 	leafIndex, treeSize, err := scrapiReceiptPosition(raw)
 	if err != nil {
 		return Receipt{}, err
@@ -202,7 +216,7 @@ func sleep(ctx context.Context, d time.Duration) error {
 // verifier takes both. It checks the form only.
 func decodeSCRAPIReceipt(raw []byte) (decodedReceipt, error) {
 	return decodeReceiptAlg(raw, func(alg int64) bool {
-		return alg == int64(cose.AlgorithmEdDSA) || alg == int64(cose.AlgorithmES256)
+		return isEd25519Alg(alg) || alg == int64(cose.AlgorithmES256)
 	})
 }
 

@@ -87,7 +87,24 @@ export class JsonlStore implements CllBackend, EntryCounter {
           ) as {
             version?: unknown;
             v?: unknown;
+            hash?: unknown;
           };
+          // A version 5 journal names its log hash. This library builds only
+          // SHA-256 logs (version 4): refuse it, leaving the file as it is.
+          if (
+            raw.version === 5 &&
+            typeof raw.hash === "string" &&
+            raw.hash !== "sha256"
+          )
+            throw new CllError(
+              "unsupported",
+              `this journal is a ${raw.hash} log; this library handles only sha256 logs`,
+            );
+          if (!initialized && raw.version === 4 && "hash" in raw)
+            throw new CllError(
+              "corrupt",
+              "a version 4 journal records no log hash",
+            );
           if (raw.version !== 4)
             throw new CllError(
               "corrupt",
@@ -100,7 +117,10 @@ export class JsonlStore implements CllBackend, EntryCounter {
         } catch (error) {
           // A complete line that breaks a transition rule is corruption,
           // whatever code the live mutation would have reported.
-          if (error instanceof CllError && error.code === "corrupt")
+          if (
+            error instanceof CllError &&
+            (error.code === "corrupt" || error.code === "unsupported")
+          )
             throw error;
           throw new CllError(
             "corrupt",
@@ -151,10 +171,11 @@ export class JsonlStore implements CllBackend, EntryCounter {
           ...delta,
           nodes: [...current.nodes, ...delta.nodes],
         },
+        true,
       );
       return;
     }
-    this.state.commitWitness(
+    this.state.replayWitness(
       event.expected_attempts,
       witnessFromWire(event.witness),
     );
@@ -303,11 +324,14 @@ export class JsonlStore implements CllBackend, EntryCounter {
   public commitWitness(expectedAttempts: number, next: WitnessState) {
     return this.mutate(
       () => this.state.commitWitness(expectedAttempts, next),
+      // The stored row, stamped, not the caller's value.
       () => ({
         version: 4,
         type: "witness.commit",
         expected_attempts: expectedAttempts,
-        witness: witnessToWire(next),
+        witness: witnessToWire(
+          this.state.getWitness(next.witnessId, next.checkpointSize)!,
+        ),
       }),
     );
   }

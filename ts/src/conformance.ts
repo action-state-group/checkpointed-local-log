@@ -379,6 +379,15 @@ function witnessInput(wire: Record<string, Json>): WitnessState {
     nextAttemptAt: new Date(wire["nextAttemptAt"] as string),
   };
   if (wire["receipt"] !== undefined) value["receipt"] = bytes(wire["receipt"]);
+  if (wire["marks"] !== undefined) {
+    const marks = { ...(wire["marks"] as Record<string, Json>) };
+    const tip = marks["tip"] as Record<string, Json> | undefined;
+    if (tip !== undefined)
+      marks["tip"] = { ...tip, size: BigInt(tip["size"] as string) } as never;
+    if (marks["timedOutAt"] !== undefined)
+      marks["timedOutAt"] = new Date(marks["timedOutAt"] as string) as never;
+    value["marks"] = marks;
+  }
   return value as unknown as WitnessState;
 }
 

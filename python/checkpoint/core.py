@@ -72,14 +72,22 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol
 
-from .errors import HashFailureError, sha256
+from .errors import HashFailureError, sha256, sha384
 
 DIGEST_LEN = 32
 MAX_MMR_SIZE = 2**50
 
+#: The hash of an MMR and the node value size it fixes. ``"sha256"`` is the
+#: default (MMR_SHA256); ``"sha384"`` is MMR_SHA384, the CNSA 2.0 profile's log
+#: hash (CLL -05, "The Log Structure"): 48-byte nodes, with the -01 positional
+#: leaf (:func:`positional_leaf_hash`). A log has one hash: the builders below
+#: stay SHA-256, and the verifiers take the hash as ``algo``.
+_HASHES = {"sha256": (sha256, DIGEST_LEN), "sha384": (sha384, 48)}
+
 __all__ = [
     "DIGEST_LEN",
     "MAX_MMR_SIZE",
+    "node_size",
     "InvalidArgumentError",
     "IntegrityError",
     "NodeReader",
@@ -87,6 +95,7 @@ __all__ = [
     "InclusionProof",
     "ConsistencyProof",
     "leaf_hash",
+    "positional_leaf_hash",
     "interior_hash",
     "root_from_peaks",
     "commitment_object",
@@ -115,9 +124,24 @@ class IntegrityError(RuntimeError):
     """The node store cannot answer a request that should be structurally satisfiable."""
 
 
-def _assert_digest(d: bytes, what: str = "digest") -> None:
-    if not isinstance(d, (bytes, bytearray)) or len(d) != DIGEST_LEN:
-        raise InvalidArgumentError(f"{what} must be {DIGEST_LEN} bytes")
+def _hash(algo: object):
+    """``(hash function, node value size)`` of an MMR hash name; an unknown
+    name is :class:`InvalidArgumentError`, never the default."""
+    try:
+        return _HASHES[algo]
+    except (KeyError, TypeError):
+        raise InvalidArgumentError(f"unknown MMR hash {algo!r}: use 'sha256' or 'sha384'") from None
+
+
+def node_size(algo: str = "sha256") -> int:
+    """The node value size, in bytes, of an MMR hash: 32 for ``"sha256"``, 48
+    for ``"sha384"``; :class:`InvalidArgumentError` for any other name."""
+    return _hash(algo)[1]
+
+
+def _assert_digest(d: bytes, what: str = "digest", size: int = DIGEST_LEN) -> None:
+    if not isinstance(d, (bytes, bytearray)) or len(d) != size:
+        raise InvalidArgumentError(f"{what} must be {size} bytes")
 
 
 def _require_nonneg_int(n: int, what: str) -> None:
@@ -134,19 +158,41 @@ def leaf_hash(body_digest: bytes) -> bytes:
     return sha256(b"\x00" + body_digest)
 
 
-def interior_hash(left: bytes, right: bytes, position: int) -> bytes:
+def positional_leaf_hash(position: int, ts_leaf_data: bytes, entry_digest: bytes, algo: str = "sha256") -> bytes:
+    """The -01 leaf value (draft-ietf-scitt-receipts-mmr-profile-01 Section
+    4): H(0x00 || be64(position + 1) || H(ts_leaf_data) || entry_digest), with
+    H the MMR's hash. ``position`` is the zero-based node index the leaf
+    occupies. MMR_SHA384 leaves are these; the SHA-256 default leaf of
+    :func:`leaf_hash` is the older formula."""
+    fn, size = _hash(algo)
+    _require_nonneg_int(position, "position")
+    if not isinstance(ts_leaf_data, (bytes, bytearray)):
+        raise InvalidArgumentError("ts_leaf_data must be bytes")
+    _assert_digest(entry_digest, "entry_digest", size)
+    return fn(b"\x00" + (position + 1).to_bytes(8, "big") + fn(bytes(ts_leaf_data)) + bytes(entry_digest))
+
+
+def _leaf(algo: str, body_digest: bytes, position: int) -> bytes:
+    """The leaf a verifier derives for an entry: the default leaf under
+    SHA-256, the positional one under SHA-384."""
+    return leaf_hash(body_digest) if algo == "sha256" else positional_leaf_hash(position, b"", body_digest, algo)
+
+
+def interior_hash(left: bytes, right: bytes, position: int, algo: str = "sha256") -> bytes:
     """interior_hash = sha256(be64(position+1) || left || right), per the
     MMRIVER draft (datatrails/go-datatrails-merklelog mmr/add.go,
     mmr/hashwritevalue.go -- MIT licensed). `position` is the 0-based
-    array index this interior node occupies."""
-    _assert_digest(left, "left")
-    _assert_digest(right, "right")
+    array index this interior node occupies. With ``algo="sha384"`` the
+    hash and both nodes are SHA-384's (48 bytes)."""
+    fn, size = _hash(algo)
+    _assert_digest(left, "left", size)
+    _assert_digest(right, "right", size)
     _require_nonneg_int(position, "position")
     pos_bytes = (position + 1).to_bytes(8, "big")
-    return sha256(pos_bytes + left + right)
+    return fn(pos_bytes + left + right)
 
 
-def root_from_peaks(peak_hashes: list[bytes]) -> bytes:
+def root_from_peaks(peak_hashes: list[bytes], algo: str = "sha256") -> bytes:
     """Root = binary-tree bagging of the peaks, right-to-left pairwise
     folding with NO domain-separator byte: pop the two rightmost hashes,
     combine as sha256(right || left), push the result back, repeat until
@@ -164,15 +210,16 @@ def root_from_peaks(peak_hashes: list[bytes]) -> bytes:
     Root of an empty MMR is still 32 zero bytes (unchanged convention, not
     contradicted by anything in the reference).
     """
+    fn, size = _hash(algo)
     if not peak_hashes:
-        return bytes(DIGEST_LEN)
+        return bytes(size)
     for p in peak_hashes:
-        _assert_digest(p, "peak")
+        _assert_digest(p, "peak", size)
     hashes = list(peak_hashes)
     while len(hashes) > 1:
         right = hashes.pop()
         left = hashes.pop()
-        hashes.append(sha256(right + left))
+        hashes.append(fn(right + left))
     return hashes[0]
 
 
@@ -208,7 +255,7 @@ def _cbor_uint_header(major_type: int, n: int) -> bytes:
     return bytes([prefix | 27]) + n.to_bytes(8, "big")
 
 
-def commitment_object(peak_hashes: list[bytes]) -> bytes:
+def commitment_object(peak_hashes: list[bytes], algo: str = "sha256") -> bytes:
     """The MMRIVER / draft-bryce-cose-receipts-mmr-profile conformant
     commitment object for an MMR accumulator: the ordered peak hashes
     (tallest-to-smallest -- this module's own ``peaks()`` order, matching
@@ -230,8 +277,9 @@ def commitment_object(peak_hashes: list[bytes]) -> bytes:
     this is purely the external, independently-conformant encoding of the
     SAME peak-hash list.
     """
+    _, size = _hash(algo)
     for p in peak_hashes:
-        _assert_digest(p, "peak")
+        _assert_digest(p, "peak", size)
     body = bytearray(_cbor_uint_header(4, len(peak_hashes)))
     for p in peak_hashes:
         body += _cbor_uint_header(2, len(p))
@@ -451,11 +499,11 @@ def _locate_path(root_pos: int, height: int, target_pos: int) -> list[_PathStep]
     return top_down
 
 
-def _parse_digest_hex(h: object) -> bytes:
+def _parse_digest_hex(h: object, size: int = DIGEST_LEN) -> bytes:
     if not isinstance(h, str):
         raise InvalidArgumentError("proof element is not a hex string")
     b = bytes.fromhex(h)
-    if len(b) != DIGEST_LEN:
+    if len(b) != size:
         raise InvalidArgumentError(f"proof element has wrong digest length: {len(b)}")
     return b
 
@@ -503,12 +551,18 @@ def inclusion_proof(reader: NodeReader, leaf_index: int, size: int) -> Inclusion
 
 
 def verify_inclusion(
-    root: bytes, size: int, leaf_index: int, body_digest: bytes, proof: InclusionProof
+    root: bytes, size: int, leaf_index: int, body_digest: bytes, proof: InclusionProof, algo: str = "sha256"
 ) -> bool:
-    """Pure, total-order-stable inclusion verification. No reader; raises only HashFailureError."""
+    """Pure, total-order-stable inclusion verification. No reader; raises only
+    HashFailureError, and InvalidArgumentError for an unknown ``algo``.
+
+    ``algo="sha384"`` verifies an MMR_SHA384 log: ``root`` and every proof
+    node are 48 bytes, ``body_digest`` is the 48-byte entry digest, and the
+    leaf is the positional leaf (:func:`positional_leaf_hash`)."""
+    _, n = _hash(algo)
     try:
-        _assert_digest(root, "root")
-        _assert_digest(body_digest, "body_digest")
+        _assert_digest(root, "root", n)
+        _assert_digest(body_digest, "body_digest", n)
         if proof is None or proof.v != 1 or proof.kind != "inclusion":
             return False
         if proof.size != size or proof.leaf_index != leaf_index:
@@ -547,23 +601,23 @@ def verify_inclusion(
         if len(proof.peaks_right) != len(pks) - peak_idx - 1:
             return False
 
-        witness_bytes = [_parse_digest_hex(w) for w in proof.witness]
-        peaks_left_bytes = [_parse_digest_hex(w) for w in proof.peaks_left]
-        peaks_right_bytes = [_parse_digest_hex(w) for w in proof.peaks_right]
+        witness_bytes = [_parse_digest_hex(w, n) for w in proof.witness]
+        peaks_left_bytes = [_parse_digest_hex(w, n) for w in proof.peaks_left]
+        peaks_right_bytes = [_parse_digest_hex(w, n) for w in proof.peaks_right]
 
         # `zip(..., strict=True)` needs Python 3.10+; this package's floor is
         # 3.9. Lengths are already proven equal above (`len(proof.witness) !=
         # len(path)` returns False first), so a plain zip is equivalent here.
-        acc = leaf_hash(body_digest)
+        acc = _leaf(algo, body_digest, leaf_pos)
         for step, sib in zip(path, witness_bytes):
             acc = (
-                interior_hash(sib, acc, step.parent_pos)
+                interior_hash(sib, acc, step.parent_pos, algo)
                 if step.target_is_right
-                else interior_hash(acc, sib, step.parent_pos)
+                else interior_hash(acc, sib, step.parent_pos, algo)
             )
 
         all_peaks = [*peaks_left_bytes, acc, *peaks_right_bytes]
-        computed_root = root_from_peaks(all_peaks)
+        computed_root = root_from_peaks(all_peaks, algo)
         return computed_root == root
     except HashFailureError:
         raise
@@ -626,12 +680,15 @@ def consistency_proof(reader: NodeReader, size_a: int, size_b: int) -> Consisten
 
 
 def verify_consistency(
-    root_a: bytes, size_a: int, root_b: bytes, size_b: int, proof: ConsistencyProof
+    root_a: bytes, size_a: int, root_b: bytes, size_b: int, proof: ConsistencyProof, algo: str = "sha256"
 ) -> bool:
-    """Pure consistency verification. No reader; raises only HashFailureError."""
+    """Pure consistency verification. No reader; raises only HashFailureError,
+    and InvalidArgumentError for an unknown ``algo`` (``"sha384"``: an
+    MMR_SHA384 log, 48-byte roots and nodes)."""
+    _, n = _hash(algo)
     try:
-        _assert_digest(root_a, "root_a")
-        _assert_digest(root_b, "root_b")
+        _assert_digest(root_a, "root_a", n)
+        _assert_digest(root_b, "root_b", n)
         if proof is None or proof.v != 1 or proof.kind != "consistency":
             return False
         if proof.size_a != size_a or proof.size_b != size_b:
@@ -657,13 +714,13 @@ def verify_consistency(
         if len(proof.witness) != len(old_peak_positions):
             return False
 
-        old_peaks_bytes = [_parse_digest_hex(w) for w in proof.old_peaks]
-        new_peaks_bytes = [_parse_digest_hex(w) for w in proof.new_peaks]
+        old_peaks_bytes = [_parse_digest_hex(w, n) for w in proof.old_peaks]
+        new_peaks_bytes = [_parse_digest_hex(w, n) for w in proof.new_peaks]
 
-        computed_root_a = root_from_peaks(old_peaks_bytes)
+        computed_root_a = root_from_peaks(old_peaks_bytes, algo)
         if computed_root_a != root_a:
             return False
-        computed_root_b = root_from_peaks(new_peaks_bytes)
+        computed_root_b = root_from_peaks(new_peaks_bytes, algo)
         if computed_root_b != root_b:
             return False
 
@@ -679,7 +736,7 @@ def verify_consistency(
             w = proof.witness[i]
             if not isinstance(w, (list, tuple)) or len(w) != len(path):
                 return False
-            w_bytes = [_parse_digest_hex(x) for x in w]
+            w_bytes = [_parse_digest_hex(x, n) for x in w]
 
             # See verify_inclusion above: lengths already proven equal by the
             # `len(w) != len(path)` check above, so plain zip is equivalent
@@ -687,9 +744,9 @@ def verify_consistency(
             acc = old_peaks_bytes[i]
             for step, sib in zip(path, w_bytes):
                 acc = (
-                    interior_hash(sib, acc, step.parent_pos)
+                    interior_hash(sib, acc, step.parent_pos, algo)
                     if step.target_is_right
-                    else interior_hash(acc, sib, step.parent_pos)
+                    else interior_hash(acc, sib, step.parent_pos, algo)
                 )
             if acc != new_peaks_bytes[containing_idx]:
                 return False
@@ -789,6 +846,7 @@ def _reconstruct_range_subtree(
     body_digests: dict[int, bytes],
     witness_bytes: list[bytes],
     cursor: list[int],
+    algo: str,
 ) -> bytes:
     leaf_end = leaf_start + (1 << height) - 1
     if leaf_end < lo or leaf_start > hi:
@@ -798,15 +856,15 @@ def _reconstruct_range_subtree(
         cursor[0] += 1
         return w
     if height == 0:
-        return leaf_hash(body_digests[leaf_start])
+        return _leaf(algo, body_digests[leaf_start], pos)
     half = 1 << (height - 1)
     left = _reconstruct_range_subtree(
-        pos - (1 << height), height - 1, leaf_start, lo, hi, body_digests, witness_bytes, cursor
+        pos - (1 << height), height - 1, leaf_start, lo, hi, body_digests, witness_bytes, cursor, algo
     )
     right = _reconstruct_range_subtree(
-        pos - 1, height - 1, leaf_start + half, lo, hi, body_digests, witness_bytes, cursor
+        pos - 1, height - 1, leaf_start + half, lo, hi, body_digests, witness_bytes, cursor, algo
     )
-    return interior_hash(left, right, pos)
+    return interior_hash(left, right, pos, algo)
 
 
 def verify_range(
@@ -816,16 +874,20 @@ def verify_range(
     to_index: int,
     body_digests: list[bytes],
     proof: RangeProof,
+    algo: str = "sha256",
 ) -> bool:
     """Pure range verification. No reader; raises only
-    ``HashFailureError`` when the platform hash fails. Rebuilds every peak
+    ``HashFailureError`` when the platform hash fails, and
+    ``InvalidArgumentError`` for an unknown ``algo`` (``"sha384"``: an
+    MMR_SHA384 log, 48-byte nodes and entry digests). Rebuilds every peak
     the range touches from `body_digests` (one per leaf, `body_digests[i]`
     for leaf index `from_index + i`) folded with `proof`'s witness hashes --
     an altered, deleted, or replaced interior leaf changes the peak it falls
     under and is caught here, unlike a two-boundary inclusion check that
     never looks at any leaf strictly between the two endpoints."""
+    _, n = _hash(algo)
     try:
-        _assert_digest(root, "root")
+        _assert_digest(root, "root", n)
         if proof is None or proof.v != 1 or proof.kind != "range":
             return False
         if proof.size != size or proof.from_index != from_index or proof.to_index != to_index:
@@ -853,10 +915,10 @@ def verify_range(
             return False
 
         for d in body_digests:
-            _assert_digest(d, "body_digest")
+            _assert_digest(d, "body_digest", n)
         digest_by_index = {from_index + i: d for i, d in enumerate(body_digests)}
 
-        witness_bytes = [_parse_digest_hex(w) for w in proof.witness]
+        witness_bytes = [_parse_digest_hex(w, n) for w in proof.witness]
 
         pks = peaks(size)
         cursor = [0]
@@ -866,7 +928,7 @@ def verify_range(
             h = height_at(p)
             reconstructed_peaks.append(
                 _reconstruct_range_subtree(
-                    p, h, leaf_start, from_index, to_index, digest_by_index, witness_bytes, cursor
+                    p, h, leaf_start, from_index, to_index, digest_by_index, witness_bytes, cursor, algo
                 )
             )
             leaf_start += 1 << h
@@ -874,7 +936,7 @@ def verify_range(
         if cursor[0] != len(witness_bytes):
             return False  # unconsumed witnesses -- malformed/oversized proof
 
-        computed_root = root_from_peaks(reconstructed_peaks)
+        computed_root = root_from_peaks(reconstructed_peaks, algo)
         return computed_root == root
     except HashFailureError:
         raise

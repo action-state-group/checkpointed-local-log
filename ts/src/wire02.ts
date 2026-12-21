@@ -1,6 +1,6 @@
 // Verify-only support for the checkpoint wire form of
-// draft-mih-scitt-checkpointed-local-log-04 (in-tree, not yet posted),
-// "Checking a Checkpoint". This package still signs and reads the -01 form.
+// draft-mih-scitt-checkpointed-local-log-04, "Checking a Checkpoint". This
+// package still signs and reads the -01 form.
 import {
   CborMap,
   CborTag,
@@ -8,6 +8,7 @@ import {
   decodeReceiptItem,
 } from "./cbor-strict.js";
 import { encode, rfc8949EncodeOptions } from "cborg";
+import { entryStatement } from "./checkpoint-verify.js";
 import { sha256 } from "./sha256.js";
 import { keyAlgs, keyId, verifySignature } from "./signature.js";
 import { leafCount, rootFromPeaks, verifyConsistency } from "./mmr.js";
@@ -42,8 +43,24 @@ export interface Wire02Checkpoint {
 }
 
 /** One separately encoded CBOR object of a checkpoint, under every library's limits. */
-const decode = (data: Uint8Array, topTag = false): CborValue =>
-  decodeReceiptItem(data, topTag, true, 10_000);
+const decode = (
+  data: Uint8Array,
+  topTag = false,
+  opaqueValue?: (key: string) => boolean,
+): CborValue => decodeReceiptItem(data, topTag, true, 10_000, opaqueValue);
+
+// The claims this form reads; the value of any other is opaque.
+const READ_CLAIMS = new Set([
+  "kind",
+  "log_size",
+  "commitment",
+  "prev_size",
+  "prev_commitment",
+  "issued_at",
+  "consistency_proof",
+  "leaf_count",
+  "cadence",
+]);
 
 const fail = (reason: string): never => {
   throw new SyntaxError(`checkpoint ${reason}`);
@@ -88,7 +105,13 @@ export async function verifyWire02Checkpoint(
   // Copies: the caller may reuse its buffers while this awaits.
   statement = new Uint8Array(statement);
   producerKey = new Uint8Array(producerKey);
-  const message = decode(statement, true);
+  // The unprotected header is not signed. It is judged as the -01 form's is
+  // (as an unknown claim's value is read, in any key order), and the rest of
+  // the statement is checked with it empty.
+  const emptied = entryStatement(statement);
+  if (emptied === undefined)
+    fail("is not a tagged COSE_Sign1 with a well-formed unprotected header");
+  const message = decode(emptied!, true);
   if (!(message instanceof CborTag) || message.tag !== 18n)
     fail("is not a tagged COSE_Sign1");
   const items = (message as CborTag).value;
@@ -137,7 +160,10 @@ export async function verifyWire02Checkpoint(
   if (typeof iss !== "string" || typeof sub !== "string")
     fail("CWT claims lack a text iss and sub");
 
-  const claims = asMap(decode(payload), "payload");
+  const claims = asMap(
+    decode(payload, false, (key) => !READ_CLAIMS.has(key)),
+    "payload",
+  );
   if (claims.get("kind") !== "cll-checkpoint") fail("kind");
   const logSize = uint(claims.get("log_size"), "log_size");
   const previousSize = uint(claims.get("prev_size"), "prev_size");

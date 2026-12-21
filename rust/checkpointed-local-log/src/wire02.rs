@@ -1,7 +1,6 @@
 //! Verify-only support for the checkpoint wire form of
-//! draft-mih-scitt-checkpointed-local-log-04 (in-tree, not yet posted),
-//! "Checking a Checkpoint". This crate still signs and reads the -01 form
-//! ([`crate::checkpoint`]).
+//! draft-mih-scitt-checkpointed-local-log-04, "Checking a Checkpoint". This
+//! crate still signs and reads the -01 form ([`crate::checkpoint`]).
 //!
 //! The producer key is a raw public key: Ed25519 (COSE -19 or -8),
 //! ML-DSA-65 (-49) or ML-DSA-87 (-50), told apart by its length.
@@ -11,7 +10,7 @@ use sha2::{Digest, Sha256};
 
 use crate::checkpoint::verify_ed25519;
 use crate::mmr::{leaf_count, root_from_peaks, verify_consistency, ConsistencyProof, Hash};
-use crate::scrapi::{checkpoint_item, ReceiptItem as Item};
+use crate::scrapi::{checkpoint_claims_item, checkpoint_item, ReceiptItem as Item};
 
 const MAX_BYTES: usize = 1 << 20;
 
@@ -189,7 +188,13 @@ pub fn verify_wire02_checkpoint(
     let Some(algs) = key_algs(producer_key) else {
         return fail("producer key is not an Ed25519 or ML-DSA public key");
     };
-    let Some(Item::Tag(18, body)) = checkpoint_item(statement, true) else {
+    // The unprotected header is not signed. It is judged as the -01 form's is
+    // (as an unknown claim's value is read, in any key order), and the rest of
+    // the statement is checked with it empty.
+    let Some(emptied) = crate::checkpoint::with_empty_unprotected(statement) else {
+        return fail("is not a tagged COSE_Sign1 with a well-formed unprotected header");
+    };
+    let Some(Item::Tag(18, body)) = checkpoint_item(&emptied, true) else {
         return fail("is not a tagged COSE_Sign1");
     };
     let Item::Array(parts) = *body else {
@@ -238,7 +243,7 @@ pub fn verify_wire02_checkpoint(
         return fail("CWT claims lack a text iss and sub");
     };
 
-    let Some(claims @ Item::Map(_)) = checkpoint_item(payload, false) else {
+    let Some(claims @ Item::Map(_)) = checkpoint_claims_item(payload) else {
         return fail("payload is not a map");
     };
     if claims.get(&text("kind")) != Some(&text("cll-checkpoint")) {

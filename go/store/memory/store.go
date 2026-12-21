@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 
@@ -16,8 +17,18 @@ type Store struct {
 	closed bool
 }
 
-// New returns an empty in-memory backend.
+// New returns an empty in-memory backend for a SHA-256 log.
 func New() *Store { return &Store{engine: backend.New()} }
+
+// NewWithHash returns an empty in-memory backend for a log of the hash h
+// (cll.HashSHA256 or cll.HashSHA384): its entries, nodes and peaks are
+// h.Width() bytes.
+func NewWithHash(h cll.Hash) (*Store, error) {
+	if !h.Valid() {
+		return nil, fmt.Errorf("%w: unknown log hash %q", cll.ErrInvalid, h)
+	}
+	return &Store{engine: backend.NewWithHash(h)}, nil
+}
 
 func (s *Store) Append(ctx context.Context, input cll.AppendInput) (cll.AppendResult, error) {
 	if err := ctx.Err(); err != nil {

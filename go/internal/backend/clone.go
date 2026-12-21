@@ -23,7 +23,24 @@ func CloneWitness(value cll.WitnessState) cll.WitnessState {
 		}
 		value.Receipt = &receipt
 	}
+	value.Marks = CloneMarks(value.Marks)
 	return value
+}
+
+// CloneMarks deep-copies the slices and pointers of m.
+func CloneMarks(m cll.WitnessMarks) cll.WitnessMarks {
+	if m.Names != nil {
+		m.Names = append([]string(nil), m.Names...)
+	}
+	if m.Tip != nil {
+		tip := *m.Tip
+		m.Tip = &tip
+	}
+	if m.TimedOutAt != nil {
+		at := *m.TimedOutAt
+		m.TimedOutAt = &at
+	}
+	return m
 }
 
 func CloneState(value cll.State) cll.State {

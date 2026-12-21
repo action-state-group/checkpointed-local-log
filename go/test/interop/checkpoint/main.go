@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"os"
@@ -17,14 +18,20 @@ const timestamp = "2026-08-27T12:34:56Z"
 
 func main() {
 	if len(os.Args) != 3 {
-		panic("usage: go-checkpoint <write|write-heartbeat|verify> <checkpoint.cose>")
+		panic("usage: go-checkpoint <write|write-heartbeat|write-legacy|write-heartbeat-legacy|write-grown-legacy|verify> <checkpoint.cose>")
 	}
 	var err error
 	switch os.Args[1] {
 	case "write":
-		err = writeCheckpoint(os.Args[2], false)
+		err = writeCheckpoint(os.Args[2], shapeFirst, false)
 	case "write-heartbeat":
-		err = writeCheckpoint(os.Args[2], true)
+		err = writeCheckpoint(os.Args[2], shapeHeartbeat, false)
+	case "write-legacy":
+		err = writeCheckpoint(os.Args[2], shapeFirst, true)
+	case "write-heartbeat-legacy":
+		err = writeCheckpoint(os.Args[2], shapeHeartbeat, true)
+	case "write-grown-legacy":
+		err = writeCheckpoint(os.Args[2], shapeGrown, true)
 	case "verify":
 		err = verifyCheckpoint(os.Args[2])
 	default:
@@ -35,9 +42,27 @@ func main() {
 	}
 }
 
-// writeCheckpoint writes a first checkpoint, or with heartbeat a checkpoint
-// whose log did not grow (CLL -02 check 7): same size and peaks, no proof.
-func writeCheckpoint(path string, heartbeat bool) error {
+type shape int
+
+const (
+	shapeFirst     shape = iota // the first checkpoint of the log
+	shapeHeartbeat              // the log cut against itself (CLL -02 check 7)
+	shapeGrown                  // 3 leaves over the 1 leaf of the first checkpoint, with a proof
+)
+
+// leafValue is the -02 leaf SHA-256(0x00 || entry), which every
+// implementation's interop fixture names explicitly rather than taking the
+// library's default leaf format, so the statements stay accepted by the AAC
+// interop profiles (which require it).
+func leafValue(fill byte) []byte {
+	sum := sha256.Sum256(append([]byte{0x00}, bytes.Repeat([]byte{fill}, 32)...))
+	return sum[:]
+}
+
+// writeCheckpoint writes a first checkpoint, a heartbeat (same size and
+// peaks, no proof) or a grown checkpoint, in the -04 form or with legacy the
+// -01 form (Ed25519Signer.SignCheckpointLegacy).
+func writeCheckpoint(path string, kind shape, legacy bool) error {
 	seed := make([]byte, ed25519.SeedSize)
 	for index := range seed {
 		seed[index] = byte(index)
@@ -50,12 +75,16 @@ func writeCheckpoint(path string, heartbeat bool) error {
 	if err != nil {
 		return err
 	}
-	if _, err := tree.Append(bytes.Repeat([]byte{0x11}, 32)); err != nil {
+	if _, err := tree.AppendLeafValue(leafValue(0x11)); err != nil {
 		return err
 	}
-	root, err := tree.Root()
-	if err != nil {
-		return err
+	firstSize := tree.Size()
+	if kind == shapeGrown {
+		for _, fill := range []byte{0x12, 0x13} {
+			if _, err := tree.AppendLeafValue(leafValue(fill)); err != nil {
+				return err
+			}
+		}
 	}
 	peaks, err := tree.PeakHashesAt(tree.Size())
 	if err != nil {
@@ -69,18 +98,40 @@ func writeCheckpoint(path string, heartbeat bool) error {
 		LogID:     "interop-log",
 		KeyID:     signer.KeyID(),
 		MMRSize:   tree.Size(),
-		Root:      hex.EncodeToString(root),
 		Timestamp: issuedAt,
 	}
+	root, err := tree.Root()
+	if err != nil {
+		return err
+	}
+	fields.Root = hex.EncodeToString(root)
 	var prevPeaks [][]byte
-	if heartbeat {
+	var proof *mmr.ConsistencyProof
+	switch kind {
+	case shapeHeartbeat:
 		fields.PrevSize, fields.PrevRoot, prevPeaks = fields.MMRSize, fields.Root, peaks
+	case shapeGrown:
+		prevPeaks, err = tree.PeakHashesAt(firstSize)
+		if err != nil {
+			return err
+		}
+		fields.PrevSize, fields.PrevRoot = firstSize, hex.EncodeToString(mmr.RootFromPeaks(prevPeaks))
+		grown, err := tree.ConsistencyProof(firstSize, tree.Size())
+		if err != nil {
+			return err
+		}
+		proof = &grown
 	}
 	payload, err := fields.CanonicalJSON()
 	if err != nil {
 		return err
 	}
-	statement, err := signer.SignCheckpoint(context.Background(), payload, peaks, prevPeaks, nil)
+	var statement []byte
+	if legacy {
+		statement, err = signer.SignCheckpointLegacy(context.Background(), payload, peaks, prevPeaks, proof)
+	} else {
+		statement, err = signer.SignCheckpoint(context.Background(), payload, peaks, prevPeaks, proof)
+	}
 	if err != nil {
 		return err
 	}

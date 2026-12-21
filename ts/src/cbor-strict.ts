@@ -23,6 +23,8 @@ export type CborValue =
   | CborFloat;
 /** A float, decoded only where the caller allows floats; never read. */
 export class CborFloat {}
+/** A simple value other than false, true and null, decoded only inside an opaque claim value; never read. */
+export class CborSimple {}
 export class CborMap {
   public constructor(
     public readonly entries: readonly (readonly [CborValue, CborValue])[],
@@ -52,13 +54,18 @@ const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
  * when `topTag`, and at most 16 levels. Map order is not checked. Throws
  * otherwise. `floats` accepts floats, as {@link CborFloat}: a checkpoint may
  * carry claims a verifier must ignore. `maxItems` bounds the array elements
- * and map entries, all levels together.
+ * and map entries, all levels together. `opaqueValue`, called with each text
+ * key of the top-level map, says whether that entry's value is opaque: any tag
+ * (its content one level deeper, not interpreted) and any simple value but an
+ * extended one below 32 is accepted in it, as {@link CborTag} and
+ * {@link CborSimple}; every other rule holds.
  */
 export function decodeReceiptItem(
   data: Uint8Array,
   topTag: boolean,
   floats = false,
   maxItems = Number.POSITIVE_INFINITY,
+  opaqueValue?: (key: string) => boolean,
 ): CborValue {
   let offset = 0;
   let items = 0;
@@ -85,7 +92,7 @@ export function decodeReceiptItem(
       throw new SyntaxError("CBOR argument is not in its shortest form");
     return value;
   };
-  const item = (depth: number): CborValue => {
+  const item = (depth: number, opaque = false): CborValue => {
     if (depth > MAX_DEPTH) throw new SyntaxError("CBOR nesting too deep");
     const first = byte(),
       major = first >>> 5,
@@ -94,6 +101,11 @@ export function decodeReceiptItem(
       if (add === 20) return false;
       if (add === 21) return true;
       if (add === 22) return null;
+      if (opaque && (add < 20 || add === 23)) return new CborSimple();
+      if (opaque && add === 24) {
+        if (byte() < 32) throw new SyntaxError("an extended simple value < 32");
+        return new CborSimple();
+      }
       if (floats && add >= 25 && add <= 27) {
         take(BigInt(1 << (add - 24)));
         return new CborFloat();
@@ -110,6 +122,7 @@ export function decodeReceiptItem(
     if (major === 2) return take(length);
     if (major === 3) return utf8.decode(take(length));
     if (major === 6) {
+      if (opaque) return new CborTag(length, item(depth + 1, true));
       if (!(depth === 0 && topTag && length === COSE_SIGN1_TAG))
         throw new SyntaxError("a tag other than the outer tag 18");
       return new CborTag(length, item(depth + 1));
@@ -123,20 +136,27 @@ export function decodeReceiptItem(
     if (items > maxItems) throw new SyntaxError("too many CBOR elements");
     if (major === 4) {
       const out: CborValue[] = [];
-      for (let i = 0n; i < length; i += 1n) out.push(item(depth + 1));
+      for (let i = 0n; i < length; i += 1n) out.push(item(depth + 1, opaque));
       return out;
     }
     const entries: [CborValue, CborValue][] = [],
       keys = new Set<string>();
     for (let i = 0n; i < length; i += 1n) {
-      const key = item(depth + 1);
+      const key = item(depth + 1, opaque);
       if (typeof key !== "bigint" && typeof key !== "string")
         throw new SyntaxError("a map key that is not an integer or text");
       const identity =
         typeof key === "bigint" ? `i${key}` : `t${JSON.stringify(key)}`;
       if (keys.has(identity)) throw new SyntaxError("duplicate CBOR map key");
       keys.add(identity);
-      entries.push([key, item(depth + 1)]);
+      entries.push([
+        key,
+        item(
+          depth + 1,
+          opaque ||
+            (depth === 0 && typeof key === "string" && !!opaqueValue?.(key)),
+        ),
+      ]);
     }
     return new CborMap(entries);
   };

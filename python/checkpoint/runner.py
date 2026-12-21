@@ -41,7 +41,7 @@ from ..log.wire import normalize_time
 from . import core
 from .cose_wire import checkpoint_to_cose, verify_checkpoint_cose_offline
 from .emit import CheckpointRecord
-from .sigprofile import TrustedKey
+from .sigprofile import TrustedKey, accepted, check_profile, log_hash
 from .store import MemoryNodeStore
 
 __all__ = ["CheckpointSigner", "CheckpointRunner", "Ed25519CheckpointSigner", "checkpoint_timestamp"]
@@ -130,6 +130,14 @@ class CheckpointRunner:
     algorithm changed restarts from the checkpoint the older key signed; the
     signer's own ``key_id`` must be one of them, or nothing it writes would
     reload.
+
+    ``profile`` (default ``"default"``; anything but ``"default"`` and
+    ``"cnsa2"`` is a ``ValueError``) is the -03 signature profile a reload
+    verifies the stored checkpoint under. ``"cnsa2"`` makes the runner
+    verification-only: its log is an MMR_SHA384 log, which this runner does not
+    build, and the state it keeps holds 32-byte nodes, so ``run_once`` and
+    ``run`` load and verify the stored state and then refuse (``InvalidError``)
+    to index entries or write a checkpoint, leaving the store unchanged.
     """
 
     def __init__(
@@ -144,7 +152,9 @@ class CheckpointRunner:
         scan_limit: int = DEFAULT_SCAN_LIMIT,
         poll_interval: timedelta = timedelta(minutes=1),
         checkpoint_keys=None,
+        profile: str = "default",
     ) -> None:
+        self._profile = check_profile(profile)
         witness_ids = tuple(witness_ids)
         if (
             store is None
@@ -172,9 +182,12 @@ class CheckpointRunner:
         if checkpoint_keys is not None:
             checkpoint_keys = tuple(checkpoint_keys)  # once: a generator would be spent by the check below
             authorized = frozenset(
-                key.key_id().hex()
+                key.key_id(profile).hex()
                 for key in checkpoint_keys
-                if isinstance(key, TrustedKey) and key.fits() and key.log_id == log_id
+                if isinstance(key, TrustedKey)
+                and key.fits()
+                and key.log_id == log_id
+                and accepted(key.alg, profile)
             )
             if getattr(signer, "key_id", None) not in authorized:
                 raise InvalidError("the signer's key is not among the trusted checkpoint keys for this log")
@@ -260,7 +273,9 @@ class CheckpointRunner:
             raise CorruptError("invalid stored checkpoint position")
         if _peaks(nodes, checkpoint.size) != list(checkpoint.peaks):
             raise CorruptError("stored checkpoint peaks mismatch")
-        verified = verify_checkpoint_cose_offline(checkpoint.bytes, trusted_keys=self._checkpoint_keys)
+        verified = verify_checkpoint_cose_offline(
+            checkpoint.bytes, trusted_keys=self._checkpoint_keys, profile=self._profile
+        )
         decoded = verified.decoded
         if not verified.ok or decoded is None:
             if verified.unverifiable:
@@ -282,10 +297,14 @@ class CheckpointRunner:
             )
             or decoded.mmr_size != checkpoint.size
             or list(decoded.new_peak_hashes) != list(checkpoint.peaks)
-            or decoded.root != core.root_from_peaks(list(checkpoint.peaks)).hex()
+            or decoded.root != core.root_from_peaks(list(checkpoint.peaks), log_hash(self._profile)).hex()
         )
 
     def _advance(self, now: datetime, loaded: _Loaded) -> bool:
+        if self._profile != "default":
+            # Before any node is built or any commit: the store keeps 32-byte
+            # nodes, and nothing here builds a SHA-384 tree.
+            raise InvalidError("a CNSA 2.0 runner only verifies: it does not build or persist an MMR_SHA384 log")
         state = loaded.state
         nodes = loaded.nodes
         entries = self._store.scan_entries(state.indexed_seq, self._scan_limit)

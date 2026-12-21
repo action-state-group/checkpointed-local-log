@@ -20,7 +20,10 @@
 //!   optional MMR consistency proof so continuity is independently
 //!   checkable, not merely asserted by field equality.
 
-use crate::mmr::{commitment_object, root_from_peaks, ConsistencyProof, Hash, DIGEST_LEN};
+use crate::mmr::{
+    commitment_concat, decode_commitment_concat, decode_commitment_object, root_from_peaks,
+    ConsistencyProof, Hash, DIGEST_LEN,
+};
 use crate::scrapi::{checkpoint_item, ReceiptItem as Item};
 use crate::wire02::{key_algs, key_id, verify_signature};
 use coset::cbor::value::Value as CborValue;
@@ -456,6 +459,119 @@ fn consistency_proof_to_cbor(p: &ConsistencyProof) -> Result<CborValue, Checkpoi
     ]))
 }
 
+/// The draft -04 `consistency_proof` claim value: a byte string holding
+/// `[size_a, size_b, consistency-paths, right-peaks]`. The paths are the
+/// proof's per-old-peak witnesses and the right peaks the new peaks no path
+/// reaches, so the package's own proof maps onto it without loss.
+fn consistency_proof_to_wire(p: &ConsistencyProof) -> Result<Vec<u8>, CheckpointError> {
+    let covered = crate::mmr::covered_new_peaks(p.size_a, p.size_b)
+        .map_err(|e| invalid(format!("consistency_proof: {e}")))?;
+    if covered > p.new_peaks.len() {
+        return Err(invalid(
+            "consistency_proof covers more peaks than the new log has",
+        ));
+    }
+    let nodes = |hexes: &[String], what: &str| -> Result<Vec<CborValue>, CheckpointError> {
+        hexes
+            .iter()
+            .map(|h| hex32(h, what).map(|b| CborValue::from(b.to_vec())))
+            .collect()
+    };
+    let paths = p
+        .witness
+        .iter()
+        .map(|w| nodes(w, "witness element").map(CborValue::Array))
+        .collect::<Result<Vec<_>, _>>()?;
+    let right = nodes(&p.new_peaks[covered..], "new_peaks element")?;
+    let mut out = Vec::new();
+    coset::cbor::ser::into_writer(
+        &CborValue::Array(vec![
+            CborValue::from(p.size_a),
+            CborValue::from(p.size_b),
+            CborValue::Array(paths),
+            CborValue::Array(right),
+        ]),
+        &mut out,
+    )
+    .map_err(|e| CheckpointError::Cbor(format!("{e:?}")))?;
+    Ok(out)
+}
+
+/// Reads a draft -04 `consistency_proof` value back into the package's proof,
+/// given the peaks of the two commitments it bridges. The bytes must be the
+/// one deterministic encoding of the array, and the right peaks must be the
+/// new peaks no path reaches.
+fn consistency_proof_from_wire(
+    bytes: &[u8],
+    old_peaks: &[Hash],
+    new_peaks: &[Hash],
+) -> Result<ConsistencyProof, CheckpointError> {
+    let value: CborValue = coset::cbor::de::from_reader(bytes)
+        .map_err(|_| invalid("consistency_proof is not valid CBOR"))?;
+    let mut again = Vec::new();
+    coset::cbor::ser::into_writer(&value, &mut again)
+        .map_err(|e| CheckpointError::Cbor(format!("{e:?}")))?;
+    if again != bytes {
+        return Err(invalid(
+            "consistency_proof is not deterministically encoded",
+        ));
+    }
+    let parts = value
+        .as_array()
+        .filter(|a| a.len() == 4)
+        .ok_or_else(|| invalid("consistency_proof is not a four-element array"))?;
+    let size = |v: &CborValue, what: &str| -> Result<u64, CheckpointError> {
+        v.as_integer()
+            .and_then(|i| u64::try_from(i).ok())
+            .ok_or_else(|| {
+                invalid(format!(
+                    "consistency_proof {what} is not an unsigned integer"
+                ))
+            })
+    };
+    let node = |v: &CborValue| -> Result<Hash, CheckpointError> {
+        v.as_bytes()
+            .and_then(|b| Hash::try_from(b.as_slice()).ok())
+            .ok_or_else(|| invalid(format!("consistency_proof node is not {DIGEST_LEN} bytes")))
+    };
+    let paths = parts[2]
+        .as_array()
+        .ok_or_else(|| invalid("consistency_proof paths is not an array"))?;
+    let witness = paths
+        .iter()
+        .map(|path| {
+            path.as_array()
+                .ok_or_else(|| invalid("consistency_proof path is not an array"))?
+                .iter()
+                .map(|n| node(n).map(hex::encode))
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let right = parts[3]
+        .as_array()
+        .ok_or_else(|| invalid("consistency_proof right-peaks is not an array"))?
+        .iter()
+        .map(node)
+        .collect::<Result<Vec<_>, _>>()?;
+    let (size_a, size_b) = (size(&parts[0], "size_a")?, size(&parts[1], "size_b")?);
+    let covered = crate::mmr::covered_new_peaks(size_a, size_b)
+        .map_err(|e| invalid(format!("consistency_proof: {e}")))?;
+    if covered > new_peaks.len() || right != new_peaks[covered..] {
+        return Err(invalid(
+            "consistency_proof right-peaks are not the new peaks no path reaches",
+        ));
+    }
+    Ok(ConsistencyProof {
+        v: 1,
+        kind: "consistency".to_string(),
+        size_a,
+        size_b,
+        old_peaks: old_peaks.iter().map(hex::encode).collect(),
+        witness,
+        new_peaks: new_peaks.iter().map(hex::encode).collect(),
+    })
+}
+
 fn consistency_proof_from_cbor(v: &CborValue) -> Result<ConsistencyProof, CheckpointError> {
     let map = v
         .as_map()
@@ -537,6 +653,53 @@ pub fn encode_checkpoint_claims(
     consistency_proof: Option<&ConsistencyProof>,
     cadence_seconds: Option<i64>,
 ) -> Result<Vec<u8>, CheckpointError> {
+    encode_claims(
+        cp,
+        new_peak_hashes,
+        prev_peak_hashes,
+        consistency_proof,
+        cadence_seconds,
+        false,
+    )
+}
+
+/// [`encode_checkpoint_claims`] in the draft -01 form (the commitment as a
+/// CBOR array of peaks, the proof as a map). The default writers emit -04;
+/// [`checkpoint_to_cose_legacy`] is the supported -01 writer, and this builds
+/// its claims, and fixtures for statements stored before the -04 form.
+#[doc(hidden)]
+pub fn encode_checkpoint_claims_v01(
+    cp: &CheckpointRecord,
+    new_peak_hashes: &[Hash],
+    prev_peak_hashes: Option<&[Hash]>,
+    consistency_proof: Option<&ConsistencyProof>,
+    cadence_seconds: Option<i64>,
+) -> Result<Vec<u8>, CheckpointError> {
+    encode_claims(
+        cp,
+        new_peak_hashes,
+        prev_peak_hashes,
+        consistency_proof,
+        cadence_seconds,
+        true,
+    )
+}
+
+fn encode_claims(
+    cp: &CheckpointRecord,
+    new_peak_hashes: &[Hash],
+    prev_peak_hashes: Option<&[Hash]>,
+    consistency_proof: Option<&ConsistencyProof>,
+    cadence_seconds: Option<i64>,
+    legacy: bool,
+) -> Result<Vec<u8>, CheckpointError> {
+    let commit = |peaks: &[Hash]| {
+        if legacy {
+            crate::mmr::commitment_object(peaks)
+        } else {
+            commitment_concat(peaks)
+        }
+    };
     if let Some(p) = consistency_proof {
         if p.size_a != cp.prev_size || p.size_b != cp.mmr_size {
             return Err(invalid(format!(
@@ -577,7 +740,7 @@ pub fn encode_checkpoint_claims(
                 cp.mmr_size
             )));
         }
-        commitment_object(prev_peaks)
+        commit(prev_peaks)
     } else {
         Vec::new()
     };
@@ -587,7 +750,7 @@ pub fn encode_checkpoint_claims(
         (CborValue::from("log_size"), CborValue::from(cp.mmr_size)),
         (
             CborValue::from("commitment"),
-            CborValue::from(commitment_object(new_peak_hashes)),
+            CborValue::from(commit(new_peak_hashes)),
         ),
         (CborValue::from("prev_size"), CborValue::from(cp.prev_size)),
         (
@@ -605,7 +768,26 @@ pub fn encode_checkpoint_claims(
     if let Some(p) = consistency_proof {
         claims.push((
             CborValue::from("consistency_proof"),
-            consistency_proof_to_cbor(p)?,
+            if legacy {
+                // The -01 map repeats both peak lists, so they must be the
+                // checkpoint's own: a proof naming other peaks would sign a
+                // statement that no verifier accepts.
+                let peaks_of =
+                    |hexes: &[String], what: &str| -> Result<Vec<Hash>, CheckpointError> {
+                        hexes.iter().map(|h| hex32(h, what)).collect()
+                    };
+                if Some(peaks_of(&p.old_peaks, "old_peaks element")?.as_slice()) != prev_peak_hashes
+                    || peaks_of(&p.new_peaks, "new_peaks element")?.as_slice() != new_peak_hashes
+                {
+                    return Err(invalid(
+                        "consistency_proof old_peaks and new_peaks are not the checkpoint's own \
+                         previous and new peaks",
+                    ));
+                }
+                consistency_proof_to_cbor(p)?
+            } else {
+                CborValue::from(consistency_proof_to_wire(p)?)
+            },
         ));
     }
 
@@ -663,6 +845,50 @@ pub fn checkpoint_to_cose(
     consistency_proof: Option<&ConsistencyProof>,
     cadence_seconds: Option<i64>,
 ) -> Result<Vec<u8>, CheckpointError> {
+    to_cose(
+        cp,
+        signer,
+        new_peak_hashes,
+        prev_peak_hashes,
+        consistency_proof,
+        cadence_seconds,
+        false,
+    )
+}
+
+/// [`checkpoint_to_cose`] writing the draft -01 claim form: each commitment a
+/// CBOR array of peaks and the consistency proof a map, as Python's
+/// `checkpoint_to_cose(..., legacy=True)` does. Only the claims differ; the
+/// checks, headers and signature are the same. For a consumer that accepts
+/// only the -01 form (the AAC interop profiles v0 to v2).
+pub fn checkpoint_to_cose_legacy(
+    cp: &CheckpointRecord,
+    signer: &dyn CheckpointSigner,
+    new_peak_hashes: &[Hash],
+    prev_peak_hashes: Option<&[Hash]>,
+    consistency_proof: Option<&ConsistencyProof>,
+    cadence_seconds: Option<i64>,
+) -> Result<Vec<u8>, CheckpointError> {
+    to_cose(
+        cp,
+        signer,
+        new_peak_hashes,
+        prev_peak_hashes,
+        consistency_proof,
+        cadence_seconds,
+        true,
+    )
+}
+
+fn to_cose(
+    cp: &CheckpointRecord,
+    signer: &dyn CheckpointSigner,
+    new_peak_hashes: &[Hash],
+    prev_peak_hashes: Option<&[Hash]>,
+    consistency_proof: Option<&ConsistencyProof>,
+    cadence_seconds: Option<i64>,
+    legacy: bool,
+) -> Result<Vec<u8>, CheckpointError> {
     if !is_issued_at(&cp.timestamp) {
         return Err(invalid("checkpoint timestamp is not an RFC 3339 date-time"));
     }
@@ -686,12 +912,13 @@ pub fn checkpoint_to_cose(
         )));
     }
 
-    let payload = encode_checkpoint_claims(
+    let payload = encode_claims(
         cp,
         new_peak_hashes,
         prev_peak_hashes,
         consistency_proof,
         cadence_seconds,
+        legacy,
     )?;
 
     // -02: `sub` is one value per log, never per checkpoint.
@@ -785,14 +1012,46 @@ pub struct CoseCheckpointVerification {
 /// thing wrong with it).
 pub const CLAIMS_NOT_DETERMINISTIC: &str = "claims-not-deterministic";
 
-fn decode_commitment(raw: &[u8], what: &str) -> Result<Vec<Hash>, CheckpointError> {
-    crate::mmr::decode_commitment_object(raw).map_err(|e| invalid(format!("{what}: {e}")))
+/// The statement with its unprotected header cut out and an empty one put in
+/// its place, or `None` when the header is not one. The header is not signed,
+/// so nothing in it is read or reported (the draft lets it carry a witness
+/// countersignature), and the COSE decoder, which reads a `crit` or a simple
+/// value there, sees it empty. It is read as sent, from the tag's depth as
+/// every library counts it, as an unknown claim's value is (tags, simple
+/// values and integers of any size are accepted and ignored), in any map
+/// order, with the map key rule and every encoding rule.
+pub(crate) fn with_empty_unprotected(cose_bytes: &[u8]) -> Option<Vec<u8>> {
+    let body = cose_bytes.strip_prefix(&[0xd2, 0x84])?;
+    let mut reader = Deterministic {
+        data: body,
+        offset: 0,
+        left: 10_000,
+        ordered: false,
+        int64_only: false,
+        opaque_unknown: false,
+        opaque: false,
+        top: Vec::new(),
+    };
+    reader.item(2)?;
+    let start = reader.offset;
+    if body.get(start)? >> 5 != 5 {
+        return None;
+    }
+    reader.opaque = true;
+    reader.item(2)?;
+    let mut out = vec![0xd2, 0x84];
+    out.extend_from_slice(&body[..start]);
+    out.push(0xa0);
+    out.extend_from_slice(&body[reader.offset..]);
+    Some(out)
 }
 
 /// The statement as a tagged COSE_Sign1 whose envelope heads are all in their
-/// shortest form, as every library requires. The unprotected header's contents
-/// are not judged here.
+/// shortest form, as every library requires. The unprotected header is read
+/// as `with_empty_unprotected` says.
 fn read_statement(cose_bytes: &[u8]) -> Option<CoseSign1> {
+    let emptied = with_empty_unprotected(cose_bytes)?;
+    let cose_bytes = emptied.as_slice();
     let sign1 = CoseSign1::from_tagged_slice(cose_bytes).ok()?;
     let byte_string = |value: &[u8]| {
         let mut out = Vec::new();
@@ -1120,6 +1379,8 @@ fn header_is_acceptable(sign1: &CoseSign1) -> bool {
         left: 10_000,
         ordered: false,
         int64_only: true,
+        opaque_unknown: false,
+        opaque: false,
         top: Vec::new(),
     };
     reader.item(0).is_some()
@@ -1149,8 +1410,9 @@ fn acceptable_labels(headers: &Item) -> bool {
 }
 
 /// Whether no length in `data` is indefinite and no map in it, at any depth,
-/// repeats a key. The COSE decoder joins an indefinite-length string and keeps
-/// the first of two equal CWT claims, so this reads the bytes themselves.
+/// has a key that is not an integer or a text string or repeats a key. The
+/// COSE decoder joins an indefinite-length string and keeps the first of two
+/// equal CWT claims, so this reads the bytes themselves.
 fn is_well_formed(data: &[u8]) -> bool {
     walk_well_formed(data, &mut 0, 0).is_some()
 }
@@ -1194,6 +1456,9 @@ fn walk_well_formed<'a>(
             let mut seen = BTreeSet::new();
             for _ in 0..argument {
                 let (kind, number, text) = walk_well_formed(data, offset, depth + 1)?;
+                if !matches!(kind, 0 | 1 | 3) {
+                    return None;
+                }
                 // A string key is its content; any other key its number.
                 let key = (kind, if matches!(kind, 2 | 3) { 0 } else { number }, text);
                 if !seen.insert(key) {
@@ -1302,7 +1567,10 @@ fn verify_claims(
     if !is_well_formed(cose_bytes) {
         result
             .errors
-            .push("statement has an indefinite length or a repeated map key".to_string());
+            .push(
+                "statement has an indefinite length, a repeated map key or a map key that is not an integer or a text string"
+                    .to_string(),
+            );
         return result;
     }
     let Some(sign1) = read_statement(cose_bytes) else {
@@ -1397,12 +1665,21 @@ const KNOWN_CLAIMS: [&str; 7] = [
     "issued_at",
     "consistency_proof",
 ];
+
+/// Whether `name` is a claim this library reads, `cadence` included; the value
+/// of any other is read opaque.
+pub(crate) fn is_known_claim(name: &str) -> bool {
+    name == "cadence" || KNOWN_CLAIMS.contains(&name)
+}
 const MAX_CADENCE: u64 = (1 << 53) - 1;
 
 /// The name and encoded value of each claim of a deterministically encoded
 /// claims map, or `None`. Every library applies this rule: one CBOR map with
 /// text claim names, definite lengths, every argument and float in its shortest
-/// form, no tag, no simple value but false, true and null, valid UTF-8, integer
+/// form, no tag, no simple value but false, true and null (except inside the
+/// value of a claim this library does not read, where any tag and any simple
+/// value of 0 to 255 but 24 to 31 is accepted and a tag's content is not
+/// interpreted), valid UTF-8, integer
 /// or text map keys in the order of RFC 8949 Section 4.2.1 (ascending by their
 /// encoded bytes, so none repeated), at most 16 levels and 10,000 array
 /// elements and map entries.
@@ -1416,6 +1693,8 @@ fn claim_entries(payload: &[u8], ordered: bool) -> Option<Vec<(&str, &[u8])>> {
         left: 10_000,
         ordered,
         int64_only: false,
+        opaque_unknown: true,
+        opaque: false,
         top: Vec::new(),
     };
     reader.item(0)?;
@@ -1436,6 +1715,20 @@ fn claim_entries(payload: &[u8], ordered: bool) -> Option<Vec<(&str, &[u8])>> {
         .collect()
 }
 
+/// Whether the encoded map key names a claim this library reads. A key that
+/// is not text names none (and fails the claims map elsewhere).
+fn is_known_claim_key(key: &[u8]) -> bool {
+    let Some(info) = key.first().map(|byte| byte & 31) else {
+        return false;
+    };
+    let start = if info < 24 { 1 } else { 1 + (1 << (info - 24)) };
+    key[0] >> 5 == 3
+        && key
+            .get(start..)
+            .and_then(|name| std::str::from_utf8(name).ok())
+            .is_some_and(is_known_claim)
+}
+
 struct Deterministic<'a> {
     data: &'a [u8],
     offset: usize,
@@ -1444,6 +1737,13 @@ struct Deterministic<'a> {
     ordered: bool,
     /// Whether an integer outside int64 is refused.
     int64_only: bool,
+    /// Whether the value of a top-level entry whose key is not a claim this
+    /// library reads is read in opaque mode.
+    opaque_unknown: bool,
+    /// Whether the item being read is inside such a value: any tag and any
+    /// simple value are accepted and a tag's content is not interpreted, while
+    /// the encoding rules (shortest form, order, UTF-8, depth) still apply.
+    opaque: bool,
     /// The encoded key and value of each entry of the outermost map.
     top: Vec<(&'a [u8], &'a [u8])>,
 }
@@ -1469,7 +1769,11 @@ impl<'a> Deterministic<'a> {
         if info >= 24 {
             let raw = self.take(1 << (info - 24))?;
             if major == 7 {
-                return (info != 24 && shortest_float(raw)).then_some(());
+                if info == 24 {
+                    // An extended simple value below 32 is not allowed.
+                    return (self.opaque && raw[0] >= 32).then_some(());
+                }
+                return shortest_float(raw).then_some(());
             }
             argument = raw
                 .iter()
@@ -1506,14 +1810,21 @@ impl<'a> Deterministic<'a> {
                     }
                     previous = Some(key);
                     let start = self.offset;
+                    let was_opaque = self.opaque;
+                    if depth == 0 && self.opaque_unknown {
+                        self.opaque = !is_known_claim_key(key);
+                    }
                     self.item(depth + 1)?;
+                    self.opaque = was_opaque;
                     if depth == 0 {
                         self.top.push((key, &self.data[start..self.offset]));
                     }
                 }
                 Some(())
             }
-            7 => matches!(info, 20..=22).then_some(()),
+            // Tag content is one level deeper, as an array's elements are.
+            6 => self.opaque.then(|| self.item(depth + 1)).flatten(),
+            7 => (self.opaque || matches!(info, 20..=22)).then_some(()),
             _ => None,
         }
     }
@@ -1757,6 +2068,32 @@ fn check_claims_with(sign1: &CoseSign1, kid: &[u8], ordered: bool) -> CoseCheckp
             return result;
         }
     };
+    // The form: a consistency_proof that is a map is the -01 form and one that
+    // is a byte string the -04 form; without one, the commitment decides. It
+    // is -01 only when it is a CBOR array holding exactly the peaks of
+    // log_size: a canonical array of 31 peaks is also 33 concatenated peaks,
+    // so a well-formed array alone does not settle it. Each form is then read
+    // strictly as itself.
+    let legacy = match get("consistency_proof") {
+        Some(CborValue::Map(_)) => true,
+        Some(_) => false,
+        None => match (
+            decode_commitment_object(commitment),
+            crate::mmr::peaks(mmr_size),
+        ) {
+            (Ok(array), Ok(positions)) => array.len() == positions.len(),
+            (Ok(_), Err(_)) => true,
+            (Err(_), _) => false,
+        },
+    };
+    let decode_commitment = |raw: &[u8], what: &str| {
+        let peaks = if legacy {
+            decode_commitment_object(raw)
+        } else {
+            decode_commitment_concat(raw)
+        };
+        peaks.map_err(|e| invalid(format!("{what}: {e}")))
+    };
     let new_peak_hashes = match decode_commitment(commitment, "commitment") {
         Ok(v) => v,
         Err(e) => {
@@ -1834,7 +2171,17 @@ fn check_claims_with(sign1: &CoseSign1, kid: &[u8], ordered: bool) -> CoseCheckp
 
     let consistency_proof = match get("consistency_proof") {
         Some(raw) => {
-            match consistency_proof_from_cbor(raw) {
+            let proof = if legacy {
+                consistency_proof_from_cbor(raw)
+            } else {
+                match raw.as_bytes() {
+                    Some(bytes) => {
+                        consistency_proof_from_wire(bytes, &prev_peak_hashes, &new_peak_hashes)
+                    }
+                    None => Err(invalid("consistency_proof claim is not a byte string")),
+                }
+            };
+            match proof {
                 Ok(p) => {
                     if p.size_a != prev_size || p.size_b != mmr_size {
                         result.errors.push("consistency_proof does not span this checkpoint's own prev_size/log_size".to_string());
@@ -1901,6 +2248,23 @@ fn check_claims_with(sign1: &CoseSign1, kid: &[u8], ordered: bool) -> CoseCheckp
                     .push(format!("size {size} is not a complete MMR size"));
                 return result;
             }
+        }
+    }
+
+    // -02 check 5: a leaf_count, when present, is the log's leaf count. Any
+    // value that is not that unsigned integer fails the checkpoint.
+    if let Some(&(_, raw)) = entries.iter().find(|&&(name, _)| name == "leaf_count") {
+        let leaves = crate::mmr::leaf_count(decoded.mmr_size).ok();
+        // Major type 0 only: a tag (a bignum) is not an unsigned integer.
+        let stated = Some(raw)
+            .filter(|raw| raw.first().is_some_and(|byte| byte >> 5 == 0))
+            .and_then(|raw| coset::cbor::de::from_reader::<CborValue, _>(raw).ok())
+            .and_then(|value| value.as_integer().map(i128::from));
+        if stated.is_none() || stated != leaves.map(i128::from) {
+            result
+                .errors
+                .push("leaf_count is not the leaf count of log_size".to_string());
+            return result;
         }
     }
 
