@@ -114,7 +114,7 @@ python3 -m venv .venv
 pip install checkpointed-local-log
 ```
 
-**2. Save this as `quickstart.py`:**
+**2. Save this as `quickstart.py`**, then **3. run it:** `python quickstart.py` prints the block after the code.
 
 ```python
 import hashlib
@@ -180,8 +180,7 @@ proof = core.inclusion_proof(
 # 4. Verify, holding only the
 # checkpoint, the proof and the record.
 # Pin what you expect:
-trusted_key = signer.key_id
-expected_log = "demo-log"
+trusted_key, expected_log = signer.key_id, "demo-log"
 verified = (
     verify_checkpoint_cose_offline(
         checkpoint))
@@ -209,8 +208,6 @@ print("altered record included:",
           root, cp.mmr_size, 1,
           refunded, proof))
 ```
-
-**3. Run it:** `python quickstart.py` prints
 
 ```text
 record included: True
