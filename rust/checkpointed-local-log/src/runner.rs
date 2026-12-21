@@ -177,6 +177,7 @@ pub struct CheckpointRunner<B: ?Sized, S> {
     config: RunnerConfig,
     store: Arc<B>,
     signer: S,
+    legacy_claims: bool,
     lock: Mutex<()>,
     wake: Wake,
 }
@@ -195,9 +196,20 @@ where
             config,
             store,
             signer,
+            legacy_claims: false,
             lock: Mutex::new(()),
             wake: Wake::default(),
         })
+    }
+
+    /// Signs this log's checkpoints in the draft -01 claim form
+    /// ([`crate::checkpoint::cut_checkpoint_legacy`]) instead of the current
+    /// one. Only for a log that keeps writing -01 for a consumer that reads
+    /// only -01 (the AAC interop profiles v0 to v2); a new log keeps the
+    /// default. Stored checkpoints are read in either form.
+    pub fn with_legacy_claims(mut self) -> Self {
+        self.legacy_claims = true;
+        self
     }
 
     /// The configuration.
@@ -406,7 +418,9 @@ where
     }
 
     /// Signs the checkpoint of `nodes` at `size`, following `previous`
-    /// ([`crate::checkpoint::cut_checkpoint`]).
+    /// ([`crate::checkpoint::cut_checkpoint`], or
+    /// [`crate::checkpoint::cut_checkpoint_legacy`] after
+    /// [`with_legacy_claims`](Self::with_legacy_claims)).
     fn sign(
         &self,
         now: Timestamp,
@@ -420,7 +434,12 @@ where
         if prev_size > 0 {
             peak_hashes(nodes, prev_size)?;
         }
-        let cut = crate::checkpoint::cut_checkpoint(
+        let cut = if self.legacy_claims {
+            crate::checkpoint::cut_checkpoint_legacy
+        } else {
+            crate::checkpoint::cut_checkpoint
+        };
+        let cut = cut(
             nodes,
             size,
             prev_size,
