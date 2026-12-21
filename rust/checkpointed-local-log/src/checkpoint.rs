@@ -549,6 +549,34 @@ pub fn cut_checkpoint(
     timestamp: &str,
     signer: &dyn CheckpointSigner,
 ) -> Result<CutCheckpoint, CheckpointError> {
+    cut(nodes, size, prev_size, log_id, timestamp, signer, false)
+}
+
+/// [`cut_checkpoint`] writing its statement in the draft -01 claim form, as
+/// [`checkpoint_to_cose_legacy`] does: each commitment a CBOR array of peaks
+/// and the consistency proof a map. The record, the checks and the errors
+/// are `cut_checkpoint`'s. For a consumer that accepts only the -01 form
+/// (the AAC interop profiles v0 to v2).
+pub fn cut_checkpoint_legacy(
+    nodes: &impl crate::mmr::NodeReader,
+    size: u64,
+    prev_size: u64,
+    log_id: &str,
+    timestamp: &str,
+    signer: &dyn CheckpointSigner,
+) -> Result<CutCheckpoint, CheckpointError> {
+    cut(nodes, size, prev_size, log_id, timestamp, signer, true)
+}
+
+fn cut(
+    nodes: &impl crate::mmr::NodeReader,
+    size: u64,
+    prev_size: u64,
+    log_id: &str,
+    timestamp: &str,
+    signer: &dyn CheckpointSigner,
+    legacy: bool,
+) -> Result<CutCheckpoint, CheckpointError> {
     let peak_hashes = |size: u64| -> Result<Vec<Hash>, CheckpointError> {
         if size > nodes.size() {
             return Err(CheckpointError::Invalid(format!(
@@ -596,13 +624,14 @@ pub fn cut_checkpoint(
         signature: String::new(),
         witnesses: Vec::new(),
     };
-    let statement = checkpoint_to_cose(
+    let statement = to_cose(
         &record,
         signer,
         &peaks,
         prev_peaks.as_deref(),
         proof.as_ref(),
         None,
+        legacy,
     );
     Ok(CutCheckpoint { record, statement })
 }
