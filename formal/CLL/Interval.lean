@@ -55,11 +55,16 @@ theorem HoldsOver.extends {P : Entry → Bool} {c1 c2 : Checkpoint}
   obtain ⟨hid, x, hx, _⟩ := h
   exact extends_iff_interval.mpr ⟨hid, x, hx⟩
 
-/-- A deterministic predicate, identified by a digest. How the digest is
-computed from the predicate is not modelled. -/
-structure Predicate where
-  digest : Digest
-  eval : Entry → Bool
+/-- A deterministic predicate: the program a proof runs. -/
+axiom Predicate : Type
+
+axiom Predicate.eval : Predicate → Entry → Bool
+
+/-- The digest that identifies a predicate, computed from the program. -/
+axiom Predicate.digest : Predicate → Digest
+
+/-- Collision resistance of the predicate digest, idealised as injectivity. -/
+axiom Predicate.digest_inj {P Q : Predicate} : P.digest = Q.digest → P = Q
 
 /-- The public inputs of a proof: the log identity, both checkpoints, the
 predicate's digest and the result. -/
@@ -92,5 +97,22 @@ theorem Target.holdsOver {pub : PublicInputs} {P : Predicate}
   refine ⟨h1.trans h2.symm, x, ⟨es, hes, (appends_iff hes).mp hx⟩, ?_⟩
   have hall : x.all P.eval = true := hres ▸ hr
   exact fun e he => List.all_eq_true.mp hall e he
+
+/-- With some log behind `c1`, two proofs for the same checkpoints and
+predicate digest report the same result. -/
+theorem Target.result_unique {pub pub' : PublicInputs} {P Q : Predicate}
+    (h : Target pub P) (h' : Target pub' Q)
+    (h1 : pub.c1 = pub'.c1) (h2 : pub.c2 = pub'.c2)
+    (hd : pub.predicateDigest = pub'.predicateDigest)
+    (hlog : ∃ es, Commits pub.c1 (build es)) : pub.result = pub'.result := by
+  obtain ⟨hP, _, _, x, hx, hres⟩ := h
+  obtain ⟨hQ, _, _, x', hx', hres'⟩ := h'
+  have hPQ : P = Q := Predicate.digest_inj (hP.symm.trans (hd.trans hQ))
+  obtain ⟨es, hes⟩ := hlog
+  have a := (appends_iff hes).mp hx
+  have b := (appends_iff (h1 ▸ hes)).mp hx'
+  rw [← h2] at b
+  have hxx : x = x' := List.append_cancel_left (build_inj (commits_unique a b))
+  rw [hres, hres', hPQ, hxx]
 
 end CLL
