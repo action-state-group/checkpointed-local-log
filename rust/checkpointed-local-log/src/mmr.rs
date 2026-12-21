@@ -16,7 +16,7 @@
 //!   root of an empty MMR = 32 zero bytes
 //!
 //! That is MMR_SHA256, the default log hash, which the `[u8; 32]` API below
-//! ([`Hash`], [`add_leaf`], [`MemoryNodeStore`] and the proofs) builds. A log
+//! ([`Hash`](type@Hash), [`add_leaf`], [`MemoryNodeStore`] and the proofs) builds. A log
 //! of the CNSA 2.0 profile of CLL -05 ("The Log Structure") is MMR_SHA384:
 //! 48-byte nodes, and the -01 positional leaf
 //! `sha384(0x00 || be64(position + 1) || sha384("") || entry)`. [`LogHash`]
