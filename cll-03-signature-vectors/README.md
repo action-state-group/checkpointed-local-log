@@ -119,7 +119,10 @@ valid signatures, so only the log hash is wrong.
 |---|---|---|
 | Go | `checkpoint.VerifySignatureProfile`, `checkpoint.KeyID`, `checkpoint.CheckCommitmentLengths` | `go/checkpoint/sigprofile_vectors_test.go` |
 | Python | `cll.checkpoint.sigprofile.verify_signature_profile`, `key_id` (both profiles: the checkpoint verifiers take `profile="cnsa2"`; the `commitment-length` cases are checked as valid signatures here, and check 4 with each profile's node value size is tested at the checkpoint level in `python/tests/checkpoint/test_cnsa2_profile.py`) | `python/tests/checkpoint/test_sigprofile.py` |
+| Rust | `cll::wire02::verify_wire02_checkpoint` under each case's raw public key, `default` profile only: `valid` cases verify, the others do not. It does not check `fail-akp-key-alg-label`, because a raw key carries no AKP `alg` label, and it does not check the `cnsa2` cases, because the crate does not read MMR_SHA384 logs. `MlDsaSigner::from_seed` reproduces the ML-DSA public keys and `kid`s. | `rust/checkpointed-local-log/tests/mldsa_signer.rs` |
 
-The Rust and TypeScript implementations do not yet verify ML-DSA
-checkpoints. Go's checkpoint writer can sign with ML-DSA (`MLDSASigner`); the
-Python, Rust and TypeScript writers still sign with Ed25519 under -8.
+TypeScript verifies ML-DSA checkpoints under trusted keys
+(`ts/src/checkpoint-verify.ts`), but its tests do not read these vectors. The Go
+and Rust checkpoint writers can sign with ML-DSA (Go `MLDSASigner`, Rust
+`MlDsaSigner`). The Python and TypeScript writers still sign with Ed25519
+under -8.

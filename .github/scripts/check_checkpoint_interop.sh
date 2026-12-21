@@ -34,6 +34,32 @@ for statement in ts.cose go.cose ts-heartbeat.cose go-heartbeat.cose; do
 done
 cmp "$interop_dir/rust.cose" "$interop_dir/go.cose"
 cmp "$interop_dir/rust-heartbeat.cose" "$interop_dir/go-heartbeat.cose"
+# ML-DSA-65 and ML-DSA-87 (draft -04 "Signature Algorithms and Key
+# Identifiers"): Go and Rust each verify the other's grown checkpoint under the
+# fixture key of that parameter set alone. Signing is hedged, so the bytes are
+# not compared. Each verifier refuses a statement of the other parameter set.
+go_interop() { go -C go run ./test/interop/checkpoint "$@"; }
+for level in 65 87; do
+  go_interop "write-mldsa$level" "$interop_dir/go-mldsa$level.cose"
+  rust_interop "write-mldsa$level" "$interop_dir/rust-mldsa$level.cose"
+  for statement in go rust; do
+    go_interop "verify-mldsa$level" "$interop_dir/$statement-mldsa$level.cose"
+    rust_interop "verify-mldsa$level" "$interop_dir/$statement-mldsa$level.cose"
+  done
+done
+for pair in 65:87 87:65; do
+  written=${pair%%:*} trusted=${pair##*:}
+  for statement in go rust; do
+    if go_interop "verify-mldsa$trusted" "$interop_dir/$statement-mldsa$written.cose" 2>/dev/null; then
+      echo "Go accepted an ML-DSA-$written checkpoint under the ML-DSA-$trusted key" >&2
+      exit 1
+    fi
+    if rust_interop "verify-mldsa$trusted" "$interop_dir/$statement-mldsa$written.cose" 2>/dev/null; then
+      echo "Rust accepted an ML-DSA-$written checkpoint under the ML-DSA-$trusted key" >&2
+      exit 1
+    fi
+  done
+done
 # The draft -01 claim form, the writer option each library offers (Python
 # legacy=True; Go SignCheckpointLegacy; Rust checkpoint_to_cose_legacy;
 # TypeScript legacy: true), for the AAC interop profiles v0 to v2, which accept

@@ -19,7 +19,9 @@
 //!
 //! [`CheckpointStateStore::commit_cll`]: crate::log::CheckpointStateStore::commit_cll
 
-use crate::checkpoint::{verify_checkpoint_cose_offline, CheckpointError, CheckpointSigner};
+use crate::checkpoint::{
+    verify_checkpoint_cose_with_keys, CheckpointError, CheckpointSigner, TrustedKey,
+};
 use crate::log::{
     validate_identifier, CheckpointState, CheckpointStore, Error, ErrorCode, Result, State,
     Timestamp, WitnessState, DEFAULT_SCAN_LIMIT, MAX_SCAN_LIMIT, MAX_WITNESSES,
@@ -166,9 +168,10 @@ struct Loaded {
 ///
 /// `B` is the store, shared in an [`Arc`] so a
 /// [`DeliveryRunner`](crate::witness_delivery::DeliveryRunner) can use the
-/// same one; `S` signs the checkpoints, and its
-/// [`key_id`](CheckpointSigner::key_id) must be the hex raw Ed25519 public
-/// key, which becomes each statement's `kid`. Passes are serialized: one
+/// same one; `S` signs the checkpoints with Ed25519 or ML-DSA, its
+/// [`key_id`](CheckpointSigner::key_id) becomes each statement's `kid`, and a
+/// stored checkpoint is checked under its
+/// [`public_key`](CheckpointSigner::public_key). Passes are serialized: one
 /// runner never runs two at once.
 pub struct CheckpointRunner<B: ?Sized, S> {
     config: RunnerConfig,
@@ -308,15 +311,20 @@ where
             .map_err(|reason| Error::corrupt(format!("stored checkpoint {reason}")))
     }
 
-    /// Checks that `statement` verifies under its own key and is this
-    /// runner's checkpoint of `peaks` at `size`.
+    /// Checks that `statement` verifies under this runner's signer key for
+    /// its log (Ed25519 or ML-DSA) and is its checkpoint of `peaks` at
+    /// `size`.
     fn check_statement(
         &self,
         statement: &[u8],
         size: u64,
         peaks: &[Hash],
     ) -> std::result::Result<(), &'static str> {
-        let verified = verify_checkpoint_cose_offline(statement);
+        let key = TrustedKey {
+            log_id: self.config.log_id.clone(),
+            public_key: self.signer.public_key(),
+        };
+        let verified = verify_checkpoint_cose_with_keys(statement, &[key]);
         let decoded = match verified.decoded {
             Some(decoded) if verified.ok => decoded,
             _ => return Err("signature mismatch"),
@@ -644,7 +652,8 @@ mod tests {
         append(&store, 3, "2026-10-01T12:16:01.000Z");
         runner.catch_up(at("2026-10-01T12:17:00.000Z")).unwrap();
         let state = store.load_cll().unwrap();
-        let decoded = verify_checkpoint_cose_offline(&state.checkpoint.unwrap().bytes);
+        let decoded =
+            crate::checkpoint::verify_checkpoint_cose_offline(&state.checkpoint.unwrap().bytes);
         assert!(decoded.ok, "{:?}", decoded.errors);
         let decoded = decoded.decoded.unwrap();
         assert_eq!((decoded.prev_size, decoded.mmr_size), (1, 4));
@@ -729,7 +738,7 @@ mod tests {
         }
     }
 
-    fn assert_corrupt(state: State, config: RunnerConfig, signer: SigningKey) {
+    fn assert_corrupt(state: State, config: RunnerConfig, signer: impl CheckpointSigner) {
         let store = Arc::new(Tampered {
             entries: MemoryStore::new(),
             state,
@@ -737,6 +746,63 @@ mod tests {
         let runner = CheckpointRunner::new(config, store, signer).unwrap();
         let error = runner.run_once(at("2026-10-01T12:01:00.000Z")).unwrap_err();
         assert_eq!(error.code(), ErrorCode::Corrupt, "{error}");
+    }
+
+    /// An ML-DSA runner signs, reloads and checks its own checkpoints under
+    /// its key, and refuses them under another key of either parameter set.
+    #[test]
+    fn ml_dsa_runner_checks_its_own_checkpoints() {
+        use crate::checkpoint::{
+            verify_checkpoint_cose_with_keys, MlDsaAlgorithm, MlDsaSigner, ALG_ML_DSA_65,
+            ALG_ML_DSA_87,
+        };
+        for (alg, other, cose_alg) in [
+            (
+                MlDsaAlgorithm::MlDsa65,
+                MlDsaAlgorithm::MlDsa87,
+                ALG_ML_DSA_65,
+            ),
+            (
+                MlDsaAlgorithm::MlDsa87,
+                MlDsaAlgorithm::MlDsa65,
+                ALG_ML_DSA_87,
+            ),
+        ] {
+            let signer = || MlDsaSigner::from_seed(alg, &[7; 32]).unwrap();
+            assert_eq!(signer().algorithm(), cose_alg);
+            let store = Arc::new(MemoryStore::new());
+            let runner = CheckpointRunner::new(config(), store.clone(), signer()).unwrap();
+            append(&store, 1, "2026-10-01T12:00:00.000Z");
+            append(&store, 2, "2026-10-01T12:00:01.000Z");
+            assert!(runner.run_once(at("2026-10-01T12:00:02.000Z")).unwrap());
+            // The second pass reloads and checks the first checkpoint.
+            append(&store, 3, "2026-10-01T12:00:03.000Z");
+            append(&store, 4, "2026-10-01T12:00:04.000Z");
+            runner.catch_up(at("2026-10-01T12:00:05.000Z")).unwrap();
+            let state = store.load_cll().unwrap();
+            let bytes = &state.checkpoint.as_ref().unwrap().bytes;
+            let verified =
+                verify_checkpoint_cose_with_keys(bytes, &[signer().trusted_key("unit-log")]);
+            assert!(verified.ok, "{:?}", verified.errors);
+            let decoded = verified.decoded.unwrap();
+            assert_eq!((decoded.prev_size, decoded.mmr_size), (3, 7));
+            assert_eq!(decoded.key_id, signer().key_id());
+            // A new runner with the same key accepts the stored state.
+            let again = CheckpointRunner::new(config(), store.clone(), signer()).unwrap();
+            assert!(!again.run_once(at("2026-10-01T12:00:06.000Z")).unwrap());
+            // Another key, or the same seed under the other parameter set.
+            assert_corrupt(
+                state.clone(),
+                config(),
+                MlDsaSigner::from_seed(alg, &[8; 32]).unwrap(),
+            );
+            assert_corrupt(
+                state.clone(),
+                config(),
+                MlDsaSigner::from_seed(other, &[7; 32]).unwrap(),
+            );
+            assert_corrupt(state, config(), key());
+        }
     }
 
     #[test]

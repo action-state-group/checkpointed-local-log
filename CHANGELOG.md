@@ -7,6 +7,14 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+### Added
+
+- Rust: signs checkpoints with ML-DSA-65 (-49) and ML-DSA-87 (-50), as draft -04 "Signature Algorithms and Key Identifiers" makes ML-DSA-65 the signer default (checkpointed-local-log#372). `checkpoint::MlDsaSigner` (on aws-lc-rs) generates a key (`generate()` is ML-DSA-65; `generate_with` takes ML-DSA-87), derives one from a seed, and reads and writes PKCS#8. Its `kid` is the SHA-256 COSE Key Thumbprint. `CheckpointRecord::verify_signature_with_keys` verifies a JSON record of any of these algorithms under trusted keys. The checkpoint runner signs with ML-DSA and checks its stored checkpoints under its signer's key. Go and Rust each verify the other's ML-DSA-65 and ML-DSA-87 checkpoints (`.github/scripts/check_checkpoint_interop.sh`, with new modes in the Go and Rust interop drivers), and Rust checks the default-profile cases of `cll-03-signature-vectors/`. The CNSA 2.0 profile needs MMR_SHA384, which the crate does not read (checkpointed-local-log#375).
+
+### Changed
+
+- Rust (breaking): `checkpoint::Signature` holds a `Vec<u8>` instead of `[u8; 64]`, so an implementor of `CheckpointSigner` now builds `Signature(bytes.to_vec())`. The trait gains `algorithm()` (default `-8`, EdDSA) and `public_key()` (default: the hex-decoded `key_id`), so an existing Ed25519 signer compiles with that one change and writes the same bytes. A signer whose signature length does not match its algorithm, or whose algorithm is not -8, -19, -49 or -50, is refused before a statement or JSON signature is made.
+
 ## Python 0.18.0, TypeScript 0.11.0, Rust crate 0.12.0 and Go module 0.10.0 — 2026-12-17
 
 Tags `python/v0.18.0`, `ts/v0.11.0`, `crates/checkpointed-local-log-v0.12.0` and

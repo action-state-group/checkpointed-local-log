@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+`CheckpointSigner` implementors: `Signature` now holds a `Vec<u8>`, so build it with `Signature(bytes.to_vec())`.
+
+- **ML-DSA checkpoint signing** (checkpointed-local-log#372): `checkpoint::MlDsaSigner` signs with ML-DSA-65 (the default for new keys, `generate()`) or ML-DSA-87 (`generate_with`), from a seed or PKCS#8 (`from_seed`, `from_pkcs8`, `to_pkcs8`), with the SHA-256 COSE Key Thumbprint as `key_id`. `trusted_key(log_id)` gives the verifier its key.
+- **Algorithm-aware signer SPI**: `CheckpointSigner` gains `algorithm()` (default `-8`) and `public_key()` (default: the hex-decoded `key_id`). `checkpoint_to_cose` writes the signer's algorithm. It refuses an algorithm other than -8, -19, -49 or -50, and a signature whose length does not match the algorithm, and so does `try_sign_checkpoint_digest`. Ed25519 statements are unchanged.
+- **`CheckpointRecord::verify_signature_with_keys`** verifies a JSON record under trusted keys, matching `key_id` to each key's `kid` as the COSE verifier does. `verify_signature_offline` stays Ed25519-only.
+- **The runner checks its stored checkpoints under its signer's key** (`verify_checkpoint_cose_with_keys`), so an ML-DSA runner reloads its own checkpoints.
+
 ## 0.12.0 — 2026-12-17
 
 Pull requests: #343, #350, #351, #354, #359, #362. `WitnessState` gains a public `marks` field, so a struct literal must add it.

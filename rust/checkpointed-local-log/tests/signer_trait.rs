@@ -30,7 +30,7 @@ impl StubSigner {
 impl CheckpointSigner for StubSigner {
     fn sign(&self, digest: &[u8]) -> Result<Signature, SignerError> {
         let sig = ed25519_dalek::Signer::sign(&self.inner, digest);
-        Ok(Signature(sig.to_bytes()))
+        Ok(Signature(sig.to_bytes().to_vec()))
     }
 
     fn key_id(&self) -> String {

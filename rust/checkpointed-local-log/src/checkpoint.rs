@@ -75,12 +75,13 @@ pub enum CheckpointError {
 // The mesh V3 host-native-principals decision (2026-09-22): a checkpoint
 // producer never has to hand this crate a private key it holds directly --
 // it hands over a `&dyn CheckpointSigner`, which may be backed by an
-// in-process `ed25519_dalek::SigningKey` (the default impl below) or by
-// whatever the host exposes (a Nostr extension, a COSE/KMS-backed key, a
-// peer's remote signing endpoint). Algorithm is fixed to EdDSA for now --
-// `CheckpointRecord.key_id` and the COSE `kid` header both stay "hex of the
-// raw 32-byte Ed25519 public key" regardless of where the private half
-// lives.
+// in-process key (`ed25519_dalek::SigningKey` or [`MlDsaSigner`], below) or
+// by whatever the host exposes (a Nostr extension, a COSE/KMS-backed key, a
+// peer's remote signing endpoint). The signer names its COSE algorithm
+// (draft -04 "Signature Algorithms and Key Identifiers": Ed25519 -8 or -19,
+// ML-DSA-65 -49, ML-DSA-87 -50), and its `key_id` is the hex of the COSE
+// `kid` that algorithm fixes: the raw 32-byte Ed25519 public key, or the
+// SHA-256 COSE Key Thumbprint (RFC 9679) of an ML-DSA key.
 
 #[derive(Debug, thiserror::Error)]
 pub enum SignerError {
@@ -88,21 +89,46 @@ pub enum SignerError {
     Failed(String),
 }
 
-/// A fixed-size EdDSA signature -- the one value `CheckpointSigner::sign`
-/// produces. Not `ed25519_dalek::Signature` directly so a signer backed by
-/// a different library never needs that crate as a dependency to implement
-/// this trait.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Signature(pub [u8; 64]);
+/// The signature bytes `CheckpointSigner::sign` produces: 64 bytes for
+/// Ed25519, 3309 for ML-DSA-65, 4627 for ML-DSA-87. Not
+/// `ed25519_dalek::Signature` directly so a signer backed by a different
+/// library never needs that crate as a dependency to implement this trait.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Signature(pub Vec<u8>);
+
+/// COSE algorithm EdDSA (RFC 9053), the one Ed25519 signers write.
+pub const ALG_EDDSA: i64 = -8;
+/// COSE algorithm Ed25519 (RFC 9864).
+pub const ALG_ED25519: i64 = -19;
+/// COSE algorithm ML-DSA-65 (RFC 9964), the signer default of draft -04.
+pub const ALG_ML_DSA_65: i64 = -49;
+/// COSE algorithm ML-DSA-87 (RFC 9964).
+pub const ALG_ML_DSA_87: i64 = -50;
 
 /// Host-native signing SPI: the one thing a checkpoint producer needs from
-/// whatever holds its private key. `key_id` is the signer's own public-key
-/// identifier (hex-encoded raw Ed25519 public key, matching
-/// `CheckpointRecord.key_id`'s existing convention) -- returned by value
-/// since a remote/KMS-backed signer has no `&str` to lend out.
+/// whatever holds its private key. `key_id` is the hex of the signer's COSE
+/// `kid` under its algorithm (the raw Ed25519 public key, or an ML-DSA key's
+/// SHA-256 COSE Key Thumbprint) -- returned by value since a
+/// remote/KMS-backed signer has no `&str` to lend out.
 pub trait CheckpointSigner {
     fn sign(&self, digest: &[u8]) -> Result<Signature, SignerError>;
     fn key_id(&self) -> String;
+
+    /// The COSE algorithm the signer signs with: [`ALG_EDDSA`] (the
+    /// default, so an Ed25519 signer written before ML-DSA keeps writing
+    /// the same statements), [`ALG_ED25519`], [`ALG_ML_DSA_65`] or
+    /// [`ALG_ML_DSA_87`].
+    fn algorithm(&self) -> i64 {
+        ALG_EDDSA
+    }
+
+    /// The raw public key: 32 bytes Ed25519, 1952 ML-DSA-65, 2592
+    /// ML-DSA-87. The default decodes `key_id`, which is the public key for
+    /// Ed25519; an ML-DSA signer, whose `key_id` is a thumbprint, overrides
+    /// it. A runner checks its own checkpoints under this key.
+    fn public_key(&self) -> Vec<u8> {
+        hex::decode(self.key_id()).unwrap_or_default()
+    }
 }
 
 /// The default impl: a local `ed25519_dalek::SigningKey`, which never fails
@@ -112,11 +138,164 @@ pub trait CheckpointSigner {
 impl CheckpointSigner for SigningKey {
     fn sign(&self, digest: &[u8]) -> Result<Signature, SignerError> {
         let sig = ed25519_dalek::Signer::sign(self, digest);
-        Ok(Signature(sig.to_bytes()))
+        Ok(Signature(sig.to_bytes().to_vec()))
     }
 
     fn key_id(&self) -> String {
         hex::encode(self.verifying_key().to_bytes())
+    }
+}
+
+/// The ML-DSA parameter set an [`MlDsaSigner`] signs with. ML-DSA-65 is the
+/// default (draft -04: "A signer SHOULD use ML-DSA-65 (-49)").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MlDsaAlgorithm {
+    #[default]
+    MlDsa65,
+    MlDsa87,
+}
+
+impl MlDsaAlgorithm {
+    /// The COSE algorithm: -49 or -50.
+    pub fn cose_alg(self) -> i64 {
+        match self {
+            Self::MlDsa65 => ALG_ML_DSA_65,
+            Self::MlDsa87 => ALG_ML_DSA_87,
+        }
+    }
+
+    fn signing(self) -> &'static aws_lc_rs::signature::PqdsaSigningAlgorithm {
+        match self {
+            Self::MlDsa65 => &aws_lc_rs::signature::ML_DSA_65_SIGNING,
+            Self::MlDsa87 => &aws_lc_rs::signature::ML_DSA_87_SIGNING,
+        }
+    }
+}
+
+/// A local ML-DSA-65 or ML-DSA-87 checkpoint signer (pure ML-DSA, empty
+/// context, RFC 9964), on aws-lc-rs. Its `key_id` is the hex SHA-256 COSE
+/// Key Thumbprint of its AKP key (the default profile of draft -04; the
+/// CNSA 2.0 profile, over an MMR_SHA384 log, is not supported). Signing is
+/// hedged (FIPS 204 randomized), so two signatures of one checkpoint differ;
+/// both verify. Use [`MlDsaSigner::trusted_key`] to give a verifier its key.
+pub struct MlDsaSigner {
+    algorithm: MlDsaAlgorithm,
+    key_pair: aws_lc_rs::signature::PqdsaKeyPair,
+    public_key: Vec<u8>,
+    key_id: String,
+}
+
+impl std::fmt::Debug for MlDsaSigner {
+    /// The key id only: never the private key.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MlDsaSigner")
+            .field("algorithm", &self.algorithm)
+            .field("key_id", &self.key_id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl MlDsaSigner {
+    /// A new ML-DSA-65 key: the default for new checkpoint keys.
+    pub fn generate() -> Result<Self, SignerError> {
+        Self::generate_with(MlDsaAlgorithm::default())
+    }
+
+    /// A new key of `algorithm`.
+    pub fn generate_with(algorithm: MlDsaAlgorithm) -> Result<Self, SignerError> {
+        let key_pair = aws_lc_rs::signature::PqdsaKeyPair::generate(algorithm.signing())
+            .map_err(|_| SignerError::Failed("ML-DSA key generation failed".to_string()))?;
+        Ok(Self::from_key_pair(algorithm, key_pair))
+    }
+
+    /// The key FIPS 204 key generation derives from `seed`.
+    pub fn from_seed(algorithm: MlDsaAlgorithm, seed: &[u8; 32]) -> Result<Self, SignerError> {
+        let key_pair = aws_lc_rs::signature::PqdsaKeyPair::from_seed(algorithm.signing(), seed)
+            .map_err(|e| SignerError::Failed(format!("ML-DSA seed refused: {e}")))?;
+        Ok(Self::from_key_pair(algorithm, key_pair))
+    }
+
+    /// An ML-DSA-65 or ML-DSA-87 private key in PKCS#8 (RFC 5958) DER, in
+    /// the seed or the expanded form; the parameter set is read from the
+    /// key. Any other key is refused.
+    pub fn from_pkcs8(der: &[u8]) -> Result<Self, SignerError> {
+        for algorithm in [MlDsaAlgorithm::MlDsa65, MlDsaAlgorithm::MlDsa87] {
+            if let Ok(key_pair) =
+                aws_lc_rs::signature::PqdsaKeyPair::from_pkcs8(algorithm.signing(), der)
+            {
+                return Ok(Self::from_key_pair(algorithm, key_pair));
+            }
+        }
+        Err(SignerError::Failed(
+            "not an ML-DSA-65 or ML-DSA-87 PKCS#8 private key".to_string(),
+        ))
+    }
+
+    /// The private key as PKCS#8 DER in the seed form, for storage; read it
+    /// back with [`MlDsaSigner::from_pkcs8`]. A key read from the expanded
+    /// form has no seed and cannot be written this way: that is an error.
+    pub fn to_pkcs8(&self) -> Result<Vec<u8>, SignerError> {
+        self.key_pair
+            .to_pkcs8v1()
+            .map(|doc| doc.as_ref().to_vec())
+            .map_err(|_| {
+                SignerError::Failed(
+                    "ML-DSA key has no seed to write (it was read in the expanded form)"
+                        .to_string(),
+                )
+            })
+    }
+
+    fn from_key_pair(
+        algorithm: MlDsaAlgorithm,
+        key_pair: aws_lc_rs::signature::PqdsaKeyPair,
+    ) -> Self {
+        use aws_lc_rs::signature::KeyPair as _;
+        let public_key = key_pair.public_key().as_ref().to_vec();
+        let key_id = hex::encode(key_id(&public_key, algorithm.cose_alg().into()));
+        Self {
+            algorithm,
+            key_pair,
+            public_key,
+            key_id,
+        }
+    }
+
+    /// The parameter set.
+    pub fn ml_dsa_algorithm(&self) -> MlDsaAlgorithm {
+        self.algorithm
+    }
+
+    /// The key a verifier trusts for the log `log_id`.
+    pub fn trusted_key(&self, log_id: impl Into<String>) -> TrustedKey {
+        TrustedKey {
+            log_id: log_id.into(),
+            public_key: self.public_key.clone(),
+        }
+    }
+}
+
+impl CheckpointSigner for MlDsaSigner {
+    fn sign(&self, digest: &[u8]) -> Result<Signature, SignerError> {
+        let mut signature = vec![0; self.key_pair.algorithm().signature_len()];
+        let len = self
+            .key_pair
+            .sign(digest, &mut signature)
+            .map_err(|_| SignerError::Failed("ML-DSA signing failed".to_string()))?;
+        signature.truncate(len);
+        Ok(Signature(signature))
+    }
+
+    fn key_id(&self) -> String {
+        self.key_id.clone()
+    }
+
+    fn algorithm(&self) -> i64 {
+        self.algorithm.cose_alg()
+    }
+
+    fn public_key(&self) -> Vec<u8> {
+        self.public_key.clone()
     }
 }
 
@@ -219,7 +398,8 @@ pub struct CheckpointRecord {
     pub key_id: String,
     /// ISO 8601 UTC.
     pub timestamp: String,
-    /// hex signature (Ed25519) over `signing_body()`.
+    /// hex signature over `digest()`, by the algorithm of the key `key_id`
+    /// names (Ed25519, or ML-DSA-65/-87).
     pub signature: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub witnesses: Vec<WitnessRecord>,
@@ -283,7 +463,8 @@ impl CheckpointRecord {
     /// network. Reconstructs the Ed25519 public key straight from `key_id`
     /// (raw public key, hex-encoded) and verifies `signature` over
     /// `digest()`. Never panics -- any malformed input is a verification
-    /// failure.
+    /// failure. An ML-DSA record's `key_id` is a thumbprint, not a key, so
+    /// it fails here: verify it with [`Self::verify_signature_with_keys`].
     pub fn verify_signature_offline(&self) -> bool {
         (|| -> Option<bool> {
             let key_bytes: [u8; 32] = hex::decode(&self.key_id).ok()?.try_into().ok()?;
@@ -296,6 +477,29 @@ impl CheckpointRecord {
         })()
         .unwrap_or(false)
     }
+
+    /// Verify `signature` over `digest()` under a key the caller trusts for
+    /// this record's `log_id` whose COSE `kid` under its algorithm (the raw
+    /// Ed25519 key, or an ML-DSA key's SHA-256 thumbprint) is `key_id`, the
+    /// same match [`verify_checkpoint_cose_with_keys`] makes. An empty
+    /// slice trusts nothing. Never panics.
+    pub fn verify_signature_with_keys(&self, keys: &[TrustedKey]) -> bool {
+        let (Ok(kid), Ok(signature)) = (hex::decode(&self.key_id), hex::decode(&self.signature))
+        else {
+            return false;
+        };
+        let digest = self.digest();
+        keys.iter()
+            .filter(|key| key.log_id == self.log_id)
+            .any(|key| {
+                key_algs(&key.public_key).is_some_and(|algs| {
+                    algs.iter().any(|&alg| {
+                        key_id(&key.public_key, alg) == kid
+                            && verify_signature(&key.public_key, alg, digest.as_bytes(), &signature)
+                    })
+                })
+            })
+    }
 }
 
 /// Sign `cp`'s digest with `signer` and return the hex signature to store
@@ -307,6 +511,7 @@ pub fn try_sign_checkpoint_digest(
     signer: &dyn CheckpointSigner,
 ) -> Result<String, SignerError> {
     let sig = signer.sign(cp.digest().as_bytes())?;
+    check_signature_len(signer.algorithm(), &sig)?;
     Ok(hex::encode(sig.0))
 }
 
@@ -396,6 +601,22 @@ pub fn cut_checkpoint(
         None,
     );
     Ok(CutCheckpoint { record, statement })
+}
+
+/// A signature whose length is not the one its algorithm fixes (64, 3309 or
+/// 4627 bytes) is the signer's fault: refuse it rather than write a
+/// statement no verifier accepts.
+fn check_signature_len(alg: i64, signature: &Signature) -> Result<(), SignerError> {
+    match signature_len(alg.into()) {
+        Some(len) if len == signature.0.len() => Ok(()),
+        Some(len) => Err(SignerError::Failed(format!(
+            "signer algorithm {alg} needs a {len}-byte signature, not {} bytes",
+            signature.0.len()
+        ))),
+        None => Err(SignerError::Failed(format!(
+            "signer algorithm {alg} is not -8, -19, -49 or -50"
+        ))),
+    }
 }
 
 /// Back-compat convenience over `try_sign_checkpoint_digest` for the common
@@ -931,8 +1152,20 @@ fn to_cose(
     let kid_bytes = hex::decode(signer.key_id())
         .map_err(|e| invalid(format!("signer key_id is not valid hex: {e}")))?;
 
+    let alg = signer.algorithm();
+    let cose_alg = match alg {
+        ALG_EDDSA => iana::Algorithm::EdDSA,
+        ALG_ED25519 => iana::Algorithm::Ed25519,
+        ALG_ML_DSA_65 => iana::Algorithm::ML_DSA_65,
+        ALG_ML_DSA_87 => iana::Algorithm::ML_DSA_87,
+        other => {
+            return Err(invalid(format!(
+                "signer algorithm {other} is not -8, -19, -49 or -50"
+            )))
+        }
+    };
     let protected = HeaderBuilder::new()
-        .algorithm(iana::Algorithm::EdDSA)
+        .algorithm(cose_alg)
         .content_type(CLL_CHECKPOINT_CONTENT_TYPE.to_string())
         .value(HDR_CWT_CLAIMS, claims_hdr)
         .key_id(kid_bytes)
@@ -941,7 +1174,11 @@ fn to_cose(
     let sign1 = CoseSign1Builder::new()
         .protected(protected)
         .payload(payload)
-        .try_create_signature(b"", |tbs| signer.sign(tbs).map(|s| s.0.to_vec()))?
+        .try_create_signature(b"", |tbs| {
+            let signature = signer.sign(tbs)?;
+            check_signature_len(alg, &signature)?;
+            Ok::<_, SignerError>(signature.0)
+        })?
         .build();
 
     let statement = sign1

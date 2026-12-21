@@ -23,7 +23,8 @@ use cll::mmr::{add_leaf, MemoryNodeStore};
 - `mmr`: the Merkle Mountain Range: leaves, peaks, roots, and inclusion and
   consistency proofs.
 - `checkpoint`: signed COSE checkpoints and their verification, over a
-  pluggable signer.
+  pluggable signer: Ed25519 (`ed25519_dalek::SigningKey`), ML-DSA-65 or
+  ML-DSA-87 (`MlDsaSigner`), or your own `CheckpointSigner`.
 - `range_proof`: per-record inclusion proofs and range proofs.
 - `store`, `node_store`: the log store and a durable, file-backed MMR node
   store.
@@ -46,6 +47,26 @@ use cll::mmr::{add_leaf, MemoryNodeStore};
   commits its own rows in the same database together with the log, and
   `open_unvalidated`, which skips the full validation.
 
+### Signing ML-DSA checkpoints
+
+Draft -04 ("Signature Algorithms and Key Identifiers") makes ML-DSA-65 the
+signer default. `checkpoint::MlDsaSigner::generate()` makes a new ML-DSA-65
+key, and `generate_with(MlDsaAlgorithm::MlDsa87)` makes an ML-DSA-87 key.
+Store a key with `to_pkcs8()` and read it back with `from_pkcs8`. A key read
+in the expanded PKCS#8 form signs, but `to_pkcs8()` cannot write it back,
+because it has no seed. The signer's `key_id`, which is also the statement's
+`kid`, is the key's SHA-256 COSE Key Thumbprint. Give a verifier
+`signer.trusted_key(log_id)`. Signing is hedged, so two signatures of the same
+checkpoint differ, and both verify.
+
+A host-backed signer implements `CheckpointSigner`. It reports its COSE
+algorithm with `algorithm()` (the default is `-8`, Ed25519) and its raw
+public key with `public_key()`. A statement is refused when the signature's
+length does not match the algorithm. The runner checks its stored checkpoints
+under `public_key()`. A JSON `CheckpointRecord` signed with ML-DSA verifies
+only with `verify_signature_with_keys`; `verify_signature_offline` reads the
+key from `key_id`, so it handles Ed25519 only.
+
 ### Delivering ML-DSA checkpoints
 
 An ML-DSA-65 (COSE `-49`) or ML-DSA-87 (`-50`) checkpoint names its key by
@@ -60,8 +81,7 @@ checkpoint, never the receipt. A `Verifier` that holds no key for a checkpoint
 returns `SubmitError::Untrusted` so the row is retried. With keys, a checkpoint
 verifies only under a key trusted for its log, Ed25519 checkpoints included,
 and an empty list trusts nothing. A checkpoint no key covers is not sent and
-its row is retried. The checkpoint runner in this crate does not sign ML-DSA
-checkpoints. `ScrapiClient` takes keys the same way (`with_trusted_keys`)
+its row is retried. `ScrapiClient` takes keys the same way (`with_trusted_keys`)
 and sends the header on `POST /entries` only.
 
 For an ML-DSA checkpoint the client also sends the public key, in unpadded
@@ -105,7 +125,7 @@ code applies that number.
   (RFC 9679). A service signs Receipts under COSE `-8` or `-19` (Ed25519),
   `-49` or `-50`, matching its key. The posted draft -03 does not
   report this ML-DSA support; the posted -04 does. The CNSA 2.0 profile, whose
-  `kid` is a SHA-384 thumbprint, is not supported here yet (checkpointed-local-log#273).
+  `kid` is a SHA-384 thumbprint, is not supported here yet (checkpointed-local-log#375).
 - The checkpoint verifier takes at most 16 levels of CBOR nesting and 10,000
   array elements and map entries in each separately encoded object. These are
   this library's limits, not rules of the draft.
