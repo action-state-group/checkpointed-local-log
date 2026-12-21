@@ -145,8 +145,9 @@ impl SignatureProfile {
 
 /// Host-native signing SPI: the one thing a checkpoint producer needs from
 /// whatever holds its private key. `key_id` is the hex of the signer's COSE
-/// `kid` under its algorithm (the raw Ed25519 public key, or an ML-DSA key's
-/// SHA-256 COSE Key Thumbprint) -- returned by value since a
+/// `kid` under its algorithm and [`CheckpointSigner::profile`] (the raw Ed25519
+/// public key; an ML-DSA key's SHA-256 COSE Key Thumbprint under the default
+/// profile, its SHA-384 thumbprint under CNSA 2.0) -- returned by value since a
 /// remote/KMS-backed signer has no `&str` to lend out.
 pub trait CheckpointSigner {
     fn sign(&self, digest: &[u8]) -> Result<Signature, SignerError>;
@@ -220,8 +221,10 @@ impl MlDsaAlgorithm {
 
 /// A local ML-DSA-65 or ML-DSA-87 checkpoint signer (pure ML-DSA, empty
 /// context, RFC 9964), on aws-lc-rs. Its `key_id` is the hex SHA-256 COSE
-/// Key Thumbprint of its AKP key (the default profile of draft -04; the
-/// CNSA 2.0 profile, over an MMR_SHA384 log, is not supported). Signing is
+/// Key Thumbprint of its AKP key under the default profile of draft -04, and
+/// the SHA-384 thumbprint under the CNSA 2.0 profile of draft -05
+/// ([`MlDsaSigner::with_profile`], ML-DSA-87 only, over an MMR_SHA384 log).
+/// Signing is
 /// hedged (FIPS 204 randomized), so two signatures of one checkpoint differ;
 /// both verify. Use [`MlDsaSigner::trusted_key`] to give a verifier its key.
 pub struct MlDsaSigner {
@@ -464,7 +467,7 @@ pub struct CheckpointRecord {
     pub kind: String,
     pub log_id: String,
     pub mmr_size: u64,
-    /// hex: root_from_peaks at mmr_size (32B).
+    /// hex: root_from_peaks at mmr_size (32 bytes; 48 in an MMR_SHA384 log).
     pub root: String,
     /// 0 for the first checkpoint.
     pub prev_size: u64,
@@ -700,10 +703,10 @@ fn cut(
 ) -> Result<CutCheckpoint, CheckpointError> {
     let hash = nodes.log_hash();
     let peak_hashes = |size: u64| -> Result<Vec<Vec<u8>>, CheckpointError> {
-        if size > nodes.size() {
+        if size > nodes.node_count() {
             return Err(CheckpointError::Invalid(format!(
                 "the node store holds {} nodes, not {size}",
-                nodes.size()
+                nodes.node_count()
             )));
         }
         let positions = crate::mmr::peaks(size)
@@ -1097,7 +1100,7 @@ fn encode_claims(
 ) -> Result<Vec<u8>, CheckpointError> {
     let commit = |peaks: &[Vec<u8>]| {
         if legacy {
-            crate::mmr::commitment_object(peaks)
+            crate::mmr::commitment_object_of(peaks)
         } else {
             peaks.concat()
         }

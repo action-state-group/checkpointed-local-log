@@ -257,7 +257,15 @@ pub fn covered_new_peaks(prev_size: u64, size: u64) -> Result<usize, MmrError> {
         .ok_or_else(|| invalid("covered_new_peaks: old peak lies outside the new log"))
 }
 
-pub fn commitment_object<P: AsRef<[u8]>>(peak_hashes: &[P]) -> Vec<u8> {
+/// The draft -01 commitment object of MMR_SHA256 peaks: a CBOR array of
+/// byte strings. [`commitment_object_of`] takes peaks of any width.
+pub fn commitment_object(peak_hashes: &[Hash]) -> Vec<u8> {
+    commitment_object_of(peak_hashes)
+}
+
+/// [`commitment_object`] for peaks of any [`LogHash`] width. Kept separate so
+/// that `commitment_object(&[])` still infers its element type.
+pub fn commitment_object_of<P: AsRef<[u8]>>(peak_hashes: &[P]) -> Vec<u8> {
     let mut body = cbor_uint_header(4, peak_hashes.len() as u64);
     for p in peak_hashes {
         let p = p.as_ref();
@@ -974,9 +982,10 @@ pub fn verify_consistency_with(
 pub trait LogNodeReader {
     /// The log hash, which fixes the width of every node.
     fn log_hash(&self) -> LogHash;
-    /// The node count.
-    fn size(&self) -> u64;
-    /// The node at `pos`, below [`Self::size`].
+    /// The node count. Not `size`, which would make a call of
+    /// [`NodeReader::size`] ambiguous wherever both traits are in scope.
+    fn node_count(&self) -> u64;
+    /// The node at `pos`, below [`Self::node_count`].
     fn node_bytes(&self, pos: u64) -> Vec<u8>;
 }
 
@@ -985,7 +994,7 @@ impl<T: NodeReader + ?Sized> LogNodeReader for T {
         LogHash::Sha256
     }
 
-    fn size(&self) -> u64 {
+    fn node_count(&self) -> u64 {
         NodeReader::size(self)
     }
 
@@ -999,7 +1008,7 @@ impl LogNodeReader for LogNodes {
         self.hash
     }
 
-    fn size(&self) -> u64 {
+    fn node_count(&self) -> u64 {
         self.nodes.len() as u64
     }
 
@@ -1014,7 +1023,12 @@ pub fn consistency_proof_in(
     size_a: u64,
     size_b: u64,
 ) -> Result<ConsistencyProof, MmrError> {
-    consistency_proof_of(&|pos| nodes.node_bytes(pos), nodes.size(), size_a, size_b)
+    consistency_proof_of(
+        &|pos| nodes.node_bytes(pos),
+        nodes.node_count(),
+        size_a,
+        size_b,
+    )
 }
 
 /// An MMR held in memory, of either [`LogHash`]: the counterpart of
@@ -1033,16 +1047,6 @@ impl LogNodes {
             hash,
             nodes: Vec::new(),
         }
-    }
-
-    /// The nodes a store holds, trusted as the store's own: only the width
-    /// of each node is checked (`None` when one is not the hash's width),
-    /// not the interior hashes, as the runner restores a log on every pass.
-    pub(crate) fn from_stored(hash: LogHash, nodes: Vec<Vec<u8>>) -> Option<Self> {
-        nodes
-            .iter()
-            .all(|node| node.len() == hash.size())
-            .then_some(Self { hash, nodes })
     }
 
     /// The MMR whose nodes are `nodes`, in position order: a complete MMR

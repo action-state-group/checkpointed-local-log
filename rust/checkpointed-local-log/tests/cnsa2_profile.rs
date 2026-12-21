@@ -418,4 +418,43 @@ mod runner {
         assert!(error.to_string().contains("witness"), "{error}");
         check(store, runner.run_once(now()), "sha384");
     }
+
+    /// A stored interior node that is not the hash of its children is
+    /// `corrupt` before the runner signs, as in Go: no stored checkpoint
+    /// covers the unsigned tail, so only this check keeps a wrong root from
+    /// being signed.
+    #[test]
+    fn a_wrong_interior_node_is_corrupt_before_signing() {
+        let store = Arc::new(MemoryStore::with_hash(LogHash::Sha384));
+        append(&store, 2);
+        let mut tree = LogNodes::new(LogHash::Sha384);
+        tree.append(&[1; 48]).unwrap();
+        tree.append(&[2; 48]).unwrap();
+        let mut nodes = tree.nodes().to_vec();
+        nodes[2] = vec![0xee; 48];
+        let mut next = store.load_cll().unwrap();
+        next.size = 3;
+        next.indexed_seq = 2;
+        next.nodes = nodes;
+        store.commit_cll(0, None, &next).unwrap();
+
+        let runner = CheckpointRunner::new(config(&[]), store.clone(), cnsa2_signer(9)).unwrap();
+        let error = runner.run_once(now()).unwrap_err();
+        assert_eq!(error.code(), ErrorCode::Corrupt, "{error}");
+        assert_eq!(store.load_cll().unwrap(), next);
+    }
+}
+
+/// The new width-generic API leaves the MMR_SHA256 one as it was: with both
+/// node-reader traits in scope a `NodeReader` call is not ambiguous, and an
+/// empty `commitment_object` still infers its element type.
+mod sha256_api {
+    #[allow(unused_imports)]
+    use cll::mmr::*;
+
+    #[test]
+    fn existing_calls_still_compile() {
+        assert_eq!(MemoryNodeStore::new().size(), 0);
+        assert_eq!(commitment_object(&[]), vec![0x80]);
+    }
 }

@@ -316,9 +316,11 @@ where
         if leaves != state.indexed_seq {
             return Err(Error::corrupt("MMR size does not match indexed sequence"));
         }
-        let nodes = LogNodes::from_stored(state.hash, state.nodes.clone()).ok_or_else(|| {
-            Error::corrupt(format!("MMR node is not {} bytes", state.hash.size()))
-        })?;
+        // Every interior node is checked against its children, as Go's
+        // runner does (mmr.NewWithHash): the unsigned tail is covered by no
+        // stored checkpoint, and the next one signs a root over it.
+        let nodes = LogNodes::from_nodes(state.hash, state.nodes.clone())
+            .map_err(|e| Error::corrupt(format!("restore MMR: {e}")))?;
         self.verify_checkpoint(&state, &nodes)?;
         Ok(Loaded { state, nodes })
     }
