@@ -2,4 +2,5 @@
 import CLL.MMR
 import CLL.Checkpoint
 import CLL.Consistency
+import CLL.Append
 import CLL.Interval
