@@ -103,7 +103,7 @@ def test_inclusion_verifies_only_under_the_log_leaf_format(leaf_format):
         assert not core.verify_inclusion(root, size, i, entry, proof, leaf_format=other)
     assert core.verify_inclusion(
         root, size, 0, entries[0], core.inclusion_proof(nodes, 0, size)
-    ) == (leaf_format == core.DEFAULT_LEAF_FORMAT)
+    ) == (leaf_format == core.LEAF_FORMAT_CLL02)
     assert not core.verify_inclusion(root, size, 0, entries[0], core.inclusion_proof(nodes, 0, size), leaf_format="x")
 
 
@@ -115,7 +115,7 @@ def test_range_verifies_only_under_the_log_leaf_format(leaf_format):
     proof = core.range_proof(nodes, 2, 8, size)
     assert core.verify_range(root, size, 2, 8, entries[2:9], proof, leaf_format=leaf_format)
     assert not core.verify_range(root, size, 2, 8, entries[2:9], proof, leaf_format=other)
-    assert core.verify_range(root, size, 2, 8, entries[2:9], proof) == (leaf_format == core.DEFAULT_LEAF_FORMAT)
+    assert core.verify_range(root, size, 2, 8, entries[2:9], proof) == (leaf_format == core.LEAF_FORMAT_CLL02)
 
 
 # -- MmrLedger -------------------------------------------------------------------

@@ -782,8 +782,11 @@ fn inclusion_proof_of(
     })
 }
 
-/// Pure, total inclusion verification of a leaf in the default
-/// [`LeafFormat::Mmr01`]. Never panics on malformed proof data.
+/// Pure, total inclusion verification of a [`LeafFormat::Cll02`] leaf. A
+/// proof from a [`LeafFormat::Mmr01`] log, the format new logs get, is checked
+/// by naming it to [`verify_inclusion_with_format`]. The defaults differ so
+/// that callers written before writers changed keep verifying existing logs.
+/// Never panics on malformed proof data.
 pub fn verify_inclusion(
     root: &Hash,
     size: u64,
@@ -792,7 +795,7 @@ pub fn verify_inclusion(
     proof: &InclusionProof,
 ) -> bool {
     verify_inclusion_with_format(
-        LeafFormat::default(),
+        LeafFormat::Cll02,
         root,
         size,
         leaf_index,
@@ -822,8 +825,9 @@ pub fn verify_inclusion_with_format(
 }
 
 /// [`verify_inclusion`] in a log of the hash `hash`: `root`, `entry` and
-/// every node of the proof are [`LogHash::size`] bytes, and the leaf is
-/// [`LogHash::entry_leaf`]. Never panics.
+/// every node of the proof are [`LogHash::size`] bytes. The leaf is the
+/// [`LeafFormat::Cll02`] one for SHA-256, as in [`verify_inclusion`], and
+/// [`LogHash::entry_leaf`] for SHA-384. Never panics.
 pub fn verify_inclusion_with(
     hash: LogHash,
     root: &[u8],
@@ -832,15 +836,11 @@ pub fn verify_inclusion_with(
     entry: &[u8],
     proof: &InclusionProof,
 ) -> bool {
-    verify_inclusion_in(
-        hash,
-        LeafFormat::default(),
-        root,
-        size,
-        leaf_index,
-        entry,
-        proof,
-    )
+    let format = match hash {
+        LogHash::Sha256 => LeafFormat::Cll02,
+        _ => LeafFormat::Mmr01,
+    };
+    verify_inclusion_in(hash, format, root, size, leaf_index, entry, proof)
 }
 
 fn verify_inclusion_in(

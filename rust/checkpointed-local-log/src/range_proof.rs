@@ -160,8 +160,9 @@ fn reconstruct_range_subtree(
 /// is caught here, unlike a two-boundary inclusion check that never looks
 /// at any leaf strictly between the two endpoints.
 ///
-/// Leaves are taken to be in the default [`LeafFormat::Mmr01`];
-/// [`verify_range_with_format`] names another.
+/// Leaves are taken to be in [`LeafFormat::Cll02`]; a range of a
+/// [`LeafFormat::Mmr01`] log, the format new logs get, is checked by naming it
+/// to [`verify_range_with_format`].
 pub fn verify_range(
     root: &Hash,
     size: u64,
@@ -171,7 +172,7 @@ pub fn verify_range(
     proof: &RangeProof,
 ) -> bool {
     verify_range_with_format(
-        LeafFormat::default(),
+        LeafFormat::Cll02,
         root,
         size,
         from_index,

@@ -126,10 +126,10 @@ describe.each([
       const proof = await tree.inclusionProof(3n);
       const args = [root, tree.size, 3n, entries[3]!, proof] as const;
       expect(
-        await (written === undefined
-          ? m.verifyInclusionValue(...args)
-          : m.verifyInclusionValue(...args, written)),
+        await m.verifyInclusionValue(...args, written ?? "mmr-profile-01"),
       ).toBe(true);
+      // Naming no format checks the cll-02 leaf, not the one new logs get.
+      expect(await m.verifyInclusionValue(...args)).toBe(written === "cll-02");
       expect(await m.verifyInclusionValue(...args, other)).toBe(false);
       expect(
         await m.verifyHexInclusion(
@@ -160,11 +160,11 @@ describe.each([
         entries.slice(1, 4),
         proof,
       ] as const;
-      expect(
-        await (written === undefined
-          ? m.verifyRange(...args)
-          : m.verifyRange(...args, written)),
-      ).toBe(true);
+      expect(await m.verifyRange(...args, written ?? "mmr-profile-01")).toBe(
+        true,
+      );
+      // Naming no format checks the cll-02 leaf, not the one new logs get.
+      expect(await m.verifyRange(...args)).toBe(written === "cll-02");
       expect(await m.verifyRange(...args, other)).toBe(false);
     },
   );
@@ -218,10 +218,13 @@ describe("checkpoint runner leaf format", () => {
     // The next pass reloads the stored checkpoint and checks it again.
     await expect(reopened.runOnce()).resolves.toBeUndefined();
 
-    // Its proofs verify under cll-02, not under the default.
+    // Its proofs verify under cll-02, named or not, and not under -01.
     const tree = new node.MmrTree(after.nodes, { leafFormat: "cll-02" });
     const proof = await tree.inclusionProof(4n);
     const root = await tree.root();
+    expect(
+      await node.verifyInclusionValue(root, tree.size, 4n, entry(5), proof),
+    ).toBe(true);
     expect(
       await node.verifyInclusionValue(
         root,
@@ -229,11 +232,8 @@ describe("checkpoint runner leaf format", () => {
         4n,
         entry(5),
         proof,
-        "cll-02",
+        "mmr-profile-01",
       ),
-    ).toBe(true);
-    expect(
-      await node.verifyInclusionValue(root, tree.size, 4n, entry(5), proof),
     ).toBe(false);
   });
 

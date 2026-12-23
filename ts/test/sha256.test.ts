@@ -78,7 +78,7 @@ describe("browser MMR hash without SubtleCrypto", () => {
     );
     const build = async () => {
       const browser = await import("../src/browser.js");
-      const tree = new browser.MmrTree();
+      const tree = new browser.MmrTree([], { leafFormat: "cll-02" });
       for (const leaf of leaves) await tree.append(Uint8Array.from(leaf));
       const size = BigInt(tree.nodes().length);
       const root = await tree.root();

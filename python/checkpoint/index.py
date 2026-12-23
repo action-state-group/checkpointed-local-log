@@ -103,14 +103,15 @@ def verify_range(
     proof: RangeProof,
     algo: str = "sha256",
     *,
-    leaf_format: str = core.DEFAULT_LEAF_FORMAT,
+    leaf_format: str | None = None,
 ) -> bool:
     """Pure range verification. No reader; raises only HashFailureError, and
     InvalidArgumentError for an unknown ``algo`` (``"sha384"``: an MMR_SHA384
     log, as :func:`cll.checkpoint.core.verify_range`).
 
     ``leaf_format`` is the leaf format of the log the proof is from
-    (:attr:`MmrLedger.leaf_format`).
+    (:attr:`MmrLedger.leaf_format`); naming none means what it does for
+    :func:`cll.checkpoint.core.verify_inclusion`.
 
     ``body_digests`` must hold every record's body digest in the range,
     ordered ``body_digests[i]`` == the digest for seq ``from_seq + i`` --

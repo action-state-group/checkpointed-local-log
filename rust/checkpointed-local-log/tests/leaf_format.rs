@@ -101,7 +101,7 @@ fn inclusion_verifies_only_under_the_log_format() {
             ));
             assert_eq!(
                 verify_inclusion(&root, size, index, &e, &proof),
-                format == LeafFormat::Mmr01
+                format == LeafFormat::Cll02
             );
         }
     }
@@ -127,7 +127,7 @@ fn range_verifies_only_under_the_log_format() {
         ));
         assert_eq!(
             verify_range(&root, size, from, to, &digests, &proof),
-            format == LeafFormat::Mmr01
+            format == LeafFormat::Cll02
         );
     }
 }

@@ -414,8 +414,9 @@ func VerifyConsistencyWith(h Hash, oldRoot, newRoot []byte, proof ConsistencyPro
 }
 
 // VerifyInclusion validates a 32-byte CLL identity against an inclusion proof,
-// computing its leaf in DefaultLeafFormat. Use VerifyInclusionWithLeafFormat
-// for a proof from a log written in another format.
+// computing its leaf in LeafFormatCLL02. A proof from a log written in
+// LeafFormatMMR01, the format new logs get, is checked by naming it to
+// VerifyInclusionWithLeafFormat.
 func VerifyInclusion(root []byte, size, leafIndex uint64, value []byte, proof InclusionProof) bool {
 	return VerifyInclusionWith(SHA256, root, size, leafIndex, value, proof)
 }
@@ -423,13 +424,14 @@ func VerifyInclusion(root []byte, size, leafIndex uint64, value []byte, proof In
 // VerifyInclusionWithLeafFormat is VerifyInclusion with the leaf computed in
 // format. It returns false for an unknown format.
 func VerifyInclusionWithLeafFormat(format LeafFormat, root []byte, size, leafIndex uint64, value []byte, proof InclusionProof) bool {
-	return verifyInclusion(SHA256, format.orDefault(), root, size, leafIndex, value, proof)
+	return verifyInclusion(SHA256, format.orUnnamedVerify(SHA256), root, size, leafIndex, value, proof)
 }
 
 // VerifyInclusionWith validates a CLL identity of the width of h against an
-// inclusion proof of a log of the hash h, its leaf in DefaultLeafFormat.
+// inclusion proof of a log of the hash h, its leaf in LeafFormatCLL02 for
+// SHA256 and the -01 leaf for SHA384.
 func VerifyInclusionWith(h Hash, root []byte, size, leafIndex uint64, value []byte, proof InclusionProof) bool {
-	return verifyInclusion(h, h.defaultLeafFormat(), root, size, leafIndex, value, proof)
+	return verifyInclusion(h, h.unnamedVerifyLeafFormat(), root, size, leafIndex, value, proof)
 }
 
 func verifyInclusion(h Hash, format LeafFormat, root []byte, size, leafIndex uint64, value []byte, proof InclusionProof) bool {
@@ -478,8 +480,8 @@ func verifyInclusion(h Hash, format LeafFormat, root []byte, size, leafIndex uin
 // in the range participates, so an altered, deleted, or replaced interior leaf
 // changes the peak it falls under and is caught here. bodyDigests[i] is the
 // body digest for leaf index fromIndex+i. Leaves are computed in
-// DefaultLeafFormat; use VerifyRangeWithLeafFormat for a range of a log
-// written in another format.
+// LeafFormatCLL02; a range of a log written in LeafFormatMMR01, the format new
+// logs get, is checked by naming it to VerifyRangeWithLeafFormat.
 func VerifyRange(root []byte, size, fromIndex, toIndex uint64, bodyDigests [][]byte, proof RangeProof) bool {
 	return VerifyRangeWith(SHA256, root, size, fromIndex, toIndex, bodyDigests, proof)
 }
@@ -487,12 +489,12 @@ func VerifyRange(root []byte, size, fromIndex, toIndex uint64, bodyDigests [][]b
 // VerifyRangeWithLeafFormat is VerifyRange with every leaf computed in format.
 // It returns false for an unknown format.
 func VerifyRangeWithLeafFormat(format LeafFormat, root []byte, size, fromIndex, toIndex uint64, bodyDigests [][]byte, proof RangeProof) bool {
-	return verifyRange(SHA256, format.orDefault(), root, size, fromIndex, toIndex, bodyDigests, proof)
+	return verifyRange(SHA256, format.orUnnamedVerify(SHA256), root, size, fromIndex, toIndex, bodyDigests, proof)
 }
 
 // VerifyRangeWith is VerifyRange for a log of the hash h.
 func VerifyRangeWith(h Hash, root []byte, size, fromIndex, toIndex uint64, bodyDigests [][]byte, proof RangeProof) bool {
-	return verifyRange(h, h.defaultLeafFormat(), root, size, fromIndex, toIndex, bodyDigests, proof)
+	return verifyRange(h, h.unnamedVerifyLeafFormat(), root, size, fromIndex, toIndex, bodyDigests, proof)
 }
 
 func verifyRange(h Hash, format LeafFormat, root []byte, size, fromIndex, toIndex uint64, bodyDigests [][]byte, proof RangeProof) bool {
@@ -698,6 +700,16 @@ func VerifyHexInclusionWith(h Hash, root []byte, mmrSize, leafIndex uint64, iden
 		return false
 	}
 	return VerifyInclusionWith(h, root, mmrSize, leafIndex, id, proof)
+}
+
+// VerifyHexInclusionWithLeafFormat is VerifyHexInclusion with the leaf computed
+// in format.
+func VerifyHexInclusionWithLeafFormat(format LeafFormat, root []byte, mmrSize, leafIndex uint64, identity string, proof InclusionProof) bool {
+	id, err := hex.DecodeString(identity)
+	if err != nil || hex.EncodeToString(id) != identity {
+		return false
+	}
+	return VerifyInclusionWithLeafFormat(format, root, mmrSize, leafIndex, id, proof)
 }
 
 func peakPositions(size uint64) []uint64 {

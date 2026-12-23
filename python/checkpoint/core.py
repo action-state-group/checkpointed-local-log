@@ -594,6 +594,13 @@ def inclusion_proof(reader: NodeReader, leaf_index: int, size: int) -> Inclusion
     return InclusionProof(1, "inclusion", size, leaf_index, witness, peaks_left, peaks_right)
 
 
+def unnamed_verify_leaf_format(algo: str = "sha256") -> str:
+    """The leaf format a verifier checks under when its caller names none.
+    Under SHA-256 it is ``cll-02``, not the :data:`DEFAULT_LEAF_FORMAT` writers
+    use."""
+    return LEAF_FORMAT_CLL02 if algo == "sha256" else LEAF_FORMAT_MMR01
+
+
 def verify_inclusion(
     root: bytes,
     size: int,
@@ -602,17 +609,20 @@ def verify_inclusion(
     proof: InclusionProof,
     algo: str = "sha256",
     *,
-    leaf_format: str = DEFAULT_LEAF_FORMAT,
+    leaf_format: str | None = None,
 ) -> bool:
     """Pure, total-order-stable inclusion verification. No reader; raises only
     HashFailureError, and InvalidArgumentError for an unknown ``algo``.
 
     ``algo="sha384"`` verifies an MMR_SHA384 log: ``root`` and every proof
     node are 48 bytes and ``body_digest`` is the 48-byte entry digest.
-    ``leaf_format`` is the format of the log the proof is from: a proof from a
-    ``cll-02`` log verifies only with ``leaf_format=LEAF_FORMAT_CLL02``, and
-    no ``sha384`` proof does."""
+    ``leaf_format`` is the format of the log the proof is from. Naming none
+    checks the ``cll-02`` leaf under SHA-256, so callers written before new
+    logs got the -01 leaf keep verifying existing logs; a proof from a new log
+    needs ``leaf_format=LEAF_FORMAT_MMR01``. A ``sha384`` log has the -01 leaf
+    only, which is what naming none checks there."""
     _, n = _hash(algo)
+    leaf_format = unnamed_verify_leaf_format(algo) if leaf_format is None else leaf_format
     try:
         _assert_digest(root, "root", n)
         _assert_digest(body_digest, "body_digest", n)
@@ -930,7 +940,7 @@ def verify_range(
     proof: RangeProof,
     algo: str = "sha256",
     *,
-    leaf_format: str = DEFAULT_LEAF_FORMAT,
+    leaf_format: str | None = None,
 ) -> bool:
     """Pure range verification. No reader; raises only
     ``HashFailureError`` when the platform hash fails, and
@@ -941,8 +951,10 @@ def verify_range(
     an altered, deleted, or replaced interior leaf changes the peak it falls
     under and is caught here, unlike a two-boundary inclusion check that
     never looks at any leaf strictly between the two endpoints.
-    ``leaf_format`` is the format of the log the proof is from."""
+    ``leaf_format`` is the format of the log the proof is from; naming none
+    means what it does for :func:`verify_inclusion`."""
     _, n = _hash(algo)
+    leaf_format = unnamed_verify_leaf_format(algo) if leaf_format is None else leaf_format
     try:
         _assert_digest(root, "root", n)
         if proof is None or proof.v != 1 or proof.kind != "range":

@@ -75,7 +75,7 @@ def _mmr(n: int, seed: int = 0) -> tuple[MemoryNodeStore, list[bytes]]:
     store = MemoryNodeStore()
     digests = [hashlib.sha256(f"{seed}:{i}".encode()).digest() for i in range(n)]
     for digest in digests:
-        core.add_leaf(store, core.leaf_for(core.DEFAULT_LEAF_FORMAT, store.size(), digest))
+        core.add_leaf(store, core.leaf_hash(digest))
     return store, digests
 
 

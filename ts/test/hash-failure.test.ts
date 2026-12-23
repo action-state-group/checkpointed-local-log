@@ -58,7 +58,7 @@ const leaf = (i: number): Uint8Array =>
 const identity = createCheckpointIdentity(new Uint8Array(32).fill(7));
 
 async function fixtures() {
-  const tree = new MmrTree();
+  const tree = new MmrTree([], { leafFormat: "cll-02" });
   for (let i = 1; i <= 7; i += 1) await tree.append(leaf(i));
   const size = tree.size;
   const root = await tree.root();
@@ -150,7 +150,7 @@ describe("a failed platform hash rejects", () => {
 describe("the shared MMR verifiers reject too", () => {
   it("rootFromPeaks, verifyInclusionValue, verifyHexInclusion and verifyConsistency", async () => {
     const f = await fixtures();
-    const tree = new MmrTree();
+    const tree = new MmrTree([], { leafFormat: "cll-02" });
     for (let i = 1; i <= 7; i += 1) await tree.append(leaf(i));
     const inclusion = await tree.inclusionProof(3n);
     const consistency = await tree.consistencyProof(8n);
@@ -217,7 +217,7 @@ describe("malformed input is never a hash failure", () => {
     );
     mutated.pop();
     expect(await pending).toBe(false);
-    const tree = new MmrTree();
+    const tree = new MmrTree([], { leafFormat: "cll-02" });
     for (let i = 1; i <= 7; i += 1) await tree.append(leaf(i));
     const consistency = await tree.consistencyProof(8n);
     const sparse: Uint8Array[] = [];

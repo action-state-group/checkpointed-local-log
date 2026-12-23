@@ -119,13 +119,13 @@ func TestVerifyUsesTheLeafFormat(t *testing.T) {
 			require.NoError(t, err)
 			require.True(t, VerifyInclusionWithLeafFormat(written, root, size, index, bodies[index], proof), "%s leaf %d", written, index)
 			require.False(t, VerifyInclusionWithLeafFormat(other, root, size, index, bodies[index], proof), "%s leaf %d under %s", written, index, other)
-			require.Equal(t, written == DefaultLeafFormat, VerifyInclusion(root, size, index, bodies[index], proof))
+			require.Equal(t, written == LeafFormatCLL02, VerifyInclusion(root, size, index, bodies[index], proof))
 		}
 		proof, err := tree.RangeProof(1, 5, size)
 		require.NoError(t, err)
 		require.True(t, VerifyRangeWithLeafFormat(written, root, size, 1, 5, bodies[1:6], proof))
 		require.False(t, VerifyRangeWithLeafFormat(other, root, size, 1, 5, bodies[1:6], proof))
-		require.Equal(t, written == DefaultLeafFormat, VerifyRange(root, size, 1, 5, bodies[1:6], proof))
+		require.Equal(t, written == LeafFormatCLL02, VerifyRange(root, size, 1, 5, bodies[1:6], proof))
 
 		inclusion, err := tree.InclusionProof(0, size)
 		require.NoError(t, err)

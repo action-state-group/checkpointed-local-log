@@ -151,7 +151,7 @@ def test_cross_segment_inclusion_proof(tmp_path):
     size = mmr.size()
     digest = mmr.body_digest(target_seq)
     proof = mmr.inclusion_proof(target_seq, size=size)
-    assert core.verify_inclusion(root, size, target_seq - 1, digest, proof)
+    assert core.verify_inclusion(root, size, target_seq - 1, digest, proof, leaf_format=mmr.leaf_format)
     store.close()
 
 

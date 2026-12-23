@@ -491,6 +491,10 @@ export async function consistencyProof(
     new_peaks: next.peaks.map((x) => toHex(nodes[x]!)),
   };
 }
+// The format a verifier checks under when its caller names none. It is not the
+// DEFAULT_LEAF_FORMAT writers use: callers written before new logs got the -01
+// leaf verify existing logs without naming a format, and keep doing so.
+const UNNAMED_VERIFY_LEAF_FORMAT: LeafFormat = "cll-02";
 export async function verifyInclusionValue(
   platformHash: MmrHash,
   root: Uint8Array,
@@ -498,7 +502,7 @@ export async function verifyInclusionValue(
   leafIndex: bigint,
   value: Uint8Array,
   proof: readonly Uint8Array[],
-  leafFormat: LeafFormat = DEFAULT_LEAF_FORMAT,
+  leafFormat: LeafFormat = UNNAMED_VERIFY_LEAF_FORMAT,
 ): Promise<boolean> {
   requireLeafFormat(leafFormat);
   const hash = guardHash(platformHash);
@@ -547,7 +551,7 @@ export async function verifyHexInclusion(
   leafIndex: bigint,
   identity: string,
   proof: readonly Uint8Array[],
-  leafFormat: LeafFormat = DEFAULT_LEAF_FORMAT,
+  leafFormat: LeafFormat = UNNAMED_VERIFY_LEAF_FORMAT,
 ): Promise<boolean> {
   const value = hex(identity);
   return (
@@ -676,7 +680,7 @@ export async function verifyRange(
   toIndex: bigint,
   bodyDigests: readonly Uint8Array[],
   proof: MmrRangeProof,
-  leafFormat: LeafFormat = DEFAULT_LEAF_FORMAT,
+  leafFormat: LeafFormat = UNNAMED_VERIFY_LEAF_FORMAT,
 ): Promise<boolean> {
   requireLeafFormat(leafFormat);
   // A failed platform hash rejects; it is not a verdict on the proof.
