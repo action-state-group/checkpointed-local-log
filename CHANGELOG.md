@@ -11,9 +11,13 @@ Rust callers: `log::State` gains a public `hash` field (default `sha256`) and `c
 
 ### Added
 
-- Go: `jsonl.OpenIndexed(path, indexPath)` opens a JSONL journal through a derived SQLite index, so that opening it and appending to it do not cost in proportion to its length (capsule-evidence#1105). The journal is unchanged and stays the source of truth: a missing, stale or unreadable index is rebuilt by the full replay, and an index that matches the journal's last covered line reads only what follows it, so `Open` is what re-checks older lines. `LatestCheckpoint` returns the last checkpoint without loading the log's nodes.
-
 - Rust: the CNSA 2.0 checkpoint profile over an MMR_SHA384 log (CLL -05 "The Log Structure" and "Signature Algorithms and Key Identifiers"), matching Go's `ProfileCNSA2` (checkpointed-local-log#375). `MlDsaSigner::with_profile(SignatureProfile::Cnsa2)` signs with ML-DSA-87 only and a SHA-384 COSE Key Thumbprint `kid`; `verify_checkpoint_cose_with_profile`, `wire02::verify_wire02_checkpoint_with_profile` and `CheckpointRecord::verify_signature_with_profile` verify under a profile, and each profile refuses the other's statements. `mmr::LogHash` and `mmr::LogNodes` build MMR_SHA384 logs and their inclusion and consistency proofs (`verify_inclusion_with`, `verify_consistency_with`), checked against `mmr-sha384-vectors/`. Every store reads and writes a `sha384` log as Go does: `init_with_hash` and `open_with_hash` on the JSONL (version 5 journal), SQLite, MySQL and PostgreSQL stores (`cll384_*` tables), and `MemoryStore::with_hash`; `open` reads the hash from the store and refuses an ID held under both hashes. The checkpoint runner checkpoints a `sha384` log with a CNSA 2.0 signer and refuses a signer of the other hash, and witness IDs on a `sha384` log, before it writes. Rust checks the `cnsa2` cases of `cll-03-signature-vectors/` and the Go log of `cnsa2-log-vectors/`. Go and Rust each verify the other's CNSA 2.0 checkpoint (`.github/scripts/check_checkpoint_interop.sh`, new `write-cnsa2` and `verify-cnsa2` modes in both interop drivers), and each reads the other's `sha384` logs in every storage format (`go/scripts/check-storage-interop.sh`, Rust `create-sha384` and `verify-sha384` modes); TypeScript and Python still refuse them. The default profile and `sha256` logs are unchanged.
+
+## Go module 0.11.0 — 2026-12-23
+
+### Added
+
+- Go: `jsonl.OpenIndexed(path, indexPath)` opens a JSONL journal through a derived SQLite index, so that opening it and appending to it do not cost in proportion to its length (checkpointed-local-log#382, capsule-evidence#1105). The journal is unchanged and stays the source of truth: a missing, stale or unreadable index is rebuilt by the full replay, and an index that matches the journal's last covered line reads only what follows it, so `Open` is what re-checks older lines. `LatestCheckpoint` returns the last checkpoint without loading the log's nodes. `OpenIndexed` refuses an index path that would destroy the journal, such as the journal itself (checkpointed-local-log#383).
 
 ## Rust crate 0.13.0 — 2026-12-21
 
