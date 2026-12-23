@@ -67,11 +67,6 @@ func (h Hash) newHash() hash.Hash {
 	return sha256.New()
 }
 
-// positional is whether a leaf is the -01 positional leaf
-// H(0x00 || be64(index+1) || H("") || entry), which MMR_SHA384 uses alone.
-// MMR_SHA256 logs keep their leaf H(0x00 || entry).
-func (h Hash) positional() bool { return h.norm().name == SHA384.name }
-
 // norm makes the zero Hash SHA-256, so a zero mmr.Tree is the SHA-256 tree it
 // always was. Valid is still false for it: constructors take a named Hash.
 func (h Hash) norm() Hash {
@@ -87,18 +82,6 @@ func (h Hash) sum(parts ...[]byte) []byte {
 		hasher.Write(part)
 	}
 	return hasher.Sum(nil)
-}
-
-// entryLeaf is the leaf value of an entry appended at node index, H's own
-// leaf: the -01 positional leaf for MMR_SHA384, H(0x00 || entry) for
-// MMR_SHA256.
-func (h Hash) entryLeaf(index uint64, entry []byte) []byte {
-	if !h.positional() {
-		return h.sum([]byte{0}, entry)
-	}
-	var position [8]byte
-	binary.BigEndian.PutUint64(position[:], index+1)
-	return h.sum([]byte{0}, position[:], h.sum(nil), entry)
 }
 
 func (h Hash) interior(left, right []byte, position uint64) []byte {

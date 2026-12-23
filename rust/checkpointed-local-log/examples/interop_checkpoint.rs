@@ -38,8 +38,9 @@ use cll::wire02::verify_wire02_checkpoint_with_profile;
 use ed25519_dalek::SigningKey;
 use std::process::ExitCode;
 
-// The fixture the Go and TypeScript writers share: seed bytes 0..31, one leaf
-// of 32 bytes of 0x11, this log id and timestamp.
+// The fixture the Go and TypeScript writers share: seed bytes 0..31, one
+// entry of 32 bytes of 0x11 appended with the default leaf format, this log
+// id and timestamp.
 const LOG_ID: &str = "interop-log";
 const TIMESTAMP: &str = "2026-08-27T12:34:56Z";
 

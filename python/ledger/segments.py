@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
 from ..checkpoint.errors import HashFailureError, sha256
+from ..checkpoint.core import LEAF_FORMAT_CLL02
 from ..checkpoint.index import RangeProof, verify_range
 
 __all__ = [
@@ -96,16 +97,33 @@ class MmrCheckpointer:
     signer: Any  # cll.checkpoint.emit.Signer
     log_id: str = ""
     _prev: Any = field(default=None, init=False, repr=False)
+    # (mmr_size, root) of the store's last closed segment, set by
+    # LedgerStore.set_checkpointer: it fixes the leaf format the log continues in.
+    _resume: Any = field(default=None, init=False, repr=False)
+
+    @property
+    def leaf_format(self) -> str:
+        return self.mmr.leaf_format
+
+    def resume(self, mmr_size: int, root: str) -> None:
+        self._resume = (mmr_size, root)
+
+    def _adopt(self) -> None:
+        if self._resume is not None:
+            self.mmr.adopt_leaf_format(*self._resume)
+            self._resume = None
 
     def checkpoint(self) -> Any:
         from ..checkpoint.emit import emit_checkpoint
 
         self.mmr.sync()
+        self._adopt()
         cp = emit_checkpoint(self.mmr, self.signer, log_id=self.log_id, prev=self._prev)
         self._prev = cp
         return cp
 
     def range_proof(self, from_seq: int, to_seq: int) -> RangeProof:
+        self._adopt()
         return self.mmr.range_proof(from_seq, to_seq)
 
 
@@ -154,6 +172,9 @@ class SegmentManifest:
     record_count: int
     sha256_of_segment: str
     range_proof: RangeProof
+    #: The leaf format of the log (``cll.checkpoint.core.LEAF_FORMAT_*``). A
+    #: manifest without it predates the field, and was written in ``cll-02``.
+    leaf_format: str | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -168,6 +189,7 @@ class SegmentManifest:
             "record_count": self.record_count,
             "sha256_of_segment": self.sha256_of_segment,
             "range_proof": _range_proof_to_dict(self.range_proof),
+            **({} if self.leaf_format is None else {"leaf_format": self.leaf_format}),
         }
 
     @classmethod
@@ -184,6 +206,7 @@ class SegmentManifest:
             record_count=int(d["record_count"]),
             sha256_of_segment=d["sha256_of_segment"],
             range_proof=_range_proof_from_dict(d["range_proof"]),
+            leaf_format=d.get("leaf_format"),
         )
 
 
@@ -311,6 +334,7 @@ def verify_segment(
             manifest.last_seq,
             body_digests,
             manifest.range_proof,
+            leaf_format=manifest.leaf_format or LEAF_FORMAT_CLL02,
         )
         if not ok:
             errors.append(

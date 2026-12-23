@@ -121,7 +121,7 @@ async function advance(store) {
 
   const state = await store.loadCll();
   const tree = new core.MmrTree(state.nodes);
-  await tree.append(identity);
+  await tree.appendLeafValue(cll02Leaf(identity));
   const checkpoint = checkpointFor(sequence);
   const previousSize = state.checkpointSize;
   const next = {
@@ -174,6 +174,14 @@ async function completeWitness(
   });
 }
 
+// The -02 leaf, SHA-256(0x00 || entry), which every language's storage driver
+// computes: this check compares backends, not leaf formats.
+function cll02Leaf(entry) {
+  return new Uint8Array(
+    createHash("sha256").update(Uint8Array.of(0)).update(entry).digest(),
+  );
+}
+
 async function verify(store, expected) {
   const entries = await store.scanEntries(0n, 1000);
   if (entries.length !== expected)
@@ -189,7 +197,7 @@ async function verify(store, expected) {
       entry.appendedAt.toISOString() !== timeFor(sequence).toISOString()
     )
       throw new Error(`entry ${sequence} disagrees with portable fixture`);
-    await tree.append(entry.value);
+    await tree.appendLeafValue(cll02Leaf(entry.value));
     sizes.push(tree.size);
   }
 

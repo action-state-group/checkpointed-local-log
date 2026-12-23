@@ -9,7 +9,7 @@ import itertools
 import json
 
 import pytest
-from cll.checkpoint import MmrLedger
+from cll.checkpoint import MmrLedger, core
 from cll.ledger.segments import (
     MmrCheckpointer,
     SegmentManifest,
@@ -286,4 +286,54 @@ def test_verify_segment_standalone_unknown_segment(tmp_path):
     ok, errors = store.verify_segment_standalone("seg-999999.jsonl")
     assert not ok
     assert errors
+    store.close()
+
+
+def _reopen(tmp_path, *, leaf_format=None):
+    store = LedgerStore(tmp_path, rotate_at_checkpoint=True, max_segment_bytes=300)
+    mmr = MmrLedger(store) if leaf_format is None else MmrLedger(store, leaf_format=leaf_format)
+    signer = LocalSigner(key_id="test-key", secret=b"secret-bytes-for-hmac-signing-01")
+    store.set_checkpointer(MmrCheckpointer(mmr=mmr, signer=signer))
+    return store, mmr
+
+
+def _manifests(store) -> list:
+    return [
+        SegmentManifest.from_dict(json.loads((store.root / s.manifest).read_text()))
+        for s in store.list_segments()
+        if s.manifest is not None
+    ]
+
+
+@pytest.mark.parametrize("leaf_format", core.LEAF_FORMATS)
+def test_a_reopened_ledger_rotates_in_its_own_leaf_format(tmp_path, leaf_format):
+    store, _ = _reopen(tmp_path, leaf_format=leaf_format)
+    _append_n(store, 6)
+    before = len(_manifests(store))
+    assert before >= 1
+    store.close()
+
+    # No format named: the default checkpointer takes it from the store.
+    store, mmr = _reopen(tmp_path)
+    _append_n(store, 6)
+    assert mmr.leaf_format == leaf_format
+    manifests = _manifests(store)
+    assert len(manifests) > before
+    assert {m.leaf_format for m in manifests} == {leaf_format}
+    for segment in (s for s in store.list_segments() if s.manifest is not None):
+        ok, errors = store.verify_segment_standalone(segment.name)
+        assert ok, errors
+    store.close()
+
+
+def test_a_manifest_without_leaf_format_is_a_cll02_segment(tmp_path):
+    store, _ = _reopen(tmp_path, leaf_format=core.LEAF_FORMAT_CLL02)
+    _append_n(store, 6)
+    segment = next(s for s in store.list_segments() if s.manifest is not None)
+    written = json.loads((store.root / segment.manifest).read_text())
+    del written["leaf_format"]
+    old = SegmentManifest.from_dict(written)
+    assert old.leaf_format is None and "leaf_format" not in old.to_dict()
+    ok, errors = verify_segment((store.root / "segments" / segment.name).read_bytes(), old)
+    assert ok, errors
     store.close()

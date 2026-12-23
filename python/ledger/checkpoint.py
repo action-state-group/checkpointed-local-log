@@ -285,6 +285,14 @@ def emit_checkpoint(
         # Rollback detection: the current MMR's root at prev_size must match.
         actual_prev_root = _root_hex(mmr, prev.mmr_size)
         if actual_prev_root != prev.root:
+            # A log checkpointed with the other leaf format is not mutated:
+            # continue it in the format that gives the recorded root.
+            try:
+                mmr.adopt_leaf_format(prev.mmr_size, prev.root)
+                actual_prev_root = _root_hex(mmr, prev.mmr_size)
+            except core.IntegrityError:
+                pass
+        if actual_prev_root != prev.root:
             raise RollbackError(
                 f"MMR root at prev_size={prev.mmr_size} is {actual_prev_root!r} "
                 f"but prior checkpoint recorded {prev.root!r} — log has been mutated"

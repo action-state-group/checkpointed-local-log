@@ -8,7 +8,12 @@ described by Peter Todd) that long predates and is independent of any single
 implementation.
 
 Production hashing scheme -- MMRIVER-draft-compatible, position-committed:
-    leaf_hash     = sha256(0x00 || body_digest)
+    leaf value    = by the log's leaf format (``LEAF_FORMAT_*`` below):
+                    "mmr-profile-01" (the default) is the MMR profile -01
+                    leaf, sha256(0x00 || be64(position + 1) || sha256("")
+                    || body_digest); "cll-02" is the earlier leaf_hash,
+                    sha256(0x00 || body_digest), which logs written before
+                    the default changed still use
     interior_hash = sha256(be64(position + 1) || left || right)
                     where `position` is the 0-based flat-array index the new
                     interior node occupies
@@ -22,11 +27,11 @@ The interior-hash construction matches the MMRIVER IETF draft as implemented
 by datatrails/go-datatrails-merklelog (`mmr/add.go`, `mmr/hashwritevalue.go`
 -- MIT licensed), verified against that repo's hardcoded 39-node KAT
 (`mmr/draft_kat39_test.go`; see `tests/checkpoint/test_mmr_kat39.py`).
-`leaf_hash` is unchanged from the original scheme this module was ported
-from -- the reference's own
-`AddHashedLeaf` takes an already-hashed leaf as an opaque input and applies
-no transformation to it, so leaf-hash derivation from raw content is
-caller-defined in this ecosystem, not prescribed by the draft. The root
+`add_leaf` takes an already-computed leaf value as an opaque input, as the
+reference's `AddHashedLeaf` does. The leaf value itself is fixed by the MMR
+profile -01 (Section 4) and is `leaf_for(LEAF_FORMAT_MMR01, ...)`;
+`leaf_hash` is the earlier, application-defined leaf this module was ported
+with, kept for logs written with it. The root
 peak-bagging formula is reference-source-verified (read directly from
 `mmr/proofbagged.go`'s `hashPeaksRHS`) but, unlike the interior/leaf hashes,
 has no literal hardcoded-root KAT to pin against upstream -- treat its
@@ -94,8 +99,14 @@ __all__ = [
     "NodeAppender",
     "InclusionProof",
     "ConsistencyProof",
+    "LEAF_FORMAT_MMR01",
+    "LEAF_FORMAT_CLL02",
+    "DEFAULT_LEAF_FORMAT",
+    "LEAF_FORMATS",
     "leaf_hash",
     "positional_leaf_hash",
+    "leaf_for",
+    "detect_leaf_format",
     "interior_hash",
     "root_from_peaks",
     "commitment_object",
@@ -152,8 +163,18 @@ def _require_nonneg_int(n: int, what: str) -> None:
 # -- hashing -----------------------------------------------------------------
 
 
+#: The MMR profile -01 leaf with empty ts-leaf-data: what a CLL leaf is
+#: (draft-mih-scitt-checkpointed-local-log-03 and later, The Log Structure).
+LEAF_FORMAT_MMR01 = "mmr-profile-01"
+#: ``sha256(0x00 || body_digest)``: the leaf of CLL -02 and earlier. Kept so a
+#: log written with it is read in it; never written to a log that is not.
+LEAF_FORMAT_CLL02 = "cll-02"
+DEFAULT_LEAF_FORMAT = LEAF_FORMAT_MMR01
+LEAF_FORMATS = (LEAF_FORMAT_MMR01, LEAF_FORMAT_CLL02)
+
+
 def leaf_hash(body_digest: bytes) -> bytes:
-    """leaf_hash = sha256(0x00 || body_digest)."""
+    """leaf_hash = sha256(0x00 || body_digest): the ``cll-02`` leaf."""
     _assert_digest(body_digest, "body_digest")
     return sha256(b"\x00" + body_digest)
 
@@ -172,10 +193,33 @@ def positional_leaf_hash(position: int, ts_leaf_data: bytes, entry_digest: bytes
     return fn(b"\x00" + (position + 1).to_bytes(8, "big") + fn(bytes(ts_leaf_data)) + bytes(entry_digest))
 
 
-def _leaf(algo: str, body_digest: bytes, position: int) -> bytes:
-    """The leaf a verifier derives for an entry: the default leaf under
-    SHA-256, the positional one under SHA-384."""
-    return leaf_hash(body_digest) if algo == "sha256" else positional_leaf_hash(position, b"", body_digest, algo)
+def _require_leaf_format(leaf_format: object) -> str:
+    if leaf_format not in LEAF_FORMATS:
+        raise InvalidArgumentError(f"unknown leaf format {leaf_format!r}; expected one of {LEAF_FORMATS}")
+    return leaf_format  # type: ignore[return-value]
+
+
+def leaf_for(leaf_format: str, pos: int, body_digest: bytes, algo: str = "sha256") -> bytes:
+    """The leaf value of ``body_digest`` at MMR node index ``pos`` (the store's
+    size before the append) under ``leaf_format``. An MMR_SHA384 log
+    (``algo="sha384"``) has the -01 leaf only."""
+    if _require_leaf_format(leaf_format) == LEAF_FORMAT_MMR01:
+        return positional_leaf_hash(pos, b"", body_digest, algo)
+    if algo != "sha256":
+        raise InvalidArgumentError(f"a {algo} log has no {LEAF_FORMAT_CLL02!r} leaf")
+    return leaf_hash(body_digest)
+
+
+def detect_leaf_format(node0: bytes, entry1: bytes) -> str:
+    """The leaf format of an MMR_SHA256 log whose node 0 is ``node0`` and first
+    entry ``entry1``. A log's first leaf is the record of the format it was
+    written in; raises :class:`IntegrityError` when it is neither format's
+    leaf."""
+    _assert_digest(node0, "node0")
+    for leaf_format in LEAF_FORMATS:
+        if leaf_for(leaf_format, 0, entry1) == bytes(node0):
+            return leaf_format
+    raise IntegrityError("MMR node 0 is not the leaf of entry 1 under any known leaf format")
 
 
 def interior_hash(left: bytes, right: bytes, position: int, algo: str = "sha256") -> bytes:
@@ -551,14 +595,23 @@ def inclusion_proof(reader: NodeReader, leaf_index: int, size: int) -> Inclusion
 
 
 def verify_inclusion(
-    root: bytes, size: int, leaf_index: int, body_digest: bytes, proof: InclusionProof, algo: str = "sha256"
+    root: bytes,
+    size: int,
+    leaf_index: int,
+    body_digest: bytes,
+    proof: InclusionProof,
+    algo: str = "sha256",
+    *,
+    leaf_format: str = DEFAULT_LEAF_FORMAT,
 ) -> bool:
     """Pure, total-order-stable inclusion verification. No reader; raises only
     HashFailureError, and InvalidArgumentError for an unknown ``algo``.
 
     ``algo="sha384"`` verifies an MMR_SHA384 log: ``root`` and every proof
-    node are 48 bytes, ``body_digest`` is the 48-byte entry digest, and the
-    leaf is the positional leaf (:func:`positional_leaf_hash`)."""
+    node are 48 bytes and ``body_digest`` is the 48-byte entry digest.
+    ``leaf_format`` is the format of the log the proof is from: a proof from a
+    ``cll-02`` log verifies only with ``leaf_format=LEAF_FORMAT_CLL02``, and
+    no ``sha384`` proof does."""
     _, n = _hash(algo)
     try:
         _assert_digest(root, "root", n)
@@ -608,7 +661,7 @@ def verify_inclusion(
         # `zip(..., strict=True)` needs Python 3.10+; this package's floor is
         # 3.9. Lengths are already proven equal above (`len(proof.witness) !=
         # len(path)` returns False first), so a plain zip is equivalent here.
-        acc = _leaf(algo, body_digest, leaf_pos)
+        acc = leaf_for(leaf_format, leaf_pos, body_digest, algo)
         for step, sib in zip(path, witness_bytes):
             acc = (
                 interior_hash(sib, acc, step.parent_pos, algo)
@@ -847,6 +900,7 @@ def _reconstruct_range_subtree(
     witness_bytes: list[bytes],
     cursor: list[int],
     algo: str,
+    leaf_format: str,
 ) -> bytes:
     leaf_end = leaf_start + (1 << height) - 1
     if leaf_end < lo or leaf_start > hi:
@@ -856,13 +910,13 @@ def _reconstruct_range_subtree(
         cursor[0] += 1
         return w
     if height == 0:
-        return _leaf(algo, body_digests[leaf_start], pos)
+        return leaf_for(leaf_format, pos, body_digests[leaf_start], algo)
     half = 1 << (height - 1)
     left = _reconstruct_range_subtree(
-        pos - (1 << height), height - 1, leaf_start, lo, hi, body_digests, witness_bytes, cursor, algo
+        pos - (1 << height), height - 1, leaf_start, lo, hi, body_digests, witness_bytes, cursor, algo, leaf_format
     )
     right = _reconstruct_range_subtree(
-        pos - 1, height - 1, leaf_start + half, lo, hi, body_digests, witness_bytes, cursor, algo
+        pos - 1, height - 1, leaf_start + half, lo, hi, body_digests, witness_bytes, cursor, algo, leaf_format
     )
     return interior_hash(left, right, pos, algo)
 
@@ -875,6 +929,8 @@ def verify_range(
     body_digests: list[bytes],
     proof: RangeProof,
     algo: str = "sha256",
+    *,
+    leaf_format: str = DEFAULT_LEAF_FORMAT,
 ) -> bool:
     """Pure range verification. No reader; raises only
     ``HashFailureError`` when the platform hash fails, and
@@ -884,7 +940,8 @@ def verify_range(
     for leaf index `from_index + i`) folded with `proof`'s witness hashes --
     an altered, deleted, or replaced interior leaf changes the peak it falls
     under and is caught here, unlike a two-boundary inclusion check that
-    never looks at any leaf strictly between the two endpoints."""
+    never looks at any leaf strictly between the two endpoints.
+    ``leaf_format`` is the format of the log the proof is from."""
     _, n = _hash(algo)
     try:
         _assert_digest(root, "root", n)
@@ -928,7 +985,7 @@ def verify_range(
             h = height_at(p)
             reconstructed_peaks.append(
                 _reconstruct_range_subtree(
-                    p, h, leaf_start, from_index, to_index, digest_by_index, witness_bytes, cursor, algo
+                    p, h, leaf_start, from_index, to_index, digest_by_index, witness_bytes, cursor, algo, leaf_format
                 )
             )
             leaf_start += 1 << h

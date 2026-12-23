@@ -77,9 +77,10 @@ impl FileNodeStore {
         ))
     }
 
-    /// Rebuild a fresh node file at `path` from an iterator of already
-    /// leaf-hashed digests (i.e. `mmr::leaf_hash` output, one per ledger
-    /// entry in order) -- the recovery path when the node file is lost or
+    /// Rebuild a fresh node file at `path` from an iterator of leaf values
+    /// (one per ledger entry in order, each in the log's own leaf format:
+    /// [`LeafFormat::leaf`](crate::mmr::LeafFormat::leaf) at the node index
+    /// the leaf occupies) -- the recovery path when the node file is lost or
     /// too damaged to trust. Overwrites any existing file at `path`.
     pub fn rebuild_from_leaves(
         path: impl AsRef<std::path::Path>,

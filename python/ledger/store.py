@@ -44,6 +44,7 @@ from typing import TYPE_CHECKING, Any
 from agent_action_capsule import Finding, VerificationResult, compute_capsule_id
 from agent_action_capsule import verify as _verify_capsule
 
+from ..checkpoint.core import DEFAULT_LEAF_FORMAT
 from ..revocation import build_key_timeline, check_time_fenced_revocation
 from .admission import (
     AUTHENTICITY_INVALID,
@@ -325,6 +326,13 @@ class LedgerStore(LedgerAPI):
         if not self._rotate_at_checkpoint:
             raise ValueError("rotate_at_checkpoint is False -- no checkpointer is needed")
         self._checkpointer = checkpointer
+        # A store that already closed a segment has a log in one leaf format;
+        # a checkpointer that can resume takes it from that checkpoint.
+        resume = getattr(checkpointer, "resume", None)
+        closed = [e for e in self._manifest.segments if e.checkpoint_root and e.mmr_size]
+        if resume is not None and closed:
+            last = max(closed, key=lambda e: e.mmr_size)
+            resume(last.mmr_size, last.checkpoint_root)
 
     def _resolve_correlation_fields(self, correlation_fields: tuple[str, ...]) -> tuple[str, ...]:
         """A non-empty ``correlation_fields`` argument is the caller
@@ -505,6 +513,7 @@ class LedgerStore(LedgerAPI):
             record_count=record_count,
             sha256_of_segment=hashlib.sha256(segment_bytes).hexdigest(),
             range_proof=range_proof,
+            leaf_format=getattr(self._checkpointer, "leaf_format", DEFAULT_LEAF_FORMAT),
         )
         manifest_name = manifest_filename(self._log_id, cp.mmr_size)
         _atomic_write_text(self._segments_dir / manifest_name, json.dumps(seg_manifest.to_dict(), indent=2))

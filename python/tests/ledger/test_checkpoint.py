@@ -704,3 +704,23 @@ class TestEndToEndLocalAnchor:
         assert not ok and errors
         with pytest.raises(OSError):
             cache_ts_pubkey(tmp_path, url, timeout=2.0)
+
+
+def test_emit_checkpoint_continues_a_cll02_log_in_its_own_format(tmp_path):
+    from cll.checkpoint import core
+
+    store = LedgerStore(tmp_path)
+    signer = LocalSigner(key_id="k", secret=b"secret-bytes-for-hmac-signing-01")
+    old = MmrLedger(store, leaf_format=core.LEAF_FORMAT_CLL02)
+    for i in range(3):
+        old.append(_synthetic_capsule(operator="op", developer="dev", event="old", detail={"i": i}), consequential=False)
+    prev = emit_checkpoint(old, signer)
+
+    new = MmrLedger(store)
+    new.sync()
+    new.append(_synthetic_capsule(operator="op", developer="dev", event="new", detail={"i": 3}), consequential=False)
+    cp = emit_checkpoint(new, signer, prev=prev)
+    assert new.leaf_format == core.LEAF_FORMAT_CLL02
+    assert cp.prev_root == prev.root
+    assert verify_checkpoint_consistency(prev, cp, new)
+    store.close()

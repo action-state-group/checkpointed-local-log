@@ -20,9 +20,10 @@ const maxMMRSize uint64 = 1 << 50
 
 // Tree is an in-memory DataTrails-compatible bagged MMR.
 type Tree struct {
-	mu    sync.RWMutex
-	nodes [][]byte
-	hash  Hash
+	mu     sync.RWMutex
+	nodes  [][]byte
+	hash   Hash
+	format LeafFormat
 }
 
 // InclusionProof proves that an identity is committed at LeafIndex in Size.
@@ -65,17 +66,36 @@ type ConsistencyProof struct {
 }
 
 // New restores an MMR_SHA256 Tree from its complete ordered node sequence.
+// Append writes DefaultLeafFormat leaves; to continue a log written in another
+// format, use NewWithLeafFormat.
 func New(nodes [][]byte) (*Tree, error) {
 	return NewWithHash(SHA256, nodes)
 }
 
+// NewWithLeafFormat restores an MMR_SHA256 Tree whose Append writes format
+// leaves. The zero LeafFormat means DefaultLeafFormat. It does not check that
+// nodes were written in format: a Tree holds no entries to check them against
+// (see DetectLeafFormat).
+func NewWithLeafFormat(nodes [][]byte, format LeafFormat) (*Tree, error) {
+	format = format.orDefault()
+	if err := format.Validate(); err != nil {
+		return nil, err
+	}
+	return newTree(SHA256, format, nodes)
+}
+
 // NewWithHash restores a Tree of the log hash h from its complete ordered node
-// sequence, every node h.Size() bytes.
+// sequence, every node h.Size() bytes. Append writes DefaultLeafFormat leaves,
+// the only format an MMR_SHA384 log has.
 func NewWithHash(h Hash, nodes [][]byte) (*Tree, error) {
+	return newTree(h, DefaultLeafFormat, nodes)
+}
+
+func newTree(h Hash, format LeafFormat, nodes [][]byte) (*Tree, error) {
 	if !h.Valid() {
 		return nil, fmt.Errorf("MMR hash is not set")
 	}
-	tree := &Tree{nodes: cloneProof(nodes), hash: h}
+	tree := &Tree{nodes: cloneProof(nodes), hash: h, format: format}
 	if !validMMRSize(uint64(len(tree.nodes))) {
 		return nil, fmt.Errorf("invalid complete MMR size %d", len(tree.nodes))
 	}
@@ -109,17 +129,25 @@ func (t *Tree) AppendHexIdentity(identity string) (uint64, error) {
 }
 
 // Append commits an application-neutral record identity of the log hash's
-// width (32 bytes for MMR_SHA256, 48 for MMR_SHA384) as the next CLL leaf.
-// Fixed-width identities preserve leaf/interior domain separation. The leaf
-// is H(0x00 || value) under MMR_SHA256 and the -01 positional leaf under
-// MMR_SHA384.
+// width (32 bytes for MMR_SHA256, 48 for MMR_SHA384) as the next CLL leaf,
+// computed in the tree's leaf format (LeafFormatMMR01 unless the tree was
+// built with NewWithLeafFormat), and returns the new MMR size.
 func (t *Tree) Append(value []byte) (uint64, error) {
 	if len(value) != t.hash.Size() {
 		return 0, fmt.Errorf("CLL leaf value must be exactly %d bytes (%s)", t.hash.Size(), t.hash)
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.appendLeafLocked(t.hash.entryLeaf(uint64(len(t.nodes)), value))
+	leaf, err := t.format.leaf(t.hash, uint64(len(t.nodes)), value)
+	if err != nil {
+		return 0, err
+	}
+	return t.appendLeafLocked(leaf)
+}
+
+// LeafFormat returns the format Append writes leaves in.
+func (t *Tree) LeafFormat() LeafFormat {
+	return t.format.orDefault()
 }
 
 // AppendLeafValue appends an already-computed 32-byte leaf value as the next
@@ -385,14 +413,26 @@ func VerifyConsistencyWith(h Hash, oldRoot, newRoot []byte, proof ConsistencyPro
 	return true
 }
 
-// VerifyInclusion validates a 32-byte CLL identity against an inclusion proof.
+// VerifyInclusion validates a 32-byte CLL identity against an inclusion proof,
+// computing its leaf in DefaultLeafFormat. Use VerifyInclusionWithLeafFormat
+// for a proof from a log written in another format.
 func VerifyInclusion(root []byte, size, leafIndex uint64, value []byte, proof InclusionProof) bool {
 	return VerifyInclusionWith(SHA256, root, size, leafIndex, value, proof)
 }
 
+// VerifyInclusionWithLeafFormat is VerifyInclusion with the leaf computed in
+// format. It returns false for an unknown format.
+func VerifyInclusionWithLeafFormat(format LeafFormat, root []byte, size, leafIndex uint64, value []byte, proof InclusionProof) bool {
+	return verifyInclusion(SHA256, format.orDefault(), root, size, leafIndex, value, proof)
+}
+
 // VerifyInclusionWith validates a CLL identity of the width of h against an
-// inclusion proof of a log of the hash h.
+// inclusion proof of a log of the hash h, its leaf in DefaultLeafFormat.
 func VerifyInclusionWith(h Hash, root []byte, size, leafIndex uint64, value []byte, proof InclusionProof) bool {
+	return verifyInclusion(h, DefaultLeafFormat, root, size, leafIndex, value, proof)
+}
+
+func verifyInclusion(h Hash, format LeafFormat, root []byte, size, leafIndex uint64, value []byte, proof InclusionProof) bool {
 	if !h.Valid() || len(root) != h.Size() || len(value) != h.Size() || proof.V != 1 || proof.Kind != "inclusion" || proof.Size != size || proof.LeafIndex != leafIndex || !validMMRSize(size) || leafIndex >= dtmmr.LeafCount(size) {
 		return false
 	}
@@ -406,7 +446,10 @@ func VerifyInclusionWith(h Hash, root []byte, size, leafIndex uint64, value []by
 	if !ok || len(steps) != len(proof.Witness) {
 		return false
 	}
-	accumulator := h.entryLeaf(leafPosition, value)
+	accumulator, err := format.leaf(h, leafPosition, value)
+	if err != nil {
+		return false
+	}
 	for index, step := range steps {
 		sibling := proof.Witness[index]
 		if len(sibling) != h.Size() {
@@ -434,13 +477,28 @@ func VerifyInclusionWith(h Hash, root []byte, size, leafIndex uint64, value []by
 // a range proof. It never panics and returns false on any problem. Every leaf
 // in the range participates, so an altered, deleted, or replaced interior leaf
 // changes the peak it falls under and is caught here. bodyDigests[i] is the
-// body digest for leaf index fromIndex+i.
+// body digest for leaf index fromIndex+i. Leaves are computed in
+// DefaultLeafFormat; use VerifyRangeWithLeafFormat for a range of a log
+// written in another format.
 func VerifyRange(root []byte, size, fromIndex, toIndex uint64, bodyDigests [][]byte, proof RangeProof) bool {
 	return VerifyRangeWith(SHA256, root, size, fromIndex, toIndex, bodyDigests, proof)
 }
 
+// VerifyRangeWithLeafFormat is VerifyRange with every leaf computed in format.
+// It returns false for an unknown format.
+func VerifyRangeWithLeafFormat(format LeafFormat, root []byte, size, fromIndex, toIndex uint64, bodyDigests [][]byte, proof RangeProof) bool {
+	return verifyRange(SHA256, format.orDefault(), root, size, fromIndex, toIndex, bodyDigests, proof)
+}
+
 // VerifyRangeWith is VerifyRange for a log of the hash h.
 func VerifyRangeWith(h Hash, root []byte, size, fromIndex, toIndex uint64, bodyDigests [][]byte, proof RangeProof) bool {
+	return verifyRange(h, DefaultLeafFormat, root, size, fromIndex, toIndex, bodyDigests, proof)
+}
+
+func verifyRange(h Hash, format LeafFormat, root []byte, size, fromIndex, toIndex uint64, bodyDigests [][]byte, proof RangeProof) bool {
+	if format.Validate() != nil {
+		return false
+	}
 	if !h.Valid() || len(root) != h.Size() || proof.V != 1 || proof.Kind != "range" {
 		return false
 	}
@@ -477,7 +535,7 @@ func VerifyRangeWith(h Hash, root []byte, size, fromIndex, toIndex uint64, bodyD
 	var leafStart uint64
 	for _, peak := range positions {
 		height := dtmmr.IndexHeight(peak)
-		node, ok := reconstructRangeSubtree(h, peak, height, leafStart, fromIndex, toIndex, digestByIndex, proof.Witness, &cursor)
+		node, ok := reconstructRangeSubtree(h, format, peak, height, leafStart, fromIndex, toIndex, digestByIndex, proof.Witness, &cursor)
 		if !ok {
 			return false
 		}
@@ -496,7 +554,7 @@ func VerifyRangeWith(h Hash, root []byte, size, fromIndex, toIndex uint64, bodyD
 // covered subtree recurses. Mirrors the Python reference
 // _reconstruct_range_subtree. It reports false instead of panicking when the
 // witness is exhausted or a required body digest is missing.
-func reconstructRangeSubtree(h Hash, peak, height, leafStart, lo, hi uint64, digestByIndex map[uint64][]byte, witness [][]byte, cursor *int) ([]byte, bool) {
+func reconstructRangeSubtree(h Hash, format LeafFormat, peak, height, leafStart, lo, hi uint64, digestByIndex map[uint64][]byte, witness [][]byte, cursor *int) ([]byte, bool) {
 	leafEnd := leafStart + (uint64(1) << height) - 1
 	if leafEnd < lo || leafStart > hi {
 		if *cursor >= len(witness) {
@@ -511,14 +569,19 @@ func reconstructRangeSubtree(h Hash, peak, height, leafStart, lo, hi uint64, dig
 		if !ok {
 			return nil, false
 		}
-		return h.entryLeaf(peak, body), true
+		// A height-0 subtree is the leaf itself, at node index peak.
+		leaf, err := format.leaf(h, peak, body)
+		if err != nil {
+			return nil, false
+		}
+		return leaf, true
 	}
 	half := uint64(1) << (height - 1)
-	left, ok := reconstructRangeSubtree(h, peak-(uint64(1)<<height), height-1, leafStart, lo, hi, digestByIndex, witness, cursor)
+	left, ok := reconstructRangeSubtree(h, format, peak-(uint64(1)<<height), height-1, leafStart, lo, hi, digestByIndex, witness, cursor)
 	if !ok {
 		return nil, false
 	}
-	right, ok := reconstructRangeSubtree(h, peak-1, height-1, leafStart+half, lo, hi, digestByIndex, witness, cursor)
+	right, ok := reconstructRangeSubtree(h, format, peak-1, height-1, leafStart+half, lo, hi, digestByIndex, witness, cursor)
 	if !ok {
 		return nil, false
 	}

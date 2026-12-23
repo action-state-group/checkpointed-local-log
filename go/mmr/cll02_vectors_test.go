@@ -38,7 +38,8 @@ func loadCLL02(t *testing.T) (cll02Vectors, *Tree, []uint64) {
 	require.NoError(t, err)
 	var v cll02Vectors
 	require.NoError(t, json.Unmarshal(contents, &v))
-	tree, err := New(nil)
+	// cll-02-vectors pin logs built with the -02 leaf.
+	tree, err := NewWithLeafFormat(nil, LeafFormatCLL02)
 	require.NoError(t, err)
 	sizes := []uint64{0}
 	for _, entry := range v.Entries {

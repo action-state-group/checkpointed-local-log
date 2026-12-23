@@ -14,8 +14,8 @@
 //! peak the range touches.
 
 use crate::mmr::{
-    height_at, integrity, interior_hash, invalid, leaf_count, leaf_hash, parse_digest_hex, peaks,
-    root_from_peaks, Hash, MmrError, NodeReader, MAX_MMR_SIZE,
+    height_at, integrity, interior_hash, invalid, leaf_count, parse_digest_hex, peaks,
+    root_from_peaks, Hash, LeafFormat, MmrError, NodeReader, MAX_MMR_SIZE,
 };
 use std::collections::HashMap;
 
@@ -104,6 +104,7 @@ pub fn range_proof(
 
 #[allow(clippy::too_many_arguments)]
 fn reconstruct_range_subtree(
+    format: LeafFormat,
     pos: u64,
     height: u32,
     leaf_start: u64,
@@ -123,10 +124,12 @@ fn reconstruct_range_subtree(
         return Ok(w);
     }
     if height == 0 {
-        return body_digests.get(&leaf_start).map(leaf_hash).ok_or(());
+        let digest = body_digests.get(&leaf_start).ok_or(())?;
+        return format.leaf(pos, digest).map_err(|_| ());
     }
     let half = 1u64 << (height - 1);
     let left = reconstruct_range_subtree(
+        format,
         pos - (1u64 << height),
         height - 1,
         leaf_start,
@@ -137,6 +140,7 @@ fn reconstruct_range_subtree(
         cursor,
     )?;
     let right = reconstruct_range_subtree(
+        format,
         pos - 1,
         height - 1,
         leaf_start + half,
@@ -155,7 +159,31 @@ fn reconstruct_range_subtree(
 /// deleted, or replaced interior leaf changes the peak it falls under and
 /// is caught here, unlike a two-boundary inclusion check that never looks
 /// at any leaf strictly between the two endpoints.
+///
+/// Leaves are taken to be in the default [`LeafFormat::Mmr01`];
+/// [`verify_range_with_format`] names another.
 pub fn verify_range(
+    root: &Hash,
+    size: u64,
+    from_index: u64,
+    to_index: u64,
+    body_digests: &[Hash],
+    proof: &RangeProof,
+) -> bool {
+    verify_range_with_format(
+        LeafFormat::default(),
+        root,
+        size,
+        from_index,
+        to_index,
+        body_digests,
+        proof,
+    )
+}
+
+/// [`verify_range`] for a log whose leaves are in `format`.
+pub fn verify_range_with_format(
+    format: LeafFormat,
     root: &Hash,
     size: u64,
     from_index: u64,
@@ -201,6 +229,7 @@ pub fn verify_range(
         for &p in &pks {
             let h = height_at(p);
             reconstructed_peaks.push(reconstruct_range_subtree(
+                format,
                 p,
                 h,
                 leaf_start,
