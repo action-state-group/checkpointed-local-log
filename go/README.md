@@ -154,7 +154,9 @@ A backend of your own with this capability also sets
 SQLite index, so opening and appending do not cost in proportion to the
 journal's length. The journal stays the source of truth and the index may be
 deleted while no handle is open. The index path and the names derived from it
-(`.new`, `.lock`, `-wal`, `-shm`) belong to one journal. The index is used
+(`.new`, `.lock`, `-journal`, `-wal`, `-shm`, `.new-journal`, `.new-wal`,
+`.new-shm`) belong to one journal, and the index path may not be a symbolic
+link. The index is used
 only while the journal still holds the last line it covers, at the same place;
 anything else rebuilds it by the full replay. Earlier lines are not re-read:
 `jsonl.Open` is what checks them. The index is not authenticated; it has the

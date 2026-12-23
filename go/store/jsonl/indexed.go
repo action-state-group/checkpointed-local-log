@@ -61,7 +61,7 @@ var errStaleIndex = errors.New("stale JSONL index")
 // directory's trust and is not authenticated.
 //
 // The index belongs to one journal, by its absolute path. indexPath and the
-// names derived from it (.new, .lock, -wal, -shm) are the index's own; delete
+// names derived from it (.new, .lock, -journal, -wal, -shm) are the index's own; delete
 // the index only while no handle is open.
 type Indexed struct {
 	mu     sync.Mutex
@@ -128,12 +128,16 @@ func (s *Indexed) claim(path, indexPath string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for _, suffix := range []string{"", ".new", ".new-wal", ".new-shm", ".lock", "-wal", "-shm"} {
+	for _, suffix := range []string{"", ".new", ".new-journal", ".new-wal", ".new-shm", ".lock", "-journal", "-wal", "-shm"} {
 		name := indexPath + suffix
 		info, err := os.Stat(name)
 		if name == absolute || (err == nil && os.SameFile(info, journal)) {
 			return "", fmt.Errorf("%w: the index path would overwrite the journal", cll.ErrInvalid)
 		}
+	}
+	// SQLite follows a link and names its own files after the target.
+	if linked, err := os.Lstat(indexPath); err == nil && linked.Mode()&os.ModeSymlink != 0 {
+		return "", fmt.Errorf("%w: the index path is a symbolic link", cll.ErrInvalid)
 	}
 	lock, err := os.OpenFile(indexPath+".lock", os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
