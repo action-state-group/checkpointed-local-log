@@ -58,12 +58,22 @@ func TestReceiptVerifierBindsStatementProofAndPinnedKey(t *testing.T) {
 
 func signedReceipt(t *testing.T, entry []byte, private ed25519.PrivateKey) []byte {
 	t.Helper()
+	return signedReceiptWith(t, entry, private, nil)
+}
+
+// signedReceiptWith is signedReceipt with continuity, when not nil, as the
+// protected cll-continuity value.
+func signedReceiptWith(t *testing.T, entry []byte, private ed25519.PrivateKey, continuity any) []byte {
+	t.Helper()
 	proof, err := cbor.Marshal([]any{int64(1), int64(0), [][]byte{}})
 	require.NoError(t, err)
 	leaf := sha256.Sum256(append([]byte{0}, entry...))
 	receiptMessage := cose.NewSign1Message()
 	receiptMessage.Headers.Protected.SetAlgorithm(cose.AlgorithmEdDSA)
 	receiptMessage.Headers.Protected[headerVDS] = vdsRFC9162
+	if continuity != nil {
+		receiptMessage.Headers.Protected[ContinuityLabel] = continuity
+	}
 	receiptMessage.Headers.Unprotected[headerVDP] = map[any]any{vdpInclusion: []any{proof}}
 	receiptMessage.Payload = leaf[:]
 	logSigner, err := cose.NewSigner(cose.AlgorithmEdDSA, private)

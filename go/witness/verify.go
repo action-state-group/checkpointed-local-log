@@ -101,30 +101,40 @@ func NewReceiptVerifier(public ed25519.PublicKey) (*ReceiptVerifier, error) {
 	return &ReceiptVerifier{public: append(ed25519.PublicKey(nil), public...)}, nil
 }
 
+// Verify reports whether receipt is a proof of inclusion of statement under
+// the pinned key. It says nothing about continuity; see Continuity.
 func (v *ReceiptVerifier) Verify(statement []byte, receipt Receipt) error {
+	_, _, err := v.verify(statement, receipt)
+	return err
+}
+
+// verify is Verify, returning also the statement's record and the protected
+// header bytes of the Receipt, which the verified signature covers.
+func (v *ReceiptVerifier) verify(statement []byte, receipt Receipt) (checkpoint.Record, []byte, error) {
+	fail := func(err error) (checkpoint.Record, []byte, error) { return checkpoint.Record{}, nil, err }
 	if len(receipt.Bytes) == 0 || len(receipt.Bytes) > DefaultMaxResponseBytes {
-		return fmt.Errorf("receipt size is invalid")
+		return fail(fmt.Errorf("receipt size is invalid"))
 	}
 	if receipt.EntryHashScheme != EntryHashSchemeCheckpointDigest {
-		return fmt.Errorf("unsupported receipt entry hash scheme %q", receipt.EntryHashScheme)
+		return fail(fmt.Errorf("unsupported receipt entry hash scheme %q", receipt.EntryHashScheme))
 	}
 	record, err := checkpoint.ParseRecord(statement)
 	if err != nil {
-		return err
+		return fail(err)
 	}
 	if err := verifyCheckpointSignature(statement, record, v.trusted); err != nil {
-		return err
+		return fail(err)
 	}
 	entry, err := record.EntryHash()
 	if err != nil {
-		return err
+		return fail(err)
 	}
 	if hex.EncodeToString(entry) != receipt.EntryHash {
-		return fmt.Errorf("entry hash does not bind signed checkpoint")
+		return fail(fmt.Errorf("entry hash does not bind signed checkpoint"))
 	}
 	decoded, err := decodeReceipt(receipt.Bytes)
 	if err != nil {
-		return err
+		return fail(err)
 	}
 	for _, proof := range decoded.proofs {
 		root, ok := rootFromProof(entry, proof.index, proof.size, proof.path)
@@ -134,11 +144,11 @@ func (v *ReceiptVerifier) Verify(statement []byte, receipt Receipt) error {
 		// The runner stores the response's position, so it must be the one
 		// the verified proof carries.
 		if proof.size != receipt.TreeSize || proof.index != receipt.LeafIndex {
-			return fmt.Errorf("receipt position mismatch")
+			return fail(fmt.Errorf("receipt position mismatch"))
 		}
-		return nil
+		return record, decoded.protected, nil
 	}
-	return fmt.Errorf("receipt signature did not verify over any reconstructed root")
+	return fail(fmt.Errorf("receipt signature did not verify over any reconstructed root"))
 }
 
 type inclusionProof struct {

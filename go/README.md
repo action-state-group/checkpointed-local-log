@@ -437,6 +437,16 @@ The host provisions checkpoint keys, witness endpoints, and pinned authority
 keys. Receipt verification proves registration and inclusion of the submitted
 checkpoint. It does not independently prove application-record semantics.
 
+## What one Receipt says about continuity
+
+`ReceiptVerifier.Verify` proves a Receipt is a proof of inclusion. A witness
+that registered a checkpoint without checking that it continues the earlier
+log issues such a Receipt too. `ReceiptVerifier.Continuity` returns, after the
+same verification, what the Receipt asserts: `ContinuityChecked`,
+`ContinuityFirstCheckpoint` or `ContinuityNotAsserted`. Show a person
+"continuity checked" only for the first two, and only from a witness you know
+to apply a Consistency Registration Policy. It does not judge freshness.
+
 ## Counting continuity Receipts
 
 `witness.CountReceipts`, with the checkpoint verifier
