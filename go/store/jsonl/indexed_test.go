@@ -250,6 +250,9 @@ func TestIndexedTailLineChecks(t *testing.T) {
 		"oversized": func(line []byte) []byte {
 			return append(append([]byte("{"), bytes.Repeat([]byte(" "), cll.MaxJournalEventBytes)...), line[1:]...)
 		},
+		"header of another type": func(line []byte) []byte {
+			return append([]byte("{\"v\":\"bad\","), line[1:]...)
+		},
 		"invalid UTF-8": func(line []byte) []byte {
 			return append([]byte("{\"x\":\"\xff\","), line[1:]...)
 		},
@@ -298,5 +301,42 @@ func TestIndexedRecoversAFailedIndexWrite(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, cll.AppendIdempotent, again.Outcome)
 	require.NoError(t, store.Close())
+	sameAsReplay(t, journal, index)
+}
+
+func TestIndexedRefusesAnIndexReachedThroughALink(t *testing.T) {
+	journal, _ := indexedPaths(t)
+	directory := filepath.Dir(journal)
+	require.NoError(t, os.Mkdir(filepath.Join(directory, "sub"), 0o700))
+	link := filepath.Join(t.TempDir(), "link")
+	require.NoError(t, os.Symlink(filepath.Join(directory, "sub"), link))
+	_, err := OpenIndexed(journal, link+"/../"+filepath.Base(journal))
+	require.ErrorIs(t, err, cll.ErrInvalid)
+	_, err = os.Stat(journal)
+	require.NoError(t, err)
+}
+
+// A commit the index refused is in the journal: the next open has it.
+func TestIndexedRecoversAFailedCommit(t *testing.T) {
+	journal, index := indexedPaths(t)
+	store, err := OpenIndexed(journal, index)
+	require.NoError(t, err)
+	_, err = store.db.Exec("CREATE TRIGGER refuse BEFORE UPDATE ON meta BEGIN SELECT RAISE(ABORT,'refused'); END")
+	require.NoError(t, err)
+	node := value(1)
+	row := cll.WitnessState{WitnessID: "w", CheckpointSize: 1, Checkpoint: []byte("cp"), NextAttemptAt: time.Unix(1, 0).UTC()}
+	state := cll.State{Size: 1, Nodes: [][]byte{node}, IndexedSeq: 1, Checkpoint: &cll.CheckpointState{Bytes: []byte("cp"), Size: 1, IndexedSeq: 1, Peaks: [][]byte{node}}, Witnesses: []cll.WitnessState{row}}
+	require.ErrorContains(t, store.CommitCLL(t.Context(), 0, nil, state), "not indexed")
+	sameAsReplay(t, journal, index)
+
+	store, err = OpenIndexed(journal, index)
+	require.NoError(t, err)
+	_, err = store.db.Exec("CREATE TRIGGER refuse BEFORE UPDATE ON meta BEGIN SELECT RAISE(ABORT,'refused'); END")
+	require.NoError(t, err)
+	row, err = store.GetWitness(t.Context(), "w", 1)
+	require.NoError(t, err)
+	next := row
+	next.Attempts++
+	require.ErrorContains(t, store.CommitWitness(t.Context(), row.Attempts, next), "not indexed")
 	sameAsReplay(t, journal, index)
 }

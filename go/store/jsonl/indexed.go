@@ -52,7 +52,7 @@ var errStaleIndex = errors.New("stale JSONL index")
 // Indexed is a JSONL journal opened through a derived SQLite index, so that
 // opening it and appending to it do not cost in proportion to its length. The
 // journal is the same as Store's and stays the only source of truth: the index
-// may be deleted at any time.
+// is derived from it.
 //
 // Open checks that the journal still holds the last line the index covers, at
 // the same place, and reads only what follows it. It does not read earlier
@@ -96,7 +96,8 @@ func OpenIndexed(path, indexPath string) (*Indexed, error) {
 		return nil, errors.Join(fmt.Errorf("%w: JSONL backend already has a writer", cll.ErrContention), file.Close())
 	}
 	s := &Indexed{log: &Store{file: file, engine: backend.New(), version: schemaVersion}}
-	if err := s.claim(path, indexPath); err != nil {
+	indexPath, err = s.claim(path, indexPath)
+	if err != nil {
 		return nil, errors.Join(err, s.release())
 	}
 	if err := s.load(indexPath); err != nil {
@@ -112,35 +113,51 @@ func OpenIndexed(path, indexPath string) (*Indexed, error) {
 
 // claim refuses index names that are the journal itself, then takes the
 // index's lock, so that two journals cannot write one index.
-func (s *Indexed) claim(path, indexPath string) error {
-	absolute, err := filepath.Abs(path)
+// It returns the index path with its directory's links resolved, the one path
+// the checks, the lock, SQLite and a rebuild all use.
+func (s *Indexed) claim(path, indexPath string) (string, error) {
+	absolute, err := resolve(path)
 	if err != nil {
-		return err
+		return "", err
+	}
+	if indexPath, err = resolve(indexPath); err != nil {
+		return "", err
 	}
 	s.path = absolute
 	journal, err := s.log.file.Stat()
 	if err != nil {
-		return err
+		return "", err
 	}
 	for _, suffix := range []string{"", ".new", ".new-wal", ".new-shm", ".lock", "-wal", "-shm"} {
-		name, err := filepath.Abs(indexPath + suffix)
-		if err != nil {
-			return err
-		}
+		name := indexPath + suffix
 		info, err := os.Stat(name)
 		if name == absolute || (err == nil && os.SameFile(info, journal)) {
-			return fmt.Errorf("%w: the index path would overwrite the journal", cll.ErrInvalid)
+			return "", fmt.Errorf("%w: the index path would overwrite the journal", cll.ErrInvalid)
 		}
 	}
 	lock, err := os.OpenFile(indexPath+".lock", os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		return errors.Join(fmt.Errorf("%w: JSONL index is in use", cll.ErrContention), lock.Close())
+		return "", errors.Join(fmt.Errorf("%w: JSONL index is in use", cll.ErrContention), lock.Close())
 	}
 	s.lock = lock
-	return nil
+	return indexPath, nil
+}
+
+// resolve makes path absolute with its directory's links followed, as the
+// system follows them: filepath.Abs alone would drop "link/.." as text.
+func resolve(path string) (string, error) {
+	directory, name := filepath.Split(path)
+	if directory == "" {
+		directory = "."
+	}
+	directory, err := filepath.EvalSymlinks(directory)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Abs(filepath.Join(directory, name))
 }
 
 func openIndexDB(path string) (*sql.DB, error) {
@@ -228,6 +245,10 @@ func (s *Indexed) replayTail(size int64) error {
 		// The full replay's line checks; a line that fails them is left to it
 		// to report.
 		if n > cll.MaxJournalEventBytes || !utf8.Valid(data[:n]) {
+			return errStaleIndex
+		}
+		var header lineHeader
+		if err := json.Unmarshal(data[:n], &header); err != nil {
 			return errStaleIndex
 		}
 		var item event
@@ -465,8 +486,9 @@ func (s *Indexed) journal(item event) ([]byte, error) {
 	}
 	if err := s.log.appendEvent(item); err != nil {
 		if s.log.closed {
+			// A failed rollback closed the journal: release the index too.
 			s.closed = true
-			return nil, errors.Join(err, s.db.Close())
+			return nil, errors.Join(err, s.db.Close(), s.lock.Close())
 		}
 		return nil, err
 	}
