@@ -444,8 +444,10 @@ that registered a checkpoint without checking that it continues the earlier
 log issues such a Receipt too. `ReceiptVerifier.Continuity` returns, after the
 same verification, what the Receipt asserts: `ContinuityChecked`,
 `ContinuityFirstCheckpoint` or `ContinuityNotAsserted`. Show a person
-"continuity checked" only for the first two, and only from a witness you know
-to apply a Consistency Registration Policy. It does not judge freshness.
+"continuity checked" only for `ContinuityChecked`. `ContinuityFirstCheckpoint`
+means the witness held no earlier state to compare against: say "first
+checkpoint witnessed". Either means something only from a witness you know to
+apply a Consistency Registration Policy. It does not judge freshness.
 
 ## Counting continuity Receipts
 

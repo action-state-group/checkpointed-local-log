@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+
 package witness
 
 import (
@@ -11,6 +13,7 @@ import (
 
 	"github.com/action-state-group/checkpointed-local-log/go/checkpoint"
 	"github.com/action-state-group/checkpointed-local-log/go/mmr"
+	"github.com/fxamacker/cbor/v2"
 	"github.com/stretchr/testify/require"
 )
 
@@ -84,6 +87,24 @@ func TestReceiptContinuity(t *testing.T) {
 	require.Equal(t, ContinuityNotAsserted, read(grown, status(2)))
 	require.Equal(t, ContinuityNotAsserted, read(grown, func([]byte) any { return []any{uint64(1), make([]byte, 32)} }), "another checkpoint")
 	require.Equal(t, ContinuityNotAsserted, read(grown, func([]byte) any { return "yes" }))
+
+	// A claim in the unsigned header is nobody's assertion.
+	record, err := checkpoint.ParseRecord(grown)
+	require.NoError(t, err)
+	entry, err := record.EntryHash()
+	require.NoError(t, err)
+	digest, err := signedDigest(grown)
+	require.NoError(t, err)
+	var tag cbor.Tag
+	require.NoError(t, cbor.Unmarshal(signedReceipt(t, entry, logPrivate), &tag))
+	tag.Content.([]any)[1].(map[any]any)[ContinuityLabel] = []any{uint64(1), digest[:]}
+	unsigned, err := cbor.Marshal(tag)
+	require.NoError(t, err)
+	receipt := Receipt{Bytes: unsigned, EntryHash: hex.EncodeToString(entry), EntryHashScheme: EntryHashSchemeCheckpointDigest, TreeSize: 1}
+	require.NoError(t, verifier.Verify(grown, receipt))
+	got, err := verifier.Continuity(grown, receipt)
+	require.NoError(t, err)
+	require.Equal(t, ContinuityNotAsserted, got, "unprotected claim")
 
 	bad := Receipt{Bytes: []byte{1}, EntryHashScheme: EntryHashSchemeCheckpointDigest}
 	_, err = verifier.Continuity(grown, bad)
