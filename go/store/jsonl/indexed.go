@@ -16,6 +16,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"github.com/action-state-group/checkpointed-local-log/go/cll"
 	"github.com/action-state-group/checkpointed-local-log/go/internal/backend"
@@ -26,12 +27,13 @@ import (
 
 // indexVersion is the layout of the index file; an index of another version is
 // rebuilt from the journal.
-const indexVersion = 1
+const indexVersion = 2
 
 const indexSchema = `
 CREATE TABLE meta (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   version INTEGER NOT NULL,
+  journal_path TEXT NOT NULL,
   journal_version INTEGER NOT NULL,
   hash TEXT NOT NULL,
   covered INTEGER NOT NULL,
@@ -57,9 +59,15 @@ var errStaleIndex = errors.New("stale JSONL index")
 // lines: a change to one of them goes unnoticed until Open (the full replay)
 // reads the journal, or the index is rebuilt. The index has the journal's
 // directory's trust and is not authenticated.
+//
+// The index belongs to one journal, by its absolute path. indexPath and the
+// names derived from it (.new, .lock, -wal, -shm) are the index's own; delete
+// the index only while no handle is open.
 type Indexed struct {
 	mu     sync.Mutex
 	log    *Store // the journal file and its writer; its engine is unused
+	lock   *os.File
+	path   string // the journal's absolute path
 	db     *sql.DB
 	hash   cll.Hash
 	count  uint64
@@ -88,6 +96,9 @@ func OpenIndexed(path, indexPath string) (*Indexed, error) {
 		return nil, errors.Join(fmt.Errorf("%w: JSONL backend already has a writer", cll.ErrContention), file.Close())
 	}
 	s := &Indexed{log: &Store{file: file, engine: backend.New(), version: schemaVersion}}
+	if err := s.claim(path, indexPath); err != nil {
+		return nil, errors.Join(err, s.release())
+	}
 	if err := s.load(indexPath); err != nil {
 		if !errors.Is(err, errStaleIndex) {
 			return nil, errors.Join(err, s.release())
@@ -97,6 +108,39 @@ func OpenIndexed(path, indexPath string) (*Indexed, error) {
 		}
 	}
 	return s, nil
+}
+
+// claim refuses index names that are the journal itself, then takes the
+// index's lock, so that two journals cannot write one index.
+func (s *Indexed) claim(path, indexPath string) error {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	s.path = absolute
+	journal, err := s.log.file.Stat()
+	if err != nil {
+		return err
+	}
+	for _, suffix := range []string{"", ".new", ".new-wal", ".new-shm", ".lock", "-wal", "-shm"} {
+		name, err := filepath.Abs(indexPath + suffix)
+		if err != nil {
+			return err
+		}
+		info, err := os.Stat(name)
+		if name == absolute || (err == nil && os.SameFile(info, journal)) {
+			return fmt.Errorf("%w: the index path would overwrite the journal", cll.ErrInvalid)
+		}
+	}
+	lock, err := os.OpenFile(indexPath+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return err
+	}
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		return errors.Join(fmt.Errorf("%w: JSONL index is in use", cll.ErrContention), lock.Close())
+	}
+	s.lock = lock
+	return nil
 }
 
 func openIndexDB(path string) (*sql.DB, error) {
@@ -131,12 +175,12 @@ func (s *Indexed) load(indexPath string) (result error) {
 		}
 	}()
 	var version, journalVersion int
-	var hash string
+	var hash, journalPath string
 	var covered, lastOffset int64
 	var digest []byte
 	var count uint64
-	row := db.QueryRow("SELECT version,journal_version,hash,covered,last_offset,last_digest,entries FROM meta WHERE id=1")
-	if err := row.Scan(&version, &journalVersion, &hash, &covered, &lastOffset, &digest, &count); err != nil {
+	row := db.QueryRow("SELECT version,journal_path,journal_version,hash,covered,last_offset,last_digest,entries FROM meta WHERE id=1")
+	if err := row.Scan(&version, &journalPath, &journalVersion, &hash, &covered, &lastOffset, &digest, &count); err != nil {
 		return errStaleIndex
 	}
 	info, err := s.log.file.Stat()
@@ -144,7 +188,7 @@ func (s *Indexed) load(indexPath string) (result error) {
 		return err
 	}
 	h := cll.Hash(hash)
-	if version != indexVersion || !h.Valid() || journalVersion != versionFor(h) ||
+	if version != indexVersion || journalPath != s.path || !h.Valid() || journalVersion != versionFor(h) ||
 		lastOffset < 0 || covered <= lastOffset || covered > info.Size() || covered-lastOffset > cll.MaxJournalEventBytes+1 {
 		return errStaleIndex
 	}
@@ -153,6 +197,11 @@ func (s *Indexed) load(indexPath string) (result error) {
 		return err
 	}
 	if sum := sha256.Sum256(line); !bytes.Equal(sum[:], digest) || line[len(line)-1] != '\n' {
+		return errStaleIndex
+	}
+	// The sequence the next append takes must follow the last one indexed.
+	var last uint64
+	if err := db.QueryRow("SELECT COALESCE(MAX(seq),0) FROM entries").Scan(&last); err != nil || last != count {
 		return errStaleIndex
 	}
 	s.db, s.hash, s.count, s.end = db, h, count, covered
@@ -175,6 +224,11 @@ func (s *Indexed) replayTail(size int64) error {
 		n := bytes.IndexByte(data, '\n')
 		if n < 0 {
 			return fmt.Errorf("%w: incomplete JSONL tail; call Init to recover", cll.ErrCorrupt)
+		}
+		// The full replay's line checks; a line that fails them is left to it
+		// to report.
+		if n > cll.MaxJournalEventBytes || !utf8.Valid(data[:n]) {
+			return errStaleIndex
 		}
 		var item event
 		if err := json.Unmarshal(data[:n], &item); err != nil || item.Version != s.log.version || item.Type != "entry.append" || item.Entry == nil {
@@ -251,7 +305,7 @@ func (s *Indexed) rebuild(indexPath string) (result error) {
 			return err
 		}
 	}
-	if err := writeIndex(temporary, full, end, lastOffset, line); err != nil {
+	if err := writeIndex(temporary, s.path, full, end, lastOffset, line); err != nil {
 		return err
 	}
 	if err := os.Rename(temporary, indexPath); err != nil {
@@ -281,7 +335,7 @@ func lastLine(file *os.File) (end, offset int64, line []byte, err error) {
 	return end, start + int64(i), tail[i:], nil
 }
 
-func writeIndex(path string, full *Store, end, lastOffset int64, line []byte) (result error) {
+func writeIndex(path, journal string, full *Store, end, lastOffset int64, line []byte) (result error) {
 	// Created first so the index is no more readable than the journal.
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -314,7 +368,7 @@ func writeIndex(path string, full *Store, end, lastOffset int64, line []byte) (r
 		return err
 	}
 	sum := sha256.Sum256(line)
-	if _, err := tx.Exec("INSERT INTO meta VALUES (1,?,?,?,?,?,?,?,?)", indexVersion, full.version, string(full.engine.Hash()), end, lastOffset, sum[:], int64(full.engine.EntryCount()), metadata); err != nil {
+	if _, err := tx.Exec("INSERT INTO meta VALUES (1,?,?,?,?,?,?,?,?,?)", indexVersion, journal, full.version, string(full.engine.Hash()), end, lastOffset, sum[:], int64(full.engine.EntryCount()), metadata); err != nil {
 		return err
 	}
 	insert, err := tx.Prepare("INSERT INTO entries VALUES (?,?,?)")
@@ -733,6 +787,9 @@ func (s *Indexed) release() error {
 	var err error
 	if s.db != nil {
 		err = s.db.Close()
+	}
+	if s.lock != nil {
+		err = errors.Join(err, s.lock.Close())
 	}
 	return errors.Join(err, s.log.closeFile())
 }

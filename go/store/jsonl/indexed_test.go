@@ -190,3 +190,113 @@ func TestIndexedRefusesTornAndMissingJournals(t *testing.T) {
 	_, err = OpenIndexed(journal, index)
 	require.ErrorIs(t, err, cll.ErrCorrupt)
 }
+
+func TestIndexedRefusesAnIndexThatIsTheJournal(t *testing.T) {
+	journal, _ := indexedPaths(t)
+	before, err := os.ReadFile(journal)
+	require.NoError(t, err)
+	link := journal + ".link"
+	require.NoError(t, os.Link(journal, link))
+	for _, index := range []string{journal, link} {
+		_, err = OpenIndexed(journal, index)
+		require.ErrorIs(t, err, cll.ErrInvalid)
+	}
+	// The journal under one of the index's derived names.
+	derived := filepath.Join(t.TempDir(), "i")
+	require.NoError(t, os.Link(journal, derived+".new"))
+	_, err = OpenIndexed(journal, derived)
+	require.ErrorIs(t, err, cll.ErrInvalid)
+	after, err := os.ReadFile(journal)
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+}
+
+func TestIndexedIndexBelongsToOneJournal(t *testing.T) {
+	first, index := indexedPaths(t)
+	second, _ := indexedPaths(t)
+	a, err := OpenIndexed(first, index)
+	require.NoError(t, err)
+	_, err = OpenIndexed(second, index)
+	require.ErrorIs(t, err, cll.ErrContention)
+	appendIndexed(t, a, 1, 1)
+	require.NoError(t, a.Close())
+	b, err := OpenIndexed(second, index)
+	require.NoError(t, err)
+	_, err = b.GetEntry(t.Context(), value(1))
+	require.ErrorIs(t, err, cll.ErrNotFound)
+	require.NoError(t, b.Close())
+}
+
+func TestIndexedRebuildsAWrongCount(t *testing.T) {
+	for _, count := range []int{0, 7} {
+		journal, index := indexedPaths(t)
+		store, err := OpenIndexed(journal, index)
+		require.NoError(t, err)
+		appendIndexed(t, store, 1, 3)
+		_, err = store.db.Exec("UPDATE meta SET entries=?", count)
+		require.NoError(t, err)
+		require.NoError(t, store.Close())
+		store, err = OpenIndexed(journal, index)
+		require.NoError(t, err)
+		appendIndexed(t, store, 4, 4)
+		require.NoError(t, store.Close())
+		sameAsReplay(t, journal, index)
+	}
+}
+
+// The tail passes the checks the full replay makes of each line.
+func TestIndexedTailLineChecks(t *testing.T) {
+	for name, damage := range map[string]func([]byte) []byte{
+		"oversized": func(line []byte) []byte {
+			return append(append([]byte("{"), bytes.Repeat([]byte(" "), cll.MaxJournalEventBytes)...), line[1:]...)
+		},
+		"invalid UTF-8": func(line []byte) []byte {
+			return append([]byte("{\"x\":\"\xff\","), line[1:]...)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			journal, index := indexedPaths(t)
+			store, err := OpenIndexed(journal, index)
+			require.NoError(t, err)
+			appendIndexed(t, store, 1, 1)
+			require.NoError(t, store.Close())
+			covered, err := os.ReadFile(journal)
+			require.NoError(t, err)
+			plain, err := Open(journal)
+			require.NoError(t, err)
+			appendIndexed(t, plain, 2, 2)
+			require.NoError(t, plain.Close())
+			data, err := os.ReadFile(journal)
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(journal, append(covered, damage(data[len(covered):])...), 0o600))
+			_, err = Open(journal)
+			require.ErrorIs(t, err, cll.ErrCorrupt)
+			_, err = OpenIndexed(journal, index)
+			require.ErrorIs(t, err, cll.ErrCorrupt)
+		})
+	}
+}
+
+// An event the journal holds and the index refused closes the store; the next
+// open applies it once.
+func TestIndexedRecoversAFailedIndexWrite(t *testing.T) {
+	journal, index := indexedPaths(t)
+	store, err := OpenIndexed(journal, index)
+	require.NoError(t, err)
+	appendIndexed(t, store, 1, 1)
+	_, err = store.db.Exec("CREATE TRIGGER refuse BEFORE INSERT ON entries BEGIN SELECT RAISE(ABORT,'refused'); END")
+	require.NoError(t, err)
+	input := cll.AppendInput{Value: value(2), AppendedAt: time.Unix(2, 0)}
+	_, err = store.Append(t.Context(), input)
+	require.ErrorContains(t, err, "not indexed")
+	_, err = store.Append(t.Context(), input)
+	require.ErrorIs(t, err, cll.ErrClosed)
+
+	store, err = OpenIndexed(journal, index)
+	require.NoError(t, err)
+	again, err := store.Append(t.Context(), input)
+	require.NoError(t, err)
+	require.Equal(t, cll.AppendIdempotent, again.Outcome)
+	require.NoError(t, store.Close())
+	sameAsReplay(t, journal, index)
+}
