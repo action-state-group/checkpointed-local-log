@@ -135,6 +135,10 @@ func (s *Indexed) claim(path, indexPath string) (string, error) {
 			return "", fmt.Errorf("%w: the index path would overwrite the journal", cll.ErrInvalid)
 		}
 	}
+	// SQLite follows a link and names its own files after the target.
+	if linked, err := os.Lstat(indexPath); err == nil && linked.Mode()&os.ModeSymlink != 0 {
+		return "", fmt.Errorf("%w: the index path is a symbolic link", cll.ErrInvalid)
+	}
 	lock, err := os.OpenFile(indexPath+".lock", os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return "", err
