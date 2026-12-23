@@ -106,6 +106,15 @@ func TestReceiptContinuity(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, ContinuityNotAsserted, got, "unprotected claim")
 
+	// A Receipt of a service other than the pinned one is an error, never
+	// "checked".
+	_, otherPrivate, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	receipt.Bytes = signedReceiptWith(t, entry, otherPrivate, []any{uint64(1), digest[:]})
+	got, err = verifier.Continuity(grown, receipt)
+	require.Error(t, err)
+	require.Equal(t, ContinuityNotAsserted, got)
+
 	bad := Receipt{Bytes: []byte{1}, EntryHashScheme: EntryHashSchemeCheckpointDigest}
 	_, err = verifier.Continuity(grown, bad)
 	require.Error(t, err)
