@@ -124,19 +124,14 @@ func refusal(cp checkpoint.Wire02, receipt, entry []byte, key checkpoint.Trusted
 	if !ok {
 		return "receipt does not verify"
 	}
-	value, ok := headers[ContinuityLabel].([]any)
-	if !ok || len(value) != 2 {
-		return "cll-continuity is absent or malformed"
-	}
-	status, statusOK := value[0].(uint64)
-	named, namedOK := value[1].([]byte)
-	if !statusOK || !namedOK || len(named) != sha256.Size {
+	status, named, ok := continuityClaim(headers)
+	if !ok {
 		return "cll-continuity is absent or malformed"
 	}
 	if status > 1 || (status == 0 && cp.PrevSize != 0) {
 		return "cll-continuity status does not apply"
 	}
-	if [sha256.Size]byte(named) != cp.Digest {
+	if named != cp.Digest {
 		return "cll-continuity names another checkpoint"
 	}
 	cwt, ok := headers[uint64(headerCWTClaims)].(map[any]any)
