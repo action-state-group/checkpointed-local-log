@@ -44,7 +44,8 @@ from typing import TYPE_CHECKING, Any
 from agent_action_capsule import Finding, VerificationResult, compute_capsule_id
 from agent_action_capsule import verify as _verify_capsule
 
-from ..checkpoint.core import DEFAULT_LEAF_FORMAT
+from ..checkpoint.core import LEAF_FORMATS
+from ..checkpoint.index import verify_range
 from ..revocation import build_key_timeline, check_time_fenced_revocation
 from .admission import (
     AUTHENTICITY_INVALID,
@@ -463,6 +464,27 @@ class LedgerStore(LedgerAPI):
             self._open_fhs[key] = fh
         return fh
 
+    def _segment_leaf_format(self, name: str, first_seq: int, last_seq: int, root: str, range_proof) -> str | None:
+        """The leaf format a closing segment's manifest records: the one the
+        checkpointer names, else the one its range proof verifies under, so a
+        :class:`~cll.ledger.segments.Checkpointer` that names none is not
+        mislabelled. ``None`` when neither format verifies it."""
+        named = getattr(self._checkpointer, "leaf_format", None)
+        if named is not None:
+            return named
+        rows = self._conn.execute(
+            "SELECT capsule_id FROM records WHERE segment = ? ORDER BY seq", (name,)
+        ).fetchall()
+        try:
+            digests = [bytes.fromhex(row[0]) for row in rows]
+            expected = bytes.fromhex(root)
+        except ValueError:
+            return None
+        for leaf_format in LEAF_FORMATS:
+            if verify_range(expected, first_seq, last_seq, digests, range_proof, leaf_format=leaf_format):
+                return leaf_format
+        return None
+
     def _rotate_segment(self) -> SegmentManifest:
         """Close the active segment on a forced checkpoint, write its
         :class:`~cll.ledger.segments.SegmentManifest`, and open a new active
@@ -513,7 +535,7 @@ class LedgerStore(LedgerAPI):
             record_count=record_count,
             sha256_of_segment=hashlib.sha256(segment_bytes).hexdigest(),
             range_proof=range_proof,
-            leaf_format=getattr(self._checkpointer, "leaf_format", DEFAULT_LEAF_FORMAT),
+            leaf_format=self._segment_leaf_format(name, first_seq, last_seq, cp.root, range_proof),
         )
         manifest_name = manifest_filename(self._log_id, cp.mmr_size)
         _atomic_write_text(self._segments_dir / manifest_name, json.dumps(seg_manifest.to_dict(), indent=2))

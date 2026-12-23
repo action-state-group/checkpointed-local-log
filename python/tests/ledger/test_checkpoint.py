@@ -724,3 +724,25 @@ def test_emit_checkpoint_continues_a_cll02_log_in_its_own_format(tmp_path):
     assert cp.prev_root == prev.root
     assert verify_checkpoint_consistency(prev, cp, new)
     store.close()
+
+
+@pytest.mark.parametrize("added", [0, 1])
+def test_the_public_emit_checkpoint_continues_a_cll02_log(tmp_path, added):
+    from cll.checkpoint import core
+    from cll.checkpoint.emit import emit_checkpoint as public_emit
+
+    store = LedgerStore(tmp_path)
+    signer = LocalSigner(key_id="k", secret=b"secret-bytes-for-hmac-signing-01")
+    old = MmrLedger(store, leaf_format=core.LEAF_FORMAT_CLL02)
+    for i in range(3):
+        old.append(_synthetic_capsule(operator="op", developer="dev", event="old", detail={"i": i}), consequential=False)
+    prev = public_emit(old, signer, log_id="log")
+
+    new = MmrLedger(store)
+    new.sync()
+    for i in range(added):
+        new.append(_synthetic_capsule(operator="op", developer="dev", event="new", detail={"i": i}), consequential=False)
+    cp = public_emit(new, signer, log_id="log", prev=prev)
+    assert new.leaf_format == core.LEAF_FORMAT_CLL02
+    assert cp.prev_root == prev.root
+    store.close()

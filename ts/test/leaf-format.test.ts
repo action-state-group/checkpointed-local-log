@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import * as node from "../src/mmr-node.js";
@@ -264,4 +265,18 @@ describe("checkpoint runner leaf format", () => {
     expect(error).toBeInstanceOf(CllError);
     expect((error as CllError).code).toBe("corrupt");
   });
+});
+
+describe("concurrent appends", () => {
+  it.each(["mmr-profile-01", "cll-02"] as const)(
+    "build the tree that sequential appends build (%s)",
+    async (leafFormat) => {
+      const values = [1, 2, 3, 4, 5].map((n) => new Uint8Array(32).fill(n));
+      const serial = new node.MmrTree([], { leafFormat });
+      for (const value of values) await serial.append(value);
+      const concurrent = new node.MmrTree([], { leafFormat });
+      await Promise.all(values.map((value) => concurrent.append(value)));
+      expect(concurrent.nodes()).toEqual(serial.nodes());
+    },
+  );
 });

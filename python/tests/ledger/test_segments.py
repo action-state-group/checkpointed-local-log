@@ -337,3 +337,46 @@ def test_a_manifest_without_leaf_format_is_a_cll02_segment(tmp_path):
     ok, errors = verify_segment((store.root / "segments" / segment.name).read_bytes(), old)
     assert ok, errors
     store.close()
+
+
+class _UnnamedCheckpointer:
+    """A Checkpointer with only the two protocol methods, so it names no leaf
+    format."""
+
+    def __init__(self, inner):
+        self._inner = inner
+
+    def checkpoint(self):
+        return self._inner.checkpoint()
+
+    def range_proof(self, from_seq, to_seq):
+        return self._inner.range_proof(from_seq, to_seq)
+
+
+@pytest.mark.parametrize("leaf_format", core.LEAF_FORMATS)
+def test_a_checkpointer_naming_no_format_gets_the_one_its_proof_verifies_under(tmp_path, leaf_format):
+    store = LedgerStore(tmp_path, rotate_at_checkpoint=True, max_segment_bytes=300)
+    mmr = MmrLedger(store, leaf_format=leaf_format)
+    signer = LocalSigner(key_id="test-key", secret=b"secret-bytes-for-hmac-signing-01")
+    store.set_checkpointer(_UnnamedCheckpointer(MmrCheckpointer(mmr=mmr, signer=signer)))
+    _append_n(store, 6)
+    manifests = _manifests(store)
+    assert manifests and {m.leaf_format for m in manifests} == {leaf_format}
+    for segment in (s for s in store.list_segments() if s.manifest is not None):
+        ok, errors = store.verify_segment_standalone(segment.name)
+        assert ok, errors
+    store.close()
+
+
+@pytest.mark.parametrize("value", ["", False, 0, "cll-03"])
+def test_a_manifest_naming_no_known_leaf_format_does_not_verify(tmp_path, value):
+    store, _ = _reopen(tmp_path, leaf_format=core.LEAF_FORMAT_CLL02)
+    _append_n(store, 6)
+    segment = next(s for s in store.list_segments() if s.manifest is not None)
+    written = json.loads((store.root / segment.manifest).read_text())
+    written["leaf_format"] = value
+    ok, _errors = verify_segment(
+        (store.root / "segments" / segment.name).read_bytes(), SegmentManifest.from_dict(written)
+    )
+    assert not ok
+    store.close()

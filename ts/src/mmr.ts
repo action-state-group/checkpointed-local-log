@@ -340,13 +340,23 @@ export class MmrTree {
       start,
     );
   }
+  // Appends run one at a time: a leaf's value depends on its node index, and
+  // the hashing between reading the index and pushing the nodes is async.
+  private appending: Promise<unknown> = Promise.resolve();
+  private serial<T>(operation: () => Promise<T>): Promise<T> {
+    const run = this.appending.then(operation);
+    this.appending = run.catch(() => undefined);
+    return run;
+  }
   public async append(value: Uint8Array): Promise<bigint> {
-    await this.ready;
-    if (!ok(value))
-      throw new TypeError("CLL leaf value must be exactly 32 bytes");
-    return this.appendLeafNode(
-      await leafNode(this.hash, this.leafFormat, this.nodes_.length, value),
-    );
+    return this.serial(async () => {
+      await this.ready;
+      if (!ok(value))
+        throw new TypeError("CLL leaf value must be exactly 32 bytes");
+      return this.appendLeafNode(
+        await leafNode(this.hash, this.leafFormat, this.nodes_.length, value),
+      );
+    });
   }
   /**
    * Append `leaf` as the leaf node itself, without hashing it, for a leaf
@@ -354,9 +364,11 @@ export class MmrTree {
    * with `index` this tree's size before the append).
    */
   public async appendLeafValue(leaf: Uint8Array): Promise<bigint> {
-    await this.ready;
-    if (!ok(leaf)) throw new TypeError("MMR leaf node must be 32 bytes");
-    return this.appendLeafNode(Uint8Array.from(leaf));
+    return this.serial(async () => {
+      await this.ready;
+      if (!ok(leaf)) throw new TypeError("MMR leaf node must be 32 bytes");
+      return this.appendLeafNode(Uint8Array.from(leaf));
+    });
   }
   private async appendLeafNode(leaf: Uint8Array): Promise<bigint> {
     let p = this.nodes_.length;

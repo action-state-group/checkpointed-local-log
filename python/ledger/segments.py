@@ -334,7 +334,7 @@ def verify_segment(
             manifest.last_seq,
             body_digests,
             manifest.range_proof,
-            leaf_format=manifest.leaf_format or LEAF_FORMAT_CLL02,
+            leaf_format=LEAF_FORMAT_CLL02 if manifest.leaf_format is None else manifest.leaf_format,
         )
         if not ok:
             errors.append(
