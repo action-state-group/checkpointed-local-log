@@ -46,6 +46,13 @@ type event struct {
 	Witness            *backend.WireWitness `json:"witness,omitempty"`
 }
 
+// lineHeader is what the replay decodes of every line before the event.
+type lineHeader struct {
+	Version int    `json:"version"`
+	V       int    `json:"v"`
+	Type    string `json:"type"`
+}
+
 // Store persists one generic CLL in an append-only JSONL v4 journal.
 type Store struct {
 	mu     sync.RWMutex
@@ -162,11 +169,7 @@ func (s *Store) replay(repair bool) error {
 		if !utf8.Valid(line) {
 			return fmt.Errorf("%w: invalid UTF-8 at byte %d", cll.ErrCorrupt, start)
 		}
-		var header struct {
-			Version int    `json:"version"`
-			V       int    `json:"v"`
-			Type    string `json:"type"`
-		}
+		var header lineHeader
 		if err := json.Unmarshal(line, &header); err != nil {
 			return fmt.Errorf("%w: corrupt complete JSONL line at byte %d: %v", cll.ErrCorrupt, start, err)
 		}
