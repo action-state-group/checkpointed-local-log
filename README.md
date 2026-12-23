@@ -197,9 +197,12 @@ if (cp.key_id != trusted_key
         "checkpoint is from another key"
         " or log")
 root = bytes.fromhex(cp.root)
-# A new log has the -01 leaf; verifiers
-# check cll-02 unless told otherwise.
-NEW = core.LEAF_FORMAT_MMR01
+# Releases after 0.18.0 write the -01
+# leaf and verifiers must be told so.
+new_leaf = (
+    {"leaf_format": core.LEAF_FORMAT_MMR01}
+    if hasattr(core, "LEAF_FORMAT_MMR01")
+    else {})
 paid = hashlib.sha256(
     records[1]).digest()
 refunded = hashlib.sha256(
@@ -208,12 +211,12 @@ print("record included:",
       core.verify_inclusion(
           root, cp.mmr_size, 1,
           paid, proof,
-          leaf_format=NEW))
+          **new_leaf))
 print("altered record included:",
       core.verify_inclusion(
           root, cp.mmr_size, 1,
           refunded, proof,
-          leaf_format=NEW))
+          **new_leaf))
 ```
 
 ```text
