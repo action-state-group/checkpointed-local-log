@@ -1701,22 +1701,11 @@ the MMR_SHA384 log.</t>
         <reference anchor="I-D.ietf-scitt-receipts-mmr-profile">
           <front>
             <title>COSE Receipts for MMRs</title>
-            <author fullname="Robin Bryce" initials="R." surname="Bryce">
-         </author>
-            <author fullname="Jon Geater" initials="J." surname="Geater">
-         </author>
+            <author fullname="Robin Bryce" initials="R." surname="Bryce"/>
+            <author fullname="Jon Geater" initials="J." surname="Geater"/>
             <date day="29" month="November" year="2026"/>
             <abstract>
-              <t>   This document defines a new verifiable data structure type for COSE
-   Receipts (RFC 9942) specifically for use with ledgers based on post-
-   order traversal binary Merkle trees and which are designed for high
-   throughput, ease of replication and compatibility with commodity
-   cloud storage.
-
-   Post-order traversal binary Merkle trees, also known as history
-   trees, are more commonly known as Merkle Mountain Ranges.
-
-              </t>
+              <t>This document defines a new verifiable data structure type for COSE Receipts (RFC 9942) specifically for use with ledgers based on post- order traversal binary Merkle trees and which are designed for high throughput, ease of replication and compatibility with commodity cloud storage. Post-order traversal binary Merkle trees, also known as history trees, are more commonly known as Merkle Mountain Ranges.</t>
             </abstract>
           </front>
           <seriesInfo name="Internet-Draft" value="draft-ietf-scitt-receipts-mmr-profile-01"/>
@@ -1830,7 +1819,7 @@ the MMR_SHA384 log.</t>
             <author fullname="Anton Sokolov" initials="A." surname="Sokolov">
               <organization>Tyche Institute</organization>
             </author>
-            <date day="25" month="October" year="2026"/>
+            <date day="12" month="September" year="2026"/>
             <abstract>
               <t>   Independently written systems that anchor records to a SCITT
    Transparency Service repeatedly need the same construction: a
@@ -1855,7 +1844,7 @@ the MMR_SHA384 log.</t>
               </t>
             </abstract>
           </front>
-          <seriesInfo name="Internet-Draft" value="draft-mih-sokolov-scitt-payload-binding-06"/>
+          <seriesInfo name="Internet-Draft" value="draft-mih-sokolov-scitt-payload-binding-05"/>
         </reference>
         <reference anchor="I-D.mih-scitt-agent-action-capsule">
           <front>
@@ -1863,7 +1852,7 @@ the MMR_SHA384 log.</t>
             <author fullname="Steven Mih" initials="S." surname="Mih">
               <organization>Action State Group, Inc.</organization>
             </author>
-            <date day="19" month="December" year="2026"/>
+            <date day="25" month="November" year="2026"/>
             <abstract>
               <t>   This document defines a SCITT statement profile for recording what an
    AI agent did: the Agent Action Capsule.  A Capsule is a digest-
@@ -1882,7 +1871,7 @@ the MMR_SHA384 log.</t>
               </t>
             </abstract>
           </front>
-          <seriesInfo name="Internet-Draft" value="draft-mih-scitt-agent-action-capsule-07"/>
+          <seriesInfo name="Internet-Draft" value="draft-mih-scitt-agent-action-capsule-06"/>
         </reference>
         <reference anchor="CNSA2" target="https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF">
           <front>
