@@ -17,7 +17,7 @@ Rust callers: `log::State` gains a public `hash` field (default `sha256`) and `c
 
 ### Added
 
-- Go: `jsonl.OpenIndexed(path, indexPath)` opens a JSONL journal through a derived SQLite index, so that opening it and appending to it do not cost in proportion to its length (checkpointed-local-log#382, capsule-evidence#1105). The journal is unchanged and stays the source of truth: a missing, stale or unreadable index is rebuilt by the full replay, and an index that matches the journal's last covered line reads only what follows it (a full replay again when that holds a commit of staged records), so `Open` is what re-checks older lines. `LatestCheckpoint` returns the last checkpoint without loading the log's nodes. `OpenIndexed` refuses an index path that would destroy the journal, such as the journal itself (checkpointed-local-log#383).
+- Go: `jsonl.OpenIndexed(path, indexPath)` opens a JSONL journal through a derived SQLite index, so that opening it and appending to it do not cost in proportion to its length (checkpointed-local-log#382, capsule-evidence#1105). The journal is unchanged and stays the source of truth: a missing, stale or unreadable index is rebuilt by the full replay, and an index that matches the journal's last covered line reads only what follows it (a full replay again when the tail holds anything other than entry appends), so `Open` is what re-checks older lines. `LatestCheckpoint` returns the last checkpoint without loading the log's nodes. `OpenIndexed` refuses an index path that would destroy the journal, such as the journal itself (checkpointed-local-log#383).
 
 ## Rust crate 0.13.0 — 2026-12-21
 
