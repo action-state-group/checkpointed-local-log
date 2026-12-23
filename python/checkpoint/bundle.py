@@ -127,6 +127,9 @@ class Bundle:
         prior = d.get("prior_checkpoint")
         cproof = d.get("consistency_proof")
         cose_hex = d.get("checkpoint_cose")
+        # Only an absent field means a bundle written before it existed.
+        if "leaf_format" in d and d["leaf_format"] is None:
+            raise ValueError("leaf_format is null")
         return cls(
             v=int(d["v"]),
             capsule_id=d["capsule_id"],

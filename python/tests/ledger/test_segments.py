@@ -380,3 +380,14 @@ def test_a_manifest_naming_no_known_leaf_format_does_not_verify(tmp_path, value)
     )
     assert not ok
     store.close()
+
+
+def test_a_manifest_with_a_null_leaf_format_is_refused(tmp_path):
+    store, _ = _reopen(tmp_path, leaf_format=core.LEAF_FORMAT_CLL02)
+    _append_n(store, 6)
+    segment = next(s for s in store.list_segments() if s.manifest is not None)
+    written = json.loads((store.root / segment.manifest).read_text())
+    written["leaf_format"] = None
+    with pytest.raises(ValueError, match="leaf_format"):
+        SegmentManifest.from_dict(written)
+    store.close()

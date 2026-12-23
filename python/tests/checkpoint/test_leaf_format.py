@@ -297,6 +297,14 @@ def test_a_bundle_without_the_field_is_a_cll02_bundle():
     assert ok, errors
 
 
+def test_a_bundle_with_a_null_leaf_format_is_refused():
+    log, _ = _entries_with_checkpoint(core.LEAF_FORMAT_CLL02)
+    d = bundle(log, _entry(1).hex(), non_leaf_kinds=frozenset({"checkpoint_stamp"})).to_dict()
+    d["leaf_format"] = None
+    with pytest.raises(ValueError, match="leaf_format"):
+        Bundle.from_dict(d)
+
+
 def test_a_sha384_log_has_no_cll02_leaf():
     entry = bytes(48)
     with pytest.raises(core.InvalidArgumentError, match="no 'cll-02' leaf"):

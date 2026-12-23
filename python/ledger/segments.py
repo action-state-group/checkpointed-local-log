@@ -131,6 +131,12 @@ def manifest_filename(log_id: str, mmr_size: int) -> str:
     return f"{log_id}-{mmr_size}.manifest.json"
 
 
+def _named_leaf_format(d: dict) -> Any:
+    if "leaf_format" in d and d["leaf_format"] is None:
+        raise ValueError("leaf_format is null")
+    return d.get("leaf_format")
+
+
 def _range_proof_to_dict(p: RangeProof) -> dict:
     return {
         "from_seq": p.from_seq,
@@ -206,7 +212,8 @@ class SegmentManifest:
             record_count=int(d["record_count"]),
             sha256_of_segment=d["sha256_of_segment"],
             range_proof=_range_proof_from_dict(d["range_proof"]),
-            leaf_format=d.get("leaf_format"),
+            # Only an absent field means a manifest written before it existed.
+            leaf_format=_named_leaf_format(d),
         )
 
 
