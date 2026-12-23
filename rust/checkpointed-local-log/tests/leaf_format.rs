@@ -3,11 +3,17 @@
 //! the -02 leaf a log written before that default keeps. Detection reads a
 //! log's node 0; inclusion and range verification take the format.
 
+use cll::checkpoint::{MlDsaAlgorithm, MlDsaSigner, SignatureProfile};
+use cll::log::memory::MemoryStore;
+use cll::log::{AppendInput, CheckpointStateStore, EntryStore, ErrorCode, LogHash, Timestamp};
+use cll::mmr::LogNodes;
 use cll::mmr::{
     add_leaf, detect_leaf_format, inclusion_proof, leaf_hash, peaks, root_from_peaks,
     verify_inclusion, verify_inclusion_with_format, Hash, LeafFormat, MemoryNodeStore, NodeReader,
 };
 use cll::range_proof::{range_proof, verify_range, verify_range_with_format};
+use cll::runner::{CheckpointRunner, RunnerConfig};
+use std::sync::Arc;
 
 /// MMR profile -01 Appendix A: an entry digest and its leaf value at index
 /// 0 and at index 7, with empty ts-leaf-data.
@@ -124,4 +130,33 @@ fn range_verifies_only_under_the_log_format() {
             format == LeafFormat::Mmr01
         );
     }
+}
+
+#[test]
+fn a_sha384_log_has_no_cll02_leaf() {
+    assert!(LogNodes::new(LogHash::Sha384)
+        .with_leaf_format(LeafFormat::Cll02)
+        .is_err());
+
+    let store = Arc::new(MemoryStore::with_hash(LogHash::Sha384));
+    store
+        .append(&AppendInput {
+            value: vec![1; 48],
+            appended_at: Timestamp::from_unix_millis(1_788_436_800_000),
+        })
+        .unwrap();
+    let signer = MlDsaSigner::from_seed(MlDsaAlgorithm::MlDsa87, &[9; 32])
+        .unwrap()
+        .with_profile(SignatureProfile::Cnsa2)
+        .unwrap();
+    let config = RunnerConfig {
+        leaf_format: LeafFormat::Cll02,
+        ..RunnerConfig::new("generic-log")
+    };
+    let runner = CheckpointRunner::new(config, store.clone(), signer).unwrap();
+    let error = runner
+        .run_once(Timestamp::from_unix_millis(1_788_436_900_000))
+        .unwrap_err();
+    assert_eq!(error.code(), ErrorCode::Invalid, "{error}");
+    assert!(store.load_cll().unwrap().nodes.is_empty());
 }

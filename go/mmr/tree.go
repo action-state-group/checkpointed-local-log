@@ -88,7 +88,7 @@ func NewWithLeafFormat(nodes [][]byte, format LeafFormat) (*Tree, error) {
 // sequence, every node h.Size() bytes. Append writes DefaultLeafFormat leaves,
 // the only format an MMR_SHA384 log has.
 func NewWithHash(h Hash, nodes [][]byte) (*Tree, error) {
-	return newTree(h, DefaultLeafFormat, nodes)
+	return newTree(h, h.defaultLeafFormat(), nodes)
 }
 
 func newTree(h Hash, format LeafFormat, nodes [][]byte) (*Tree, error) {
@@ -429,7 +429,7 @@ func VerifyInclusionWithLeafFormat(format LeafFormat, root []byte, size, leafInd
 // VerifyInclusionWith validates a CLL identity of the width of h against an
 // inclusion proof of a log of the hash h, its leaf in DefaultLeafFormat.
 func VerifyInclusionWith(h Hash, root []byte, size, leafIndex uint64, value []byte, proof InclusionProof) bool {
-	return verifyInclusion(h, DefaultLeafFormat, root, size, leafIndex, value, proof)
+	return verifyInclusion(h, h.defaultLeafFormat(), root, size, leafIndex, value, proof)
 }
 
 func verifyInclusion(h Hash, format LeafFormat, root []byte, size, leafIndex uint64, value []byte, proof InclusionProof) bool {
@@ -492,7 +492,7 @@ func VerifyRangeWithLeafFormat(format LeafFormat, root []byte, size, fromIndex, 
 
 // VerifyRangeWith is VerifyRange for a log of the hash h.
 func VerifyRangeWith(h Hash, root []byte, size, fromIndex, toIndex uint64, bodyDigests [][]byte, proof RangeProof) bool {
-	return verifyRange(h, DefaultLeafFormat, root, size, fromIndex, toIndex, bodyDigests, proof)
+	return verifyRange(h, h.defaultLeafFormat(), root, size, fromIndex, toIndex, bodyDigests, proof)
 }
 
 func verifyRange(h Hash, format LeafFormat, root []byte, size, fromIndex, toIndex uint64, bodyDigests [][]byte, proof RangeProof) bool {

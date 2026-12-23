@@ -46,6 +46,15 @@ func (f LeafFormat) Validate() error {
 	}
 }
 
+// defaultLeafFormat is the format of a new log of the hash h: an MMR_SHA384
+// log has the -01 leaf only, whatever DefaultLeafFormat says.
+func (h Hash) defaultLeafFormat() LeafFormat {
+	if h.norm() == SHA384 {
+		return LeafFormatMMR01
+	}
+	return DefaultLeafFormat
+}
+
 // Leaf returns the MMR_SHA256 leaf value of the 32-byte entry when it
 // occupies MMR node index pos. The zero LeafFormat means DefaultLeafFormat.
 // LeafFormatCLL02 ignores pos.

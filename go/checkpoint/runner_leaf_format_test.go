@@ -3,6 +3,7 @@ package checkpoint_test
 import (
 	"bytes"
 	"context"
+	"crypto/mldsa"
 	"encoding/hex"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/action-state-group/checkpointed-local-log/go/checkpoint"
 	"github.com/action-state-group/checkpointed-local-log/go/cll"
 	"github.com/action-state-group/checkpointed-local-log/go/mmr"
+	"github.com/action-state-group/checkpointed-local-log/go/store/memory"
 	"github.com/stretchr/testify/require"
 )
 
@@ -128,4 +130,24 @@ func (s otherEntryStore) ScanEntries(ctx context.Context, after uint64, limit in
 		entries[0].Value = bytes.Repeat([]byte{0xee}, cll.EntryBytes)
 	}
 	return entries, err
+}
+
+// An MMR_SHA384 log has the -01 leaf only: a runner configured for cll-02
+// refuses it and writes nothing.
+func TestRunnerRefusesCLL02LeafOnSHA384Log(t *testing.T) {
+	store, err := memory.NewWithHash(cll.HashSHA384)
+	require.NoError(t, err)
+	started := time.Date(2026, 9, 2, 12, 0, 0, 0, time.UTC)
+	_, err = store.Append(t.Context(), cll.AppendInput{Value: bytes.Repeat([]byte{1}, 48), AppendedAt: started})
+	require.NoError(t, err)
+	config := checkpoint.DefaultRunnerConfig("generic-log")
+	config.LeafFormat = mmr.LeafFormatCLL02
+	runner, err := checkpoint.NewRunner(config, store, mldsaSigner(t, mldsa.MLDSA87(), checkpoint.ProfileCNSA2))
+	require.NoError(t, err)
+	_, err = runner.RunOnce(t.Context(), started)
+	require.ErrorIs(t, err, cll.ErrInvalid)
+	require.ErrorContains(t, err, "leaf")
+	state, err := store.LoadCLL(t.Context())
+	require.NoError(t, err)
+	require.Empty(t, state.Nodes)
 }

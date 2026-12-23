@@ -12,7 +12,7 @@ if (
   logId === undefined
 )
   throw new Error(
-    "usage: storage.mjs <advance|verify|summary|hold|expect-contention|expect-unsupported> <jsonl|sqlite|mysql|postgres> <target> <log-id> [argument]",
+    "usage: storage.mjs <run|advance|verify|summary|hold|expect-contention|expect-unsupported> <jsonl|sqlite|mysql|postgres> <target> <log-id> [argument]",
   );
 
 const dist = process.env.CLL_TS_DIST;
@@ -73,6 +73,11 @@ if (mode === "expect-contention") {
       case "advance":
         await advance(store);
         break;
+      case "run":
+        if (argument === undefined)
+          throw new Error('run requires a leaf format or "default"');
+        await runRunner(store, argument);
+        break;
       case "verify": {
         const expected = Number(argument);
         if (!Number.isSafeInteger(expected) || expected < 0)
@@ -103,6 +108,26 @@ if (mode === "expect-contention") {
         : new AggregateError([failure, error], "operation and close failed");
   }
   if (failure !== undefined) throw failure;
+}
+
+// Appends one entry and has this language's checkpoint runner index and
+// checkpoint it, verifying what another language's runner wrote before.
+// `format` applies only to a log with no leaf yet; "default" names none.
+async function runRunner(store, format) {
+  const sequence = (await store.scanEntries(0n, 1000)).length + 1;
+  await store.append({
+    value: identityFor(sequence),
+    appendedAt: timeFor(sequence),
+  });
+  const runner = new core.CheckpointRunner(store, {
+    logId,
+    identity: core.createCheckpointIdentity(new Uint8Array(32).fill(7)),
+    entryCadence: 1,
+    clock: () => timeFor(sequence),
+    ...(format === "default" ? {} : { leafFormat: format }),
+  });
+  if ((await runner.runOnce()) === undefined)
+    throw new Error("the runner wrote nothing");
 }
 
 async function advance(store) {

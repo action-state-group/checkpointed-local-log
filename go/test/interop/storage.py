@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Python storage interop driver for go/scripts/check-storage-interop.sh.
 
-    storage.py <advance|verify|summary|hold|expect-contention|expect-unsupported> <jsonl|sqlite|mysql|postgres> <target> <log-id> [argument...]
+    storage.py <run|advance|verify|summary|hold|expect-contention|expect-unsupported> <jsonl|sqlite|mysql|postgres> <target> <log-id> [argument...]
 
 Reproduces the deterministic fixture of storage.mjs and the Go driver exactly
 (identities, times, checkpoints, witness receipts), so a log any language
@@ -19,7 +19,9 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cll.checkpoint import core
+from cll.checkpoint.runner import CheckpointRunner, Ed25519CheckpointSigner
 from cll.checkpoint.store import MemoryNodeStore
 from cll.log import (
     AppendInput,
@@ -136,6 +138,20 @@ def advance(store) -> None:
     if previous_size is not None:
         complete_witness(store, previous_size, sequence - 1, sequence)
     verify(store, sequence)
+
+
+def run_runner(store, log_id: str, leaf_format: str) -> None:
+    """Append one entry and have this language's checkpoint runner index and
+    checkpoint it, verifying what another language's runner wrote before.
+    ``leaf_format`` applies only to a log with no leaf yet; "default" names
+    none."""
+    sequence = len(store.scan_entries(0, 1000)) + 1
+    store.append(AppendInput(identity_for(sequence), time_for(sequence)))
+    signer = Ed25519CheckpointSigner(Ed25519PrivateKey.from_private_bytes(bytes([7]) * 32))
+    options = {} if leaf_format == "default" else {"leaf_format": leaf_format}
+    runner = CheckpointRunner(store, signer, log_id, cadence_entries=1, **options)
+    if not runner.run_once(time_for(sequence)):
+        raise SystemExit("the runner wrote nothing")
 
 
 def complete_witness(store, checkpoint_size: int, checkpoint_sequence: int, current_sequence: int) -> None:
@@ -272,7 +288,7 @@ def main(argv: list) -> int:
     mode, backend_name, target, log_id, *arguments = argv
     module = backend_module(backend_name)
     target_args = (target,) if backend_name == "jsonl" else (target, log_id)
-    if mode in ("advance", "hold"):
+    if mode in ("advance", "hold", "run"):
         module.init(*target_args)
     if mode == "expect-contention":
         try:
@@ -299,6 +315,10 @@ def main(argv: list) -> int:
     try:
         if mode == "advance":
             advance(store)
+        elif mode == "run":
+            if not arguments:
+                raise SystemExit('run requires a leaf format or "default"')
+            run_runner(store, log_id, arguments[0])
         elif mode == "verify":
             if not arguments or not arguments[0].isdigit():
                 raise SystemExit("verify requires expected entry count")
