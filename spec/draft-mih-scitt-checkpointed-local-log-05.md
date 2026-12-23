@@ -1110,9 +1110,9 @@ the first key for a log identity it holds no state for. It keeps only the
 key's thumbprint and does not yet make the key available to Auditors.
 
 As of this revision, all four append the leaf value of {{log-structure}} to
-a new log by default. A log whose first leaf is the leaf value of -02
-(`SHA-256(0x00 || entry)`) is continued with that leaf value, which a caller
-can also select for a new MMR_SHA256 log. All four emit the checkpoint wire
+a new log by default. The checkpoint runner of each continues with the leaf
+value of -02 (`SHA-256(0x00 || entry)`) a log whose first leaf is that value,
+and a caller can also select it for a new MMR_SHA256 log. All four emit the checkpoint wire
 form specified here, with the commitment of {{commitment}} and the
 consistency proof of {{consistency}}; each still reads the
 form of -01, a CBOR array of node values with an implementation-specific

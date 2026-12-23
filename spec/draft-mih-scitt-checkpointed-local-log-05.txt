@@ -1604,12 +1604,12 @@ Internet-Draft                     CLL                     December 2026
    the key available to Auditors.
 
    As of this revision, all four append the leaf value of Section 3 to a
-   new log by default.  A log whose first leaf is the leaf value of -02
-   (SHA-256(0x00 || entry)) is continued with that leaf value, which a
-   caller can also select for a new MMR_SHA256 log.  All four emit the
-   checkpoint wire form specified here, with the commitment of
-   Section 4.2 and the consistency proof of Section 4.3; each still
-   reads the form of -01, a CBOR array of node values with an
+   new log by default.  The checkpoint runner of each continues with the
+   leaf value of -02 (SHA-256(0x00 || entry)) a log whose first leaf is
+   that value, and a caller can also select it for a new MMR_SHA256 log.
+   All four emit the checkpoint wire form specified here, with the
+   commitment of Section 4.2 and the consistency proof of Section 4.3;
+   each still reads the form of -01, a CBOR array of node values with an
    implementation-specific consistency proof.  The tests of each
    implementation compare the checkpoint claims it emits byte for byte
    with the checkpoint vectors [CLL-VECTORS], apart from the optional
@@ -2051,16 +2051,16 @@ Internet-Draft                     CLL                     December 2026
    [I-D.mih-scitt-agent-action-capsule]
               Mih, S., "An Agent Action Capsule Profile for SCITT", Work
               in Progress, Internet-Draft, draft-mih-scitt-agent-action-
-              capsule-06, 25 November 2026,
+              capsule-07, 19 December 2026,
               <https://datatracker.ietf.org/doc/html/draft-mih-scitt-
-              agent-action-capsule-06>.
+              agent-action-capsule-07>.
 
    [I-D.mih-sokolov-scitt-payload-binding]
               Mih, S. and A. Sokolov, "Canonicalization Declaration for
               SCITT Signed Statements", Work in Progress, Internet-
-              Draft, draft-mih-sokolov-scitt-payload-binding-05, 12
-              September 2026, <https://datatracker.ietf.org/doc/html/
-              draft-mih-sokolov-scitt-payload-binding-05>.
+              Draft, draft-mih-sokolov-scitt-payload-binding-06, 25
+              October 2026, <https://datatracker.ietf.org/doc/html/
+              draft-mih-sokolov-scitt-payload-binding-06>.
 
 
 
