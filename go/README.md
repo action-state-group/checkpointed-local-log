@@ -150,6 +150,14 @@ rows they read, but a gap, or a bad row that none reads, goes unnoticed.
 A backend of your own with this capability also sets
 `conformance.Config.SecondHandle`, which the transaction cases need.
 
+`jsonl.OpenIndexed(path, indexPath)` opens a JSONL journal through a derived
+SQLite index, so opening and appending do not cost in proportion to the
+journal's length. The journal stays the source of truth and the index may be
+deleted. The index is used only while the journal still holds the last line it
+covers, at the same place; anything else rebuilds it by the full replay. Earlier
+lines are not re-read: `jsonl.Open` is what checks them. The index is not
+authenticated; it has the journal directory's trust.
+
 SQLite, MySQL and PostgreSQL accept an explicit log ID. The TypeScript default is
 `"default"`; use that value when both runtimes must open the same log. A
 different ID selects a different logical log in the same database. JSONL holds

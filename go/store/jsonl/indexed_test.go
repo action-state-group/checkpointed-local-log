@@ -1,0 +1,192 @@
+package jsonl
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/action-state-group/checkpointed-local-log/go/cll"
+	"github.com/action-state-group/checkpointed-local-log/go/internal/storetest"
+	"github.com/stretchr/testify/require"
+)
+
+func indexedPaths(t *testing.T) (journal, index string) {
+	t.Helper()
+	journal = filepath.Join(t.TempDir(), "cll.jsonl")
+	require.NoError(t, Init(journal))
+	return journal, journal + ".index"
+}
+
+func value(n uint64) []byte {
+	sum := sha256.Sum256(binary.BigEndian.AppendUint64(nil, n))
+	return sum[:]
+}
+
+func appendIndexed(t *testing.T, store cll.Backend, from, to uint64) {
+	t.Helper()
+	for n := from; n <= to; n++ {
+		result, err := store.Append(t.Context(), cll.AppendInput{Value: value(n), AppendedAt: time.Unix(int64(n), 0)})
+		require.NoError(t, err)
+		require.Equal(t, n, result.Entry.Seq)
+		require.Equal(t, cll.AppendInserted, result.Outcome)
+	}
+}
+
+// sameAsReplay requires the indexed store to answer what the full replay of
+// the same journal answers.
+func sameAsReplay(t *testing.T, journal, index string) {
+	t.Helper()
+	full, err := Open(journal)
+	require.NoError(t, err)
+	entries, err := full.ScanEntries(t.Context(), 0, cll.MaxScanLimit)
+	require.NoError(t, err)
+	state, err := full.LoadCLL(t.Context())
+	require.NoError(t, err)
+	require.NoError(t, full.Close())
+
+	store, err := OpenIndexed(journal, index)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, store.Close()) }()
+	got, err := store.ScanEntries(t.Context(), 0, cll.MaxScanLimit)
+	require.NoError(t, err)
+	require.Equal(t, entries, got)
+	count, err := store.EntryCount(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, uint64(len(entries)), count)
+	gotState, err := store.LoadCLL(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, state, gotState)
+	latest, err := store.LatestCheckpoint(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, state.Checkpoint, latest)
+}
+
+func TestIndexedContract(t *testing.T) {
+	journal, index := indexedPaths(t)
+	store, err := OpenIndexed(journal, index)
+	require.NoError(t, err)
+	_, err = OpenIndexed(journal, index)
+	require.ErrorIs(t, err, cll.ErrContention)
+	storetest.Run(t, store)
+	sameAsReplay(t, journal, index)
+}
+
+func TestIndexedAppendIsIdempotentAcrossReopen(t *testing.T) {
+	journal, index := indexedPaths(t)
+	store, err := OpenIndexed(journal, index)
+	require.NoError(t, err)
+	appendIndexed(t, store, 1, 3)
+	require.NoError(t, store.Close())
+
+	store, err = OpenIndexed(journal, index)
+	require.NoError(t, err)
+	again, err := store.Append(t.Context(), cll.AppendInput{Value: value(2), AppendedAt: time.Unix(9, 0)})
+	require.NoError(t, err)
+	require.Equal(t, cll.AppendIdempotent, again.Outcome)
+	require.Equal(t, uint64(2), again.Entry.Seq)
+	entry, err := store.GetEntry(t.Context(), value(3))
+	require.NoError(t, err)
+	require.Equal(t, uint64(3), entry.Seq)
+	_, err = store.GetEntry(t.Context(), value(4))
+	require.ErrorIs(t, err, cll.ErrNotFound)
+	require.NoError(t, store.Close())
+	require.NoError(t, store.Close())
+	_, err = store.EntryCount(t.Context())
+	require.ErrorIs(t, err, cll.ErrClosed)
+	sameAsReplay(t, journal, index)
+}
+
+// Entries another writer appended, without the index, are applied to it.
+func TestIndexedAppliesTheTail(t *testing.T) {
+	journal, index := indexedPaths(t)
+	store, err := OpenIndexed(journal, index)
+	require.NoError(t, err)
+	appendIndexed(t, store, 1, 2)
+	require.NoError(t, store.Close())
+	plain, err := Open(journal)
+	require.NoError(t, err)
+	appendIndexed(t, plain, 3, 5)
+	require.NoError(t, plain.Close())
+	sameAsReplay(t, journal, index)
+}
+
+// An open reads the covered lines' last one only: an earlier line that no
+// longer replays goes unnoticed until the full replay.
+func TestIndexedDoesNotReadOldLines(t *testing.T) {
+	journal, index := indexedPaths(t)
+	store, err := OpenIndexed(journal, index)
+	require.NoError(t, err)
+	appendIndexed(t, store, 1, 3)
+	require.NoError(t, store.Close())
+
+	data, err := os.ReadFile(journal)
+	require.NoError(t, err)
+	changed := bytes.Replace(data, []byte(`"entry.append"`), []byte(`"entry.appenx"`), 1)
+	require.NoError(t, os.WriteFile(journal, changed, 0o600))
+	_, err = Open(journal)
+	require.ErrorIs(t, err, cll.ErrCorrupt)
+	store, err = OpenIndexed(journal, index)
+	require.NoError(t, err)
+	require.NoError(t, store.Close())
+	require.NoError(t, os.Remove(index))
+	_, err = OpenIndexed(journal, index)
+	require.ErrorIs(t, err, cll.ErrCorrupt)
+}
+
+func TestIndexedRebuildsAStaleIndex(t *testing.T) {
+	for name, damage := range map[string]func(t *testing.T, journal, index string){
+		"deleted": func(t *testing.T, _, index string) { require.NoError(t, os.Remove(index)) },
+		"garbage": func(t *testing.T, _, index string) {
+			require.NoError(t, os.WriteFile(index, []byte("not a database"), 0o600))
+		},
+		"journal truncated": func(t *testing.T, journal, _ string) {
+			data, err := os.ReadFile(journal)
+			require.NoError(t, err)
+			cut := bytes.LastIndexByte(data[:len(data)-1], '\n') + 1
+			require.NoError(t, os.WriteFile(journal, data[:cut], 0o600))
+		},
+		"last line replaced": func(t *testing.T, journal, index string) {
+			other := filepath.Join(t.TempDir(), "other.jsonl")
+			require.NoError(t, Init(other))
+			log, err := Open(other)
+			require.NoError(t, err)
+			appendIndexed(t, log, 1, 2)
+			_, err = log.Append(t.Context(), cll.AppendInput{Value: value(99), AppendedAt: time.Unix(3, 0)})
+			require.NoError(t, err)
+			require.NoError(t, log.Close())
+			data, err := os.ReadFile(other)
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(journal, data, 0o600))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			journal, index := indexedPaths(t)
+			store, err := OpenIndexed(journal, index)
+			require.NoError(t, err)
+			appendIndexed(t, store, 1, 3)
+			require.NoError(t, store.Close())
+			damage(t, journal, index)
+			sameAsReplay(t, journal, index)
+		})
+	}
+}
+
+func TestIndexedRefusesTornAndMissingJournals(t *testing.T) {
+	journal, index := indexedPaths(t)
+	_, err := OpenIndexed(filepath.Join(t.TempDir(), "absent"), index)
+	require.ErrorIs(t, err, os.ErrNotExist)
+	store, err := OpenIndexed(journal, index)
+	require.NoError(t, err)
+	require.NoError(t, store.Close())
+	file, err := os.OpenFile(journal, os.O_APPEND|os.O_WRONLY, 0)
+	require.NoError(t, err)
+	_, err = file.WriteString("{torn")
+	require.NoError(t, err)
+	require.NoError(t, file.Close())
+	_, err = OpenIndexed(journal, index)
+	require.ErrorIs(t, err, cll.ErrCorrupt)
+}
