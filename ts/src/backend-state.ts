@@ -1,3 +1,4 @@
+import { detectLeafFormat } from "./profile01.js";
 import { cloneCll, cloneEntry, cloneWitness } from "./clone.js";
 import { leafCount } from "./mmr.js";
 import {
@@ -570,5 +571,23 @@ export class BackendState {
     const witnesses = [...this.cll_.witnesses];
     witnesses[index] = cloneWitness(next);
     this.cll_ = { ...this.cll_, witnesses };
+  }
+}
+
+/**
+ * Whether a log with these nodes and this first entry is in the
+ * mmr-profile-01 leaf format. Releases before it append the older leaf to any
+ * log, so a store marks such a log for them to refuse. Nodes that are the
+ * leaves of neither format are not this function's to judge.
+ */
+export function inNewerLeafFormat(
+  nodes: readonly Uint8Array[],
+  first: Uint8Array | undefined,
+): boolean {
+  if (nodes.length === 0 || first === undefined) return false;
+  try {
+    return detectLeafFormat(nodes[0]!, first) === "mmr-profile-01";
+  } catch {
+    return false;
   }
 }

@@ -144,6 +144,10 @@ jobs:
       - name: Every language writes, every other reads and verifies
         run: bash go/scripts/check-storage-interop.sh "${{ matrix.backend }}"
 
+      - name: Earlier releases refuse a log in the newer leaf format
+        if: matrix.backend == 'jsonl' || matrix.backend == 'sqlite'
+        run: bash go/scripts/check-released-writers.sh "${{ matrix.backend }}"
+
   # A red run on main or a nightly opens or comments on one ci-red issue.
   report-failure:
     needs: [interlock]

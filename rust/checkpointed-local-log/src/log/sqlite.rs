@@ -62,6 +62,15 @@ CREATE TABLE IF NOT EXISTS cll_witnesses (
   PRIMARY KEY(log_id, witness_id, checkpoint_size)
 );";
 
+/// Guards the logs in the mmr-profile-01 leaf format, which their stored state
+/// names. A release that knows only the older leaf rewrites the state without
+/// the name; refusing that keeps it from signing a checkpoint over leaves of
+/// both formats. The first such log's commit creates it. The hex is the bytes
+/// of `"leaf":"mmr-profile-01"`, which hold in any database encoding.
+const LEAF_TRIGGER: &str = "CREATE TRIGGER IF NOT EXISTS cll_meta_leaf BEFORE UPDATE OF state ON cll_meta
+WHEN instr(CAST(OLD.state AS BLOB),x'226c656166223a226d6d722d70726f66696c652d303122')>0 AND instr(CAST(NEW.state AS BLOB),x'226c656166223a226d6d722d70726f66696c652d303122')=0
+BEGIN SELECT RAISE(ABORT,'log is in the mmr-profile-01 leaf format: this checkpointed-local-log release cannot write it'); END";
+
 /// How long a writer waits for another before reporting `contention`.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -518,6 +527,31 @@ fn append_in(tx: &Connection, log: Log<'_>, input: &AppendInput) -> Result<Appen
     })
 }
 
+/// The stored state of the log, whose node 0 is in `nodes`: it names the leaf
+/// format of a log in the newer one, once the trigger that guards it exists.
+fn state_metadata(
+    tx: &Connection,
+    log: Log<'_>,
+    state: &State,
+    nodes: &[Vec<u8>],
+) -> Result<Vec<u8>> {
+    if log.hash == LogHash::Sha256 && !nodes.is_empty() {
+        let first = tx
+            .query_row(
+                "SELECT value FROM cll_entries WHERE log_id=? AND seq=1",
+                [log.id],
+                |row| entry_value(row.get_ref(0)?),
+            )
+            .optional()
+            .map_err(classify)?;
+        if engine::in_newer_leaf_format(nodes, first.as_deref()) {
+            tx.execute_batch(LEAF_TRIGGER).map_err(classify)?;
+            return sql::metadata_json_with_leaf(state);
+        }
+    }
+    sql::metadata_json(state)
+}
+
 fn commit_cll_in(
     tx: &Connection,
     log: Log<'_>,
@@ -530,7 +564,7 @@ fn commit_cll_in(
     tx.execute(
         log.sql("UPDATE cll_meta SET state=? WHERE log_id=?")
             .as_str(),
-        params![sql::metadata_json(&updated)?, log.id],
+        params![state_metadata(tx, log, &updated, &updated.nodes)?, log.id],
     )
     .map_err(classify)?;
     let (nodes, witnesses) = sql::added_rows(&current, &updated);
@@ -661,6 +695,17 @@ impl SqliteStore {
             .map_err(classify)?;
         engine::check_header(&current, last.map(|last| last as u64))?;
         let next = engine::apply_append(&current, expected_size, expected_checkpoint, update)?;
+        let node0: Option<Vec<u8>> = tx
+            .query_row(
+                log.sql("SELECT node FROM cll_nodes WHERE log_id=? AND position=0")
+                    .as_str(),
+                [log.id],
+                |row| bytes(row.get_ref(0)?),
+            )
+            .optional()
+            .map_err(classify)?
+            .or_else(|| update.nodes.first().cloned());
+        let metadata = state_metadata(tx, log, &next, node0.as_slice())?;
         let mut added = Vec::new();
         for row in &update.witnesses {
             let stored = find_witness(tx, log, &row.witness_id, row.checkpoint_size)?;
@@ -671,7 +716,7 @@ impl SqliteStore {
         tx.execute(
             log.sql("UPDATE cll_meta SET state=? WHERE log_id=?")
                 .as_str(),
-            params![sql::metadata_json(&next)?, log.id],
+            params![metadata, log.id],
         )
         .map_err(classify)?;
         for (offset, node) in update.nodes.iter().enumerate() {

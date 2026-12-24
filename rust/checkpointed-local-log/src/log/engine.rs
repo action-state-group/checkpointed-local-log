@@ -688,6 +688,24 @@ fn same_checkpoint(current: Option<&CheckpointState>, expected: Option<&[u8]>) -
     }
 }
 
+/// Whether a `sha256` log with these nodes and this first entry is in the
+/// mmr-profile-01 leaf format. Releases before it append the older leaf to any
+/// log, so a store marks such a log for them to refuse. Nodes that are the
+/// leaves of neither format are not this function's to judge.
+pub(crate) fn in_newer_leaf_format(nodes: &[Vec<u8>], first: Option<&[u8]>) -> bool {
+    let (Some(node), Some(first)) = (nodes.first(), first) else {
+        return false;
+    };
+    let (Ok(node), Ok(first)) = (
+        crate::mmr::Hash::try_from(node.as_slice()),
+        crate::mmr::Hash::try_from(first),
+    ) else {
+        return false;
+    };
+    crate::mmr::detect_leaf_format(&node, &first)
+        .is_ok_and(|format| format == crate::mmr::LeafFormat::Mmr01)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

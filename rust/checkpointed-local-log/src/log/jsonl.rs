@@ -6,7 +6,9 @@
 //! existed. A `sha384` log's journal (MMR_SHA384, the CNSA 2.0 profile's log)
 //! is version 5 and its `cll.init` names the hash
 //! (`{"version":5,"type":"cll.init","hash":"sha384"}`), as Go writes it, so a
-//! reader that knows only version 4 refuses it before changing the file.
+//! reader that knows only version 4 refuses it before changing the file. A
+//! `sha256` log in the mmr-profile-01 leaf format moves to version 6 with the
+//! commit of its first leaf, for the same reason.
 //!
 //! - [`JsonlStore::init`] creates the journal (writing `cll.init`) or, for an
 //!   existing one, truncates an incomplete final line. [`JsonlStore::open`]
@@ -42,6 +44,11 @@ use std::sync::{Mutex, MutexGuard};
 const SCHEMA_VERSION: i64 = 4;
 /// The version of a journal of any log hash but `sha256`.
 const SCHEMA_VERSION_HASHED: i64 = 5;
+
+/// The version of a `sha256` journal's lines from the first `cll.commit` of a
+/// log in the mmr-profile-01 leaf format on. A release that knows only the
+/// older leaf refuses the journal before changing it.
+const SCHEMA_VERSION_LEAF: i64 = 6;
 
 fn version_for(hash: LogHash) -> i64 {
     match hash {
@@ -100,11 +107,24 @@ struct Event {
     witness: Option<WireWitness>,
 }
 
+/// The version of the `cll.commit` that leaves a log whose lines have
+/// `version` with `nodes`.
+fn commit_version(version: i64, engine: &Engine, nodes: &[Vec<u8>]) -> i64 {
+    if version == SCHEMA_VERSION
+        && engine.scan_entries(0, 1).is_ok_and(|first| {
+            engine::in_newer_leaf_format(nodes, first.first().map(|entry| entry.value.as_slice()))
+        })
+    {
+        return SCHEMA_VERSION_LEAF;
+    }
+    version
+}
+
 impl Event {
-    /// An event of a journal of the log hash `hash`.
-    fn new(kind: &str, hash: LogHash) -> Self {
+    /// An event with this line version.
+    fn new(kind: &str, version: i64) -> Self {
         Self {
-            version: version_for(hash),
+            version,
             kind: kind.into(),
             ..Self::default()
         }
@@ -123,6 +143,8 @@ struct Inner {
     /// `None` once closed.
     file: Option<File>,
     engine: Engine,
+    /// The version of the journal's next line.
+    version: i64,
 }
 
 impl JsonlStore {
@@ -186,10 +208,11 @@ fn open(path: &Path, initialize: bool, want: Option<LogHash>) -> Result<JsonlSto
         .map_err(|e| Error::with_source(ErrorCode::Storage, "open JSONL journal", e))?;
     lock_journal(&file)?;
     let mut engine = Engine::default();
-    replay(&mut file, &mut engine, initialize, want)?;
+    let version = replay(&mut file, &mut engine, initialize, want)?;
     let mut inner = Inner {
         file: Some(file),
         engine,
+        version,
     };
     let empty = inner.file()?.metadata()?.len() == 0;
     if empty {
@@ -200,7 +223,8 @@ fn open(path: &Path, initialize: bool, want: Option<LogHash>) -> Result<JsonlSto
         }
         let created = want.unwrap_or_default();
         inner.engine = Engine::with_hash(created);
-        let mut header = Event::new("cll.init", created);
+        inner.version = version_for(created);
+        let mut header = Event::new("cll.init", inner.version);
         if created != LogHash::Sha256 {
             header.hash = Some(created.name().to_owned());
         }
@@ -211,7 +235,13 @@ fn open(path: &Path, initialize: bool, want: Option<LogHash>) -> Result<JsonlSto
     })
 }
 
-fn replay(file: &mut File, engine: &mut Engine, repair: bool, want: Option<LogHash>) -> Result<()> {
+/// Replays the journal and returns the version of its next line.
+fn replay(
+    file: &mut File,
+    engine: &mut Engine,
+    repair: bool,
+    want: Option<LogHash>,
+) -> Result<i64> {
     let mut data = Vec::new();
     file.read_to_end(&mut data)?;
     if let Some(hash) = header_hash(&data)? {
@@ -226,6 +256,7 @@ fn replay(file: &mut File, engine: &mut Engine, repair: bool, want: Option<LogHa
         }
         *engine = Engine::with_hash(hash);
     }
+    let mut version = version_for(engine.hash());
     let mut valid_end = 0;
     let mut start = 0;
     while let Some(relative) = data[start..].iter().position(|&b| b == b'\n') {
@@ -233,7 +264,7 @@ fn replay(file: &mut File, engine: &mut Engine, repair: bool, want: Option<LogHa
         if end - start > MAX_JOURNAL_EVENT_BYTES {
             return Err(Error::corrupt("JSONL event exceeds the size limit"));
         }
-        apply_line(engine, &data[start..end], valid_end == 0)
+        apply_line(engine, &mut version, &data[start..end], valid_end == 0)
             .map_err(|e| Error::corrupt(format!("event at byte {start}: {}", e.message())))?;
         valid_end = end + 1;
         start = end + 1;
@@ -248,7 +279,7 @@ fn replay(file: &mut File, engine: &mut Engine, repair: bool, want: Option<LogHa
         file.sync_all()?;
     }
     file.seek(SeekFrom::End(0))?;
-    Ok(())
+    Ok(version)
 }
 
 /// The log hash the journal's first line records, read before anything is
@@ -291,12 +322,16 @@ fn header_hash(data: &[u8]) -> Result<Option<LogHash>> {
     }
 }
 
-fn apply_line(engine: &mut Engine, line: &[u8], first: bool) -> Result<()> {
+fn apply_line(engine: &mut Engine, current: &mut i64, line: &[u8], first: bool) -> Result<()> {
     let text = std::str::from_utf8(line).map_err(|_| Error::corrupt("invalid UTF-8"))?;
     let header: serde_json::Value =
         serde_json::from_str(text).map_err(|e| Error::corrupt(format!("malformed JSON: {e}")))?;
     let version = header.get("version").and_then(serde_json::Value::as_i64);
-    if version != Some(version_for(engine.hash())) {
+    let moves = !first
+        && *current == SCHEMA_VERSION
+        && version == Some(SCHEMA_VERSION_LEAF)
+        && header.get("type").and_then(serde_json::Value::as_str) == Some("cll.commit");
+    if version != Some(*current) && !moves {
         let legacy =
             version == Some(3) || header.get("v").and_then(serde_json::Value::as_i64) == Some(3);
         return Err(Error::corrupt(if legacy {
@@ -310,7 +345,16 @@ fn apply_line(engine: &mut Engine, line: &[u8], first: bool) -> Result<()> {
     if first && event.kind != "cll.init" {
         return Err(Error::corrupt("journal does not begin with cll.init"));
     }
-    apply_event(engine, event).map_err(|e| e.recode(ErrorCode::Corrupt))
+    apply_event(engine, event).map_err(|e| e.recode(ErrorCode::Corrupt))?;
+    if moves {
+        if commit_version(*current, engine, &engine.state().nodes) != SCHEMA_VERSION_LEAF {
+            return Err(Error::corrupt(
+                "version 6 is for a log in the mmr-profile-01 leaf format",
+            ));
+        }
+        *current = SCHEMA_VERSION_LEAF;
+    }
+    Ok(())
 }
 
 /// Replays one event with the same transition rules as a live mutation.
@@ -426,7 +470,7 @@ impl EntryStore for JsonlStore {
         if result.outcome == AppendOutcome::Inserted {
             let event = Event {
                 entry: Some(wire::entry_to_wire(&result.entry)?),
-                ..Event::new("entry.append", inner.engine.hash())
+                ..Event::new("entry.append", inner.version)
             };
             inner.append_event(&event)?;
             inner.engine.insert(result.entry.clone());
@@ -463,13 +507,15 @@ impl CheckpointStateStore for JsonlStore {
             witnesses: updated.witnesses[current.witnesses.len()..].to_vec(),
             hash: updated.hash,
         };
+        let version = commit_version(inner.version, &inner.engine, &updated.nodes);
         let event = Event {
             expected_size: Some(expected_size.to_string()),
             expected_checkpoint: expected_checkpoint.map(wire::encode_bytes),
             state: Some(wire::state_to_wire(&delta)?),
-            ..Event::new("cll.commit", current.hash)
+            ..Event::new("cll.commit", version)
         };
         inner.append_event(&event)?;
+        inner.version = version;
         inner.engine.set_state(updated)?;
         Ok(())
     }
@@ -502,7 +548,7 @@ impl WitnessStateStore for JsonlStore {
         let event = Event {
             expected_attempts: Some(expected_attempts),
             witness: Some(wire::witness_to_wire(&updated)?),
-            ..Event::new("witness.commit", inner.engine.hash())
+            ..Event::new("witness.commit", inner.version)
         };
         inner.append_event(&event)?;
         inner.engine.replace_witness(index, updated);

@@ -19,6 +19,7 @@ import (
 	"github.com/action-state-group/checkpointed-local-log/go/internal/backend"
 	"github.com/action-state-group/checkpointed-local-log/go/internal/portable"
 	"github.com/action-state-group/checkpointed-local-log/go/internal/sqltx"
+	"github.com/action-state-group/checkpointed-local-log/go/mmr"
 	modernsqlite "modernc.org/sqlite"
 )
 
@@ -49,6 +50,17 @@ CREATE TABLE IF NOT EXISTS cll_witnesses (
   witness BLOB NOT NULL,
   PRIMARY KEY(log_id, witness_id, checkpoint_size)
 );`
+
+// leafTrigger guards the logs in the mmr-profile-01 leaf format, which their
+// stored state names. A release that knows only the older leaf rewrites the
+// state without the name; refusing that keeps it from signing a checkpoint
+// over leaves of both formats. It is made with the first such log's state. The
+// hex is the bytes of "leaf":"mmr-profile-01", which hold in any database
+// encoding.
+const leafTrigger = `
+CREATE TRIGGER IF NOT EXISTS cll_meta_leaf BEFORE UPDATE OF state ON cll_meta
+WHEN instr(CAST(OLD.state AS BLOB),x'226c656166223a226d6d722d70726f66696c652d303122')>0 AND instr(CAST(NEW.state AS BLOB),x'226c656166223a226d6d722d70726f66696c652d303122')=0
+BEGIN SELECT RAISE(ABORT,'log is in the mmr-profile-01 leaf format: this checkpointed-local-log release cannot write it'); END`
 
 type sharedLock struct {
 	mu   sync.Mutex
@@ -794,7 +806,7 @@ func commitState(ctx context.Context, conn queryer, ref logRef, expectedSize uin
 	if err != nil {
 		return err
 	}
-	metadata, err := backend.MarshalMetadata(updated)
+	metadata, err := stateMetadata(ctx, conn, ref, updated)
 	if err != nil {
 		return err
 	}
@@ -823,6 +835,25 @@ func commitState(ctx context.Context, conn queryer, ref logRef, expectedSize uin
 		}
 	}
 	return nil
+}
+
+// stateMetadata is the stored state of the log, which names the leaf format of
+// a log in the newer one, once the trigger that guards such a log exists.
+func stateMetadata(ctx context.Context, conn queryer, ref logRef, state cll.State) ([]byte, error) {
+	if ref.hash.Normalize() != cll.HashSHA256 || len(state.Nodes) == 0 {
+		return backend.MarshalMetadata(state)
+	}
+	var first []byte
+	if err := conn.QueryRowContext(ctx, "SELECT value FROM cll_entries WHERE log_id=? AND seq=1", ref.id).Scan(&first); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	if !backend.InNewerLeafFormat(state.Nodes, first) {
+		return backend.MarshalMetadata(state)
+	}
+	if _, err := conn.ExecContext(ctx, leafTrigger); err != nil {
+		return nil, err
+	}
+	return backend.MarshalMetadataWithLeaf(state, mmr.LeafFormatMMR01)
 }
 
 func (s *Store) PendingWitnesses(ctx context.Context, now time.Time, limit int) (result []cll.WitnessState, err error) {
