@@ -10,11 +10,6 @@ TypeScript) and its drafts are documented here. The format follows
 - TypeScript: `ReceiptVerifier.continuity(checkpoint, receipt)` reports what a
   verified Receipt asserts about continuity (`not_asserted`,
   `first_checkpoint` or `checked`), as Go's `ReceiptVerifier.Continuity` does.
-- Go: `go.mod` names the toolchain `go1.27.5`; the `go` line stays 1.27.0, so
-  consumers need nothing newer. CI scans the module for reachable
-  vulnerabilities on pull requests, on `main` and nightly, and the scan is a
-  step before a Go release tag
-  ([actionstate#3053](https://github.com/action-state-group/actionstate/issues/3053)).
 - Draft -05 (`spec/`), "Implementation Status": Rust builds MMR_SHA384 logs and
   signs ML-DSA checkpoints as Go does, the Go and Rust SCRAPI clients send
   `Checkpoint-Key`, Python and Rust verify checkpoint signatures as Go does (and
@@ -23,8 +18,15 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Python 0.19.0, TypeScript 0.12.0, Rust crate 0.14.0 and Go module 0.12.0 — 2026-12-23
 
-Tagged, not published yet: PyPI, npm and crates.io still serve 0.18.0, 0.11.0 and
-0.13.0, and `go/v0.12.0` is not tagged.
+TypeScript 0.12.0 is on npm and the Go module is tagged `go/v0.12.0` (at
+`0eae589`, 2026-12-24). Python and the Rust crate are tagged, not published yet:
+PyPI and crates.io still serve 0.18.0 and 0.13.0.
+
+- Go: `go.mod` names the toolchain `go1.27.5`; the `go` line stays 1.27.0, so
+  consumers need nothing newer. CI scans the module for reachable
+  vulnerabilities on pull requests, on `main` and nightly, and the scan is a
+  step before a Go release tag
+  ([actionstate#3053](https://github.com/action-state-group/actionstate/issues/3053)).
 
 **Writers keep the old leaf in this release.** A new SHA-256 log gets the `cll-02` leaf, `SHA-256(0x00 || entry)`, as before, unless its writer names `mmr-profile-01`, the leaf of the posted draft; a caller that names no format sees no change. The next release makes `mmr-profile-01` the default. It waits so that readers that accept both leaves, the `agent-action-capsule` Bundle readers first, are released before any writer changes without asking. Until then, only a writer for the `evidence-interop/3` profile names `mmr-profile-01`, as that profile requires, and no released `agent-action-capsule` reads Evidence Bundles made from its log yet. Do not name it for any other log you make Evidence Bundles from. MMR_SHA384 logs have the `mmr-profile-01` leaf only, as before.
 
