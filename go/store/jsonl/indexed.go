@@ -220,6 +220,10 @@ func (s *Indexed) load(indexPath string) (result error) {
 	if sum := sha256.Sum256(line); !bytes.Equal(sum[:], digest) || line[len(line)-1] != '\n' {
 		return errStaleIndex
 	}
+	var header lineHeader
+	if err := json.Unmarshal(line, &header); err != nil || header.Version != journalVersion {
+		return errStaleIndex
+	}
 	// The sequence the next append takes must follow the last one indexed.
 	var last uint64
 	if err := db.QueryRow("SELECT COALESCE(MAX(seq),0) FROM entries").Scan(&last); err != nil || last != count {

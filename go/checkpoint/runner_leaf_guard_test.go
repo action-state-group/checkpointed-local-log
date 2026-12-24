@@ -114,6 +114,32 @@ func TestUnguardedNewerJournalMovesAtItsNextCommit(t *testing.T) {
 	require.Equal(t, "44446", journalVersions(t, path))
 }
 
+// An index that names another version than the journal's last line would have
+// the next append write a line the journal cannot hold: it is rebuilt.
+func TestIndexWithAnotherVersionIsRebuilt(t *testing.T) {
+	for format, wrong := range map[mmr.LeafFormat]int{mmr.LeafFormatMMR01: 4, mmr.LeafFormatCLL02: 6} {
+		path := filepath.Join(t.TempDir(), "log.jsonl")
+		require.NoError(t, jsonl.Init(path))
+		store, err := jsonl.OpenIndexed(path, path+".index")
+		require.NoError(t, err)
+		guardEntry(t, store, format, 1)
+		require.NoError(t, store.Close())
+		db, err := sql.Open("sqlite", path+".index")
+		require.NoError(t, err)
+		_, err = db.Exec("UPDATE meta SET journal_version=?", wrong)
+		require.NoError(t, err)
+		require.NoError(t, db.Close())
+
+		store, err = jsonl.OpenIndexed(path, path+".index")
+		require.NoError(t, err)
+		guardEntry(t, store, format, 2)
+		require.NoError(t, store.Close())
+		reopened, err := jsonl.Open(path)
+		require.NoError(t, err)
+		require.NoError(t, reopened.Close())
+	}
+}
+
 func TestJournalVersion6IsForANewerLogOnly(t *testing.T) {
 	write := func(t *testing.T, format mmr.LeafFormat) (string, [][]byte) {
 		path := filepath.Join(t.TempDir(), "log.jsonl")
@@ -157,7 +183,18 @@ func TestJournalVersion6IsForANewerLogOnly(t *testing.T) {
 // a state without the name, which is what an older release writes. An older
 // log in the same database is not affected.
 func TestSQLiteRefusesAStateThatDropsTheLeafFormat(t *testing.T) {
+	for _, encoding := range []string{"UTF-8", "UTF-16le", "UTF-16be"} {
+		t.Run(encoding, func(t *testing.T) { refusesADroppedLeafFormat(t, encoding) })
+	}
+}
+
+func refusesADroppedLeafFormat(t *testing.T, encoding string) {
 	path := filepath.Join(t.TempDir(), "log.db")
+	application, err := sql.Open("sqlite", path)
+	require.NoError(t, err)
+	_, err = application.Exec("PRAGMA encoding='" + encoding + "'; CREATE TABLE application(id INTEGER)")
+	require.NoError(t, err)
+	require.NoError(t, application.Close())
 	for id, format := range map[string]mmr.LeafFormat{"new": mmr.LeafFormatMMR01, "old": mmr.LeafFormatCLL02} {
 		require.NoError(t, sqlite.Init(path, id))
 		store, err := sqlite.Open(path, id)
@@ -170,12 +207,12 @@ func TestSQLiteRefusesAStateThatDropsTheLeafFormat(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { require.NoError(t, db.Close()) }()
 	for id, want := range map[string]bool{"new": true, "old": false} {
-		var state string
-		require.NoError(t, db.QueryRow("SELECT CAST(state AS TEXT) FROM cll_meta WHERE log_id=?", id).Scan(&state))
+		var state []byte
+		require.NoError(t, db.QueryRow("SELECT state FROM cll_meta WHERE log_id=?", id).Scan(&state))
 		const leaf = `,"leaf":"mmr-profile-01"}`
-		require.Equal(t, want, bytes.HasSuffix([]byte(state), []byte(leaf)), state)
-		without := bytes.Replace([]byte(state), []byte(leaf), []byte("}"), 1)
-		_, err := db.Exec("UPDATE cll_meta SET state=? WHERE log_id=?", without, id)
+		require.Equal(t, want, bytes.HasSuffix(state, []byte(leaf)), string(state))
+		without := bytes.Replace(state, []byte(leaf), []byte("}"), 1)
+		_, err = db.Exec("UPDATE cll_meta SET state=? WHERE log_id=?", without, id)
 		if want {
 			require.ErrorContains(t, err, "mmr-profile-01 leaf format")
 		} else {

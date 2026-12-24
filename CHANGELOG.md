@@ -25,8 +25,8 @@ TypeScript) and its drafts are documented here. The format follows
     older releases keep reading and writing it.
   - A log in the newer format that an earlier build wrote without the mark opens
     and gets the mark at its next checkpoint.
-  - Not covered: MySQL and PostgreSQL logs, and a log an older release has
-    already written to. Upgrade every program that writes to a log before one of
+  - Not covered: MySQL and PostgreSQL logs, a checkpoint store whose entries are
+    kept elsewhere, and a log an older release has already written to. Upgrade every program that writes to a log before one of
     them starts it in the newer format.
 
   See "JSONL v6" and "Relational schema" in

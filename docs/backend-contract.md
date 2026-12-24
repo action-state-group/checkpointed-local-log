@@ -573,9 +573,13 @@ node 0 with the leaf of entry 1 in each format; nothing in the journal names it.
   Go 0.12.0 and TypeScript 0.12.0 write when a caller names that format, opens
   as before. Its next `cll.commit` moves it.
 - A log in the older format stays at version 4, byte for byte as above.
+- The store needs the log's first entry to tell the format. A checkpoint store
+  that holds no entries, because the program reads them from another source,
+  gets no mark, in JSONL or in SQLite: keep the releases named below away from
+  such a log in the `mmr-profile-01` format.
 
-Releases up to Go 0.12.0, TypeScript 0.12.0, Python 0.18.0 and Rust 0.13.0 read
-version 4 only. They report a version 6 journal as `corrupt` ("unsupported JSONL
+Releases up to Go 0.12.0, TypeScript 0.12.0, Python 0.18.0 and Rust 0.13.0 do
+not know version 6. They report a version 6 journal as `corrupt` ("unsupported JSONL
 schema version") and do not change it. That refusal is the purpose of version 6:
 except for Go 0.12.0 and TypeScript 0.12.0, which know both leaves, those
 releases append the older leaf to any log, so they would sign a checkpoint over
@@ -708,9 +712,12 @@ language, serialize on `pg_advisory_xact_lock(1668050015)`.
 
   ```sql
   CREATE TRIGGER IF NOT EXISTS cll_meta_leaf BEFORE UPDATE OF state ON cll_meta
-  WHEN instr(CAST(OLD.state AS TEXT),'"leaf":"mmr-profile-01"')>0 AND instr(CAST(NEW.state AS TEXT),'"leaf":"mmr-profile-01"')=0
+  WHEN instr(CAST(OLD.state AS BLOB),x'226c656166223a226d6d722d70726f66696c652d303122')>0 AND instr(CAST(NEW.state AS BLOB),x'226c656166223a226d6d722d70726f66696c652d303122')=0
   BEGIN SELECT RAISE(ABORT,'log is in the mmr-profile-01 leaf format: this checkpointed-local-log release cannot write it'); END
   ```
+
+  The hex literal is the UTF-8 bytes of `"leaf":"mmr-profile-01"`, so the
+  trigger works in a database of any text encoding.
 
   A release that does not know the member (the ones named under
   [JSONL v6](#jsonl-v6)) writes the state without that member, so the database

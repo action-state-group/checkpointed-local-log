@@ -98,6 +98,52 @@ mod journal {
     }
 }
 
+/// `append_cll`, the commit of a caller that holds only the change, marks the
+/// log with its first leaf and keeps the mark, also after a reopen.
+#[cfg(feature = "sqlite")]
+#[test]
+fn an_append_marks_the_log_and_keeps_the_mark() {
+    use cll::log::{sqlite::SqliteStore, CheckpointStateStore, StateAppend};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("log.db");
+    SqliteStore::init(&path, "log").unwrap();
+    for (seq, size) in [(1u8, 0u64), (2, 1)] {
+        let store = SqliteStore::open(&path, "log").unwrap();
+        let value = [seq; 32];
+        store
+            .append(&AppendInput {
+                value: value.to_vec(),
+                appended_at: Timestamp::from_unix_millis(1_798_000_000_000),
+            })
+            .unwrap();
+        let mut nodes = vec![NEWER.leaf(size, &value).unwrap().to_vec()];
+        if seq == 2 {
+            // The parent; its value is not checked here.
+            nodes.push(vec![7; 32]);
+        }
+        let change = StateAppend {
+            nodes,
+            indexed_seq: u64::from(seq),
+            ..StateAppend::default()
+        };
+        store.append_cll(size, None, &change).unwrap();
+        drop(store);
+        let db = rusqlite::Connection::open(&path).unwrap();
+        let state: String = db
+            .query_row("SELECT CAST(state AS TEXT) FROM cll_meta", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert!(
+            state.ends_with(",\"leaf\":\"mmr-profile-01\"}"),
+            "commit {seq}: {state}"
+        );
+        let unmarked = state.replace(",\"leaf\":\"mmr-profile-01\"", "");
+        db.execute("UPDATE cll_meta SET state=?", [unmarked.into_bytes()])
+            .unwrap_err();
+    }
+}
+
 #[cfg(feature = "sqlite")]
 #[test]
 fn sqlite_refuses_a_state_that_drops_the_leaf_format() {

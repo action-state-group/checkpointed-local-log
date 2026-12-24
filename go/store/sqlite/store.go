@@ -54,10 +54,12 @@ CREATE TABLE IF NOT EXISTS cll_witnesses (
 // leafTrigger guards the logs in the mmr-profile-01 leaf format, which their
 // stored state names. A release that knows only the older leaf rewrites the
 // state without the name; refusing that keeps it from signing a checkpoint
-// over leaves of both formats. It is made with the first such log's state.
+// over leaves of both formats. It is made with the first such log's state. The
+// hex is the bytes of "leaf":"mmr-profile-01", which hold in any database
+// encoding.
 const leafTrigger = `
 CREATE TRIGGER IF NOT EXISTS cll_meta_leaf BEFORE UPDATE OF state ON cll_meta
-WHEN instr(CAST(OLD.state AS TEXT),'"leaf":"mmr-profile-01"')>0 AND instr(CAST(NEW.state AS TEXT),'"leaf":"mmr-profile-01"')=0
+WHEN instr(CAST(OLD.state AS BLOB),x'226c656166223a226d6d722d70726f66696c652d303122')>0 AND instr(CAST(NEW.state AS BLOB),x'226c656166223a226d6d722d70726f66696c652d303122')=0
 BEGIN SELECT RAISE(ABORT,'log is in the mmr-profile-01 leaf format: this checkpointed-local-log release cannot write it'); END`
 
 type sharedLock struct {

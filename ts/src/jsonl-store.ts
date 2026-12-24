@@ -237,6 +237,10 @@ export class JsonlStore implements CllBackend, EntryCounter {
         ftruncateSync(this.fd, start);
         fsyncSync(this.fd);
       } catch (rollbackError) {
+        // The file may hold a line that memory does not: only a new open can
+        // tell.
+        this.closed = true;
+        closeSync(this.fd);
         throw new AggregateError(
           [error, rollbackError],
           "JSONL write and rollback both failed",
