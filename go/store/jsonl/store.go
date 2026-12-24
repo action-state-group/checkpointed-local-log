@@ -17,6 +17,7 @@ import (
 
 	"github.com/action-state-group/checkpointed-local-log/go/cll"
 	"github.com/action-state-group/checkpointed-local-log/go/internal/backend"
+	"github.com/action-state-group/checkpointed-local-log/go/mmr"
 )
 
 // A SHA-256 journal is version 4, byte for byte as before log hashes existed.
@@ -25,6 +26,10 @@ import (
 const (
 	schemaVersion       = 4
 	schemaVersionHashed = 5
+	// schemaVersionLeaf is the version of a SHA-256 journal's lines from the
+	// first cll.commit of a log in the mmr-profile-01 leaf format on. A release
+	// that knows only the older leaf refuses the journal before changing it.
+	schemaVersionLeaf = 6
 )
 
 func versionFor(h cll.Hash) int {
@@ -58,7 +63,8 @@ type Store struct {
 	mu     sync.RWMutex
 	file   *os.File
 	engine *backend.Engine
-	// version is the journal's schema version, fixed by its cll.init.
+	// version is the version of the journal's next line: that of its cll.init,
+	// or schemaVersionLeaf once a commit has moved the journal to it.
 	version     int
 	initialized bool
 	// want is the hash the caller asked for ("" for any): a journal of another
@@ -186,7 +192,7 @@ func (s *Store) replay(repair bool) error {
 			if s.want != "" && s.engine.Hash() != s.want.Normalize() {
 				return cll.UnsupportedHash(s.engine.Hash(), fmt.Sprintf("this journal was created as a %s log, not %s", s.engine.Hash(), s.want.Normalize()))
 			}
-		} else if header.Version != s.version {
+		} else if header.Version != s.version && !(s.version == schemaVersion && header.Version == schemaVersionLeaf && header.Type == "cll.commit") {
 			return unsupportedVersion(header.Version, header.V)
 		}
 		var item event
@@ -195,6 +201,12 @@ func (s *Store) replay(repair bool) error {
 		}
 		if err := s.applyEvent(item); err != nil {
 			return fmt.Errorf("%w: event at byte %d: %v", cll.ErrCorrupt, start, err)
+		}
+		if initialized && header.Version != s.version {
+			if s.commitVersion() != schemaVersionLeaf {
+				return fmt.Errorf("%w: event at byte %d: version %d is for a log in the %s leaf format", cll.ErrCorrupt, start, schemaVersionLeaf, mmr.LeafFormatMMR01)
+			}
+			s.version = schemaVersionLeaf
 		}
 		initialized = true
 		validEnd = end + 1
@@ -213,6 +225,26 @@ func (s *Store) replay(repair bool) error {
 	}
 	_, err = s.file.Seek(0, io.SeekEnd)
 	return err
+}
+
+// commitVersion is the version of the cll.commit that leaves the engine in its
+// present state.
+func (s *Store) commitVersion() int {
+	if s.version != schemaVersion {
+		return s.version
+	}
+	first, err := s.engine.ScanEntries(0, 1)
+	if err != nil || len(first) == 0 {
+		return s.version
+	}
+	return commitVersion(s.version, s.engine.SharedState().Nodes, first[0].Value)
+}
+
+func commitVersion(version int, nodes [][]byte, first []byte) int {
+	if version == schemaVersion && backend.InNewerLeafFormat(nodes, first) {
+		return schemaVersionLeaf
+	}
+	return version
 }
 
 func unsupportedVersion(version, legacy int) error {
@@ -463,12 +495,14 @@ func (s *Store) CommitCLL(ctx context.Context, expectedSize uint64, expectedChec
 		encoded := base64.StdEncoding.EncodeToString(expectedCheckpoint)
 		checkpoint = &encoded
 	}
+	version := s.commitVersion()
 	if err == nil {
-		err = s.appendEvent(event{Version: s.version, Type: "cll.commit", ExpectedSize: fmt.Sprintf("%d", expectedSize), ExpectedCheckpoint: checkpoint, State: &wire})
+		err = s.appendEvent(event{Version: version, Type: "cll.commit", ExpectedSize: fmt.Sprintf("%d", expectedSize), ExpectedCheckpoint: checkpoint, State: &wire})
 	}
 	if err != nil {
 		return s.restore(snapshot, err)
 	}
+	s.version = version
 	s.publish()
 	return nil
 }

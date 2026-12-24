@@ -209,7 +209,7 @@ func (s *Indexed) load(indexPath string) (result error) {
 		return err
 	}
 	h := cll.Hash(hash)
-	if version != indexVersion || journalPath != s.path || !h.Valid() || journalVersion != versionFor(h) ||
+	if version != indexVersion || journalPath != s.path || !h.Valid() || (journalVersion != versionFor(h) && (journalVersion != schemaVersionLeaf || h != cll.HashSHA256)) ||
 		lastOffset < 0 || covered <= lastOffset || covered > info.Size() || covered-lastOffset > cll.MaxJournalEventBytes+1 {
 		return errStaleIndex
 	}
@@ -690,7 +690,7 @@ func (s *Indexed) commit(item event, state cll.State, first int, witnesses []cll
 		return err
 	}
 	err = s.update(func(tx *sql.Tx) error {
-		if _, err := tx.Exec("UPDATE meta SET state=? WHERE id=1", metadata); err != nil {
+		if _, err := tx.Exec("UPDATE meta SET state=?,journal_version=? WHERE id=1", metadata, item.Version); err != nil {
 			return err
 		}
 		if err := writeState(tx, first, state.Nodes, witnesses); err != nil {
@@ -701,6 +701,7 @@ func (s *Indexed) commit(item event, state cll.State, first int, witnesses []cll
 	if err != nil {
 		return s.abandon(err)
 	}
+	s.log.version = item.Version
 	return nil
 }
 
@@ -732,7 +733,12 @@ func (s *Indexed) CommitCLL(ctx context.Context, expectedSize uint64, expectedCh
 		encoded := base64.StdEncoding.EncodeToString(expectedCheckpoint)
 		checkpoint = &encoded
 	}
-	return s.commit(event{Version: s.log.version, Type: "cll.commit", ExpectedSize: fmt.Sprintf("%d", expectedSize), ExpectedCheckpoint: checkpoint, State: &wire}, engine.SharedState(), first, delta.Witnesses)
+	var firstEntry []byte
+	if err := s.db.QueryRow("SELECT value FROM entries WHERE seq=1").Scan(&firstEntry); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	version := commitVersion(s.log.version, engine.SharedState().Nodes, firstEntry)
+	return s.commit(event{Version: version, Type: "cll.commit", ExpectedSize: fmt.Sprintf("%d", expectedSize), ExpectedCheckpoint: checkpoint, State: &wire}, engine.SharedState(), first, delta.Witnesses)
 }
 
 func (s *Indexed) pending(ctx context.Context, query func(*backend.Engine) ([]cll.WitnessState, error)) ([]cll.WitnessState, error) {

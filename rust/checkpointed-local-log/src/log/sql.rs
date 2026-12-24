@@ -16,6 +16,22 @@ pub(crate) fn metadata_json(state: &State) -> Result<Vec<u8>> {
     encode(&wire::state_to_wire(&state.clone_header())?)
 }
 
+/// [`metadata_json`] that names, last, the leaf format of a log in the newer
+/// one. Only a store that guards such a log writes it.
+#[cfg(feature = "sqlite")]
+pub(crate) fn metadata_json_with_leaf(state: &State) -> Result<Vec<u8>> {
+    #[derive(serde::Serialize)]
+    struct Marked {
+        #[serde(flatten)]
+        state: wire::WireState,
+        leaf: &'static str,
+    }
+    encode(&Marked {
+        state: wire::state_to_wire(&state.clone_header())?,
+        leaf: crate::mmr::LeafFormat::Mmr01.as_str(),
+    })
+}
+
 /// One complete witness row's JSON.
 pub(crate) fn witness_json(row: &WitnessState) -> Result<Vec<u8>> {
     encode(&wire::witness_to_wire(row)?)

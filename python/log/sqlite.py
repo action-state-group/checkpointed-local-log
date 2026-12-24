@@ -75,6 +75,15 @@ CREATE TABLE IF NOT EXISTS cll_witnesses (
 BUSY_TIMEOUT = 5.0
 
 
+#: Guards the logs in the mmr-profile-01 leaf format, which their stored state
+#: names. A release that knows only the older leaf rewrites the state without
+#: the name; refusing that keeps it from signing a checkpoint over leaves of
+#: both formats. The first such log's commit creates it.
+LEAF_TRIGGER = """CREATE TRIGGER IF NOT EXISTS cll_meta_leaf BEFORE UPDATE OF state ON cll_meta
+WHEN instr(CAST(OLD.state AS TEXT),'"leaf":"mmr-profile-01"')>0 AND instr(CAST(NEW.state AS TEXT),'"leaf":"mmr-profile-01"')=0
+BEGIN SELECT RAISE(ABORT,'log is in the mmr-profile-01 leaf format: this checkpointed-local-log release cannot write it'); END"""
+
+
 def init(path: str | os.PathLike, log_id: str) -> None:
     """Provision the database file, tables and the log's metadata. Existing
     entries are preserved; retrying after a partial failure is safe."""
@@ -168,6 +177,10 @@ def _refuse_text_value(cursor: sqlite3.Cursor, log_id: str, value: bytes) -> Non
     cursor.execute("SELECT 1 FROM cll_entries WHERE log_id=? AND value=CAST(? AS TEXT)", (log_id, value))
     if cursor.fetchone() is not None:
         raise CorruptError("stored entry value is not binary")
+
+
+def _guard_leaf(cursor: sqlite3.Cursor) -> None:
+    cursor.execute(LEAF_TRIGGER)
 
 
 def _refuse_sha384(cursor: sqlite3.Cursor, log_id: str) -> None:
@@ -303,7 +316,7 @@ class SqliteStore:
             self._in_transaction = True
             transaction = sql.Transaction(
                 connection, self._log_id, self._cursor, lambda: connection.in_transaction, for_update=False,
-                before_lookup=_refuse_text_value,
+                before_lookup=_refuse_text_value, guard_leaf=_guard_leaf,
             )
             try:
                 with _classified():
@@ -357,7 +370,8 @@ class SqliteStore:
 
     def commit_cll(self, expected_size: int, expected_checkpoint: bytes | None, next: CllState) -> None:
         with self._write() as cursor:
-            sql.commit_cll(cursor, self._log_id, expected_size, expected_checkpoint, next, for_update=False)
+            sql.commit_cll(cursor, self._log_id, expected_size, expected_checkpoint, next, for_update=False,
+                           guard_leaf=_guard_leaf)
 
     def pending_witnesses(self, now: datetime, limit: int) -> list:
         with self._read() as cursor:

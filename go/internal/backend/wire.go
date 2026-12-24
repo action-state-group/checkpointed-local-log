@@ -11,6 +11,7 @@ import (
 
 	"github.com/action-state-group/checkpointed-local-log/go/cll"
 	"github.com/action-state-group/checkpointed-local-log/go/internal/portable"
+	"github.com/action-state-group/checkpointed-local-log/go/mmr"
 )
 
 type WireEntry struct {
@@ -367,13 +368,39 @@ func stateFromWire(h cll.Hash, wire WireState) (cll.State, error) {
 // MarshalMetadata encodes the relational metadata projection. Nodes and
 // witnesses live in authoritative indexed tables and are omitted here.
 func MarshalMetadata(value cll.State) ([]byte, error) {
+	return marshalMetadata(value, "")
+}
+
+// MarshalMetadataWithLeaf is MarshalMetadata that names the leaf format of a
+// log in the newer one ("leaf", the last member). A release that does not know
+// the format rewrites the state without it, which the store's trigger refuses.
+func MarshalMetadataWithLeaf(value cll.State, format mmr.LeafFormat) ([]byte, error) {
+	return marshalMetadata(value, format)
+}
+
+func marshalMetadata(value cll.State, format mmr.LeafFormat) ([]byte, error) {
 	value.Nodes = [][]byte{}
 	value.Witnesses = []cll.WitnessState{}
 	wire, err := StateToWire(value)
 	if err != nil {
 		return nil, err
 	}
-	return json.Marshal(wire)
+	return json.Marshal(struct {
+		WireState
+		Leaf mmr.LeafFormat `json:"leaf,omitempty"`
+	}{wire, format})
+}
+
+// InNewerLeafFormat reports whether a SHA-256 log with these nodes and this
+// first entry is in the mmr-profile-01 leaf format. Releases before it append
+// the older leaf to any log, so a store marks such a log for them to refuse.
+// Nodes that are the leaves of neither format are not this function's to judge.
+func InNewerLeafFormat(nodes [][]byte, first []byte) bool {
+	if len(nodes) == 0 || len(first) == 0 {
+		return false
+	}
+	format, err := mmr.DetectLeafFormat(nodes[0], first)
+	return err == nil && format == mmr.LeafFormatMMR01
 }
 
 // MarshalWitness encodes one complete relational witness row.

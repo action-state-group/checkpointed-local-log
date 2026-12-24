@@ -47,6 +47,7 @@ from . import (
     WitnessTip,
     validate_identifier,
 )
+from ..checkpoint.core import LEAF_FORMAT_MMR01 as NEWER_LEAF_FORMAT, IntegrityError, detect_leaf_format
 from .wire import normalize_time
 
 __all__ = [
@@ -638,3 +639,16 @@ class Engine:
             checkpoint=state.checkpoint,
             witnesses=tuple(rows),
         )
+
+
+def in_newer_leaf_format(nodes: Sequence[bytes], first: bytes | None) -> bool:
+    """Whether a log with these nodes and this first entry is in the
+    mmr-profile-01 leaf format. Releases before it append the older leaf to
+    any log, so a store marks such a log for them to refuse. Nodes that are
+    the leaves of neither format are not this function's to judge."""
+    if not nodes or first is None:
+        return False
+    try:
+        return detect_leaf_format(nodes[0], first) == NEWER_LEAF_FORMAT
+    except (IntegrityError, ValueError):
+        return False

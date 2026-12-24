@@ -7,6 +7,30 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+- **Fixed: an older release could damage a log in the `mmr-profile-01` leaf
+  format, and did not say so**
+  ([#401](https://github.com/action-state-group/checkpointed-local-log/issues/401)).
+  Releases up to Go 0.11.0, TypeScript 0.11.0, Python 0.18.0 and the Rust crate
+  0.13.0 append the older leaf to any log. On a log in the newer format they signed a checkpoint
+  over leaves of both formats and reported success, and no verifier accepts
+  such a log. Go, Python, Rust and TypeScript now mark a JSONL journal and a
+  SQLite log in that format, and every earlier release refuses to write to it,
+  Go 0.12.0 and TypeScript 0.12.0 included, which know both leaves:
+  - JSONL: from the first checkpoint on, the journal's lines have version 6. An
+    older release prints `unsupported JSONL schema version` and changes nothing.
+  - SQLite: the database aborts an older release's commit with `log is in the
+    mmr-profile-01 leaf format: this checkpointed-local-log release cannot write
+    it`. Entries it appended stay pending, and this release indexes them.
+  - A log in the older leaf format is written as before, byte for byte, and
+    older releases keep reading and writing it.
+  - A log in the newer format that an earlier build wrote without the mark opens
+    and gets the mark at its next checkpoint.
+  - Not covered: MySQL and PostgreSQL logs, and a log an older release has
+    already written to. Upgrade every program that writes to a log before one of
+    them starts it in the newer format.
+
+  See "JSONL v6" and "Relational schema" in
+  [docs/backend-contract.md](docs/backend-contract.md).
 - TypeScript: `ReceiptVerifier.continuity(checkpoint, receipt)` reports what a
   verified Receipt asserts about continuity (`not_asserted`,
   `first_checkpoint` or `checked`), as Go's `ReceiptVerifier.Continuity` does.

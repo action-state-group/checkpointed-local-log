@@ -7,7 +7,11 @@ import {
   readFileSync,
   writeSync,
 } from "node:fs";
-import { addedWitnesses, BackendState } from "./backend-state.js";
+import {
+  addedWitnesses,
+  BackendState,
+  inNewerLeafFormat,
+} from "./backend-state.js";
 import { requireBackend } from "./optional-backend.js";
 import {
   cllFromWire,
@@ -36,18 +40,23 @@ const { flockSync } = requireBackend<typeof import("fs-ext")>(
   "fs-ext@2",
 );
 
+// The version of a journal's lines from the first cll.commit of a log in the
+// mmr-profile-01 leaf format on. A release that knows only the older leaf
+// refuses the journal before changing it.
+type LineVersion = 4 | 6;
+
 type JournalEvent =
   | { version: 4; type: "cll.init" }
-  | { version: 4; type: "entry.append"; entry: WireEntry }
+  | { version: LineVersion; type: "entry.append"; entry: WireEntry }
   | {
-      version: 4;
+      version: LineVersion;
       type: "cll.commit";
       expected_size: string;
       expected_checkpoint?: string;
       state: WireCllState;
     }
   | {
-      version: 4;
+      version: LineVersion;
       type: "witness.commit";
       expected_attempts: number;
       witness: WireWitness;
@@ -58,6 +67,8 @@ export class JsonlStore implements CllBackend, EntryCounter {
   private readonly state = new BackendState();
   private queue: Promise<void> = Promise.resolve();
   private closed = false;
+  // The version of the journal's next line.
+  private version: LineVersion = 4;
 
   private constructor(private readonly fd: number) {}
 
@@ -87,6 +98,7 @@ export class JsonlStore implements CllBackend, EntryCounter {
           ) as {
             version?: unknown;
             v?: unknown;
+            type?: unknown;
             hash?: unknown;
           };
           // A version 5 journal names its log hash. This library builds only
@@ -105,7 +117,12 @@ export class JsonlStore implements CllBackend, EntryCounter {
               "corrupt",
               "a version 4 journal records no log hash",
             );
-          if (raw.version !== 4)
+          const moves =
+            initialized &&
+            backend.version === 4 &&
+            raw.version === 6 &&
+            raw.type === "cll.commit";
+          if (raw.version !== backend.version && !moves)
             throw new CllError(
               "corrupt",
               raw.version === 3 || raw.v === 3
@@ -113,6 +130,14 @@ export class JsonlStore implements CllBackend, EntryCounter {
                 : "unsupported JSONL schema version",
             );
           backend.applyEvent(raw as JournalEvent);
+          if (moves) {
+            if (backend.commitVersion() !== 6)
+              throw new CllError(
+                "corrupt",
+                "version 6 is for a log in the mmr-profile-01 leaf format",
+              );
+            backend.version = 6;
+          }
           initialized = true;
         } catch (error) {
           // A complete line that breaks a transition rule is corruption,
@@ -144,6 +169,13 @@ export class JsonlStore implements CllBackend, EntryCounter {
 
   private ensureOpen(): void {
     if (this.closed) throw new CllError("closed", "backend is closed");
+  }
+
+  // The version of the cll.commit that leaves the log in its present state.
+  private commitVersion(nodes = this.state.cll().nodes): LineVersion {
+    if (this.version === 6) return 6;
+    const [first] = this.state.scanEntries(0n, 1);
+    return inNewerLeafFormat(nodes, first?.value) ? 6 : 4;
   }
 
   private applyEvent(event: JournalEvent): void {
@@ -228,7 +260,9 @@ export class JsonlStore implements CllBackend, EntryCounter {
       this.ensureOpen();
       return await this.state.persistMutation(operation, async (result) => {
         const nextEvent = event(result);
-        if (nextEvent !== undefined) await this.appendEvent(nextEvent);
+        if (nextEvent === undefined) return;
+        await this.appendEvent(nextEvent);
+        if (nextEvent.type !== "cll.init") this.version = nextEvent.version;
       });
     } finally {
       release();
@@ -241,7 +275,7 @@ export class JsonlStore implements CllBackend, EntryCounter {
       (result) =>
         result.outcome === "inserted"
           ? {
-              version: 4,
+              version: this.version,
               type: "entry.append",
               entry: entryToWire(result.entry),
             }
@@ -283,7 +317,7 @@ export class JsonlStore implements CllBackend, EntryCounter {
       () => {
         const current = this.state.cll();
         return {
-          version: 4,
+          version: this.commitVersion(current.nodes),
           type: "cll.commit",
           expected_size: String(expectedSize),
           ...(expectedCheckpoint === undefined
@@ -326,7 +360,7 @@ export class JsonlStore implements CllBackend, EntryCounter {
       () => this.state.commitWitness(expectedAttempts, next),
       // The stored row, stamped, not the caller's value.
       () => ({
-        version: 4,
+        version: this.version,
         type: "witness.commit",
         expected_attempts: expectedAttempts,
         witness: witnessToWire(

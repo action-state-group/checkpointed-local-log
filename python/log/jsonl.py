@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-"""JSONL v4 CLL backend implementing ``cll.log.Backend``.
+"""JSONL CLL backend implementing ``cll.log.Backend``.
 
-The journal format is docs/backend-contract.md ("JSONL v4"), shared byte for
+The journal format is docs/backend-contract.md ("JSONL v4", and "JSONL v6" for a
+log in the ``mmr-profile-01`` leaf format), shared byte for
 byte with the Go and TypeScript backends: one compact JSON event per line,
 ``cll.init`` first, delta ``cll.commit`` events, a non-blocking exclusive
 ``flock`` on the journal descriptor itself (never a sidecar file), fsync per
@@ -36,7 +37,7 @@ from . import (
     UnsupportedError,
     WitnessState,
 )
-from .engine import Engine, check_expected_attempts
+from .engine import NEWER_LEAF_FORMAT, Engine, check_expected_attempts, in_newer_leaf_format
 from .wire import (
     decode_bytes,
     dumps,
@@ -53,6 +54,10 @@ from .wire import (
 __all__ = ["JsonlStore", "init", "open"]
 
 SCHEMA_VERSION = 4
+#: The version of a journal's lines from the first ``cll.commit`` of a log in
+#: the mmr-profile-01 leaf format on. A release that knows only the older leaf
+#: refuses the journal before changing it.
+SCHEMA_VERSION_LEAF = 6
 
 
 def init(path: str | os.PathLike) -> None:
@@ -75,6 +80,7 @@ class JsonlStore:
         self._engine = Engine()
         self._lock = threading.RLock()
         self._closed = False
+        self._version = SCHEMA_VERSION  # of the journal's next line
 
     @classmethod
     def _open(cls, path: str | os.PathLike, initialize: bool) -> JsonlStore:
@@ -136,7 +142,9 @@ class JsonlStore:
                 raise UnsupportedError(f"log hash {item['hash']!r}: this library handles only sha256 logs")
             if not initialized and type(version) is int and version == SCHEMA_VERSION and "hash" in item:
                 raise CorruptError("a version 4 journal records no log hash")
-            if type(version) is not int or version != SCHEMA_VERSION:
+            moves = (initialized and self._version == SCHEMA_VERSION and type(version) is int
+                     and version == SCHEMA_VERSION_LEAF and item.get("type") == "cll.commit")
+            if not moves and (type(version) is not int or version != self._version):
                 if version == 3 or item.get("v") == 3:
                     raise CorruptError("legacy JSONL schema version 3 is unsupported")
                 raise CorruptError("unsupported JSONL schema version")
@@ -146,6 +154,11 @@ class JsonlStore:
                 self._apply_event(item)
             except CllError as exc:
                 raise CorruptError(f"event at byte {start}: {exc}") from exc
+            if moves:
+                if self._commit_version() != SCHEMA_VERSION_LEAF:
+                    raise CorruptError(f"event at byte {start}: version {SCHEMA_VERSION_LEAF} is for a log in the "
+                                       f"{NEWER_LEAF_FORMAT} leaf format")
+                self._version = SCHEMA_VERSION_LEAF
             initialized = True
             start = valid_end = end + 1
         if valid_end != len(data):
@@ -153,6 +166,15 @@ class JsonlStore:
                 raise CorruptError("incomplete JSONL tail; call init to recover")
             os.ftruncate(self._fd, valid_end)
             os.fsync(self._fd)
+
+    def _commit_version(self) -> int:
+        """The version of the ``cll.commit`` that leaves the engine in its
+        present state."""
+        if self._version == SCHEMA_VERSION:
+            first = self._engine.scan_entries(0, 1)
+            if first and in_newer_leaf_format(self._engine.state.nodes, first[0].value):
+                return SCHEMA_VERSION_LEAF
+        return self._version
 
     def _apply_event(self, item: dict) -> None:
         kind = item.get("type")
@@ -226,6 +248,7 @@ class JsonlStore:
             except BaseException:
                 self._engine.restore(snapshot)
                 raise
+            self._version = item["version"]
             return result
 
     def _read(self):
@@ -239,7 +262,7 @@ class JsonlStore:
         def event(result: AppendResult, snapshot: tuple) -> dict | None:
             if result.outcome != "inserted":
                 return None
-            return {"version": SCHEMA_VERSION, "type": "entry.append", "entry": entry_to_wire(result.entry)}
+            return {"version": self._version, "type": "entry.append", "entry": entry_to_wire(result.entry)}
 
         return self._mutate(lambda: self._engine.append(input), event)
 
@@ -262,7 +285,7 @@ class JsonlStore:
 
     def commit_cll(self, expected_size: int, expected_checkpoint: bytes | None, next: CllState) -> None:
         def event(_: None, snapshot: tuple) -> dict:
-            item = {"version": SCHEMA_VERSION, "type": "cll.commit", "expected_size": str(expected_size)}
+            item = {"version": self._commit_version(), "type": "cll.commit", "expected_size": str(expected_size)}
             if expected_checkpoint is not None:
                 item["expected_checkpoint"] = encode_bytes(bytes(expected_checkpoint))
             item["state"] = state_to_wire(self._engine.delta_since(snapshot))
@@ -286,7 +309,7 @@ class JsonlStore:
         def event(_: None, snapshot: tuple) -> dict:
             stored = self._engine.get_witness(next.witness_id, next.checkpoint_size)
             return {
-                "version": SCHEMA_VERSION,
+                "version": self._version,
                 "type": "witness.commit",
                 "expected_attempts": expected_attempts,
                 "witness": witness_to_wire(stored),

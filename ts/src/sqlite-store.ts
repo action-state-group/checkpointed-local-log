@@ -12,6 +12,7 @@ import {
   validateAppendInput,
   validateEntryScan,
   validateEntryValue,
+  inNewerLeafFormat,
 } from "./backend-state.js";
 import { requireBackend } from "./optional-backend.js";
 import { cllToWire, entryToWire, witnessToWire } from "./serde.js";
@@ -44,6 +45,14 @@ import {
   type TransactionStore,
   type WitnessState,
 } from "./types.js";
+
+// Guards the logs in the mmr-profile-01 leaf format, which their stored state
+// names. A release that knows only the older leaf rewrites the state without
+// the name; refusing that keeps it from signing a checkpoint over leaves of
+// both formats. The first such log's commit creates it.
+const LEAF_TRIGGER = `CREATE TRIGGER IF NOT EXISTS cll_meta_leaf BEFORE UPDATE OF state ON cll_meta
+WHEN instr(CAST(OLD.state AS TEXT),'"leaf":"mmr-profile-01"')>0 AND instr(CAST(NEW.state AS TEXT),'"leaf":"mmr-profile-01"')=0
+BEGIN SELECT RAISE(ABORT,'log is in the mmr-profile-01 leaf format: this checkpointed-local-log release cannot write it'); END`;
 
 const Driver = requireBackend<typeof Database>(
   "sqlite",
@@ -562,7 +571,15 @@ export class SqliteStore
   ): void {
     const current = this.loadCllDirect();
     const updated = applyCll(current, expectedSize, expectedCheckpoint, next);
-    const metadata = cllToWire({ ...updated, nodes: [], witnesses: [] });
+    const first = this.db
+      .prepare("SELECT value FROM cll_entries WHERE log_id=? AND seq=1")
+      .get(this.logId) as { value: Uint8Array } | undefined;
+    const newer = inNewerLeafFormat(updated.nodes, first?.value);
+    if (newer) this.db.exec(LEAF_TRIGGER);
+    const metadata = {
+      ...cllToWire({ ...updated, nodes: [], witnesses: [] }),
+      ...(newer ? { leaf: "mmr-profile-01" } : {}),
+    };
     this.db
       .prepare("UPDATE cll_meta SET state=? WHERE log_id=?")
       .run(JSON.stringify(metadata), this.logId);

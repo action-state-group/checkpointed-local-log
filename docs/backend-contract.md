@@ -552,6 +552,36 @@ both `open` and `init`, and does not change the file. Every library released
 before log hashes reads only version 4 and reports a version 5 journal as
 `corrupt`, also without changing it.
 
+### JSONL v6
+
+A `sha256` log in the `mmr-profile-01` leaf format has a journal that starts at
+version 4 and moves to version 6: the first `cll.commit` that leaves the log in
+that format, and every later line of any type, carries `version: 6`. Nothing
+else about the lines changes. The format is read from the log, by comparing
+node 0 with the leaf of entry 1 in each format; nothing in the journal names it.
+
+```json
+{"version":4,"type":"cll.init"}
+{"version":4,"type":"entry.append","entry":{"seq":"1","value":"...","appendedAt":"..."}}
+{"version":6,"type":"cll.commit","expected_size":"0","state":{"size":"1","indexedSeq":"1","nodes":["..."],"witnesses":[]}}
+```
+
+- The move happens once, on a `cll.commit`. A version 6 line of another type
+  before it, a version 6 `cll.commit` that leaves the log in the older format,
+  and a version 4 line after it are `corrupt`.
+- A journal in the `mmr-profile-01` format whose lines are all version 4, which
+  Go 0.12.0 and TypeScript 0.12.0 write when a caller names that format, opens
+  as before. Its next `cll.commit` moves it.
+- A log in the older format stays at version 4, byte for byte as above.
+
+Releases up to Go 0.12.0, TypeScript 0.12.0, Python 0.18.0 and Rust 0.13.0 read
+version 4 only. They report a version 6 journal as `corrupt` ("unsupported JSONL
+schema version") and do not change it. That refusal is the purpose of version 6:
+except for Go 0.12.0 and TypeScript 0.12.0, which know both leaves, those
+releases append the older leaf to any log, so they would sign a checkpoint over
+leaves of both formats and report success
+([#401](https://github.com/action-state-group/checkpointed-local-log/issues/401)).
+
 ### Relational schema
 
 SQLite, MySQL and PostgreSQL use the same four tables, keyed by a caller-chosen log ID, so
@@ -672,6 +702,24 @@ language, serialize on `pg_advisory_xact_lock(1668050015)`.
 
 - `cll_meta.state` holds the state JSON with empty `nodes` and `witnesses`;
   `init` writes `{"size":"0","indexedSeq":"0","nodes":[],"witnesses":[]}`.
+- In SQLite, the state of a `sha256` log in the `mmr-profile-01` leaf format has
+  one more member, last: `"leaf":"mmr-profile-01"`. The commit that first writes
+  it creates this trigger, in the same transaction:
+
+  ```sql
+  CREATE TRIGGER IF NOT EXISTS cll_meta_leaf BEFORE UPDATE OF state ON cll_meta
+  WHEN instr(CAST(OLD.state AS TEXT),'"leaf":"mmr-profile-01"')>0 AND instr(CAST(NEW.state AS TEXT),'"leaf":"mmr-profile-01"')=0
+  BEGIN SELECT RAISE(ABORT,'log is in the mmr-profile-01 leaf format: this checkpointed-local-log release cannot write it'); END
+  ```
+
+  A release that does not know the member (the ones named under
+  [JSONL v6](#jsonl-v6)) writes the state without that member, so the database
+  aborts its commit with that message. It can still append entries, which stay
+  pending until a current release indexes them. A log in the older format has
+  neither the member nor any use of the trigger. A log written before the
+  member existed opens, and gets both at its next commit.
+- MySQL and PostgreSQL logs carry no such mark: keep releases older than the
+  ones that write `mmr-profile-01` away from a log in that format there.
 - `cll_nodes` and `cll_witnesses` are authoritative for those collections.
   `position` is 0-based. `cll_entries.appended_at` holds the portable time
   string. Witness JSON repeats `checkpointSize` and `attempts`; opening a log
@@ -766,5 +814,9 @@ in the other, and requires every language to read byte-identical entries,
 state, witness rows and checkpoint root. It also has Go and Rust each write a
 `sha384` log, empty and after a CNSA 2.0 checkpoint, requires both to read it
 back, and requires every other language to refuse it as `unsupported` and a
-JSONL journal to stay byte for byte as written. A pull request that adds a language's
+JSONL journal to stay byte for byte as written.
+[`go/scripts/check-released-writers.sh`](../go/scripts/check-released-writers.sh)
+fetches the last releases without the mark, and the last that know only the older
+leaf, and requires each to refuse a JSONL and a SQLite log in the `mmr-profile-01` format, leaving its
+signed state as it was. A pull request that adds a language's
 backend adds its driver and conformance step to both.

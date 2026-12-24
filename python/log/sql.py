@@ -29,6 +29,7 @@ from . import (
     WitnessState,
 )
 from .engine import (
+    NEWER_LEAF_FORMAT,
     apply_cll,
     apply_witness,
     binary,
@@ -43,6 +44,7 @@ from .engine import (
     validate_state,
     validate_witness,
     witness_key,
+    in_newer_leaf_format,
 )
 from .wire import (
     dumps,
@@ -86,14 +88,17 @@ def refuse_sha384_log(cursor: Any, log_id: str, table_exists: Callable[[str], bo
         raise UnsupportedError(f"log hash 'sha384': log {log_id!r} is an MMR_SHA384 log, which this library cannot handle")
 
 
-def metadata(state: CllState) -> bytes:
-    """``cll_meta.state``: the state JSON with empty nodes and witnesses."""
+def metadata(state: CllState, leaf: str | None = None) -> bytes:
+    """``cll_meta.state``: the state JSON with empty nodes and witnesses, and
+    last the leaf format of a log whose store guards it (``guard_leaf``)."""
     wire = state_to_wire(CllState(
         size=state.size,
         indexed_seq=state.indexed_seq,
         first_pending_at=state.first_pending_at,
         checkpoint=state.checkpoint,
     ))
+    if leaf is not None:
+        wire["leaf"] = leaf
     return dumps(wire)
 
 
@@ -200,6 +205,7 @@ def load_state(cursor: Any, log_id: str, for_update: bool = False) -> CllState:
 
 # A backend's own check of an identity's stored rows, run before the lookup.
 BeforeLookup = Callable[[Any, str, bytes], None]
+GuardLeaf = Callable[[Any], None]
 
 
 def append(cursor: Any, log_id: str, input: AppendInput, lock: bool = False,
@@ -261,12 +267,21 @@ def scan_entries(cursor: Any, log_id: str, after_seq: int, limit: int) -> list:
 
 
 def commit_cll(cursor: Any, log_id: str, expected_size: int, expected_checkpoint: bytes | None, next: CllState,
-               for_update: bool) -> None:
+               for_update: bool, guard_leaf: GuardLeaf | None = None) -> None:
     """Compare-and-set under the caller's write transaction. Inserts only new
-    nodes and new witness rows."""
+    nodes and new witness rows. ``guard_leaf`` makes the database refuse
+    releases that cannot write a log in the newer leaf format; it is called
+    when this log is one, before its state is stored."""
     current = load_state(cursor, log_id, for_update)
     updated = apply_cll(current, expected_size, expected_checkpoint, next)
-    cursor.execute("UPDATE cll_meta SET state=? WHERE log_id=?", (metadata(updated), log_id))
+    leaf = None
+    if guard_leaf is not None and updated.nodes:
+        cursor.execute("SELECT value FROM cll_entries WHERE log_id=? AND seq=1", (log_id,))
+        row = cursor.fetchone()
+        if row is not None and in_newer_leaf_format(updated.nodes, binary(row[0])):
+            guard_leaf(cursor)
+            leaf = NEWER_LEAF_FORMAT
+    cursor.execute("UPDATE cll_meta SET state=? WHERE log_id=?", (metadata(updated, leaf), log_id))
     for position in range(len(current.nodes), len(updated.nodes)):
         cursor.execute(
             "INSERT INTO cll_nodes(log_id,position,node) VALUES(?,?,?)", (log_id, position, updated.nodes[position])
@@ -327,9 +342,11 @@ class Transaction:
     After a failed operation the transaction can only roll back."""
 
     def __init__(self, connection: Any, log_id: str, cursor: Callable[[], Any], active: Callable[[], bool],
-                 for_update: bool, before_lookup: BeforeLookup | None = None) -> None:
+                 for_update: bool, before_lookup: BeforeLookup | None = None,
+                 guard_leaf: GuardLeaf | None = None) -> None:
         self.connection = connection
         self._before_lookup = before_lookup
+        self._guard_leaf = guard_leaf
         self._log_id = log_id
         self._cursor = cursor
         self._active = active
@@ -343,7 +360,8 @@ class Transaction:
 
     def commit_cll(self, expected_size: int, expected_checkpoint: bytes | None, next: CllState) -> None:
         with self._operation() as cursor:
-            commit_cll(cursor, self._log_id, expected_size, expected_checkpoint, next, self._for_update)
+            commit_cll(cursor, self._log_id, expected_size, expected_checkpoint, next, self._for_update,
+                       self._guard_leaf)
 
     def check(self) -> None:
         """Raise unless the transaction can still commit."""
