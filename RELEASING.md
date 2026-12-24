@@ -96,7 +96,11 @@ If a publish fails after the tag exists:
 ## Other artifacts
 
 - **Go:** an admin pushes `go/v<version>`. A bad release can only be withdrawn
-  with a `retract` directive in a later version.
+  with a `retract` directive in a later version. Before pushing the tag, the
+  vulnerability scan must pass on the commit to be tagged: no workflow runs on
+  the tag. With that commit checked out, from `go/`, run
+  `../scripts/govulncheck.sh` with the Go that `go.mod` names on its
+  `toolchain` line.
 
 Historical tags (`v*`, `rust-*`, and earlier `crates/*`) and published
 versions keep their original layouts.

@@ -1,0 +1,78 @@
+# Known vulnerabilities that the Go module can reach, in its dependencies and in
+# the standard library of the toolchain it is built with.
+#
+# The toolchain is the one go/go.mod names on its toolchain line: setup-go
+# installs that version. The go line stays the minimum a consumer needs, so
+# raising the toolchain line for a security release of Go does not raise what
+# consumers must run.
+#
+# The vulnerability database changes with no commit here, so the scan also runs
+# nightly. A red nightly or a red run on main opens or comments on one issue.
+name: Vulnerability scan
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - "go/**"
+      - "scripts/govulncheck.sh"
+      - "scripts/test_govulncheck.sh"
+      - ".github/workflows/**"
+  workflow_dispatch:
+  schedule:
+    - cron: "30 6 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  # Pull request runs of one ref replace each other; any other run gets its own
+  # group and is never cancelled or replaced.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  scan:
+    name: scan go
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+          cache: true
+      - name: The scan refuses a module without its toolchain
+        run: bash scripts/test_govulncheck.sh
+      - name: Scan for reachable vulnerabilities
+        working-directory: go
+        run: bash "$GITHUB_WORKSPACE/scripts/govulncheck.sh"
+
+  report-failure:
+    # A red nightly or a red run on main opens or comments on one ci-red issue.
+    # A pull request, a dispatch or a cancelled run is not reported.
+    name: report a red main or nightly run
+    if: failure() && (github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+    needs: [scan]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Report on the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: "Vulnerability scan failed on main or nightly"
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ASSIGNEE: ${{ vars.CI_FAILURE_ASSIGNEE }}
+        run: bash .github/scripts/report-failure.sh
