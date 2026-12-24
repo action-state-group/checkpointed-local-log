@@ -7,6 +7,17 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+## Python 0.19.1, TypeScript 0.13.0, Rust crate 0.14.1 and Go module 0.13.0 — 2026-12-24
+
+Python 0.19.0 and the Rust crate 0.14.0 were tagged and never published: PyPI
+and crates.io go from 0.18.0 to 0.19.1 and from 0.13.0 to 0.14.1, which also
+hold everything listed for 0.19.0 and 0.14.0 below. Their GitHub releases
+stay, with a note. The Go module is tagged `go/v0.13.0` (at `0788874`,
+2026-12-24).
+
+Writers still keep the old leaf: a new SHA-256 log gets the `cll-02` leaf
+unless its writer names `mmr-profile-01`.
+
 - **Fixed: an older release could damage a log in the `mmr-profile-01` leaf
   format, and did not say so**
   ([#401](https://github.com/action-state-group/checkpointed-local-log/issues/401)).
@@ -43,8 +54,8 @@ TypeScript) and its drafts are documented here. The format follows
 ## Python 0.19.0, TypeScript 0.12.0, Rust crate 0.14.0 and Go module 0.12.0 — 2026-12-23
 
 TypeScript 0.12.0 is on npm and the Go module is tagged `go/v0.12.0` (at
-`0eae589`, 2026-12-24). Python and the Rust crate are tagged, not published yet:
-PyPI and crates.io still serve 0.18.0 and 0.13.0.
+`0eae589`, 2026-12-24). Python 0.19.0 and the Rust crate 0.14.0 are tagged and
+were never published; 0.19.1 and 0.14.1 replace them.
 
 - Go: `go.mod` names the toolchain `go1.27.5`; the `go` line stays 1.27.0, so
   consumers need nothing newer. CI scans the module for reachable
