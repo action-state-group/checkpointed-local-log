@@ -6,6 +6,7 @@ import {
   type CborValue,
   decodeReceiptItem,
 } from "./cbor-strict.js";
+import { entryStatement } from "./checkpoint-verify.js";
 import { checkpointEntryHash, checkpointMetadata } from "./checkpoint.js";
 import { readContinuity, type ReceiptContinuity } from "./continuity.js";
 import { HashFailureError } from "./errors.js";
@@ -217,7 +218,9 @@ export function verifyReceiptInclusion(
 // The digest cll-continuity names: SHA-256 of the Sig_structure of a
 // statement whose signature was already checked.
 function signedDigest(statement: Uint8Array): Uint8Array {
-  const message = decodeReceiptItem(statement, true);
+  // The unprotected header is not signed and may hold what the receipt
+  // decoder refuses, so it is emptied first.
+  const message = decodeReceiptItem(entryStatement(statement)!, true);
   const parts = (message as CborTag).value as readonly Uint8Array[];
   return sha(
     encodeCanonical(["Signature1", parts[0], new Uint8Array(), parts[2]]),

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { decode, encode, rfc8949EncodeOptions } from "cborg";
 import {
   createHash,
@@ -136,6 +137,24 @@ describe("ReceiptVerifier.continuity", () => {
     const stamp = await receipt(cose, claim(digest));
     expect(await verifier.verify(cose, stamp)).toBe(true);
     expect(await verifier.continuity(cose, stamp)).toBe(want);
+  });
+
+  it("reads past what the unprotected header holds", async () => {
+    const { cose, digest } = later;
+    const [protectedBytes] = decode(cose.subarray(1), {
+      useMaps: true,
+    }) as Uint8Array[];
+    const at = 2 + cbor(protectedBytes).length;
+    expect(cose[at]).toBe(0xa0);
+    // {100: 1(0)}: a tagged value, which the receipt decoder refuses.
+    const tagged = Uint8Array.of(
+      ...cose.subarray(0, at),
+      ...[0xa1, 0x18, 0x64, 0xc1, 0x00],
+      ...cose.subarray(at + 1),
+    );
+    const stamp = await receipt(tagged, [1n, digest]);
+    expect(await verifier.verify(tagged, stamp)).toBe(true);
+    expect(await verifier.continuity(tagged, stamp)).toBe("checked");
   });
 
   it("says nothing for a Receipt that does not verify", async () => {
