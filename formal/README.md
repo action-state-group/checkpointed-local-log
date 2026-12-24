@@ -17,6 +17,11 @@ the posted -04. The in-tree -05 leaves "Counting Receipts" as it is and
 changes one sentence of "Receipt Requirements", on the log hash under the
 CNSA 2.0 profile, which the model does not touch.
 
+`CLL/Collusion.lean` proves the bound of the draft's Security Considerations,
+"Counted Receipts", from those two models: how many services must fail to
+keep their state before two verifiers can be shown incompatible histories.
+That paragraph is the same in -04 and -05.
+
 ## Build
 
 ```sh
@@ -30,7 +35,7 @@ There are no dependencies beyond Lean itself.
 To list the axioms a theorem rests on:
 
 ```sh
-printf 'import CLL\n#print axioms CLL.Extends.trans\n#print axioms CLL.consistency_sound\n#print axioms CLL.Target.result_unique\n#print axioms CLL.Service.Reachable.one_assertion_per_digest\n#print axioms CLL.Counts.is_assertion_for\n' \
+printf 'import CLL\n#print axioms CLL.Extends.trans\n#print axioms CLL.consistency_sound\n#print axioms CLL.Target.result_unique\n#print axioms CLL.Service.Reachable.one_assertion_per_digest\n#print axioms CLL.Counts.is_assertion_for\n#print axioms CLL.collusion_bound\n' \
   | lake env lean --stdin
 ```
 
@@ -67,6 +72,15 @@ Receipts (`CLL/Receipt.lean`, `CLL/Counting.lean`):
 | `Counts.recent` | A counted Receipt's `iat` is within the maximum cadence plus the allowance of now. |
 | `Meets.mono` | Whether a Receipt counts does not depend on the others presented. |
 | `Counts.is_assertion_for` | If a counted Receipt's assertion names the digest of some registration, that registration's checkpoint signs the same content as the checkpoint presented. It says nothing about the signature, or about which entry the inclusion proof is for. |
+
+The bound on colluding services (`CLL/Collusion.lean`):
+
+| Theorem | Statement |
+|---|---|
+| `Service.Reachable.one_history` | "Holds one state per log identity": any two checkpoints of one log identity that a service asserted continuity for are on one chain of `prev_size` and `prev_commitment` links. |
+| `Meets.overlap` | "The services whose Receipts they count overlap in at least 2q - n." |
+| `KeepsState.compatible` | A service that keeps its state is not counted for two checkpoints of one log identity unless one is reached from the other. |
+| `collusion_bound` | If two verifiers with the same `n` services each have counted Receipts from `q` distinct services, for two checkpoints of one log identity neither reached from the other, at least `2q - n` of the services did not keep their state. |
 
 `Target` (in `CLL/Interval.lean`) is the statement for Phase 2. It is a
 definition; nothing in this directory proves it for any log. It asks only for
@@ -147,6 +161,9 @@ re-read for this model.
 | `FreshWithin`, `Policy.Fresh` | `Counting.lean` | CLL "Counting Receipts", condition 4; its limits are checked against `../receipt-continuity-vectors/` |
 | `Counts pol now st r` | `Counting.lean` | CLL "Counting Receipts", conditions 1 to 4, for a checkpoint that passes the checks and a configured service |
 | `CountedFor`, `Meets pol now st rs q` | `Counting.lean` | CLL "Counting Receipts": counted Receipts from `q` distinct services, at most one per service |
+| `Signed.Follows`, `Signed.Chain` | `Collusion.lean` | CLL Security Considerations, "Counted Receipts": compatible histories. `b` follows `a` when its `prev_size` and `prev_commitment` are `a`'s `log_size` and `commitment` |
+| `Asserted`, `Service.Linear` | `Collusion.lean` | A registration whose Receipt carries `cll-continuity`; the invariant behind `one_history` |
+| `KeepsState countsAs v` | `Collusion.lean` | CLL Security Considerations: a service that "applies its policy and keeps its state" |
 
 ## Where the model differs from the text
 
@@ -181,10 +198,22 @@ re-read for this model.
   before the service applied the policy, which the draft says does not count
   as registered for a resubmission, has no place in the model.
 - **A Receipt is two header fields.** `Header` is what an honest service
-  issues; `Receipt` is what a verifier is handed. Nothing ties the two
-  together except `Counts.is_assertion_for`: the model has no signature on a
-  Receipt, and "verifies as proof of inclusion" is the opaque
-  `VerifiesInclusion`.
+  issues; `Receipt` is what a verifier is handed. The model has no signature
+  on a Receipt, and "verifies as proof of inclusion" is the opaque
+  `VerifiesInclusion`, so nothing in it makes a `Receipt` come from a
+  `Service`. `KeepsState` is that link, as an assumption about one service:
+  each assertion in a Receipt of it that verifies is one a reachable
+  `Service` made. `collusion_bound` counts the services for which it fails.
+- **Compatible histories are chains of `prev` links.** `Signed.Chain` follows
+  `prev_size` and `prev_commitment` only. That each link is an extension of
+  the log is check 8 of "Checking a Checkpoint", inside the opaque
+  `PassesChecks`, so `collusion_bound` does not conclude `Extends`.
+- **Services counted as one must share one state.** `KeepsState` is stated
+  for a service as the verifier counts it. When a verifier counts an
+  operator's services as one, it asks for one `Service` behind all of them.
+  Two services of one operator that each apply the policy with their own
+  state do not satisfy it, and the bound does not hold for them: a producer
+  can give each a different history with no operator colluding.
 - **The checks are one opaque predicate.** `PassesChecks` is the same for the
   service and for every verifier, and `VerifiesInclusion` does not depend on
   a verifier's keys. In the draft both depend on the keys each party holds,
@@ -215,8 +244,6 @@ re-read for this model.
   inclusion proof, the service's signature and its log.
 - The atomic step of "Checkpoint Registration": `Service.Step` handles one
   submission at a time, so concurrent submissions do not arise.
-- The bound of the draft's Security Considerations on how many services must
-  collude to show two verifiers incompatible histories.
 - Signatures, key identifiers, `issued_at`, `leaf_count`.
 - The equivalence of the tree model with the profile's index arithmetic
   (`index_height`, `peaks`, `inclusion_proof_path`, `consistent_roots`).
