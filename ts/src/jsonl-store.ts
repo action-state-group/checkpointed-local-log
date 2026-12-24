@@ -161,8 +161,11 @@ export class JsonlStore implements CllBackend, EntryCounter {
         await backend.appendEvent({ version: 4, type: "cll.init" });
       return backend;
     } catch (error) {
-      flockSync(fd, "un");
-      closeSync(fd);
+      // A failed rollback has closed it already.
+      if (!backend.closed) {
+        flockSync(fd, "un");
+        closeSync(fd);
+      }
       throw error;
     }
   }

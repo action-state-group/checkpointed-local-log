@@ -581,9 +581,12 @@ export class SqliteStore
       ...cllToWire({ ...updated, nodes: [], witnesses: [] }),
       ...(newer ? { leaf: "mmr-profile-01" } : {}),
     };
+    const state = JSON.stringify(metadata);
+    // A marked state is stored as bytes, which LEAF_TRIGGER compares; text
+    // would be in the database's encoding. An older log's stays text.
     this.db
       .prepare("UPDATE cll_meta SET state=? WHERE log_id=?")
-      .run(JSON.stringify(metadata), this.logId);
+      .run(newer ? Buffer.from(state) : state, this.logId);
     const nodeInsert = this.db.prepare(
       "INSERT INTO cll_nodes(log_id,position,node) VALUES(?,?,?)",
     );

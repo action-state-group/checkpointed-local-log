@@ -31,6 +31,9 @@ it("closes the store when a write and its rollback both fail", async () => {
     value: new Uint8Array(32).fill(seq),
     appendedAt: new Date("2026-12-24T00:00:00.000Z"),
   });
+  disk.fails = true;
+  await expect(JsonlStore.open(`${path}.new`)).rejects.toThrow("both failed");
+  disk.fails = false;
   const store = await JsonlStore.open(path);
   disk.fails = true;
   await expect(store.append(entry(1))).rejects.toThrow("both failed");

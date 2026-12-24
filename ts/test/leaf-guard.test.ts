@@ -85,24 +85,32 @@ it.each([
   expect(readFileSync(path, "utf8")).toBe(text);
 });
 
-it("refuses a SQLite state that drops the leaf format", async () => {
+const encodings = ["UTF-8", "UTF-16le", "UTF-16be"];
+it.each(encodings)("refuses a SQLite state that drops it, %s", async (name) => {
   const path = temporary("log.db");
+  const application = new Database(path);
+  application.pragma(`encoding = '${name}'`);
+  application.exec("CREATE TABLE application(id INTEGER)");
+  application.close();
   await entry(SqliteStore.open(path, "newer"), newer, 1);
   await entry(SqliteStore.open(path, "older"), older, 1);
   const db = new Database(path);
-  const state = (id: string) =>
-    (
-      db
-        .prepare("SELECT CAST(state AS TEXT) AS s FROM cll_meta WHERE log_id=?")
-        .get(id) as { s: string }
-    ).s;
+  expect(db.pragma("encoding", { simple: true })).toBe(name);
+  const state = (id: string) => {
+    const { s } = db
+      .prepare("SELECT state AS s FROM cll_meta WHERE log_id=?")
+      .get(id) as { s: string | Uint8Array };
+    return typeof s === "string" ? s : Buffer.from(s).toString();
+  };
   const leaf = ',"leaf":"mmr-profile-01"}';
   expect(state("newer").endsWith(leaf)).toBe(true);
   expect(state("older")).not.toContain("leaf");
   const update = db.prepare("UPDATE cll_meta SET state=? WHERE log_id=?");
   update.run(state("older"), "older");
-  expect(() => update.run(state("newer").replace(leaf, "}"), "newer")).toThrow(
-    "mmr-profile-01 leaf format",
-  );
+  const unmarked = state("newer").replace(leaf, "}");
+  for (const written of [unmarked, Buffer.from(unmarked)])
+    expect(() => update.run(written, "newer")).toThrow(
+      "mmr-profile-01 leaf format",
+    );
   db.close();
 });
