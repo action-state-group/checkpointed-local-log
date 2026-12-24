@@ -7,7 +7,11 @@
 //! right, interior nodes appear immediately after both of their children.
 //!
 //! Hashing scheme (MMRIVER-draft-compatible, position-committed):
-//!   leaf_hash     = sha256(0x00 || body_digest)
+//!   leaf value    = [`LeafFormat::leaf`]: by default the MMR profile -01
+//!                   leaf, sha256(0x00 || be64(pos + 1) || sha256("") ||
+//!                   body_digest) with `pos` the leaf's node index; a log
+//!                   written before that default keeps the -02 leaf,
+//!                   `leaf_hash` = sha256(0x00 || body_digest)
 //!   interior_hash = sha256(be64(position + 1) || left || right)
 //!   root          = bagged peaks, right-to-left, no domain-separator byte:
 //!                   pop the two rightmost peak hashes, combine as
@@ -79,13 +83,20 @@ impl LogHash {
         }
     }
 
-    /// The leaf value of `entry` appended at node `position`: H's own leaf,
-    /// `H(0x00 || entry)` for MMR_SHA256 and the -01 positional leaf
-    /// `H(0x00 || be64(position + 1) || H("") || entry)` for MMR_SHA384.
+    /// The leaf value of `entry` appended at node `position` in the default
+    /// [`LeafFormat::Mmr01`]: `H(0x00 || be64(position + 1) || H("") ||
+    /// entry)`.
     pub fn entry_leaf(self, position: u64, entry: &[u8]) -> Vec<u8> {
-        match self {
-            Self::Sha256 => self.sum(&[&[0], entry]),
-            Self::Sha384 => self.sum(&[&[0], &(position + 1).to_be_bytes(), &self.sum(&[]), entry]),
+        self.sum(&[&[0], &(position + 1).to_be_bytes(), &self.sum(&[]), entry])
+    }
+
+    /// The leaf value in `format`, or `None` for a format this hash does not
+    /// have: MMR_SHA384 logs have the -01 leaf only.
+    fn leaf_in(self, format: LeafFormat, position: u64, entry: &[u8]) -> Option<Vec<u8>> {
+        match (format, self) {
+            (LeafFormat::Mmr01, _) => Some(self.entry_leaf(position, entry)),
+            (LeafFormat::Cll02, Self::Sha256) => Some(self.sum(&[&[0], entry])),
+            (LeafFormat::Cll02, Self::Sha384) => None,
         }
     }
 
@@ -160,11 +171,69 @@ pub(crate) fn integrity(msg: impl Into<String>) -> MmrError {
 
 // -- hashing ------------------------------------------------------------
 
+/// The -02 leaf value, sha256(0x00 || body_digest): [`LeafFormat::Cll02`].
 pub fn leaf_hash(body_digest: &Hash) -> Hash {
     let mut hasher = Sha256::new();
     hasher.update([0x00u8]);
     hasher.update(body_digest);
     hasher.finalize().into()
+}
+
+/// How a log forms its leaf values from its entries.
+///
+/// A log keeps one format for its whole life: its leaf 0 shows which, and
+/// [`detect_leaf_format`] reads it. New logs use the default,
+/// [`LeafFormat::Mmr01`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum LeafFormat {
+    /// The leaf value of draft-ietf-scitt-receipts-mmr-profile-01 with empty
+    /// ts-leaf-data, as CLL -03 specifies:
+    /// [`leaf_value(pos, &[], entry)`](crate::profile01::leaf_value).
+    #[default]
+    Mmr01,
+    /// The leaf value of CLL -02, sha256(0x00 || entry) ([`leaf_hash`]),
+    /// which logs written before the -01 leaf became the default carry.
+    Cll02,
+}
+
+impl LeafFormat {
+    /// The format's identifier: `"mmr-profile-01"` or `"cll-02"`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LeafFormat::Mmr01 => "mmr-profile-01",
+            LeafFormat::Cll02 => "cll-02",
+        }
+    }
+
+    /// The leaf value of `entry` appended at node index `pos` (the MMR size
+    /// before the append). `pos` is ignored by [`LeafFormat::Cll02`]; it is
+    /// an error for [`LeafFormat::Mmr01`] only when it is `u64::MAX`.
+    pub fn leaf(self, pos: u64, entry: &Hash) -> Result<Hash, MmrError> {
+        match self {
+            LeafFormat::Mmr01 => crate::profile01::leaf_value(pos, &[], entry),
+            LeafFormat::Cll02 => Ok(leaf_hash(entry)),
+        }
+    }
+}
+
+impl fmt::Display for LeafFormat {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// The format of a log whose node 0 is `node0` and whose first entry is
+/// `entry1`. A node 0 that is neither format's leaf of `entry1` is an
+/// integrity error: the log is not one this crate wrote.
+pub fn detect_leaf_format(node0: &Hash, entry1: &Hash) -> Result<LeafFormat, MmrError> {
+    for format in [LeafFormat::Mmr01, LeafFormat::Cll02] {
+        if &format.leaf(0, entry1)? == node0 {
+            return Ok(format);
+        }
+    }
+    Err(integrity(
+        "MMR node 0 is not the leaf of the first entry in any leaf format",
+    ))
 }
 
 /// `position` is the 0-based array index the new interior node occupies.
@@ -713,7 +782,11 @@ fn inclusion_proof_of(
     })
 }
 
-/// Pure, total inclusion verification. Never panics on malformed proof data.
+/// Pure, total inclusion verification of a [`LeafFormat::Cll02`] leaf. A
+/// proof from a [`LeafFormat::Mmr01`] log, the format new logs get, is checked
+/// by naming it to [`verify_inclusion_with_format`]. The defaults differ so
+/// that callers written before writers changed keep verifying existing logs.
+/// Never panics on malformed proof data.
 pub fn verify_inclusion(
     root: &Hash,
     size: u64,
@@ -721,14 +794,58 @@ pub fn verify_inclusion(
     body_digest: &Hash,
     proof: &InclusionProof,
 ) -> bool {
-    verify_inclusion_with(LogHash::Sha256, root, size, leaf_index, body_digest, proof)
+    verify_inclusion_with_format(
+        LeafFormat::Cll02,
+        root,
+        size,
+        leaf_index,
+        body_digest,
+        proof,
+    )
+}
+
+/// [`verify_inclusion`] for a log whose leaves are in `format`.
+pub fn verify_inclusion_with_format(
+    format: LeafFormat,
+    root: &Hash,
+    size: u64,
+    leaf_index: u64,
+    body_digest: &Hash,
+    proof: &InclusionProof,
+) -> bool {
+    verify_inclusion_in(
+        LogHash::Sha256,
+        format,
+        root,
+        size,
+        leaf_index,
+        body_digest,
+        proof,
+    )
 }
 
 /// [`verify_inclusion`] in a log of the hash `hash`: `root`, `entry` and
-/// every node of the proof are [`LogHash::size`] bytes, and the leaf is
-/// [`LogHash::entry_leaf`]. Never panics.
+/// every node of the proof are [`LogHash::size`] bytes. The leaf is the
+/// [`LeafFormat::Cll02`] one for SHA-256, as in [`verify_inclusion`], and
+/// [`LogHash::entry_leaf`] for SHA-384. Never panics.
 pub fn verify_inclusion_with(
     hash: LogHash,
+    root: &[u8],
+    size: u64,
+    leaf_index: u64,
+    entry: &[u8],
+    proof: &InclusionProof,
+) -> bool {
+    let format = match hash {
+        LogHash::Sha256 => LeafFormat::Cll02,
+        _ => LeafFormat::Mmr01,
+    };
+    verify_inclusion_in(hash, format, root, size, leaf_index, entry, proof)
+}
+
+fn verify_inclusion_in(
+    hash: LogHash,
+    format: LeafFormat,
     root: &[u8],
     size: u64,
     leaf_index: u64,
@@ -778,12 +895,8 @@ pub fn verify_inclusion_with(
         let peaks_left_bytes = parse(&proof.peaks_left)?;
         let peaks_right_bytes = parse(&proof.peaks_right)?;
 
-        let acc = fold_path(
-            hash,
-            hash.entry_leaf(leaf_pos, entry),
-            &path,
-            &witness_bytes,
-        );
+        let leaf = hash.leaf_in(format, leaf_pos, entry).ok_or(())?;
+        let acc = fold_path(hash, leaf, &path, &witness_bytes);
 
         let mut all_peaks = peaks_left_bytes;
         all_peaks.push(acc);
@@ -1037,6 +1150,7 @@ pub fn consistency_proof_in(
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LogNodes {
     hash: LogHash,
+    format: LeafFormat,
     nodes: Vec<Vec<u8>>,
 }
 
@@ -1045,6 +1159,7 @@ impl LogNodes {
     pub fn new(hash: LogHash) -> Self {
         Self {
             hash,
+            format: LeafFormat::default(),
             nodes: Vec::new(),
         }
     }
@@ -1074,7 +1189,22 @@ impl LogNodes {
                 }
             }
         }
-        Ok(Self { hash, nodes })
+        Ok(Self {
+            hash,
+            format: LeafFormat::default(),
+            nodes,
+        })
+    }
+
+    /// The same MMR, appending its leaves in `format`. An MMR_SHA384 log has
+    /// the -01 leaf only, so it refuses [`LeafFormat::Cll02`]. Nodes already
+    /// held are not checked against `format` (see [`detect_leaf_format`]).
+    pub fn with_leaf_format(mut self, format: LeafFormat) -> Result<Self, MmrError> {
+        if self.hash == LogHash::Sha384 && format != LeafFormat::Mmr01 {
+            return Err(invalid(format!("a {} log has no {format} leaf", self.hash)));
+        }
+        self.format = format;
+        Ok(self)
     }
 
     /// The log hash.
@@ -1110,7 +1240,10 @@ impl LogNodes {
         }
         let size = self.size();
         let existing_peaks = peaks(size)?;
-        let mut current = self.hash.entry_leaf(size, entry);
+        let mut current = self
+            .hash
+            .leaf_in(self.format, size, entry)
+            .ok_or_else(|| invalid("leaf format does not fit the log hash"))?;
         let mut added = vec![current.clone()];
         // Merge with each peak of the new leaf's height, lowest first.
         for (height, &peak) in (0u32..).zip(existing_peaks.iter().rev()) {

@@ -112,9 +112,10 @@ open an issue with the vector id.
 ## Relation to CLL
 
 CLL implements an MMR with the leaf/interior domain separation reviewers asked
-for: its leaf is `SHA-256(0x00 || body_digest)`, a 33-byte preimage that can
-never equal a 72-byte interior preimage. Its interior hash has the same form as
-the draft's. So CLL's node array equals the -03 tree whose application
-leaf preimage is `0x00 || body_digest` (the test checks this), but CLL's roots,
-proof formats and accumulator encoding differ from -03, and CLL's vectors are
-not the draft's.
+for. A log in the `cll-02` leaf format, the one this comparison is about, has
+the leaf `SHA-256(0x00 || body_digest)`, a 33-byte preimage that can never equal
+a 72-byte interior preimage. Its interior hash has the same form as the draft's.
+So such a log's node array equals the -03 tree whose application leaf preimage
+is `0x00 || body_digest` (the test checks this), but CLL's roots, proof formats
+and accumulator encoding differ from -03, and CLL's vectors are not the draft's.
+New logs use the MMR profile -01 leaf instead.

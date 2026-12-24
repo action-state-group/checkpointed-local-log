@@ -65,6 +65,7 @@ def main() -> int:
             verified = core.verify_inclusion(
                 bytes.fromhex(case["root_hex"]), case["size"], case["leaf_index"],
                 bytes.fromhex(case["body_digest_hex"]), proof,
+                leaf_format=core.LEAF_FORMAT_CLL02,  # these vectors predate the -01 leaf
             )
             ok = verified == expect
             if expect:
@@ -84,6 +85,7 @@ def main() -> int:
             verified = core.verify_range(
                 bytes.fromhex(case["root_hex"]), case["size"],
                 case["from_index"], case["to_index"], body_digests, proof,
+                leaf_format=core.LEAF_FORMAT_CLL02,  # these vectors predate the -01 leaf
             )
             ok = verified == expect
             if expect:

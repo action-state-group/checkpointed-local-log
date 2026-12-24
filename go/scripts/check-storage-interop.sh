@@ -32,7 +32,7 @@ cleanup() {
 trap cleanup EXIT
 
 # Every language that ships a backend has a driver with the same modes:
-#   <driver> advance|verify|summary|hold|expect-contention <backend> <target> <log-id> [argument...]
+#   <driver> run|advance|verify|summary|hold|expect-contention <backend> <target> <log-id> [argument...]
 # CLL_INTEROP_LANGUAGES selects a subset (default: all). The py driver runs
 # under CLL_PYTHON (default: python3), which must have ./python installed.
 all_languages=(go ts py rs)
@@ -124,6 +124,53 @@ for first in "${languages[@]}"; do
       fi
     done
     echo "$backend: $first -> $second passed; root $(sed -n 's/.*"root": *"\([0-9a-f]*\)".*/\1/p' "$work_dir/$name.$first.summary")"
+  done
+done
+
+# The checkpoint runners, in both leaf formats: the first language's runner
+# creates the log and checkpoints it, the second's verifies that checkpoint and
+# continues it naming no format, and the first continues again. Every language
+# then reads the same log, and its leaves are all in the creator's format.
+check_leaves() {
+  python3 - "$1" "$2" <<'PY'
+import base64, hashlib, json, sys
+
+path, leaf_format = sys.argv[1:]
+with open(path) as handle:
+    nodes = json.load(handle)["state"]["nodes"]
+empty = hashlib.sha256(b"").digest()
+# Three entries: leaves at MMR node indexes 0, 1 and 3.
+for sequence, position in ((1, 0), (2, 1), (3, 3)):
+    entry = bytes([sequence]) * 32
+    prefix = b"\x00" if leaf_format == "cll-02" else b"\x00" + (position + 1).to_bytes(8, "big") + empty
+    want = hashlib.sha256(prefix + entry).digest()
+    got = nodes[position]
+    if got not in (want.hex(), base64.b64encode(want).decode()):
+        sys.exit(f"node {position} is not the {leaf_format} leaf of entry {sequence}: {got}")
+PY
+}
+for format in mmr-profile-01 cll-02; do
+  for first in "${languages[@]}"; do
+    for second in "${languages[@]}"; do
+      [[ "$first" == "$second" ]] && continue
+      name="runner-$format-$first-$second-$suffix"
+      driver "$first" run "$backend" "$(target "$first" "$name")" "$name" "$format"
+      driver "$second" run "$backend" "$(target "$second" "$name")" "$name" default
+      driver "$first" run "$backend" "$(target "$first" "$name")" "$name" default
+      for reader in "${languages[@]}"; do
+        driver "$reader" summary "$backend" "$(target "$reader" "$name")" "$name" |
+          canonical >"$work_dir/$name.$reader.summary"
+      done
+      for reader in "${languages[@]}"; do
+        if ! cmp -s "$work_dir/$name.$first.summary" "$work_dir/$name.$reader.summary"; then
+          echo "$backend: $reader reads runner $format $first -> $second differently from $first" >&2
+          diff "$work_dir/$name.$first.summary" "$work_dir/$name.$reader.summary" >&2 || true
+          exit 1
+        fi
+      done
+      check_leaves "$work_dir/$name.$first.summary" "$format"
+      echo "$backend: runner $format $first -> $second passed"
+    done
   done
 done
 

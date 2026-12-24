@@ -46,7 +46,7 @@ describe("CLL MMR", () => {
     });
 
   it("appends opaque 32-byte values and proves inclusion", async () => {
-    const tree = new MmrTree();
+    const tree = new MmrTree([], { leafFormat: "cll-02" });
     for (const byte of [1, 2, 3, 4, 5]) await tree.append(entry(byte));
     for (let index = 0; index < 5; index += 1) {
       const proof = await tree.inclusionProof(BigInt(index));
@@ -78,7 +78,7 @@ describe("CLL MMR", () => {
 
   it("supports canonical hexadecimal identities like the Go module", async () => {
     const identity = "ab".repeat(32);
-    const tree = new MmrTree();
+    const tree = new MmrTree([], { leafFormat: "cll-02" });
     await tree.appendHexIdentity(identity);
     expect(
       await verifyHexInclusion(await tree.root(), tree.size, 0n, identity, []),
@@ -98,7 +98,7 @@ describe("CLL MMR", () => {
   });
 
   it("proves append-only extension from a historical size", async () => {
-    const tree = new MmrTree();
+    const tree = new MmrTree([], { leafFormat: "cll-02" });
     for (let byte = 1; byte <= 7; byte += 1) await tree.append(entry(byte));
     const oldSize = 7n;
     const oldRoot = await new MmrTree(
@@ -115,7 +115,7 @@ describe("CLL MMR", () => {
   });
 
   it("rejects corrupted reconstructed nodes", async () => {
-    const tree = new MmrTree();
+    const tree = new MmrTree([], { leafFormat: "cll-02" });
     await tree.append(entry(1));
     await tree.append(entry(2));
     const nodes = tree.nodes().map((node) => Uint8Array.from(node));
@@ -242,7 +242,7 @@ describe("CLL MMR", () => {
   it("agrees with the shape()-based producer across tree shapes", async () => {
     const value = (i: number) => entry((i % 200) + 1);
     const snaps: { size: bigint; root: Uint8Array }[] = [];
-    const tree = new MmrTree();
+    const tree = new MmrTree([], { leafFormat: "cll-02" });
     for (let n = 1; n <= 48; n += 1) {
       await tree.append(value(n - 1));
       const root = await tree.root();

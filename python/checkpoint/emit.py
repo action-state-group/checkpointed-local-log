@@ -77,6 +77,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Protocol, Sequence
 
+from . import core
 from .errors import HashFailureError, sha256
 
 if TYPE_CHECKING:
@@ -536,6 +537,15 @@ def emit_checkpoint(
             )
         # Rollback detection: the current MMR's root at prev_size must match.
         actual_prev_root = _root_hex(mmr, prev.mmr_size)
+        adopt = getattr(mmr, "adopt_leaf_format", None)
+        if actual_prev_root != prev.root and adopt is not None:
+            # A log checkpointed with the other leaf format is not mutated:
+            # continue it in the format that gives the recorded root.
+            try:
+                adopt(prev.mmr_size, prev.root)
+                actual_prev_root = _root_hex(mmr, prev.mmr_size)
+            except core.IntegrityError:
+                pass
         if actual_prev_root != prev.root:
             raise RollbackError(
                 f"MMR root at prev_size={prev.mmr_size} is {actual_prev_root!r} "

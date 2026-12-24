@@ -5,8 +5,8 @@
 // proof an optional third element, ts-leaf-data (Section 5). Interior node
 // values, sizes, accumulators and consistency proofs are unchanged. A CLL
 // entry is the profile's entry-digest and a CLL leaf has empty ts-leaf-data;
-// `MmrTree.appendLeafValue(leafValue(tree.size, new Uint8Array(), entry))`
-// appends one. The vectors in mmr-profile-01-vectors/ pin every value here.
+// `MmrTree.append(entry)` appends one (the default leaf format), as does
+// `MmrTree.appendLeafValue(leafValue(tree.size, new Uint8Array(), entry))`. The vectors in mmr-profile-01-vectors/ pin every value here.
 import { decodeReceiptItem, type CborValue } from "./cbor-strict.js";
 import { sha256 } from "./sha256.js";
 
@@ -69,6 +69,59 @@ export function leafValue(
   const digest = requireValue(entryDigest, "entryDigest");
   return sha256(
     concat(Uint8Array.of(0), be64(index + 1n), sha256(tsLeafData), digest),
+  );
+}
+
+/**
+ * How a CLL turns an entry into a leaf node. `"mmr-profile-01"` is the leaf
+ * the posted CLL -03 and -04 specify: `leafValue(index, empty, entry)`.
+ * `"cll-02"` is the leaf of CLL -02, `SHA-256(0x00 || entry)`, which logs
+ * written before this format became the default hold.
+ */
+export type LeafFormat = "mmr-profile-01" | "cll-02";
+/** The leaf format a new log is written in. */
+export const DEFAULT_LEAF_FORMAT: LeafFormat = "mmr-profile-01";
+const LEAF_FORMATS: readonly string[] = ["mmr-profile-01", "cll-02"];
+
+/** Throws unless `format` is one of the two leaf formats. */
+export function requireLeafFormat(format: unknown): LeafFormat {
+  if (typeof format !== "string" || !LEAF_FORMATS.includes(format))
+    throw new TypeError(
+      `leaf format must be "mmr-profile-01" or "cll-02": ${String(format)}`,
+    );
+  return format as LeafFormat;
+}
+
+/**
+ * The leaf node of `entry` in `format`, with `index` the zero-based MMR node
+ * index the leaf occupies (the log's size before the append). `"cll-02"`
+ * ignores `index`.
+ */
+export function cllLeaf(
+  format: LeafFormat,
+  index: bigint,
+  entry: Uint8Array,
+): Uint8Array {
+  if (requireLeafFormat(format) === "mmr-profile-01")
+    return leafValue(index, new Uint8Array(), entry);
+  return sha256(concat(Uint8Array.of(0), requireValue(entry, "entry")));
+}
+
+/**
+ * The leaf format of a log, read from its first leaf: `node0` is the node at
+ * index 0 and `entry1` the entry it was made from. Throws when `node0` is the
+ * leaf of `entry1` in neither format.
+ */
+export function detectLeafFormat(
+  node0: Uint8Array,
+  entry1: Uint8Array,
+): LeafFormat {
+  const node = requireValue(node0, "node0");
+  const same = (x: Uint8Array): boolean => x.every((b, i) => b === node[i]);
+  if (same(cllLeaf("mmr-profile-01", 0n, entry1))) return "mmr-profile-01";
+  if (same(cllLeaf("cll-02", 0n, entry1))) return "cll-02";
+  throw new RangeError(
+    "the log's first node is not the leaf of its first entry in either leaf format",
   );
 }
 

@@ -102,10 +102,16 @@ def verify_range(
     body_digests: list[bytes],
     proof: RangeProof,
     algo: str = "sha256",
+    *,
+    leaf_format: str | None = None,
 ) -> bool:
     """Pure range verification. No reader; raises only HashFailureError, and
     InvalidArgumentError for an unknown ``algo`` (``"sha384"``: an MMR_SHA384
     log, as :func:`cll.checkpoint.core.verify_range`).
+
+    ``leaf_format`` is the leaf format of the log the proof is from
+    (:attr:`MmrLedger.leaf_format`); naming none means what it does for
+    :func:`cll.checkpoint.core.verify_inclusion`.
 
     ``body_digests`` must hold every record's body digest in the range,
     ordered ``body_digests[i]`` == the digest for seq ``from_seq + i`` --
@@ -121,7 +127,9 @@ def verify_range(
         if core.leaf_count(proof.size) != to_seq:
             return False
         core_proof = core.RangeProof(1, "range", proof.size, proof.from_index, proof.to_index, proof.witness)
-        return core.verify_range(root, proof.size, from_seq - 1, to_seq - 1, body_digests, core_proof, algo)
+        return core.verify_range(
+            root, proof.size, from_seq - 1, to_seq - 1, body_digests, core_proof, algo, leaf_format=leaf_format
+        )
     except HashFailureError:
         raise
     except Exception:
@@ -129,10 +137,25 @@ def verify_range(
 
 
 class MmrLedger:
-    """MMR-backed inclusion/range-proof index over any ``LogSource`` binding."""
+    """MMR-backed inclusion/range-proof index over any ``LogSource`` binding.
 
-    def __init__(self, ledger: LogSource, *, node_store: core.NodeAppender | None = None) -> None:
+    Leaves are written in ``leaf_format``: the MMR profile -01 leaf by
+    default, or ``core.LEAF_FORMAT_CLL02`` to index a log whose proofs were
+    already issued with that earlier leaf. The format is fixed for the
+    index's life; verifiers of its proofs pass the same value."""
+
+    def __init__(
+        self,
+        ledger: LogSource,
+        *,
+        node_store: core.NodeAppender | None = None,
+        leaf_format: str = core.DEFAULT_LEAF_FORMAT,
+    ) -> None:
+        if leaf_format not in core.LEAF_FORMATS:
+            raise core.InvalidArgumentError(f"unknown leaf format {leaf_format!r}")
         self._ledger = ledger
+        self.leaf_format = leaf_format
+        self._own_nodes = node_store is None
         self._nodes: core.NodeAppender = node_store if node_store is not None else MemoryNodeStore()
         self._body_digests: list[bytes] = []  # index i = leaf_index i's body_digest (== capsule_id bytes)
 
@@ -171,6 +194,34 @@ class MmrLedger:
             added += 1
         return added
 
+    def adopt_leaf_format(self, size: int, root: str) -> None:
+        """Index in the leaf format under which this log had ``root`` (hex) at
+        MMR size ``size``, as a checkpoint or segment already issued for it
+        records. The index is rebuilt from the records, so it has no stored
+        leaf to read the format from: a log checkpointed before the MMR profile
+        -01 leaf became the default continues in ``cll-02`` this way.
+
+        Raises :class:`~cll.checkpoint.core.IntegrityError` when no format
+        gives ``root``, or when the format differs and the node store was
+        supplied by the caller, whose nodes this index does not rewrite."""
+        self.sync()
+        for leaf_format in (self.leaf_format, *(f for f in core.LEAF_FORMATS if f != self.leaf_format)):
+            nodes = self._nodes
+            if leaf_format != self.leaf_format:
+                nodes = MemoryNodeStore()
+                for body_digest in self._body_digests:
+                    core.add_leaf(nodes, core.leaf_for(leaf_format, nodes.size(), body_digest))
+            if nodes.size() < size:
+                break  # the log is shorter than the checkpoint, in every format
+            if core.root_from_peaks([nodes.node(p) for p in core.peaks(size)]).hex() != root:
+                continue
+            if leaf_format != self.leaf_format:
+                if not self._own_nodes:
+                    break
+                self._nodes, self.leaf_format = nodes, leaf_format
+            return
+        raise core.IntegrityError(f"no leaf format of this index has root {root!r} at MMR size {size}")
+
     def _index_record(self, record: Any) -> None:
         expected_seq = len(self._body_digests) + 1
         if record.seq != expected_seq:
@@ -180,7 +231,7 @@ class MmrLedger:
                 "gapless, seq-ordered log"
             )
         body_digest = bytes.fromhex(record.capsule_id)
-        core.add_leaf(self._nodes, core.leaf_hash(body_digest))
+        core.add_leaf(self._nodes, core.leaf_for(self.leaf_format, self._nodes.size(), body_digest))
         self._body_digests.append(body_digest)
 
     # -- read surface -----------------------------------------------------

@@ -20,8 +20,9 @@ const bytes = (hex: string): Uint8Array =>
 type Mmr = typeof node;
 type Tree = InstanceType<Mmr["MmrTree"]>;
 
+// The pinned vectors are a log of the CLL -02 leaf format.
 const buildTree = async (m: Mmr): Promise<Tree> => {
-  const tree = new m.MmrTree();
+  const tree = new m.MmrTree([], { leafFormat: "cll-02" });
   for (let seq = 1; seq <= 7; seq += 1) {
     const body = Uint8Array.from(
       createHash("sha256")
@@ -64,6 +65,7 @@ const verifyCase = async (m: Mmr, tree: Tree, c: Vector): Promise<boolean> => {
       BigInt(c.leaf_index as number),
       bytes(c.body_digest_hex as string),
       await flatInclusion(m, c.proof as node.MmrInclusionProof),
+      "cll-02",
     );
   }
   if (c.kind === "consistency") {
@@ -88,6 +90,7 @@ const verifyCase = async (m: Mmr, tree: Tree, c: Vector): Promise<boolean> => {
       BigInt(c.to_index as number),
       (c.body_digests as string[]).map(bytes),
       c.proof as node.MmrRangeProof,
+      "cll-02",
     );
   }
   throw new Error(`unknown kind ${String(c.kind)}`);

@@ -33,10 +33,10 @@ use cll::log::{
     Timestamp, WitnessMarks, WitnessReceiptState, WitnessState, WitnessTip, MAX_SCAN_LIMIT,
     MAX_WITNESSES, WITNESS_MARKS_VERSION,
 };
-use cll::mmr::LogNodes;
 use cll::mmr::{
     add_leaf, leaf_hash, peaks, root_from_peaks, Hash, MemoryNodeStore, NodeAppender, NodeReader,
 };
+use cll::mmr::{LeafFormat, LogNodes};
 use cll::runner::{CheckpointRunner, RunnerConfig};
 use sha2::{Digest, Sha256, Sha384};
 use std::path::Path;
@@ -58,7 +58,7 @@ fn main() {
 
 fn run(args: &[String]) -> Result<(), Failure> {
     let [mode, backend, target, log_id, rest @ ..] = args else {
-        return Err("usage: storage_interop <advance|verify|summary|hold|expect-contention|create-sha384|verify-sha384> <jsonl|sqlite|mysql|postgres> <target> <log-id> [argument...]".into());
+        return Err("usage: storage_interop <run|advance|verify|summary|hold|expect-contention|create-sha384|verify-sha384> <jsonl|sqlite|mysql|postgres> <target> <log-id> [argument...]".into());
     };
     if mode == "create-sha384" || mode == "verify-sha384" {
         let [count, checkpoint] = rest else {
@@ -72,7 +72,7 @@ fn run(args: &[String]) -> Result<(), Failure> {
             verify_sha384(backend, target, log_id, count, checkpoint)
         };
     }
-    if mode == "advance" || mode == "hold" {
+    if mode == "advance" || mode == "hold" || mode == "run" {
         match backend.as_str() {
             #[cfg(unix)]
             "jsonl" => JsonlStore::init(target)?,
@@ -91,6 +91,11 @@ fn run(args: &[String]) -> Result<(), Failure> {
             Err(error) if error.code() == ErrorCode::Contention => Ok(()),
             Err(error) => Err(format!("expected contention, got {error}").into()),
         };
+    }
+    if let ("run", [format]) = (mode.as_str(), rest) {
+        let store: Arc<dyn Backend> = Arc::from(open(backend, target, log_id)?);
+        run_runner(log_id, format, store.clone())?;
+        return Ok(store.close()?);
     }
     let store = open(backend, target, log_id)?;
     let result = match (mode.as_str(), rest) {
@@ -119,6 +124,32 @@ fn open(backend: &str, target: &str, log_id: &str) -> cll::log::Result<Box<dyn B
             ))
         }
     })
+}
+
+/// Appends one entry and has this language's checkpoint runner index and
+/// checkpoint it, verifying what another language's runner wrote before.
+/// `format` applies only to a log with no leaf yet; `default` names none.
+fn run_runner(log_id: &str, format: &str, store: Arc<dyn Backend>) -> Result<(), Failure> {
+    let sequence = u8::try_from(store.scan_entries(0, MAX_SCAN_LIMIT)?.len() + 1)?;
+    store.append(&AppendInput {
+        value: identity_for(sequence),
+        appended_at: time_for(sequence),
+    })?;
+    let mut config = RunnerConfig {
+        cadence_entries: 1,
+        ..RunnerConfig::new(log_id)
+    };
+    config.leaf_format = match format {
+        "default" | "mmr-profile-01" => LeafFormat::Mmr01,
+        "cll-02" => LeafFormat::Cll02,
+        other => return Err(format!("unknown leaf format {other}").into()),
+    };
+    let signer = ed25519_dalek::SigningKey::from_bytes(&[7; 32]);
+    let runner = CheckpointRunner::new(config, store, signer)?;
+    if !runner.run_once(time_for(sequence))? {
+        return Err("the runner wrote nothing".into());
+    }
+    Ok(())
 }
 
 /// Entry n of the SHA-384 modes: SHA-384 of n as 8 bytes big-endian.
@@ -286,6 +317,9 @@ fn advance(store: &dyn Backend) -> Result<(), Failure> {
 
     let state = store.load_cll()?;
     let mut mmr = tree(&state.nodes)?;
+    // The portable fixture is a log written with the -02 leaf (`leaf_hash`),
+    // as every implementation wrote before the MMR profile -01 leaf became
+    // the default, so a pre-01 log still crosses every backend.
     add_leaf(&mut mmr, leaf_hash(&hash(&identity)?))?;
     let checkpoint = checkpoint_for(sequence);
     let previous = state.checkpoint.clone();

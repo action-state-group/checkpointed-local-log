@@ -135,7 +135,21 @@ func NewFromNodeStore(store *FileNodeStore) (*Tree, error) {
 // path is lost or judged untrustworthy. Overwrites any existing file at
 // path; calling it twice with the same leaves produces byte-identical files
 // (idempotent rebuild).
+//
+// Leaves are computed in DefaultLeafFormat; RebuildFileNodeStoreFromLeavesWithLeafFormat
+// rebuilds a log written in another format.
 func RebuildFileNodeStoreFromLeaves(path string, leafBodyDigests [][]byte) (*FileNodeStore, error) {
+	return RebuildFileNodeStoreFromLeavesWithLeafFormat(path, leafBodyDigests, DefaultLeafFormat)
+}
+
+// RebuildFileNodeStoreFromLeavesWithLeafFormat is RebuildFileNodeStoreFromLeaves
+// with every leaf computed in format. The zero LeafFormat means
+// DefaultLeafFormat.
+func RebuildFileNodeStoreFromLeavesWithLeafFormat(path string, leafBodyDigests [][]byte, format LeafFormat) (*FileNodeStore, error) {
+	format = format.orDefault()
+	if err := format.Validate(); err != nil {
+		return nil, err
+	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("remove stale MMR node file: %w", err)
 	}
@@ -149,8 +163,12 @@ func RebuildFileNodeStoreFromLeaves(path string, leafBodyDigests [][]byte) (*Fil
 			_ = store.Close()
 			return nil, fmt.Errorf("CLL leaf value must be exactly %d bytes", hashSize)
 		}
-		leaf := sha256.Sum256(append([]byte{0}, value...))
-		if _, err := dtmmr.AddHashedLeaf(store, sha256.New(), leaf[:]); err != nil {
+		leaf, err := format.Leaf(store.Size(), value)
+		if err != nil {
+			_ = store.Close()
+			return nil, err
+		}
+		if _, err := dtmmr.AddHashedLeaf(store, sha256.New(), leaf); err != nil {
 			_ = store.Close()
 			return nil, fmt.Errorf("rebuild MMR node file: %w", err)
 		}

@@ -40,7 +40,8 @@ func TestCLL02WireClaimsMatch(t *testing.T) {
 	require.NoError(t, err)
 	var v cll02Wire
 	require.NoError(t, json.Unmarshal(contents, &v))
-	tree, err := mmr.New(nil)
+	// The cll-02 vectors' logs use the -02 leaf.
+	tree, err := mmr.NewWithLeafFormat(nil, mmr.LeafFormatCLL02)
 	require.NoError(t, err)
 	for _, entry := range v.Entries {
 		_, err := tree.AppendHexIdentity(entry)

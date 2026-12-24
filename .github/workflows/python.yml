@@ -10,7 +10,7 @@ on:
     branches: [main]
   # Pull requests run this workflow only when they touch its inputs.
   pull_request:
-    paths: ["python/**", "*-vectors/**", ".github/*.py", ".github/leak_lint_allowlist.txt", ".github/releases.json", ".github/scripts/check_python_package.sh", ".github/scripts/check_python_inventory.py", ".github/scripts/test_python_inventory.py", "scripts/check.sh", "scripts/check-reap.sh", ".github/workflows/python.yml", ".github/workflows/leak-lint.yml", ".github/workflows/neutrality.yml", ".asg-local-check"]
+    paths: ["python/**", "*-vectors/**", ".github/*.py", ".github/leak_lint_allowlist.txt", ".github/releases.json", ".github/scripts/check_python_package.sh", ".github/scripts/check_aac_bundles.py", ".github/scripts/check_python_inventory.py", ".github/scripts/test_python_inventory.py", "scripts/check.sh", "scripts/check-reap.sh", ".github/workflows/python.yml", ".github/workflows/leak-lint.yml", ".github/workflows/neutrality.yml", ".asg-local-check"]
 
 # Pull request runs share a group per ref and cancel older runs; every other
 # run gets its own group, so a main or nightly run is never cancelled.
@@ -120,9 +120,40 @@ jobs:
           python -m pip install build
           bash ../.github/scripts/check_python_package.sh
 
+  # A published agent-action-capsule, which requires this package with no upper
+  # bound, keeps its answers over its own Bundle vectors with this checkout.
+  published-capsule:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check out the Bundle vectors
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: action-state-group/agent-action-capsule
+          ref: 58be735e02845a04aa34fc9d9861c246e369a1b7
+          path: agent-action-capsule
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+
+      # The baseline is the published release over a released cll.
+      - name: record the verdicts with the released cll
+        working-directory: .
+        run: |
+          python -m pip install "agent-action-capsule[bundle]==0.25.0" "checkpointed-local-log==0.18.0"
+          python .github/scripts/check_aac_bundles.py agent-action-capsule/vectors/bundle --write "$RUNNER_TEMP/verdicts.json"
+
+      - name: compare them with this checkout's cll
+        working-directory: .
+        run: |
+          python -m pip install --force-reinstall --no-deps ./python
+          python .github/scripts/check_aac_bundles.py agent-action-capsule/vectors/bundle --compare "$RUNNER_TEMP/verdicts.json"
+
   # A red run on main opens or comments on one ci-red issue.
   report-failure:
-    needs: [test]
+    needs: [test, published-capsule]
     if: failure() && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:

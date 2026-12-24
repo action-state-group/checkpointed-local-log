@@ -83,7 +83,7 @@ def test_log_source_adapter_matches_the_ledger_adapter_and_mmr_root(ledger):
     assert source.scan_entries(2, 1) == entries[2:3]
     nodes = MemoryNodeStore()
     for entry in entries:
-        core.add_leaf(nodes, core.leaf_hash(entry.value))
+        core.add_leaf(nodes, core.leaf_for(core.DEFAULT_LEAF_FORMAT, nodes.size(), entry.value))
     index = MmrLedger(ledger)
     index.sync()
     assert core.root_from_peaks([nodes.node(p) for p in core.peaks(nodes.size())]) == index.root()

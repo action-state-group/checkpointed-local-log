@@ -1109,10 +1109,12 @@ implementation applies the receiver checks of {{checkpoint-key}} and accepts
 the first key for a log identity it holds no state for. It keeps only the
 key's thumbprint and does not yet make the key available to Auditors.
 
-As of this revision, all four still append with the leaf value of -02
-(`SHA-256(0x00 || entry)`) by default, and emit the checkpoint wire form
-specified here, with the commitment of {{commitment}} and the consistency
-proof of {{consistency}}; each still reads the
+As of this revision, all four append the leaf value of {{log-structure}} to
+a new log by default. The checkpoint runner of each continues with the leaf
+value of -02 (`SHA-256(0x00 || entry)`) a log whose first leaf is that value,
+and a caller can also select it for a new MMR_SHA256 log. All four emit the checkpoint wire
+form specified here, with the commitment of {{commitment}} and the
+consistency proof of {{consistency}}; each still reads the
 form of -01, a CBOR array of node values with an implementation-specific
 consistency proof. The tests of each implementation compare the checkpoint
 claims it emits byte for byte with the checkpoint vectors {{CLL-VECTORS}}, apart

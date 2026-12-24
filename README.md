@@ -116,6 +116,8 @@ python3 -m venv .venv
 pip install checkpointed-local-log
 ```
 
+The snippet checks `hasattr` so that it runs on the released package and on newer code, where a new log has another leaf format that must be named to verify it.
+
 **2. Save this as `quickstart.py`**, then **3. run it:** `python quickstart.py` prints the block after the code.
 
 ```python
@@ -197,6 +199,12 @@ if (cp.key_id != trusted_key
         "checkpoint is from another key"
         " or log")
 root = bytes.fromhex(cp.root)
+# Releases after 0.18.0 write the -01
+# leaf and verifiers must be told so.
+new_leaf = (
+    {"leaf_format": core.LEAF_FORMAT_MMR01}
+    if hasattr(core, "LEAF_FORMAT_MMR01")
+    else {})
 paid = hashlib.sha256(
     records[1]).digest()
 refunded = hashlib.sha256(
@@ -204,11 +212,13 @@ refunded = hashlib.sha256(
 print("record included:",
       core.verify_inclusion(
           root, cp.mmr_size, 1,
-          paid, proof))
+          paid, proof,
+          **new_leaf))
 print("altered record included:",
       core.verify_inclusion(
           root, cp.mmr_size, 1,
-          refunded, proof))
+          refunded, proof,
+          **new_leaf))
 ```
 
 ```text
@@ -307,7 +317,7 @@ when a consumer in another language needs it.
 - `receipt-continuity-vectors/`: The Receipts a verifier relying on continuity counts, per draft -04. Checked by the Python, Go and TypeScript tests, `rust/checkpointed-local-log/tests/receipt_continuity.rs`.
 - `mmr-sha384-vectors/`: MMR_SHA384 (SHA-384 node values), the log hash of the CNSA 2.0 profile in the working draft -05: a 21-leaf log, its payload-binding digest, proofs and negatives that mix in SHA-256 material. The Go and Rust libraries build such a log (see `cnsa2-log-vectors/`). Checked by `generate.py --check` (the reference verifier) and the Rust tests (`tests/mmr_sha384_vectors.rs`); `cll-03-signature-vectors/` signs checkpoints over it.
 - `cnsa2-log-vectors/`: An MMR_SHA384 log and the ML-DSA-87 CNSA 2.0 checkpoints the Go runner wrote over it, the second with its consistency proof. Python builds no such log, so its CNSA 2.0 verifier is the independent check. Checked by the Python tests (`tests/checkpoint/test_cnsa2_go_log.py`), the Rust tests (`tests/cnsa2_profile.rs`), `go run ./test/cnsa2vectors -check`.
-- `mmr-profile-vectors/`: 30 known-answer vectors for `draft-bryce-cose-receipts-mmr-profile-03`, derived from that draft's text alone. They are the draft's values, not this repository's: CLL uses a different leaf hash and proof format, so they do **not** test CLL; one test checks that CLL's node array equals the draft's tree when the leaf preimage is `0x00 || body_digest`. `STATUS-03.md` records which review findings -03 fixed. Checked by `python/tests/checkpoint/test_mmr_profile_vectors.py`, CI (`research-vectors.yml`).
+- `mmr-profile-vectors/`: 30 known-answer vectors for `draft-bryce-cose-receipts-mmr-profile-03`, derived from that draft's text alone. They are the draft's values, not this repository's: CLL uses a different leaf hash and proof format, so they do **not** test CLL; one test checks that CLL's node array equals the draft's tree when the leaf preimage is `0x00 || body_digest` (the `cll-02` leaf format). `STATUS-03.md` records which review findings -03 fixed. Checked by `python/tests/checkpoint/test_mmr_profile_vectors.py`, CI (`research-vectors.yml`).
 
 To run them, clone the repository and, from its root:
 

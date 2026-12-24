@@ -22,7 +22,7 @@ from cll.checkpoint.index import MmrLedger, verify_range
 
 
 def test_append_through_wrapper_indexes_immediately(log_source):
-    mmr = MmrLedger(log_source)
+    mmr = MmrLedger(log_source, leaf_format=core.LEAF_FORMAT_CLL02)
     for i in range(5):
         mmr.append(synthetic_capsule(i), consequential=False)
     assert mmr.leaf_count() == 5
@@ -34,7 +34,7 @@ def test_sync_catches_up_a_log_populated_without_the_wrapper(log_source):
     for i in range(6):
         log_source.append(synthetic_capsule(i), consequential=False)
 
-    mmr = MmrLedger(log_source)
+    mmr = MmrLedger(log_source, leaf_format=core.LEAF_FORMAT_CLL02)
     assert mmr.leaf_count() == 0  # nothing indexed yet -- append() was never used
     added = mmr.sync()
     assert added == 6
@@ -65,7 +65,7 @@ def test_sync_and_append_produce_the_same_root_for_the_same_leaves():
 
 
 def test_mmr_ledger_delegates_scan_fetch_find_gaps(log_source):
-    mmr = MmrLedger(log_source)
+    mmr = MmrLedger(log_source, leaf_format=core.LEAF_FORMAT_CLL02)
     for i in range(4):
         log_source.append(synthetic_capsule(i), consequential=False)
     mmr.sync()
@@ -82,7 +82,7 @@ def test_mmr_ledger_delegates_scan_fetch_find_gaps(log_source):
 
 
 def test_inclusion_proof_round_trips(log_source):
-    mmr = MmrLedger(log_source)
+    mmr = MmrLedger(log_source, leaf_format=core.LEAF_FORMAT_CLL02)
     n = 12
     for i in range(n):
         mmr.append(synthetic_capsule(i), consequential=False)
@@ -96,7 +96,7 @@ def test_inclusion_proof_round_trips(log_source):
 
 
 def test_inclusion_proof_rejects_tampered_body_digest(log_source):
-    mmr = MmrLedger(log_source)
+    mmr = MmrLedger(log_source, leaf_format=core.LEAF_FORMAT_CLL02)
     for i in range(6):
         mmr.append(synthetic_capsule(i), consequential=False)
 
@@ -118,7 +118,7 @@ def _body_digests(mmr: MmrLedger, from_seq: int, to_seq: int) -> list[bytes]:
 
 
 def test_range_proof_round_trips(log_source):
-    mmr = MmrLedger(log_source)
+    mmr = MmrLedger(log_source, leaf_format=core.LEAF_FORMAT_CLL02)
     n = 8
     for i in range(n):
         mmr.append(synthetic_capsule(i), consequential=False)
@@ -135,7 +135,7 @@ def test_range_proof_round_trips(log_source):
 
 
 def test_range_proof_single_leaf(log_source):
-    mmr = MmrLedger(log_source)
+    mmr = MmrLedger(log_source, leaf_format=core.LEAF_FORMAT_CLL02)
     for i in range(5):
         mmr.append(synthetic_capsule(i), consequential=False)
 
@@ -147,7 +147,7 @@ def test_range_proof_single_leaf(log_source):
 def test_range_proof_first_leaf(log_source):
     """The from_seq=1 (leaf index 0) edge case -- no leading peaks, no
     left-of-range witnesses at all."""
-    mmr = MmrLedger(log_source)
+    mmr = MmrLedger(log_source, leaf_format=core.LEAF_FORMAT_CLL02)
     for i in range(6):
         mmr.append(synthetic_capsule(i), consequential=False)
 
@@ -159,7 +159,7 @@ def test_range_proof_first_leaf(log_source):
 def test_range_proof_three_leaves(log_source):
     """A range strictly wider than the two boundaries and narrower than the
     whole log -- the middle-sized case between single-leaf and cross-peak."""
-    mmr = MmrLedger(log_source)
+    mmr = MmrLedger(log_source, leaf_format=core.LEAF_FORMAT_CLL02)
     for i in range(8):
         mmr.append(synthetic_capsule(i), consequential=False)
 
@@ -172,7 +172,7 @@ def test_range_proof_crosses_multiple_peaks(log_source):
     """size=11 (n=7 leaves) has peaks at heights [2,1,0] (positions 6, 9,
     10) -- a range spanning leaf indices 2..6 (seq 3..7) crosses all three
     mountains, exercising the fully-covered middle-peak case."""
-    mmr = MmrLedger(log_source)
+    mmr = MmrLedger(log_source, leaf_format=core.LEAF_FORMAT_CLL02)
     n = 7
     for i in range(n):
         mmr.append(synthetic_capsule(i), consequential=False)
@@ -185,7 +185,7 @@ def test_range_proof_crosses_multiple_peaks(log_source):
 
 
 def test_range_proof_rejects_tampered_boundary_digest(log_source):
-    mmr = MmrLedger(log_source)
+    mmr = MmrLedger(log_source, leaf_format=core.LEAF_FORMAT_CLL02)
     n = 7
     for i in range(n):
         mmr.append(synthetic_capsule(i), consequential=False)
@@ -209,7 +209,7 @@ def test_range_proof_rejects_replaced_interior_digest(log_source):
     digest. The old two-boundary-inclusion proof never looked at this leaf
     at all and would have verified anyway -- see core.RangeProof's
     docstring."""
-    mmr = MmrLedger(log_source)
+    mmr = MmrLedger(log_source, leaf_format=core.LEAF_FORMAT_CLL02)
     n = 7
     for i in range(n):
         mmr.append(synthetic_capsule(i), consequential=False)
@@ -232,7 +232,7 @@ def test_range_proof_rejects_deleted_interior_leaf(log_source):
     """Deleting a leaf from the middle of the range (shifting every digest
     after it up by one position) must not verify -- same bug class as
     replacement, a different mutation."""
-    mmr = MmrLedger(log_source)
+    mmr = MmrLedger(log_source, leaf_format=core.LEAF_FORMAT_CLL02)
     n = 7
     for i in range(n):
         mmr.append(synthetic_capsule(i), consequential=False)
@@ -266,7 +266,7 @@ def test_range_proof_rejects_sparse_selection():
 
 
 def test_range_proof_rejects_mismatched_checkpoint(log_source):
-    mmr = MmrLedger(log_source)
+    mmr = MmrLedger(log_source, leaf_format=core.LEAF_FORMAT_CLL02)
     for i in range(6):
         mmr.append(synthetic_capsule(i), consequential=False)
 
@@ -285,7 +285,7 @@ def test_inclusion_proof_stability_across_appends(log_source):
     """A proof taken while the log had 7 leaves must stay valid against its
     own frozen root forever, and a consistency proof must bridge it forward
     to a later root without recomputing anything about the original leaf."""
-    mmr = MmrLedger(log_source)
+    mmr = MmrLedger(log_source, leaf_format=core.LEAF_FORMAT_CLL02)
     for i in range(7):
         mmr.append(synthetic_capsule(i), consequential=False)
 
@@ -324,7 +324,7 @@ def test_inclusion_proof_stability_across_appends(log_source):
 
 
 def test_range_proof_stability_across_appends(log_source):
-    mmr = MmrLedger(log_source)
+    mmr = MmrLedger(log_source, leaf_format=core.LEAF_FORMAT_CLL02)
     for i in range(7):
         mmr.append(synthetic_capsule(i), consequential=False)
 

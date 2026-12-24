@@ -42,8 +42,9 @@ const v = JSON.parse(
 const hex = (b: Uint8Array): string => Buffer.from(b).toString("hex");
 
 type Mmr = typeof node;
+// The -02 vectors are a log of the CLL -02 leaf format.
 const build = async (m: Mmr) => {
-  const tree = new m.MmrTree();
+  const tree = new m.MmrTree([], { leafFormat: "cll-02" });
   const sizes = [0n];
   for (const entry of v.entries)
     sizes.push(await tree.appendHexIdentity(entry));

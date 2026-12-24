@@ -198,10 +198,14 @@ describe("mmr profile -01 helpers", () => {
     expect(node.leafValue(0n, empty, digest)).not.toEqual(
       node.leafValue(0n, Uint8Array.of(0), digest),
     );
-    // Not the CLL-03 leaf (no position, no ts-leaf-data digest).
+    // The default append writes this leaf; the CLL -02 leaf (no position, no
+    // ts-leaf-data digest) differs from it.
     const cll = new node.MmrTree();
     await cll.append(digest);
-    expect(node.leafValue(0n, empty, digest)).not.toEqual(cll.nodes()[0]);
+    expect(cll.nodes()[0]).toEqual(node.leafValue(0n, empty, digest));
+    const cll02 = new node.MmrTree([], { leafFormat: "cll-02" });
+    await cll02.append(digest);
+    expect(node.leafValue(0n, empty, digest)).not.toEqual(cll02.nodes()[0]);
   });
 
   it("appendLeafValue refuses a value that is not 32 bytes", async () => {

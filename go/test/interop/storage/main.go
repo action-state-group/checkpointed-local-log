@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -14,6 +15,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/action-state-group/checkpointed-local-log/go/checkpoint"
 	"github.com/action-state-group/checkpointed-local-log/go/cll"
 	"github.com/action-state-group/checkpointed-local-log/go/internal/backend"
 	"github.com/action-state-group/checkpointed-local-log/go/mmr"
@@ -24,6 +26,10 @@ import (
 )
 
 const witnessID = "interop-witness"
+
+// leafFormat is the -02 leaf, SHA-256(0x00 || entry), which every language's
+// storage driver computes: this check compares backends, not leaf formats.
+const leafFormat = mmr.LeafFormatCLL02
 
 var baseTime = time.Date(2026, 9, 3, 12, 0, 0, 123_000_000, time.UTC)
 
@@ -44,7 +50,7 @@ func run(ctx context.Context, args []string) (runErr error) {
 	case "verify-sha384":
 		return verifySHA384(ctx, args)
 	}
-	if mode == "advance" || mode == "hold" {
+	if mode == "advance" || mode == "hold" || mode == "run" {
 		var err error
 		switch backendName {
 		case "mysql":
@@ -86,6 +92,11 @@ func run(ctx context.Context, args []string) (runErr error) {
 	switch mode {
 	case "advance":
 		return advance(ctx, store)
+	case "run":
+		if len(args) != 5 {
+			return fmt.Errorf("run requires a leaf format or \"default\"")
+		}
+		return runRunner(ctx, store, logID, args[4])
 	case "verify":
 		if len(args) != 5 {
 			return fmt.Errorf("verify requires expected entry count")
@@ -105,6 +116,38 @@ func run(ctx context.Context, args []string) (runErr error) {
 	default:
 		return fmt.Errorf("unsupported mode %q", mode)
 	}
+}
+
+// runRunner appends one entry and has this language's checkpoint runner index
+// and checkpoint it, verifying what another language's runner wrote before.
+// format applies only to a log with no leaf yet; "default" names none.
+func runRunner(ctx context.Context, store cll.Backend, logID, format string) error {
+	entries, err := store.ScanEntries(ctx, 0, cll.MaxScanLimit)
+	if err != nil {
+		return err
+	}
+	sequence := len(entries) + 1
+	if _, err := store.Append(ctx, cll.AppendInput{Value: identityFor(sequence), AppendedAt: timeFor(sequence)}); err != nil {
+		return err
+	}
+	signer, err := checkpoint.NewEd25519Signer(ed25519.NewKeyFromSeed(bytes.Repeat([]byte{7}, ed25519.SeedSize)))
+	if err != nil {
+		return err
+	}
+	config := checkpoint.DefaultRunnerConfig(logID)
+	config.Cadence.CadenceEntries = 1
+	if format != "default" {
+		config.LeafFormat = mmr.LeafFormat(format)
+	}
+	runner, err := checkpoint.NewRunner(config, store, signer)
+	if err != nil {
+		return err
+	}
+	changed, err := runner.RunOnce(ctx, timeFor(sequence))
+	if err == nil && !changed {
+		err = fmt.Errorf("the runner wrote nothing")
+	}
+	return err
 }
 
 func openBackend(ctx context.Context, backendName, target, logID string) (cll.Backend, error) {
@@ -150,7 +193,7 @@ func advance(ctx context.Context, store cll.Backend) error {
 	if err != nil {
 		return err
 	}
-	tree, err := mmr.New(state.Nodes)
+	tree, err := mmr.NewWithLeafFormat(state.Nodes, leafFormat)
 	if err != nil {
 		return err
 	}
@@ -223,7 +266,7 @@ func verify(ctx context.Context, store cll.Backend, expected int) error {
 	if len(entries) != expected {
 		return fmt.Errorf("got %d entries, want %d", len(entries), expected)
 	}
-	tree, err := mmr.New(nil)
+	tree, err := mmr.NewWithLeafFormat(nil, leafFormat)
 	if err != nil {
 		return err
 	}

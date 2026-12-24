@@ -1,5 +1,10 @@
 import { encode, rfc8949EncodeOptions } from "cborg";
 import { guardHash, HashFailureError } from "./errors.js";
+import {
+  DEFAULT_LEAF_FORMAT,
+  requireLeafFormat,
+  type LeafFormat,
+} from "./profile01.js";
 
 export type MmrHash = (...parts: readonly Uint8Array[]) => Promise<Uint8Array>;
 
@@ -60,6 +65,35 @@ const hex = (x: string): Uint8Array | undefined =>
   /^[0-9a-f]{64}$/u.test(x)
     ? Uint8Array.from(x.match(/../gu)!, (b) => Number.parseInt(b, 16))
     : undefined;
+// SHA-256 of the empty string: the -01 leaf's SHA-256(ts-leaf-data), since a
+// CLL leaf's ts-leaf-data is empty.
+const EMPTY_TS_LEAF_DIGEST = hex(
+  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+)!;
+// The leaf node of `entry` at MMR node index `pos` in `format` (see
+// `cllLeaf` in profile01.ts, which computes the same value synchronously).
+const leafNode = (
+  hash: MmrHash,
+  format: LeafFormat,
+  pos: number,
+  entry: Uint8Array,
+): Promise<Uint8Array> =>
+  format === "cll-02"
+    ? hash(Uint8Array.of(0), entry)
+    : hash(
+        Uint8Array.of(0),
+        be64(BigInt(pos + 1)),
+        EMPTY_TS_LEAF_DIGEST,
+        entry,
+      );
+export interface MmrTreeOptions {
+  /**
+   * The leaf format `append` writes; `DEFAULT_LEAF_FORMAT` when absent. A
+   * tree reopened from the nodes of an existing log must be given that log's
+   * format (`detectLeafFormat` reads it from the log's first leaf).
+   */
+  readonly leafFormat?: LeafFormat;
+}
 function shape(leaves: number): {
   meta: Meta[];
   peaks: number[];
@@ -245,10 +279,16 @@ export class MmrTree {
   private readonly peaks: number[] = [];
   private readonly leafPositions: number[] = [];
   private readonly ready: Promise<void>;
+  /** The leaf format `append` writes. */
+  public readonly leafFormat: LeafFormat;
   public constructor(
     private readonly hash: MmrHash,
     nodes: readonly Uint8Array[] = [],
+    options: MmrTreeOptions = {},
   ) {
+    this.leafFormat = requireLeafFormat(
+      options.leafFormat ?? DEFAULT_LEAF_FORMAT,
+    );
     const leaves = leafCount(BigInt(nodes.length));
     if (leaves === undefined || nodes.some((x) => !ok(x)))
       throw new TypeError("invalid complete MMR nodes");
@@ -300,11 +340,23 @@ export class MmrTree {
       start,
     );
   }
+  // Appends run one at a time: a leaf's value depends on its node index, and
+  // the hashing between reading the index and pushing the nodes is async.
+  private appending: Promise<unknown> = Promise.resolve();
+  private serial<T>(operation: () => Promise<T>): Promise<T> {
+    const run = this.appending.then(operation);
+    this.appending = run.catch(() => undefined);
+    return run;
+  }
   public async append(value: Uint8Array): Promise<bigint> {
-    await this.ready;
-    if (!ok(value))
-      throw new TypeError("CLL leaf value must be exactly 32 bytes");
-    return this.appendLeafNode(await this.hash(Uint8Array.of(0), value));
+    return this.serial(async () => {
+      await this.ready;
+      if (!ok(value))
+        throw new TypeError("CLL leaf value must be exactly 32 bytes");
+      return this.appendLeafNode(
+        await leafNode(this.hash, this.leafFormat, this.nodes_.length, value),
+      );
+    });
   }
   /**
    * Append `leaf` as the leaf node itself, without hashing it, for a leaf
@@ -312,9 +364,11 @@ export class MmrTree {
    * with `index` this tree's size before the append).
    */
   public async appendLeafValue(leaf: Uint8Array): Promise<bigint> {
-    await this.ready;
-    if (!ok(leaf)) throw new TypeError("MMR leaf node must be 32 bytes");
-    return this.appendLeafNode(Uint8Array.from(leaf));
+    return this.serial(async () => {
+      await this.ready;
+      if (!ok(leaf)) throw new TypeError("MMR leaf node must be 32 bytes");
+      return this.appendLeafNode(Uint8Array.from(leaf));
+    });
   }
   private async appendLeafNode(leaf: Uint8Array): Promise<bigint> {
     let p = this.nodes_.length;
@@ -437,6 +491,10 @@ export async function consistencyProof(
     new_peaks: next.peaks.map((x) => toHex(nodes[x]!)),
   };
 }
+// The format a verifier checks under when its caller names none. It is not the
+// DEFAULT_LEAF_FORMAT writers use: callers written before new logs got the -01
+// leaf verify existing logs without naming a format, and keep doing so.
+const UNNAMED_VERIFY_LEAF_FORMAT: LeafFormat = "cll-02";
 export async function verifyInclusionValue(
   platformHash: MmrHash,
   root: Uint8Array,
@@ -444,7 +502,9 @@ export async function verifyInclusionValue(
   leafIndex: bigint,
   value: Uint8Array,
   proof: readonly Uint8Array[],
+  leafFormat: LeafFormat = UNNAMED_VERIFY_LEAF_FORMAT,
 ): Promise<boolean> {
+  requireLeafFormat(leafFormat);
   const hash = guardHash(platformHash);
   const leaves = leafCount(size);
   if (
@@ -463,7 +523,7 @@ export async function verifyInclusionValue(
   if (peakIndex < 0) return false;
   const peakPos = peaks[peakIndex]!,
     steps = locatePath(peakPos, heightAt(peakPos), leafPos);
-  let v = await hash(Uint8Array.of(0), value),
+  let v = await leafNode(hash, leafFormat, leafPos, value),
     i = 0;
   for (const step of steps) {
     const x = proof[i++];
@@ -491,11 +551,12 @@ export async function verifyHexInclusion(
   leafIndex: bigint,
   identity: string,
   proof: readonly Uint8Array[],
+  leafFormat: LeafFormat = UNNAMED_VERIFY_LEAF_FORMAT,
 ): Promise<boolean> {
   const value = hex(identity);
   return (
     value !== undefined &&
-    verifyInclusionValue(hash, root, size, leafIndex, value, proof)
+    verifyInclusionValue(hash, root, size, leafIndex, value, proof, leafFormat)
   );
 }
 export async function verifyConsistency(
@@ -619,7 +680,9 @@ export async function verifyRange(
   toIndex: bigint,
   bodyDigests: readonly Uint8Array[],
   proof: MmrRangeProof,
+  leafFormat: LeafFormat = UNNAMED_VERIFY_LEAF_FORMAT,
 ): Promise<boolean> {
+  requireLeafFormat(leafFormat);
   // A failed platform hash rejects; it is not a verdict on the proof.
   const hash = guardHash(platformHash);
   try {
@@ -680,7 +743,7 @@ export async function verifyRange(
         return w;
       }
       if (height === 0)
-        return hash(Uint8Array.of(0), bodyDigests[leafStart - lo]!);
+        return leafNode(hash, leafFormat, pos, bodyDigests[leafStart - lo]!);
       const half = 2 ** (height - 1),
         left = await reconstruct(pos - span, height - 1, leafStart),
         right = await reconstruct(pos - 1, height - 1, leafStart + half);

@@ -580,6 +580,7 @@ describe("checkpoint COSE", () => {
           BigInt(leafIndex),
           value,
           proof,
+          "mmr-profile-01",
         ),
       ).toBe(true);
     }
