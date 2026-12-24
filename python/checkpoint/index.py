@@ -139,9 +139,8 @@ def verify_range(
 class MmrLedger:
     """MMR-backed inclusion/range-proof index over any ``LogSource`` binding.
 
-    Leaves are written in ``leaf_format``: the MMR profile -01 leaf by
-    default, or ``core.LEAF_FORMAT_CLL02`` to index a log whose proofs were
-    already issued with that earlier leaf. The format is fixed for the
+    Leaves are written in ``leaf_format``: ``core.LEAF_FORMAT_CLL02`` by
+    default, or ``core.LEAF_FORMAT_MMR01``, the MMR profile -01 leaf. The format is fixed for the
     index's life; verifiers of its proofs pass the same value."""
 
     def __init__(
@@ -198,8 +197,8 @@ class MmrLedger:
         """Index in the leaf format under which this log had ``root`` (hex) at
         MMR size ``size``, as a checkpoint or segment already issued for it
         records. The index is rebuilt from the records, so it has no stored
-        leaf to read the format from: a log checkpointed before the MMR profile
-        -01 leaf became the default continues in ``cll-02`` this way.
+        leaf to read the format from: a log checkpointed in another format than
+        this index was built with continues in its own this way.
 
         Raises :class:`~cll.checkpoint.core.IntegrityError` when no format
         gives ``root``, or when the format differs and the node store was

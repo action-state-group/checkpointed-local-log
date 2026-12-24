@@ -198,7 +198,7 @@ describe("mmr profile -01 helpers", () => {
     expect(node.leafValue(0n, empty, digest)).not.toEqual(
       node.leafValue(0n, Uint8Array.of(0), digest),
     );
-    // Not the CLL-03 leaf (no position, no ts-leaf-data digest).
+    // Not the CLL -02 leaf, the default (no position, no ts-leaf-data digest).
     const cll = new node.MmrTree();
     await cll.append(digest);
     expect(node.leafValue(0n, empty, digest)).not.toEqual(cll.nodes()[0]);

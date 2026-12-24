@@ -13,9 +13,7 @@
 //!
 //! Leaves are appended in the log's own [`LeafFormat`]. A log with indexed
 //! entries shows its format in its node 0, which the runner reads on every
-//! load ([`mmr::detect_leaf_format`]) and keeps: a log written with the -02
-//! leaf before the MMR profile -01 leaf became the default keeps getting -02
-//! leaves, and no node is ever rewritten. Only a log with nothing indexed
+//! load ([`mmr::detect_leaf_format`]) and keeps; no node is ever rewritten. Only a log with nothing indexed
 //! yet takes [`RunnerConfig::leaf_format`].
 //!
 //! A checkpoint is due when entries are uncheckpointed and either

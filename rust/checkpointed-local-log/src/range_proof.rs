@@ -161,8 +161,8 @@ fn reconstruct_range_subtree(
 /// at any leaf strictly between the two endpoints.
 ///
 /// Leaves are taken to be in [`LeafFormat::Cll02`]; a range of a
-/// [`LeafFormat::Mmr01`] log, the format new logs get, is checked by naming it
-/// to [`verify_range_with_format`].
+/// [`LeafFormat::Mmr01`] log is checked by naming it to
+/// [`verify_range_with_format`].
 pub fn verify_range(
     root: &Hash,
     size: u64,

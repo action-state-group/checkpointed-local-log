@@ -7,11 +7,11 @@
 //! right, interior nodes appear immediately after both of their children.
 //!
 //! Hashing scheme (MMRIVER-draft-compatible, position-committed):
-//!   leaf value    = [`LeafFormat::leaf`]: by default the MMR profile -01
-//!                   leaf, sha256(0x00 || be64(pos + 1) || sha256("") ||
-//!                   body_digest) with `pos` the leaf's node index; a log
-//!                   written before that default keeps the -02 leaf,
-//!                   `leaf_hash` = sha256(0x00 || body_digest)
+//!   leaf value    = [`LeafFormat::leaf`]: by default on SHA-256 the
+//!                   -02 leaf, `leaf_hash` = sha256(0x00 || body_digest);
+//!                   else the MMR profile -01 leaf,
+//!                   sha256(0x00 || be64(pos + 1) || sha256("") ||
+//!                   body_digest) with `pos` the leaf's node index
 //!   interior_hash = sha256(be64(position + 1) || left || right)
 //!   root          = bagged peaks, right-to-left, no domain-separator byte:
 //!                   pop the two rightmost peak hashes, combine as
@@ -801,9 +801,8 @@ fn inclusion_proof_of(
 }
 
 /// Pure, total inclusion verification of a [`LeafFormat::Cll02`] leaf. A
-/// proof from a [`LeafFormat::Mmr01`] log, the format new logs get, is checked
-/// by naming it to [`verify_inclusion_with_format`]. The defaults differ so
-/// that callers written before writers changed keep verifying existing logs.
+/// proof from a [`LeafFormat::Mmr01`] log is checked by naming it to
+/// [`verify_inclusion_with_format`].
 /// Never panics on malformed proof data.
 pub fn verify_inclusion(
     root: &Hash,

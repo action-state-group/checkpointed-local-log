@@ -76,7 +76,7 @@ export function leafValue(
  * How a CLL turns an entry into a leaf node. `"mmr-profile-01"` is the leaf
  * the posted CLL -03 and -04 specify: `leafValue(index, empty, entry)`.
  * `"cll-02"` is the leaf of CLL -02, `SHA-256(0x00 || entry)`, which logs
- * written before this format became the default hold.
+ * get by default in this release.
  */
 export type LeafFormat = "mmr-profile-01" | "cll-02";
 /** The leaf format a new log is written in. */

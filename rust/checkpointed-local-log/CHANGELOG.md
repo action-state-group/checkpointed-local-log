@@ -4,9 +4,9 @@
 
 ## 0.14.0 — 2026-12-23
 
-**Writers keep the old leaf in this release.** A new SHA-256 log gets the `cll-02` leaf, `SHA-256(0x00 || entry)`, as before, unless its writer names `mmr-profile-01`, the leaf of the posted draft; a caller that names no format sees no change. The next release makes `mmr-profile-01` the default. It waits so that readers that accept both leaves, the `agent-action-capsule` Bundle readers first, are released before any writer changes without asking. MMR_SHA384 logs have the `mmr-profile-01` leaf only, as before.
+**Writers keep the old leaf in this release.** A new SHA-256 log gets the `cll-02` leaf, `SHA-256(0x00 || entry)`, as before, unless its writer names `mmr-profile-01`, the leaf of the posted draft; a caller that names no format sees no change. The next release makes `mmr-profile-01` the default. It waits so that readers that accept both leaves, the `agent-action-capsule` Bundle readers first, are released before any writer changes without asking. Until then, whatever writes a log for the `evidence-interop/3` profile names `mmr-profile-01` itself. MMR_SHA384 logs have the `mmr-profile-01` leaf only, as before.
 
-**What happens to an existing log:** the checkpoint runner of each language opens a log in either format, continues it and verifies it in its own format; nothing is rewritten. A caller that restores a tree from stored nodes without the runner names that log's format.
+**What happens to an existing log:** the checkpoint runner of each language reads the format of a SHA-256 log from its first leaf, keeps appending in that format, and checks the log's stored checkpoint; nothing is rewritten. A caller that restores a tree from stored nodes without the runner names that log's format.
 
 `log::State` gains a public `hash` field (default `LogHash::Sha256`) and `DecodedCheckpointCose` gains `log_hash`, `peaks` and `prev_peaks`, so a struct literal of either must add them. `cut_checkpoint` and `cut_checkpoint_legacy` take any `mmr::LogNodeReader`, which every `NodeReader` is.
 

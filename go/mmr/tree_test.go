@@ -28,6 +28,9 @@ func TestBaggedInclusionRoundTrip(t *testing.T) {
 		proof, err := tree.InclusionProof(uint64(index), tree.Size())
 		require.NoError(t, err)
 		require.True(t, VerifyHexInclusion(root, tree.Size(), uint64(index), id, proof))
+		// The format-aware form: the tree's own format, not the other.
+		require.True(t, VerifyHexInclusionWithLeafFormat(LeafFormatCLL02, root, tree.Size(), uint64(index), id, proof))
+		require.False(t, VerifyHexInclusionWithLeafFormat(LeafFormatMMR01, root, tree.Size(), uint64(index), id, proof))
 		proof.V = 2
 		require.False(t, VerifyHexInclusion(root, tree.Size(), uint64(index), id, proof))
 	}

@@ -142,10 +142,10 @@ class CheckpointRunner:
 
     Entries are indexed in the log's leaf format (``cll.checkpoint.core``
     ``LEAF_FORMAT_*``). A log that already has a leaf keeps the format its
-    leaf 0 was written in, found by recomputing that leaf from entry 1, so a
-    log indexed before the MMR profile -01 leaf became the default keeps
-    ``"cll-02"`` leaves and is never rewritten. ``leaf_format`` (default the
-    -01 leaf) applies only to a log with no leaf yet.
+    leaf 0 was written in, found by recomputing that leaf from entry 1, and is
+    never rewritten. ``leaf_format`` applies only to a log with no leaf yet;
+    naming none means ``"cll-02"`` under the default profile and
+    ``"mmr-profile-01"`` under ``"cnsa2"``.
     """
 
     def __init__(
