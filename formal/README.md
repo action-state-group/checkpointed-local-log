@@ -180,6 +180,25 @@ re-read for this model.
   together except `Counts.is_assertion_for`: the model has no signature on a
   Receipt, and "verifies as proof of inclusion" is the opaque
   `VerifiesInclusion`.
+- **The checks are one opaque predicate.** `PassesChecks` is the same for the
+  service and for every verifier, and `VerifiesInclusion` does not depend on
+  a verifier's keys. In the draft both depend on the keys each party holds,
+  and a key can be retired.
+- **A refusal is one outcome.** `Outcome.refused` covers a checkpoint that
+  fails the checks and one that is not continuous. The draft treats only the
+  second as evidence of log mutation.
+- **"Signed again" leaves the state as it is.** The draft says the state is
+  unchanged. That it still equals the last registered checkpoint follows from
+  checks 3 and 7, which the model keeps opaque, so it is not a theorem here.
+- **The cap applies to the verifier's own cadence too.** `cappedCadence`
+  takes the lower of the maximum and whichever cadence applies, the claim or
+  the configured value. The draft's "use the lower of the two" could be read
+  as capping the claim only. No vector separates the two readings; the Go,
+  TypeScript and Rust implementations cap both.
+- **Not proved: that the outcome is determined.** Beyond the two choices the
+  draft leaves open ("may be registered", and a Receipt or a refusal for a
+  resubmission), the header and the new state follow from the submission and
+  the service. The model has no theorem saying so.
 - **Times are numbers of seconds.** The service's clock, and so the `iat` it
   issues, is a `Nat`. The `iat` of a presented Receipt and the verifier's
   evaluation time are `Int`, since the draft says only "untagged integer".
