@@ -7,6 +7,9 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+- TypeScript: `ReceiptVerifier.continuity(checkpoint, receipt)` reports what a
+  verified Receipt asserts about continuity (`not_asserted`,
+  `first_checkpoint` or `checked`), as Go's `ReceiptVerifier.Continuity` does.
 - Go: `go.mod` names the toolchain `go1.27.5`; the `go` line stays 1.27.0, so
   consumers need nothing newer. CI scans the module for reachable
   vulnerabilities on pull requests, on `main` and nightly, and the scan is a

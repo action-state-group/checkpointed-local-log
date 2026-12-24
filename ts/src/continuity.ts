@@ -18,6 +18,53 @@ import {
  */
 export const CLL_CONTINUITY_LABEL = -65538n;
 
+/**
+ * What a verified Receipt says about the witness's continuity check of a
+ * checkpoint, as Go's `witness.Continuity`. A fact for the caller, not a
+ * verdict: a Receipt with no assertion still verifies. `not_asserted`: no
+ * usable `cll-continuity` (absent, malformed, for another checkpoint, or a
+ * status that does not apply). `first_checkpoint`: status 0, the first
+ * checkpoint the service holds for the log. `checked`: status 1, the service
+ * checked that the checkpoint continues the state it held. The assertion
+ * means this only from a Transparency Service known to apply a Consistency
+ * Registration Policy.
+ */
+export type ReceiptContinuity = "not_asserted" | "first_checkpoint" | "checked";
+
+/**
+ * What the `cll-continuity` in a verified Receipt's protected headers asserts
+ * about the checkpoint with this signed digest and `prev_size`, or why it
+ * asserts nothing.
+ */
+export function readContinuity(
+  headers: CborMap,
+  digest: Uint8Array,
+  previousSize: bigint,
+): { readonly continuity: ReceiptContinuity; readonly reason?: string } {
+  const none = (reason: string) => ({
+    continuity: "not_asserted" as const,
+    reason,
+  });
+  const value = headers.get(CLL_CONTINUITY_LABEL);
+  if (!Array.isArray(value) || value.length !== 2)
+    return none("cll-continuity is absent or malformed");
+  const [status, named] = value as readonly unknown[];
+  if (
+    typeof status !== "bigint" ||
+    !(named instanceof Uint8Array) ||
+    named.length !== 32
+  )
+    return none("cll-continuity is absent or malformed");
+  if (
+    (status !== 0n && status !== 1n) ||
+    (status === 0n && previousSize !== 0n)
+  )
+    return none("cll-continuity status does not apply");
+  if (!Buffer.from(named).equals(Buffer.from(digest)))
+    return none("cll-continuity names another checkpoint");
+  return { continuity: status === 1n ? "checked" : "first_checkpoint" };
+}
+
 /** The verifier's policy, in seconds. No value has a default. */
 export interface ContinuityPolicy {
   readonly allowance: number;
@@ -138,23 +185,12 @@ export async function countReceipts(
       headers = undefined;
     }
     if (headers === undefined) return "receipt does not verify";
-    const value = headers.get(CLL_CONTINUITY_LABEL);
-    if (!Array.isArray(value) || value.length !== 2)
-      return "cll-continuity is absent or malformed";
-    const [status, named] = value as readonly unknown[];
-    if (
-      typeof status !== "bigint" ||
-      !(named instanceof Uint8Array) ||
-      named.length !== 32
-    )
-      return "cll-continuity is absent or malformed";
-    if (
-      (status !== 0n && status !== 1n) ||
-      (status === 0n && decoded.previousSize !== 0n)
-    )
-      return "cll-continuity status does not apply";
-    if (!Buffer.from(named).equals(Buffer.from(decoded.digest)))
-      return "cll-continuity names another checkpoint";
+    const { reason } = readContinuity(
+      headers,
+      decoded.digest,
+      decoded.previousSize,
+    );
+    if (reason !== undefined) return reason;
     const cwt = headers.get(15n);
     const iat = cwt instanceof CborMap ? cwt.get(6n) : undefined;
     if (typeof iat !== "bigint") return "iat is absent or not an integer";
