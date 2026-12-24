@@ -43,8 +43,8 @@ unless its writer names `mmr-profile-01`.
   See "JSONL v6" and "Relational schema" in
   [docs/backend-contract.md](docs/backend-contract.md).
 - **Changed (TypeScript)**: a JSONL store whose write failed, and whose rollback
-  failed too, closes; every later call fails until the log is opened again. The
-  other languages did this before
+  failed too, closes; later reads and writes fail until the log is opened again.
+  The other languages did this before
   ([#402](https://github.com/action-state-group/checkpointed-local-log/pull/402)).
 - TypeScript: `ReceiptVerifier.continuity(checkpoint, receipt)` reports what a
   verified Receipt asserts about continuity (`not_asserted`,
