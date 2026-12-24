@@ -45,8 +45,10 @@ None lists `sorryAx`.
 | `consistency_prefix` | The same, as a statement about the two logs: the later one starts with the earlier one. |
 | `interval_unique` | Two checkpoints fix the entries between them. |
 | `appends_iff` | If some log stands behind `c1`, then appending `x` to `c1`'s peaks gives `c2` exactly when `c2` commits that log with `x` appended. |
+| `appends_unique` | Two checkpoints fix the entries appended between them. No log is assumed behind `c1`. |
+| `Target.result_unique` | Two targets with the same checkpoints and predicate digest have the same result. No log is assumed behind `c1`. |
 | `Target.holdsOver` | If some log stands behind `c1`, a target with result `true` gives `HoldsOver`. |
-| `Target.result_unique` | If some log stands behind `c1`, two targets with the same checkpoints and predicate digest have the same result. |
+| `Target.of_holdsOver` | The other direction: when `P` holds over the interval, the target with result `true` holds. |
 
 Receipts (`CLL/Receipt.lean`, `CLL/Counting.lean`):
 
@@ -69,8 +71,11 @@ Receipts (`CLL/Receipt.lean`, `CLL/Counting.lean`):
 `Target` (in `CLL/Interval.lean`) is the statement for Phase 2. It is a
 definition; nothing in this directory proves it for any log. It asks only for
 what a prover holding `c1` and the new records can show: appending their
-digests to `c1`'s peaks gives `c2`. That `c1` commits a log is an assumption of
-the theorems, not part of `Target`. A verifier accepts only `result = true`.
+digests to `c1`'s peaks gives `c2`. That `c1` commits a log is not part of
+`Target`. It is an assumption of `appends_iff` and `Target.holdsOver`, which
+tie `Target` to the log model, and of nothing else: `appends_unique` and
+`Target.result_unique` hold without it. A verifier accepts only
+`result = true`.
 
 ## Assumptions
 
