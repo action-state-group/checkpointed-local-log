@@ -114,6 +114,12 @@ theorem not_counted_unconfigured {pol : Policy} {now : Int} {st : Statement}
     {r : Receipt} (h : r.service ∉ pol.services) : ¬ Counts pol now st r :=
   fun hc => h hc.2.1
 
+/-- Condition 1: a Receipt that does not verify as proof of inclusion of the
+checkpoint. -/
+theorem not_counted_no_inclusion {pol : Policy} {now : Int} {st : Statement}
+    {r : Receipt} (h : ¬ VerifiesInclusion r st) : ¬ Counts pol now st r :=
+  fun hc => h hc.2.2.1
+
 /-- A Receipt with no `cll-continuity`. -/
 theorem not_counted_no_continuity {pol : Policy} {now : Int} {st : Statement}
     {r : Receipt} (h : r.continuity = .absent) : ¬ Counts pol now st r := by

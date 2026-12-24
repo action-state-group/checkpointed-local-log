@@ -60,7 +60,7 @@ Receipts (`CLL/Receipt.lean`, `CLL/Counting.lean`):
 | `Service.Step.first_asserts`, `continuity_asserts` | The other direction: a registration in the first-checkpoint case carries status 0, and one in the continuity-checked case carries status 1. |
 | `Service.Reachable.one_assertion_per_digest` | "One digest therefore never has two registrations that assert continuity." |
 | `Service.Step.signed_again_no_assertion` | A checkpoint whose digest the service has registered gets no assertion. |
-| `not_counted_*` (11 theorems) | Each way the draft says a Receipt MUST NOT be counted: failing checkpoint, service not configured, no `cll-continuity`, not the array, status other than 0 or 1, status 0 with `prev_size` above 0, an assertion naming another checkpoint, no `iat`, `iat` not an integer, `iat` stale or too far ahead, malformed `cadence`. |
+| `not_counted_*` (12 theorems) | Each way the draft says a Receipt MUST NOT be counted: failing checkpoint, service not configured, no proof of inclusion of the checkpoint, no `cll-continuity`, not the array, status other than 0 or 1, status 0 with `prev_size` above 0, an assertion naming another checkpoint, no `iat`, `iat` not an integer, `iat` stale or too far ahead, malformed `cadence`. |
 | `Policy.cadenceFor_le_max` | The cadence a verifier uses never exceeds its maximum. |
 | `Counts.recent` | A counted Receipt's `iat` is within the maximum cadence plus the allowance of now. |
 | `Meets.mono` | Whether a Receipt counts does not depend on the others presented. |
