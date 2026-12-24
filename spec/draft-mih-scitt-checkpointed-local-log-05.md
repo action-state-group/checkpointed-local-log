@@ -1078,10 +1078,16 @@ same leaf inputs as a set of published RFC 6962 vectors. Each
 implementation's consistency proof maps onto the MMR profile's
 `consistency-proof` without loss.
 
-The Go implementation also verifies checkpoint signatures under
-{{signature}}, for both profiles, and passes the vectors
-{{CLL03-SIG-VECTORS}}. Those vectors are generated with the Go standard
-library's ML-DSA without using the implementation, reproduce the key
+The Go, Python and Rust implementations also verify checkpoint signatures under
+{{signature}}, for both profiles. Go and Python pass every case of the vectors
+{{CLL03-SIG-VECTORS}}; Rust passes every case except one, which it does not run
+because the case turns on a key's `alg` label that its key type does not carry.
+The TypeScript implementation verifies Ed25519 and ML-DSA checkpoint signatures
+under the default profile only; of those vectors it runs the valid Ed25519
+cases of that profile and the two negative cases for a missing CWT_Claims
+header and a payload that is not deterministically encoded. Those vectors are
+generated with the Go standard library's ML-DSA without using any of the
+implementations, reproduce the key
 identifiers of {{RFC9964}} Appendix A, and cover ML-DSA-65 and ML-DSA-87,
 Ed25519 under -19 and -8, the CNSA 2.0 profile, and a negative case for each
 rejection rule. Under the CNSA 2.0 profile those vectors sign checkpoints

@@ -14,7 +14,8 @@ TypeScript) and its drafts are documented here. The format follows
   ([actionstate#3053](https://github.com/action-state-group/actionstate/issues/3053)).
 - Draft -05 (`spec/`), "Implementation Status": Rust builds MMR_SHA384 logs and
   signs ML-DSA checkpoints as Go does, the Go and Rust SCRAPI clients send
-  `Checkpoint-Key`, and a verification call that names no leaf format checks
+  `Checkpoint-Key`, Python and Rust verify checkpoint signatures as Go does (and
+  TypeScript under the default profile), and a verification call that names no leaf format checks
   the -02 leaf value on an MMR_SHA256 log (checkpointed-local-log#389).
 
 ## Python 0.19.0, TypeScript 0.12.0, Rust crate 0.14.0 and Go module 0.12.0 — 2026-12-23
