@@ -57,6 +57,7 @@ Receipts (`CLL/Receipt.lean`, `CLL/Counting.lean`):
 | `Service.Step.earlier_unchanged` | A resubmission changes nothing; its Receipt has the earlier registration's `iat` and `cll-continuity` or lack of one. |
 | `Service.Step.assertion_is_state` | A Receipt carrying `cll-continuity` names the checkpoint registered, and that checkpoint became the service's state for its log identity. |
 | `Service.Step.status_zero`, `status_one`, `status_range` | Status 0 only for `prev_size` 0 with no state held; status 1 only when `prev_size` and `prev_commitment` equal the state; no other status. |
+| `Service.Step.first_asserts`, `continuity_asserts` | The other direction: a registration in the first-checkpoint case carries status 0, and one in the continuity-checked case carries status 1. |
 | `Service.Reachable.one_assertion_per_digest` | "One digest therefore never has two registrations that assert continuity." |
 | `Service.Step.signed_again_no_assertion` | A checkpoint whose digest the service has registered gets no assertion. |
 | `not_counted_*` (11 theorems) | Each way the draft says a Receipt MUST NOT be counted: failing checkpoint, service not configured, no `cll-continuity`, not the array, status other than 0 or 1, status 0 with `prev_size` above 0, an assertion naming another checkpoint, no `iat`, `iat` not an integer, `iat` stale or too far ahead, malformed `cadence`. |
