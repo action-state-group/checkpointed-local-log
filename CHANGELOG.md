@@ -24,8 +24,8 @@ unless its writer names `mmr-profile-01`.
   Releases up to Go 0.11.0, TypeScript 0.11.0, Python 0.18.0 and the Rust crate
   0.13.0 append the older leaf to any log. On a log in the newer format they signed a checkpoint
   over leaves of both formats and reported success, and no verifier accepts
-  such a log. Go, Python, Rust and TypeScript now mark a JSONL journal and a
-  SQLite log in that format, and every earlier release refuses to write to it,
+  such a log. Go, Python, Rust and TypeScript now mark a SHA-256 JSONL journal and
+  a SHA-256 SQLite log in that format, and every earlier release refuses to write to it,
   Go 0.12.0 and TypeScript 0.12.0 included, which know both leaves:
   - JSONL: from the first checkpoint on, the journal's lines have version 6. An
     older release prints `unsupported JSONL schema version` and changes nothing.
@@ -42,6 +42,10 @@ unless its writer names `mmr-profile-01`.
 
   See "JSONL v6" and "Relational schema" in
   [docs/backend-contract.md](docs/backend-contract.md).
+- **Changed (TypeScript)**: a JSONL store whose write failed, and whose rollback
+  failed too, closes; every later call fails until the log is opened again. The
+  other languages did this before
+  ([#402](https://github.com/action-state-group/checkpointed-local-log/pull/402)).
 - TypeScript: `ReceiptVerifier.continuity(checkpoint, receipt)` reports what a
   verified Receipt asserts about continuity (`not_asserted`,
   `first_checkpoint` or `checked`), as Go's `ReceiptVerifier.Continuity` does.
@@ -63,7 +67,7 @@ were never published; 0.19.1 and 0.14.1 replace them.
   step before a Go release tag
   ([actionstate#3053](https://github.com/action-state-group/actionstate/issues/3053)).
 
-**Writers keep the old leaf in this release.** A new SHA-256 log gets the `cll-02` leaf, `SHA-256(0x00 || entry)`, as before, unless its writer names `mmr-profile-01`, the leaf of the posted draft; a caller that names no format sees no change. The next release makes `mmr-profile-01` the default. It waits so that readers that accept both leaves, the `agent-action-capsule` Bundle readers first, are released before any writer changes without asking. Until then, only a writer for the `evidence-interop/3` profile names `mmr-profile-01`, as that profile requires, and `agent-action-capsule` reads Evidence Bundles made from its log from npm 0.24.0 and `go/v0.35.0` on; its Python package and Rust crate have no release that does yet. Do not name it for any other log whose Evidence Bundles a reader without such a release must read. MMR_SHA384 logs have the `mmr-profile-01` leaf only, as before.
+**Writers keep the old leaf in this release.** A new SHA-256 log gets the `cll-02` leaf, `SHA-256(0x00 || entry)`, as before, unless its writer names `mmr-profile-01`, the leaf of the posted draft; a caller that names no format sees no change. A later release makes `mmr-profile-01` the default. It waits so that readers that accept both leaves, the `agent-action-capsule` Bundle readers first, are released before any writer changes without asking. Until then, only a writer for the `evidence-interop/3` profile names `mmr-profile-01`, as that profile requires, and `agent-action-capsule` reads Evidence Bundles made from its log from npm 0.24.0 and `go/v0.35.0` on; its Python package and Rust crate have no release that does yet. Do not name it for any other log whose Evidence Bundles a reader without such a release must read. MMR_SHA384 logs have the `mmr-profile-01` leaf only, as before.
 
 **What happens to an existing log:** the checkpoint runner of each language reads the format of a SHA-256 log from its first leaf, keeps appending in that format, and checks the log's stored checkpoint; nothing is rewritten. A caller that restores a tree from stored nodes without the runner names that log's format.
 
