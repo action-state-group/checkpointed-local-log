@@ -64,7 +64,7 @@ Receipts (`CLL/Receipt.lean`, `CLL/Counting.lean`):
 | `Policy.cadenceFor_le_max` | The cadence a verifier uses never exceeds its maximum. |
 | `Counts.recent` | A counted Receipt's `iat` is within the maximum cadence plus the allowance of now. |
 | `Meets.mono` | Whether a Receipt counts does not depend on the others presented. |
-| `Counts.is_assertion_for` | A counted Receipt whose assertion names a registration's digest is for the checkpoint presented, whatever entry its inclusion proof is for. |
+| `Counts.is_assertion_for` | If a counted Receipt's assertion names the digest of some registration, that registration's checkpoint signs the same content as the checkpoint presented. It says nothing about the signature, or about which entry the inclusion proof is for. |
 
 `Target` (in `CLL/Interval.lean`) is the statement for Phase 2. It is a
 definition; nothing in this directory proves it for any log. It asks only for
