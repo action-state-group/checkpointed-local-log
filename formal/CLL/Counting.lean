@@ -251,8 +251,11 @@ theorem Counts.is_assertion_for {pol : Policy} {now : Int} {st : Statement}
 /-! ## The limits of `../receipt-continuity-vectors/`
 
 Its policy: allowance 300, configured cadence 3600, maximum 86400; the second
-policy: 60, 1800, 7200. Times are seconds after the Receipt's `iat`, taken
-as 0. -/
+policy: 60, 1800, 7200. Each example reads `FreshWithin allowance now iat
+cadence`, with times in seconds from an arbitrary origin: `iat` is 0 where
+the Receipt is in the past, and `now` is 0 where it is in the future. The
+numbers are copied by hand from the vectors' cases; nothing here reads
+`vectors.json`. -/
 
 -- pos-iat-at-the-limit, neg-iat-stale
 example : FreshWithin 300 3900 0 3600 := by decide
