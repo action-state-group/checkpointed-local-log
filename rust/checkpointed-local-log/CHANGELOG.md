@@ -2,11 +2,25 @@
 
 ## Unreleased
 
+## 0.14.1 — 2026-12-24
+
+The first published release after 0.13.0: 0.14.0 was tagged and never
+published, and everything listed for it below is in this one.
+
+- **Fixed: an older release could damage a log in the `mmr-profile-01` leaf
+  format, and did not say so** (checkpointed-local-log#401). Releases up to
+  0.13.0 append the older leaf to any log. This release marks a SHA-256 JSONL journal
+  (its lines have version 6 from the first checkpoint on) and a SHA-256
+  SQLite log (a trigger aborts the commit) in that format, so that they refuse to write to
+  it. A log in the older leaf format is written as before, byte for byte. Not
+  covered: MySQL and PostgreSQL logs, a checkpoint store whose entries are kept
+  elsewhere, and a log an older release has already written to.
+
 ## 0.14.0 — 2026-12-23
 
-Tagged, not published yet: crates.io still serves 0.13.0.
+Tagged and never published; 0.14.1 replaces it.
 
-**Writers keep the old leaf in this release.** A new SHA-256 log gets the `cll-02` leaf, `SHA-256(0x00 || entry)`, as before, unless its writer names `mmr-profile-01`, the leaf of the posted draft; a caller that names no format sees no change. The next release makes `mmr-profile-01` the default. It waits so that readers that accept both leaves, the `agent-action-capsule` Bundle readers first, are released before any writer changes without asking. Until then, only a writer for the `evidence-interop/3` profile names `mmr-profile-01`, as that profile requires, and `agent-action-capsule` reads Evidence Bundles made from its log from npm 0.24.0 and `go/v0.35.0` on; its Python package and Rust crate have no release that does yet. Do not name it for any other log whose Evidence Bundles a reader without such a release must read. MMR_SHA384 logs have the `mmr-profile-01` leaf only, as before.
+**Writers keep the old leaf in this release.** A new SHA-256 log gets the `cll-02` leaf, `SHA-256(0x00 || entry)`, as before, unless its writer names `mmr-profile-01`, the leaf of the posted draft; a caller that names no format sees no change. A later release makes `mmr-profile-01` the default. It waits so that readers that accept both leaves, the `agent-action-capsule` Bundle readers first, are released before any writer changes without asking. Until then, only a writer for the `evidence-interop/3` profile names `mmr-profile-01`, as that profile requires, and `agent-action-capsule` reads Evidence Bundles made from its log from npm 0.24.0 and `go/v0.35.0` on; its Python package and Rust crate have no release that does yet. Do not name it for any other log whose Evidence Bundles a reader without such a release must read. MMR_SHA384 logs have the `mmr-profile-01` leaf only, as before.
 
 **What happens to an existing log:** the checkpoint runner of each language reads the format of a SHA-256 log from its first leaf, keeps appending in that format, and checks the log's stored checkpoint; nothing is rewritten. A caller that restores a tree from stored nodes without the runner names that log's format.
 
