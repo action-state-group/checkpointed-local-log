@@ -41,6 +41,13 @@ type sigVectors struct {
 	} `json:"cases"`
 }
 
+// checkpointRefusals are the two refusals suggested by Justin Dobson
+// (checkpointed-local-log #304), each with the reason VerifyWire02 gives.
+var checkpointRefusals = map[string]string{
+	"claims-missing":            "CWT claims are missing",
+	"payload-not-deterministic": "not in its shortest form",
+}
+
 func loadSigVectors(t *testing.T) sigVectors {
 	t.Helper()
 	contents, err := os.ReadFile("testdata/cll03_signature_vectors.json")
@@ -72,6 +79,16 @@ func TestCLL03SignatureVectors(t *testing.T) {
 			require.True(t, ok, c.Profile)
 			key := TrustedKey{Kty: c.Key.Kty, Alg: c.Key.Alg, Crv: c.Key.Crv, Pub: unhexT(t, c.Key.Pub)}
 			payload, err := VerifySignatureProfile(unhexT(t, c.Cose), key, profile)
+			if reason, ok := checkpointRefusals[c.Expect]; ok {
+				// Checks 1 and 2 of "Checking a Checkpoint" follow the signature
+				// rules: the signature layer passes and the -03 checkpoint
+				// verifier refuses, for that reason.
+				require.NoError(t, err)
+				require.Equal(t, payloads[c.Payload], payload)
+				_, err = VerifyWire02(unhexT(t, c.Cose), key.Pub)
+				require.ErrorContains(t, err, reason)
+				return
+			}
 			if err == nil {
 				err = CheckCommitmentLengths(payload, profile)
 			}
@@ -89,7 +106,7 @@ func TestCLL03SignatureVectors(t *testing.T) {
 		})
 		seen[c.Expect] = true
 	}
-	for _, code := range []string{"valid", "alg-not-accepted", "alg-key-mismatch", "kid-mismatch", "signature-length", "signature-invalid", "commitment-length"} {
+	for _, code := range []string{"valid", "alg-not-accepted", "alg-key-mismatch", "kid-mismatch", "signature-length", "signature-invalid", "commitment-length", "claims-missing", "payload-not-deterministic"} {
 		require.True(t, seen[code], "no vector exercises %s", code)
 	}
 }

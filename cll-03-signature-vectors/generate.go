@@ -173,6 +173,10 @@ type tagged struct {
 // dec decodes one item and requires it to be deterministically encoded (it
 // re-encodes to the same bytes) with nothing after it. Maps decode to
 // map[any]any with int64 or string keys.
+// errNotDeterministic marks well-formed CBOR that is not in the deterministic
+// encoding (RFC 8949 Section 4.2.1).
+var errNotDeterministic = errors.New("not deterministically encoded")
+
 func dec(b []byte) (any, error) {
 	v, n, err := dec1(b, 0)
 	if err != nil {
@@ -204,10 +208,10 @@ func dec1(b []byte, depth int) (any, int, error) {
 		}
 		i += w
 	default:
-		return nil, 0, errors.New("indefinite or reserved length")
+		return nil, 0, fmt.Errorf("%w: indefinite or reserved length", errNotDeterministic)
 	}
 	if !bytes.Equal(head(major, n), b[:i]) {
-		return nil, 0, errors.New("non-shortest head")
+		return nil, 0, fmt.Errorf("%w: non-shortest head", errNotDeterministic)
 	}
 	switch major {
 	case 0:
@@ -249,7 +253,7 @@ func dec1(b []byte, depth int) (any, int, error) {
 			}
 			kb := b[i : i+kn]
 			if prev != nil && bytes.Compare(prev, kb) >= 0 {
-				return nil, 0, errors.New("map keys not in deterministic order")
+				return nil, 0, fmt.Errorf("%w: map keys not in deterministic order", errNotDeterministic)
 			}
 			prev, i = kb, i+kn
 			v, vn, err := dec1(b[i:], depth+1)
@@ -334,9 +338,12 @@ const (
 
 // ---------------------------------------------------------------------------
 // Reference verifier, written from -03 "Signature Algorithms and Key
-// Identifiers". It checks the signature only, not CWT_Claims or the claims.
-// It returns the failure code of the first rule broken, or "" when the
-// signature checks pass.
+// Identifiers", and the parts of checks 1, 2 and 4 of "Checking a Checkpoint"
+// that the cases isolate: CWT_Claims with text iss and sub in the protected
+// header (check 1), a deterministically encoded payload (check 2: the
+// claims are a deterministically encoded CBOR map) and the
+// commitment lengths (check 4). It returns the failure code of the first rule
+// broken, or "" when those checks pass.
 
 func verify(cose []byte, key Key, profile string) string {
 	item, err := dec(cose)
@@ -403,6 +410,15 @@ func verify(cose []byte, key Key, profile string) string {
 			return "signature-invalid"
 		}
 	}
+	cwt, _ := hdr[int64(hdrCWT)].(map[any]any)
+	_, issOK := cwt[int64(cwtIss)].(string)
+	_, subOK := cwt[int64(cwtSub)].(string)
+	if !issOK || !subOK {
+		return "claims-missing"
+	}
+	if _, err := dec(payload); errors.Is(err, errNotDeterministic) {
+		return "payload-not-deterministic"
+	}
 	return commitmentLengths(payload, profile)
 }
 
@@ -454,6 +470,28 @@ type signer struct {
 	name string
 	key  Key
 	sign func(msg []byte, ctx string) []byte
+}
+
+// resign signs payload under protected with s and returns the protected
+// header and the COSE_Sign1, both hex.
+func resign(s signer, protected, payload []byte) (string, string) {
+	sig := s.sign(sigStructure(protected, payload), "")
+	return hex.EncodeToString(protected), hex.EncodeToString(sign1(protected, payload, sig))
+}
+
+// nonMinimalLogSize rewrites the log_size value of a claims map in a head
+// one size wider than deterministic CBOR allows; the map is otherwise
+// unchanged.
+func nonMinimalLogSize(payload []byte) []byte {
+	key := enc("log_size")
+	i := bytes.Index(payload, key)
+	if i < 0 || payload[i+len(key)] != 0x18 {
+		fail("log_size is not a one-byte-head integer in the payload")
+	}
+	j := i + len(key)
+	out := append([]byte(nil), payload[:j]...)
+	out = append(out, 0x19, 0x00, payload[j+1])
+	return append(out, payload[j+2:]...)
 }
 
 // relabel is key with its AKP alg parameter replaced: the same pub claimed
@@ -672,6 +710,19 @@ func build() map[string]any {
 		mk("fail-default-sha384-log", "default profile, a valid ML-DSA-87 checkpoint over the MMR_SHA384 log: 48 bytes per peak, not 32", profileDefault, "cp2-sha384", algMLDSA87, m87, m87.key, kid(m87.key, profileDefault), nil, "", "commitment-length"),
 		mk("fail-cnsa2-mixed-hashes", "CNSA 2.0 profile, a valid ML-DSA-87 checkpoint whose commitment is MMR_SHA384 and prev_commitment MMR_SHA256", profileCNSA2, "cp2-mixed", algMLDSA87, m87, m87.key, kid(m87.key, profileCNSA2), nil, "", "commitment-length"),
 	)
+	// Two refusals suggested by Justin Dobson (sebbi.pro) in his run record of
+	// 2026-12-10 against 78343b59fd4084b576006857b50679818531c0b5 (checkpointed-local-log #272, #304): each
+	// carries a valid Ed25519 (-19) signature over its own bytes, so only the
+	// rule named fails.
+	noClaims := mk("fail-cwt-claims-missing", "Ed25519 (-19), valid signature, but the protected header has no CWT_Claims (label 15): check 1 of Checking a Checkpoint. Suggested by Justin Dobson (78343b59fd4084b576006857b50679818531c0b5, #304)", profileDefault, "cp2", algEd25519, ed, ed.key, kid(ed.key, profileDefault), nil, "", "claims-missing")
+	noClaims.Protected, noClaims.Cose = resign(ed, enc(cmap{{hdrAlg, algEd25519}, {hdrKid, kid(ed.key, profileDefault)}}), unhex(byID["cp2"].Hex))
+	nonDet := mk("fail-payload-not-deterministic", "Ed25519 (-19), valid signature over a payload that is cp2 with log_size written in a two-byte head (0x19 0x00 0x27) where deterministic CBOR needs one (0x18 0x27): check 2 of Checking a Checkpoint. Suggested by Justin Dobson (78343b59fd4084b576006857b50679818531c0b5, #304)", profileDefault, "cp2", algEd25519, ed, ed.key, kid(ed.key, profileDefault), nil, "", "payload-not-deterministic")
+	nonDetPayload := byID["cp2"]
+	nonDetPayload.ID, nonDetPayload.Hex = "cp2-not-deterministic", hex.EncodeToString(nonMinimalLogSize(unhex(nonDetPayload.Hex)))
+	ps = append(ps, nonDetPayload)
+	nonDet.Payload = nonDetPayload.ID
+	nonDet.Protected, nonDet.Cose = resign(ed, protectedHeader(algEd25519, kid(ed.key, profileDefault), sub), unhex(nonDetPayload.Hex))
+	cases = append(cases, noClaims, nonDet)
 	for i := range cases {
 		c := &cases[i]
 		got := verify(unhex(c.Cose), c.Key, c.Profile)

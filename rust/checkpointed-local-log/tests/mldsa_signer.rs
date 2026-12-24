@@ -318,9 +318,22 @@ fn cll03_signature_vectors_default_profile() {
         let verified = verify_wire02_checkpoint(&statement, &key);
         let valid = case["expect"] == "valid";
         assert_eq!(verified.is_ok(), valid, "{id}: {verified:?}");
+        // Checks 1 and 2 of "Checking a Checkpoint": refused for that reason,
+        // not an earlier one (the signature is valid in both).
+        let reason = match case["expect"].as_str().unwrap() {
+            "claims-missing" => Some("CWT claims are missing"),
+            // The claims reader refuses a non-shortest head while decoding and
+            // reports any decoding failure this way.
+            "payload-not-deterministic" => Some("payload is not a map"),
+            _ => None,
+        };
+        if let Some(reason) = reason {
+            let err = verified.unwrap_err().to_string();
+            assert!(err.contains(reason), "{id}: {err}");
+        }
         checked += 1;
     }
-    assert_eq!(checked, 21);
+    assert_eq!(checked, 23);
 
     // The signer derives the vectors' keys and kids from the same seed.
     for (alg, cose_alg, _, _) in ALGS {
