@@ -1078,41 +1078,50 @@ same leaf inputs as a set of published RFC 6962 vectors. Each
 implementation's consistency proof maps onto the MMR profile's
 `consistency-proof` without loss.
 
-The Go implementation also verifies checkpoint signatures under
-{{signature}}, for both profiles, and passes the vectors
-{{CLL03-SIG-VECTORS}}. Those vectors are generated with the Go standard
-library's ML-DSA without using the implementation, reproduce the key
+The Go, Python and Rust implementations also verify checkpoint signatures under
+{{signature}}, for both profiles. Go and Python pass every case of the vectors
+{{CLL03-SIG-VECTORS}}; Rust passes every case except one, which it does not run
+because the case turns on a key's `alg` label that its key type does not carry.
+The TypeScript implementation verifies Ed25519 and ML-DSA checkpoint signatures
+under the default profile only; of those vectors it runs the valid Ed25519
+cases of that profile and the two negative cases for a missing CWT_Claims
+header and a payload that is not deterministically encoded. Those vectors are
+generated with the Go standard library's ML-DSA without using any of the
+implementations, reproduce the key
 identifiers of {{RFC9964}} Appendix A, and cover ML-DSA-65 and ML-DSA-87,
 Ed25519 under -19 and -8, the CNSA 2.0 profile, and a negative case for each
 rejection rule. Under the CNSA 2.0 profile those vectors sign checkpoints
 of an MMR_SHA384 log, and they include checkpoints that mix the two hashes;
-the Go implementation applies check 4 of {{checkpoint-checks}} with the
-profile's node value size to them. The MMR_SHA384 log, its inclusion and
+the Go, Python and Rust implementations apply check 4 of {{checkpoint-checks}}
+with the profile's node value size to them. The MMR_SHA384 log, its inclusion and
 consistency proofs, and proofs that mix in SHA-256 node values are in
 {{MMR-SHA384-VECTORS}}, generated from the python blocks of
-{{I-D.ietf-scitt-receipts-mmr-profile}} with H = SHA-384. The Go
-implementation builds an MMR_SHA384 log, with the positional leaf of the MMR
-profile only, and signs ML-DSA-87 checkpoints over it under the CNSA 2.0
-profile; the other three refuse such a log as unsupported. The Go
-implementation can also sign
-checkpoints with ML-DSA-65 or ML-DSA-87 under the default profile; its CNSA
-2.0 signer refuses its own MMR_SHA256 logs. The other three still sign
-checkpoints with Ed25519 under -8 only.
+{{I-D.ietf-scitt-receipts-mmr-profile}} with H = SHA-384. The Go and Rust
+implementations build an MMR_SHA384 log, with the positional leaf of the MMR
+profile only, and sign ML-DSA-87 checkpoints over it under the CNSA 2.0
+profile. The Python implementation verifies such a log's proofs and
+checkpoints but does not build or persist it, and the TypeScript implementation
+refuses it as unsupported. The Go and Rust implementations can also sign
+checkpoints with ML-DSA-65 or ML-DSA-87 under the default profile; their CNSA
+2.0 signers refuse their own MMR_SHA256 logs. The other two sign checkpoints
+with Ed25519 under -8 only.
 
 The witness client of each of the four sends the `Checkpoint-Key` field of
 {{checkpoint-key}} with an ML-DSA checkpoint when its caller supplies the
 checkpoint's public key, and no field with an Ed25519 one. It sends the
-field on the registration request of a witness interface of their own, not
-on the registration endpoint of {{I-D.ietf-scitt-scrapi}}; the Go and Rust
-clients for that endpoint do not send the field yet. A Transparency Service
+field on the registration request of a witness interface of their own, not on the registration endpoint of {{I-D.ietf-scitt-scrapi}}; the Go and Rust
+clients for that endpoint send it too. A Transparency Service
 implementation applies the receiver checks of {{checkpoint-key}} and accepts
 the first key for a log identity it holds no state for. It keeps only the
 key's thumbprint and does not yet make the key available to Auditors.
 
-As of this revision, all four append the leaf value of {{log-structure}} to
-a new log by default. The checkpoint runner of each continues with the leaf
-value of -02 (`SHA-256(0x00 || entry)`) a log whose first leaf is that value,
-and a caller can also select it for a new MMR_SHA256 log. All four emit the checkpoint wire
+As of this revision, the released packages of all four append the leaf value
+of -02 (`SHA-256(0x00 || entry)`) to a new MMR_SHA256 log. In their source, a
+caller can select the leaf value of {{log-structure}} for such a log, and the
+checkpoint runner of each continues a log in the leaf value of its first leaf.
+A verification call that names no leaf format checks the leaf value of -02 on
+an MMR_SHA256 log; a caller verifying a log built with the leaf value of
+{{log-structure}} names that format. All four emit the checkpoint wire
 form specified here, with the commitment of {{commitment}} and the
 consistency proof of {{consistency}}; each still reads the
 form of -01, a CBOR array of node values with an implementation-specific
