@@ -492,8 +492,8 @@ export async function consistencyProof(
   };
 }
 // The format a verifier checks under when its caller names none. It is not the
-// DEFAULT_LEAF_FORMAT writers use: callers written before new logs got the -01
-// leaf verify existing logs without naming a format, and keep doing so.
+// DEFAULT_LEAF_FORMAT writers use, so that changing that default does not
+// change what a verify call naming no format checks.
 const UNNAMED_VERIFY_LEAF_FORMAT: LeafFormat = "cll-02";
 export async function verifyInclusionValue(
   platformHash: MmrHash,

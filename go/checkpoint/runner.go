@@ -71,7 +71,11 @@ func NewRunner(config RunnerConfig, store cll.CheckpointStore, signer Signer) (*
 		return nil, fmt.Errorf("%w: too many witnesses", cll.ErrInvalid)
 	}
 	if config.LeafFormat == "" {
+		// An MMR_SHA384 log has the -01 leaf only.
 		config.LeafFormat = mmr.DefaultLeafFormat
+		if SignerHash(signer) == mmr.SHA384 {
+			config.LeafFormat = mmr.LeafFormatMMR01
+		}
 	}
 	if err := config.LeafFormat.Validate(); err != nil {
 		return nil, fmt.Errorf("%w: %v", cll.ErrInvalid, err)

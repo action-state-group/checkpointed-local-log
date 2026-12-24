@@ -140,8 +140,9 @@ fn run_runner(log_id: &str, format: &str, store: Arc<dyn Backend>) -> Result<(),
         ..RunnerConfig::new(log_id)
     };
     config.leaf_format = match format {
-        "default" | "mmr-profile-01" => LeafFormat::Mmr01,
-        "cll-02" => LeafFormat::Cll02,
+        "default" => None,
+        "mmr-profile-01" => Some(LeafFormat::Mmr01),
+        "cll-02" => Some(LeafFormat::Cll02),
         other => return Err(format!("unknown leaf format {other}").into()),
     };
     let signer = ed25519_dalek::SigningKey::from_bytes(&[7; 32]);

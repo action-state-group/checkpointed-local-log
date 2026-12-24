@@ -130,8 +130,9 @@ func (t *Tree) AppendHexIdentity(identity string) (uint64, error) {
 
 // Append commits an application-neutral record identity of the log hash's
 // width (32 bytes for MMR_SHA256, 48 for MMR_SHA384) as the next CLL leaf,
-// computed in the tree's leaf format (LeafFormatMMR01 unless the tree was
-// built with NewWithLeafFormat), and returns the new MMR size.
+// computed in the tree's leaf format (unless the tree was built with
+// NewWithLeafFormat, LeafFormatCLL02 on SHA-256 and LeafFormatMMR01 on
+// SHA-384), and returns the new MMR size.
 func (t *Tree) Append(value []byte) (uint64, error) {
 	if len(value) != t.hash.Size() {
 		return 0, fmt.Errorf("CLL leaf value must be exactly %d bytes (%s)", t.hash.Size(), t.hash)
@@ -415,8 +416,7 @@ func VerifyConsistencyWith(h Hash, oldRoot, newRoot []byte, proof ConsistencyPro
 
 // VerifyInclusion validates a 32-byte CLL identity against an inclusion proof,
 // computing its leaf in LeafFormatCLL02. A proof from a log written in
-// LeafFormatMMR01, the format new logs get, is checked by naming it to
-// VerifyInclusionWithLeafFormat.
+// LeafFormatMMR01 is checked by naming it to VerifyInclusionWithLeafFormat.
 func VerifyInclusion(root []byte, size, leafIndex uint64, value []byte, proof InclusionProof) bool {
 	return VerifyInclusionWith(SHA256, root, size, leafIndex, value, proof)
 }
@@ -480,8 +480,8 @@ func verifyInclusion(h Hash, format LeafFormat, root []byte, size, leafIndex uin
 // in the range participates, so an altered, deleted, or replaced interior leaf
 // changes the peak it falls under and is caught here. bodyDigests[i] is the
 // body digest for leaf index fromIndex+i. Leaves are computed in
-// LeafFormatCLL02; a range of a log written in LeafFormatMMR01, the format new
-// logs get, is checked by naming it to VerifyRangeWithLeafFormat.
+// LeafFormatCLL02; a range of a log written in LeafFormatMMR01 is checked by
+// naming it to VerifyRangeWithLeafFormat.
 func VerifyRange(root []byte, size, fromIndex, toIndex uint64, bodyDigests [][]byte, proof RangeProof) bool {
 	return VerifyRangeWith(SHA256, root, size, fromIndex, toIndex, bodyDigests, proof)
 }

@@ -5,7 +5,8 @@
 // proof an optional third element, ts-leaf-data (Section 5). Interior node
 // values, sizes, accumulators and consistency proofs are unchanged. A CLL
 // entry is the profile's entry-digest and a CLL leaf has empty ts-leaf-data;
-// `MmrTree.append(entry)` appends one (the default leaf format), as does
+// `MmrTree.append(entry)` appends one when the tree's leaf format is
+// `"mmr-profile-01"` (not the default in this release), as does
 // `MmrTree.appendLeafValue(leafValue(tree.size, new Uint8Array(), entry))`. The vectors in mmr-profile-01-vectors/ pin every value here.
 import { decodeReceiptItem, type CborValue } from "./cbor-strict.js";
 import { sha256 } from "./sha256.js";
@@ -76,11 +77,11 @@ export function leafValue(
  * How a CLL turns an entry into a leaf node. `"mmr-profile-01"` is the leaf
  * the posted CLL -03 and -04 specify: `leafValue(index, empty, entry)`.
  * `"cll-02"` is the leaf of CLL -02, `SHA-256(0x00 || entry)`, which logs
- * written before this format became the default hold.
+ * get by default in this release.
  */
 export type LeafFormat = "mmr-profile-01" | "cll-02";
 /** The leaf format a new log is written in. */
-export const DEFAULT_LEAF_FORMAT: LeafFormat = "mmr-profile-01";
+export const DEFAULT_LEAF_FORMAT: LeafFormat = "cll-02";
 const LEAF_FORMATS: readonly string[] = ["mmr-profile-01", "cll-02"];
 
 /** Throws unless `format` is one of the two leaf formats. */

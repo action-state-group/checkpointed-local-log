@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/mldsa"
+	"crypto/sha256"
 	"encoding/hex"
 	"testing"
 	"time"
@@ -17,29 +18,66 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A new log is indexed with the MMR profile -01 leaf: leaf 0 of the entry
-// SHA-256("content-1") is the profile's Appendix A known answer.
-func TestRunnerWritesProfile01LeafByDefault(t *testing.T) {
-	store, signer := runnerFixture(t)
+// A new SHA-256 log gets the -02 leaf unless its runner names the -01 one,
+// whose leaf 0 of the entry SHA-256("content-1") is the profile's Appendix A
+// known answer.
+func TestRunnerWritesTheCLL02LeafByDefault(t *testing.T) {
 	entry, err := hex.DecodeString("1ef0ae7bbe4ce6c99ab744fe8c27582178d69c660538ef6a4b201cf5a944e17a")
 	require.NoError(t, err)
+	legacy := sha256.Sum256(append([]byte{0}, entry...))
+	for format, want := range map[mmr.LeafFormat]string{
+		"":                  hex.EncodeToString(legacy[:]),
+		mmr.LeafFormatMMR01: "60221d6ea9c3744053e7d4d82925dfef8c95e2dc23b89a19000b83a020a34823",
+	} {
+		store, signer := runnerFixture(t)
+		started := time.Date(2026, 9, 2, 12, 0, 0, 0, time.UTC)
+		_, err = store.Append(t.Context(), cll.AppendInput{Value: entry, AppendedAt: started})
+		require.NoError(t, err)
+		config := checkpoint.DefaultRunnerConfig("generic-log")
+		config.Cadence.CadenceEntries = 1
+		config.LeafFormat = format
+		runner, err := checkpoint.NewRunner(config, store, signer)
+		require.NoError(t, err)
+		_, err = runner.RunOnce(t.Context(), started)
+		require.NoError(t, err)
+		state, err := store.LoadCLL(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, want, hex.EncodeToString(state.Nodes[0]), "%q", format)
+		require.NotNil(t, state.Checkpoint)
+	}
+}
+
+// A log written with the -01 leaf is continued with it by a runner that names
+// no format.
+func TestRunnerContinuesAProfile01LogByDefault(t *testing.T) {
+	store, signer := runnerFixture(t)
 	started := time.Date(2026, 9, 2, 12, 0, 0, 0, time.UTC)
-	_, err = store.Append(t.Context(), cll.AppendInput{Value: entry, AppendedAt: started})
-	require.NoError(t, err)
+	appendEntries(t, store, started, 1)
 	config := checkpoint.DefaultRunnerConfig("generic-log")
 	config.Cadence.CadenceEntries = 1
-	runner, err := checkpoint.NewRunner(config, store, signer)
+	named := config
+	named.LeafFormat = mmr.LeafFormatMMR01
+	first, err := checkpoint.NewRunner(named, store, signer)
 	require.NoError(t, err)
-	_, err = runner.RunOnce(t.Context(), started)
+	_, err = first.RunOnce(t.Context(), started)
+	require.NoError(t, err)
+	appendEntriesFrom(t, store, started.Add(time.Minute), 2, 1)
+	second, err := checkpoint.NewRunner(config, store, signer)
+	require.NoError(t, err)
+	_, err = second.RunOnce(t.Context(), started.Add(time.Minute))
 	require.NoError(t, err)
 	state, err := store.LoadCLL(t.Context())
 	require.NoError(t, err)
-	require.Equal(t, "60221d6ea9c3744053e7d4d82925dfef8c95e2dc23b89a19000b83a020a34823", hex.EncodeToString(state.Nodes[0]))
-	require.NotNil(t, state.Checkpoint)
+	want, err := mmr.NewWithLeafFormat(nil, mmr.LeafFormatMMR01)
+	require.NoError(t, err)
+	for number := 1; number <= 2; number++ {
+		_, err := want.Append(bytes.Repeat([]byte{byte(number)}, cll.EntryBytes))
+		require.NoError(t, err)
+	}
+	require.Equal(t, want.Nodes(), state.Nodes)
 }
 
-// A log indexed before the -01 leaf became the default (its leaves are
-// SHA-256(0x00 || entry)) still opens: a runner with the default
+// A -02 log (its leaves are SHA-256(0x00 || entry)) opens: a runner with the default
 // configuration continues it with -02 leaves, checkpoints it, and rereads and
 // verifies that checkpoint on its next pass. No existing node changes.
 func TestRunnerContinuesAPre01LogInItsOwnLeafFormat(t *testing.T) {

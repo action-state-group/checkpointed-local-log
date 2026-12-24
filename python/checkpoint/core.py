@@ -9,11 +9,11 @@ implementation.
 
 Production hashing scheme -- MMRIVER-draft-compatible, position-committed:
     leaf value    = by the log's leaf format (``LEAF_FORMAT_*`` below):
-                    "mmr-profile-01" (the default) is the MMR profile -01
-                    leaf, sha256(0x00 || be64(position + 1) || sha256("")
-                    || body_digest); "cll-02" is the earlier leaf_hash,
-                    sha256(0x00 || body_digest), which logs written before
-                    the default changed still use
+                    "cll-02" (the default under SHA-256) is leaf_hash,
+                    sha256(0x00 || body_digest); "mmr-profile-01" is the
+                    MMR profile -01 leaf, sha256(0x00 || be64(position + 1)
+                    || sha256("") || body_digest), and under SHA-384 the only
+                    one, with SHA-384 as both hashes
     interior_hash = sha256(be64(position + 1) || left || right)
                     where `position` is the 0-based flat-array index the new
                     interior node occupies
@@ -166,10 +166,10 @@ def _require_nonneg_int(n: int, what: str) -> None:
 #: The MMR profile -01 leaf with empty ts-leaf-data: what a CLL leaf is
 #: (draft-mih-scitt-checkpointed-local-log-03 and later, The Log Structure).
 LEAF_FORMAT_MMR01 = "mmr-profile-01"
-#: ``sha256(0x00 || body_digest)``: the leaf of CLL -02 and earlier. Kept so a
-#: log written with it is read in it; never written to a log that is not.
+#: ``sha256(0x00 || body_digest)``: the leaf of CLL -02 and earlier, and the
+#: default of a new SHA-256 log in this release.
 LEAF_FORMAT_CLL02 = "cll-02"
-DEFAULT_LEAF_FORMAT = LEAF_FORMAT_MMR01
+DEFAULT_LEAF_FORMAT = LEAF_FORMAT_CLL02
 LEAF_FORMATS = (LEAF_FORMAT_MMR01, LEAF_FORMAT_CLL02)
 
 
@@ -183,8 +183,8 @@ def positional_leaf_hash(position: int, ts_leaf_data: bytes, entry_digest: bytes
     """The -01 leaf value (draft-ietf-scitt-receipts-mmr-profile-01 Section
     4): H(0x00 || be64(position + 1) || H(ts_leaf_data) || entry_digest), with
     H the MMR's hash. ``position`` is the zero-based node index the leaf
-    occupies. MMR_SHA384 leaves are these; the SHA-256 default leaf of
-    :func:`leaf_hash` is the older formula."""
+    occupies. MMR_SHA384 leaves are these; the SHA-256 default leaf is
+    :func:`leaf_hash`."""
     fn, size = _hash(algo)
     _require_nonneg_int(position, "position")
     if not isinstance(ts_leaf_data, (bytes, bytearray)):
@@ -596,8 +596,8 @@ def inclusion_proof(reader: NodeReader, leaf_index: int, size: int) -> Inclusion
 
 def unnamed_verify_leaf_format(algo: str = "sha256") -> str:
     """The leaf format a verifier checks under when its caller names none.
-    Under SHA-256 it is ``cll-02``, not the :data:`DEFAULT_LEAF_FORMAT` writers
-    use."""
+    Under SHA-256 it is ``cll-02`` whatever :data:`DEFAULT_LEAF_FORMAT`
+    writers use."""
     return LEAF_FORMAT_CLL02 if algo == "sha256" else LEAF_FORMAT_MMR01
 
 
@@ -617,9 +617,8 @@ def verify_inclusion(
     ``algo="sha384"`` verifies an MMR_SHA384 log: ``root`` and every proof
     node are 48 bytes and ``body_digest`` is the 48-byte entry digest.
     ``leaf_format`` is the format of the log the proof is from. Naming none
-    checks the ``cll-02`` leaf under SHA-256, so callers written before new
-    logs got the -01 leaf keep verifying existing logs; a proof from a new log
-    needs ``leaf_format=LEAF_FORMAT_MMR01``. A ``sha384`` log has the -01 leaf
+    checks the ``cll-02`` leaf under SHA-256; a proof from a log written with
+    the -01 leaf needs ``leaf_format=LEAF_FORMAT_MMR01``. A ``sha384`` log has the -01 leaf
     only, which is what naming none checks there."""
     _, n = _hash(algo)
     leaf_format = unnamed_verify_leaf_format(algo) if leaf_format is None else leaf_format
