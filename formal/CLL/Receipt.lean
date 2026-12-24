@@ -282,6 +282,33 @@ theorem Service.Step.status_range {now : Nat} {s s' : Service} {st : Statement}
     simp only [Option.some.injEq] at hc
     subst hc; exact Or.inr rfl
 
+/-- The first-checkpoint case MUST carry status 0: a checkpoint registered
+with `prev_size` 0 by a service holding no state gets that assertion. -/
+theorem Service.Step.first_asserts {now : Nat} {s s' : Service} {st : Statement}
+    {h : Header}
+    (hs : Service.Step now s st (.registered h) s')
+    (hnone : s.state st.logId = none) (hp : st.signed.prevSize = 0) :
+    h.continuity = some ⟨0, st.digest⟩ := by
+  cases hs with
+  | signedAgain _ _ _ hstate => rw [hnone] at hstate; cases hstate
+  | startOfHistory _ _ _ hpos => omega
+  | first _ _ _ _ => rfl
+  | continuity _ _ _ hstate => rw [hnone] at hstate; cases hstate
+
+/-- The continuity-checked case MUST carry status 1: a checkpoint whose
+digest is new, registered by a service that holds state, gets that
+assertion. -/
+theorem Service.Step.continuity_asserts {now : Nat} {s s' : Service} {st : Statement}
+    {h : Header} {held : Nat × List Hash}
+    (hs : Service.Step now s st (.registered h) s')
+    (hheld : s.state st.logId = some held) (hnew : ¬ s.HasDigest st) :
+    h.continuity = some ⟨1, st.digest⟩ := by
+  cases hs with
+  | signedAgain _ _ hd _ => exact absurd hd hnew
+  | startOfHistory _ _ hnone _ => rw [hheld] at hnone; cases hnone
+  | first _ _ hnone _ => rw [hheld] at hnone; cases hnone
+  | continuity _ _ _ _ => rfl
+
 /-! ## One digest, one assertion -/
 
 /-- The digests the service has asserted continuity for, newest first. -/
