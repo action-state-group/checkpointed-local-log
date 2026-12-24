@@ -45,7 +45,8 @@ case's `expect`.
 
 - Checkpoints are COSE_Sign1 (tag 18) with an empty unprotected header and
   empty external_aad. The protected header is
-  `{1: alg, 4: kid, 15: {1: iss, 2: sub}}`, with the log identity of
+  `{1: alg, 4: kid, 15: {1: iss, 2: sub}}` (except in
+  `fail-cwt-claims-missing`, which has no label 15), with the log identity of
   `../cll-02-vectors/` (the MMR_SHA384 chain uses the same `iss` and a separate
   `sub`, `https://producer.example/logs/1-sha384`). CBOR is deterministic (RFC 8949 Section 4.2.1).
 - Every key comes from the 32-byte seed `0x07` repeated, as in
@@ -69,6 +70,8 @@ case's `expect`.
 | `kid-mismatch` | `kid` is not the key's identifier under the profile |
 | `signature-length` | the signature is not 64, 3309 or 4627 bytes as `alg` fixes |
 | `signature-invalid` | the signature does not verify |
+| `claims-missing` | the signature checks pass, but the protected header has no CWT_Claims with text `iss` and `sub` (check 1 of "Checking a Checkpoint") |
+| `payload-not-deterministic` | the signature checks pass, but the payload is not deterministically encoded CBOR (RFC 8949 Section 4.2.1), so its claims cannot be read (check 2) |
 | `commitment-length` | the signature checks pass, but `commitment` or `prev_commitment` is not the profile's node value size (32, or 48 under `cnsa2`) times the number of peaks of its size |
 
 ## Cases
@@ -77,6 +80,9 @@ case's `expect`.
 carries the 11 → 39 consistency proof. Both are over the MMR_SHA256 log.
 `cp1-sha384` and `cp2-sha384` are the same chain over the MMR_SHA384 log, and
 `cp2-mixed` is `cp2-sha384` with the MMR_SHA256 `prev_commitment` of `cp1`.
+`cp2-not-deterministic` is `cp2` with `log_size` (39) written in a two-byte
+head, `0x19 0x00 0x27`, where deterministic CBOR needs `0x18 0x27`; nothing
+else changes.
 Each valid case is signed over both checkpoints of its log.
 
 | id | profile | alg | signature bytes | expect |
@@ -105,6 +111,8 @@ Each valid case is signed over both checkpoints of its log.
 | `fail-cnsa2-sha256-log` | cnsa2 | -50 | 4627 | commitment-length |
 | `fail-default-sha384-log` | default | -50 | 4627 | commitment-length |
 | `fail-cnsa2-mixed-hashes` | cnsa2 | -50 | 4627 | commitment-length |
+| `fail-cwt-claims-missing` | default | -19 | 64 | claims-missing |
+| `fail-payload-not-deterministic` (over `cp2-not-deterministic`) | default | -19 | 64 | payload-not-deterministic |
 
 `fail-akp-key-alg-label` carries a valid ML-DSA-65 signature. Its trusted key
 has the ML-DSA-65 `pub` but labels it `alg` -50, so only the label is wrong
@@ -112,6 +120,15 @@ has the ML-DSA-65 `pub` but labels it `alg` -50, so only the label is wrong
 key, which the `pub` length alone would also refuse. The other `cnsa2`
 negatives are over `cp2-sha384`. The three `commitment-length` cases carry
 valid signatures, so only the log hash is wrong.
+
+`fail-cwt-claims-missing` and `fail-payload-not-deterministic` also carry
+valid Ed25519 signatures over their own bytes, so a verifier that checks
+only the signature accepts them; only checks 1 and 2 of "Checking a
+Checkpoint" refuse them. Justin Dobson (sebbi.pro) suggested both in his
+independent run of these vectors at
+`78343b59fd4084b576006857b50679818531c0b5` (#272); they close the vector gap
+of #304, item 1. He is a listed Contributor to
+draft-mih-scitt-common-layer.
 
 ## Implementations
 
@@ -121,8 +138,17 @@ valid signatures, so only the log hash is wrong.
 | Python | `cll.checkpoint.sigprofile.verify_signature_profile`, `key_id` (both profiles: the checkpoint verifiers take `profile="cnsa2"`; the `commitment-length` cases are checked as valid signatures here, and check 4 with each profile's node value size is tested at the checkpoint level in `python/tests/checkpoint/test_cnsa2_profile.py`) | `python/tests/checkpoint/test_sigprofile.py` |
 | Rust | `cll::wire02::verify_wire02_checkpoint` under each case's raw public key for the `default` cases, and `verify_wire02_checkpoint_with_profile` under the CNSA 2.0 profile for the `cnsa2` cases: `valid` cases verify, the others do not, and a valid `cnsa2` case is refused under the default profile. It does not check `fail-akp-key-alg-label`, because a raw key carries no AKP `alg` label. `MlDsaSigner::from_seed` (with `with_profile` for CNSA 2.0) reproduces the ML-DSA public keys and `kid`s. | `rust/checkpointed-local-log/tests/mldsa_signer.rs`, `rust/checkpointed-local-log/tests/cnsa2_profile.rs` |
 
+Checks 1 and 2 are checkpoint checks, not signature rules: for
+`claims-missing` and `payload-not-deterministic` each test above requires
+the signature layer to pass and the -03 checkpoint verifier (Go
+`checkpoint.VerifyWire02`, Python `cll.checkpoint.wire02.verify_wire02_checkpoint`,
+Rust `cll::wire02::verify_wire02_checkpoint`) to refuse, for that reason.
+TypeScript reads the Ed25519 `default` cases only, through
+`verifyWire02Checkpoint` (`ts/test/cll03-checkpoint-refusals.test.ts`):
+the valid ones verify and these two are refused.
+
 TypeScript verifies ML-DSA checkpoints under trusted keys
-(`ts/src/checkpoint-verify.ts`), but its tests do not read these vectors. The Go
+(`ts/src/checkpoint-verify.ts`), but its tests do not read the ML-DSA cases. The Go
 and Rust checkpoint writers can sign with ML-DSA (Go `MLDSASigner`, Rust
 `MlDsaSigner`). The Python and TypeScript writers still sign with Ed25519
 under -8.

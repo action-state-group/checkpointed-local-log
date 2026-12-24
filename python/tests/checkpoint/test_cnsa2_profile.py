@@ -207,6 +207,8 @@ WIRE02_FAILURE = {
     "signature-length": "signature does not verify",
     "signature-invalid": "signature does not verify",
     "commitment-length": "commitment length",
+    "claims-missing": "CWT_Claims is missing",
+    "payload-not-deterministic": "not in its shortest form",
 }
 
 
@@ -241,9 +243,9 @@ def test_cll03_vectors_through_the_checkpoint_verifier(case):
 def test_cll03_vectors_through_the_signature_layer(case):
     key = TrustedKey(LOG, -8 if case["key"]["kty"] == 1 else case["key"]["alg"], bytes.fromhex(case["key"]["pub"]))
     payload, code = sigprofile.verify_signature_profile(bytes.fromhex(case["cose_hex"]), key, case["profile"])
-    if case["expect"] in ("valid", "commitment-length"):
+    if case["expect"] in ("valid", "commitment-length", "claims-missing", "payload-not-deterministic"):
         assert code is None
-        # Check 4 is the payload's, not the signature's: it is the checkpoint-level test above.
+        # Checks 1 (CWT_Claims), 2 and 4 are not the signature's: they are the checkpoint-level test above.
         assert payload == bytes.fromhex(next(p for p in SIG["payloads"] if p["id"] == case["payload"])["payload_hex"])
         assert sigprofile.select_key([key], LOG, case["kid"], case["profile"]) is key
     else:
