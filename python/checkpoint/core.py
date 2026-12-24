@@ -12,7 +12,8 @@ Production hashing scheme -- MMRIVER-draft-compatible, position-committed:
                     "cll-02" (the default under SHA-256) is leaf_hash,
                     sha256(0x00 || body_digest); "mmr-profile-01" is the
                     MMR profile -01 leaf, sha256(0x00 || be64(position + 1)
-                    || sha256("") || body_digest), the only one under SHA-384
+                    || sha256("") || body_digest), and under SHA-384 the only
+                    one, with SHA-384 as both hashes
     interior_hash = sha256(be64(position + 1) || left || right)
                     where `position` is the 0-based flat-array index the new
                     interior node occupies
@@ -595,8 +596,8 @@ def inclusion_proof(reader: NodeReader, leaf_index: int, size: int) -> Inclusion
 
 def unnamed_verify_leaf_format(algo: str = "sha256") -> str:
     """The leaf format a verifier checks under when its caller names none.
-    Under SHA-256 it is ``cll-02``, not the :data:`DEFAULT_LEAF_FORMAT` writers
-    use."""
+    Under SHA-256 it is ``cll-02`` whatever :data:`DEFAULT_LEAF_FORMAT`
+    writers use."""
     return LEAF_FORMAT_CLL02 if algo == "sha256" else LEAF_FORMAT_MMR01
 
 

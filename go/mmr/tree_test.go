@@ -34,6 +34,25 @@ func TestBaggedInclusionRoundTrip(t *testing.T) {
 		proof.V = 2
 		require.False(t, VerifyHexInclusion(root, tree.Size(), uint64(index), id, proof))
 	}
+
+	// The same entries in a -01 tree verify when that format is named, for
+	// the entry that was appended and no other.
+	named, err := NewWithLeafFormat(nil, LeafFormatMMR01)
+	require.NoError(t, err)
+	for _, id := range ids {
+		_, err := named.AppendHexIdentity(id)
+		require.NoError(t, err)
+	}
+	root, err = named.Root()
+	require.NoError(t, err)
+	for index, id := range ids {
+		proof, err := named.InclusionProof(uint64(index), named.Size())
+		require.NoError(t, err)
+		require.True(t, VerifyHexInclusionWithLeafFormat(LeafFormatMMR01, root, named.Size(), uint64(index), id, proof))
+		require.False(t, VerifyHexInclusion(root, named.Size(), uint64(index), id, proof))
+		other := ids[(index+1)%len(ids)]
+		require.False(t, VerifyHexInclusionWithLeafFormat(LeafFormatMMR01, root, named.Size(), uint64(index), other, proof))
+	}
 }
 
 func TestBaggedConsistencyProofAcrossMultiPeakTrees(t *testing.T) {

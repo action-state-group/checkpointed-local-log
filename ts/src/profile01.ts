@@ -5,7 +5,8 @@
 // proof an optional third element, ts-leaf-data (Section 5). Interior node
 // values, sizes, accumulators and consistency proofs are unchanged. A CLL
 // entry is the profile's entry-digest and a CLL leaf has empty ts-leaf-data;
-// `MmrTree.append(entry)` appends one (the default leaf format), as does
+// `MmrTree.append(entry)` appends one when the tree's leaf format is
+// `"mmr-profile-01"` (not the default in this release), as does
 // `MmrTree.appendLeafValue(leafValue(tree.size, new Uint8Array(), entry))`. The vectors in mmr-profile-01-vectors/ pin every value here.
 import { decodeReceiptItem, type CborValue } from "./cbor-strict.js";
 import { sha256 } from "./sha256.js";
