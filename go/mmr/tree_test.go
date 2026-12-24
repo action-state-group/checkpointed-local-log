@@ -27,17 +27,16 @@ func TestBaggedInclusionRoundTrip(t *testing.T) {
 	for index, id := range ids {
 		proof, err := tree.InclusionProof(uint64(index), tree.Size())
 		require.NoError(t, err)
-		require.True(t, VerifyHexInclusion(root, tree.Size(), uint64(index), id, proof))
-		// The format-aware form: the tree's own format, not the other.
-		require.True(t, VerifyHexInclusionWithLeafFormat(LeafFormatCLL02, root, tree.Size(), uint64(index), id, proof))
-		require.False(t, VerifyHexInclusionWithLeafFormat(LeafFormatMMR01, root, tree.Size(), uint64(index), id, proof))
-		proof.V = 2
+		require.True(t, VerifyHexInclusionWithLeafFormat(LeafFormatMMR01, root, tree.Size(), uint64(index), id, proof))
+		// Naming no format checks the cll-02 leaf, not the one new logs get.
 		require.False(t, VerifyHexInclusion(root, tree.Size(), uint64(index), id, proof))
+		proof.V = 2
+		require.False(t, VerifyHexInclusionWithLeafFormat(LeafFormatMMR01, root, tree.Size(), uint64(index), id, proof))
 	}
 
-	// The same entries in a -01 tree verify when that format is named, for
-	// the entry that was appended and no other.
-	named, err := NewWithLeafFormat(nil, LeafFormatMMR01)
+	// The same entries in a named cll-02 tree verify with no format named,
+	// for the entry that was appended and no other.
+	named, err := NewWithLeafFormat(nil, LeafFormatCLL02)
 	require.NoError(t, err)
 	for _, id := range ids {
 		_, err := named.AppendHexIdentity(id)
@@ -48,10 +47,10 @@ func TestBaggedInclusionRoundTrip(t *testing.T) {
 	for index, id := range ids {
 		proof, err := named.InclusionProof(uint64(index), named.Size())
 		require.NoError(t, err)
-		require.True(t, VerifyHexInclusionWithLeafFormat(LeafFormatMMR01, root, named.Size(), uint64(index), id, proof))
-		require.False(t, VerifyHexInclusion(root, named.Size(), uint64(index), id, proof))
+		require.True(t, VerifyHexInclusion(root, named.Size(), uint64(index), id, proof))
+		require.False(t, VerifyHexInclusionWithLeafFormat(LeafFormatMMR01, root, named.Size(), uint64(index), id, proof))
 		other := ids[(index+1)%len(ids)]
-		require.False(t, VerifyHexInclusionWithLeafFormat(LeafFormatMMR01, root, named.Size(), uint64(index), other, proof))
+		require.False(t, VerifyHexInclusion(root, named.Size(), uint64(index), other, proof))
 	}
 }
 
@@ -119,8 +118,8 @@ func TestAppendApplicationNeutralValue(t *testing.T) {
 	require.NoError(t, err)
 	root, err := tree.Root()
 	require.NoError(t, err)
-	require.True(t, VerifyInclusion(root, tree.Size(), 0, value, proof))
-	require.False(t, VerifyInclusion(root, tree.Size(), 0, []byte("short"), proof))
+	require.True(t, VerifyInclusionWithLeafFormat(LeafFormatMMR01, root, tree.Size(), 0, value, proof))
+	require.False(t, VerifyInclusionWithLeafFormat(LeafFormatMMR01, root, tree.Size(), 0, []byte("short"), proof))
 
 	_, err = tree.Append(nil)
 	require.EqualError(t, err, "CLL leaf value must be exactly 32 bytes (sha256)")

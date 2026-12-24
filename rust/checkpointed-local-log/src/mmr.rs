@@ -7,11 +7,10 @@
 //! right, interior nodes appear immediately after both of their children.
 //!
 //! Hashing scheme (MMRIVER-draft-compatible, position-committed):
-//!   leaf value    = [`LeafFormat::leaf`]: by default on SHA-256 the
-//!                   -02 leaf, `leaf_hash` = sha256(0x00 || body_digest);
-//!                   else the MMR profile -01 leaf,
-//!                   sha256(0x00 || be64(pos + 1) || sha256("") ||
-//!                   body_digest) with `pos` the leaf's node index
+//!   leaf value    = [`LeafFormat::leaf`]: by default the MMR profile -01
+//!                   leaf, sha256(0x00 || be64(pos + 1) || sha256("") ||
+//!                   body_digest) with `pos` the leaf's node index; in a
+//!                   -02 log `leaf_hash` = sha256(0x00 || body_digest)
 //!   interior_hash = sha256(be64(position + 1) || left || right)
 //!   root          = bagged peaks, right-to-left, no domain-separator byte:
 //!                   pop the two rightmost peak hashes, combine as
@@ -94,8 +93,8 @@ impl LogHash {
     }
 
     /// The leaf value of `entry` appended at node `position` in the format a
-    /// new log of this hash is written in: `H(0x00 || entry)` on SHA-256, and
-    /// `H(0x00 || be64(position + 1) || H("") || entry)` on SHA-384.
+    /// new log of this hash is written in: `H(0x00 || be64(position + 1) ||
+    /// H("") || entry)`.
     pub fn entry_leaf(self, position: u64, entry: &[u8]) -> Vec<u8> {
         match self.default_leaf_format() {
             LeafFormat::Cll02 => self.sum(&[&[0], entry]),
@@ -199,18 +198,17 @@ pub fn leaf_hash(body_digest: &Hash) -> Hash {
 /// How a log forms its leaf values from its entries.
 ///
 /// A log keeps one format for its whole life: its leaf 0 shows which, and
-/// [`detect_leaf_format`] reads it. New SHA-256 logs use the
-/// default, [`LeafFormat::Cll02`]; a later release changes it to
+/// [`detect_leaf_format`] reads it. New logs use the default,
 /// [`LeafFormat::Mmr01`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum LeafFormat {
     /// The leaf value of draft-ietf-scitt-receipts-mmr-profile-01 with empty
     /// ts-leaf-data, as CLL -03 specifies:
     /// [`leaf_value(pos, &[], entry)`](crate::profile01::leaf_value).
+    #[default]
     Mmr01,
     /// The leaf value of CLL -02, sha256(0x00 || entry) ([`leaf_hash`]),
-    /// the default.
-    #[default]
+    /// which logs written before the -01 leaf became the default carry.
     Cll02,
 }
 

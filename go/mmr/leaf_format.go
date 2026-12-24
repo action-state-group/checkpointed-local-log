@@ -23,9 +23,9 @@ const (
 	// LeafFormatCLL02 is the leaf of CLL -02 and earlier, SHA-256(0x00 ||
 	// entry).
 	LeafFormatCLL02 LeafFormat = "cll-02"
-	// DefaultLeafFormat is the format a new MMR_SHA256 log is written in. A
-	// later release changes it to LeafFormatMMR01.
-	DefaultLeafFormat = LeafFormatCLL02
+	// DefaultLeafFormat is the format of a tree built without a store. A
+	// checkpoint runner's default is its store's (checkpoint.RunnerConfig).
+	DefaultLeafFormat = LeafFormatMMR01
 )
 
 // orDefault maps the zero value to DefaultLeafFormat.

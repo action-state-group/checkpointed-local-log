@@ -484,6 +484,10 @@ impl EntryStore for JsonlStore {
 }
 
 impl CheckpointStateStore for JsonlStore {
+    fn defaults_to_mmr01(&self) -> bool {
+        true
+    }
+
     fn load_cll(&self) -> Result<State> {
         Ok(self.lock()?.engine.state().clone())
     }

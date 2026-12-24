@@ -19,6 +19,9 @@ __all__ = ["MemoryStore"]
 class MemoryStore:
     """A thread-safe in-process ``Backend``."""
 
+    #: A new log gets the mmr-profile-01 leaf when its runner names no format.
+    defaults_to_mmr01 = True
+
     def __init__(self) -> None:
         self._lock = threading.RLock()
         self._engine = Engine()

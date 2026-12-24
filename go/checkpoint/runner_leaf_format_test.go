@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/mldsa"
-	"crypto/sha256"
 	"encoding/hex"
 	"testing"
 	"time"
@@ -15,69 +14,34 @@ import (
 	"github.com/action-state-group/checkpointed-local-log/go/cll"
 	"github.com/action-state-group/checkpointed-local-log/go/mmr"
 	"github.com/action-state-group/checkpointed-local-log/go/store/memory"
+	"github.com/action-state-group/checkpointed-local-log/go/store/mysql"
+	"github.com/action-state-group/checkpointed-local-log/go/store/postgres"
 	"github.com/stretchr/testify/require"
 )
 
-// A new SHA-256 log gets the -02 leaf unless its runner names the -01 one,
-// whose leaf 0 of the entry SHA-256("content-1") is the profile's Appendix A
-// known answer.
-func TestRunnerWritesTheCLL02LeafByDefault(t *testing.T) {
+// A new log is indexed with the MMR profile -01 leaf: leaf 0 of the entry
+// SHA-256("content-1") is the profile's Appendix A known answer.
+func TestRunnerWritesProfile01LeafByDefault(t *testing.T) {
+	store, signer := runnerFixture(t)
 	entry, err := hex.DecodeString("1ef0ae7bbe4ce6c99ab744fe8c27582178d69c660538ef6a4b201cf5a944e17a")
 	require.NoError(t, err)
-	legacy := sha256.Sum256(append([]byte{0}, entry...))
-	for format, want := range map[mmr.LeafFormat]string{
-		"":                  hex.EncodeToString(legacy[:]),
-		mmr.LeafFormatMMR01: "60221d6ea9c3744053e7d4d82925dfef8c95e2dc23b89a19000b83a020a34823",
-	} {
-		store, signer := runnerFixture(t)
-		started := time.Date(2026, 9, 2, 12, 0, 0, 0, time.UTC)
-		_, err = store.Append(t.Context(), cll.AppendInput{Value: entry, AppendedAt: started})
-		require.NoError(t, err)
-		config := checkpoint.DefaultRunnerConfig("generic-log")
-		config.Cadence.CadenceEntries = 1
-		config.LeafFormat = format
-		runner, err := checkpoint.NewRunner(config, store, signer)
-		require.NoError(t, err)
-		_, err = runner.RunOnce(t.Context(), started)
-		require.NoError(t, err)
-		state, err := store.LoadCLL(t.Context())
-		require.NoError(t, err)
-		require.Equal(t, want, hex.EncodeToString(state.Nodes[0]), "%q", format)
-		require.NotNil(t, state.Checkpoint)
-	}
-}
-
-// A log written with the -01 leaf is continued with it by a runner that names
-// no format.
-func TestRunnerContinuesAProfile01LogByDefault(t *testing.T) {
-	store, signer := runnerFixture(t)
 	started := time.Date(2026, 9, 2, 12, 0, 0, 0, time.UTC)
-	appendEntries(t, store, started, 1)
+	_, err = store.Append(t.Context(), cll.AppendInput{Value: entry, AppendedAt: started})
+	require.NoError(t, err)
 	config := checkpoint.DefaultRunnerConfig("generic-log")
 	config.Cadence.CadenceEntries = 1
-	named := config
-	named.LeafFormat = mmr.LeafFormatMMR01
-	first, err := checkpoint.NewRunner(named, store, signer)
+	runner, err := checkpoint.NewRunner(config, store, signer)
 	require.NoError(t, err)
-	_, err = first.RunOnce(t.Context(), started)
-	require.NoError(t, err)
-	appendEntriesFrom(t, store, started.Add(time.Minute), 2, 1)
-	second, err := checkpoint.NewRunner(config, store, signer)
-	require.NoError(t, err)
-	_, err = second.RunOnce(t.Context(), started.Add(time.Minute))
+	_, err = runner.RunOnce(t.Context(), started)
 	require.NoError(t, err)
 	state, err := store.LoadCLL(t.Context())
 	require.NoError(t, err)
-	want, err := mmr.NewWithLeafFormat(nil, mmr.LeafFormatMMR01)
-	require.NoError(t, err)
-	for number := 1; number <= 2; number++ {
-		_, err := want.Append(bytes.Repeat([]byte{byte(number)}, cll.EntryBytes))
-		require.NoError(t, err)
-	}
-	require.Equal(t, want.Nodes(), state.Nodes)
+	require.Equal(t, "60221d6ea9c3744053e7d4d82925dfef8c95e2dc23b89a19000b83a020a34823", hex.EncodeToString(state.Nodes[0]))
+	require.NotNil(t, state.Checkpoint)
 }
 
-// A -02 log (its leaves are SHA-256(0x00 || entry)) opens: a runner with the default
+// A log indexed before the -01 leaf became the default (its leaves are
+// SHA-256(0x00 || entry)) still opens: a runner with the default
 // configuration continues it with -02 leaves, checkpoints it, and rereads and
 // verifies that checkpoint on its next pass. No existing node changes.
 func TestRunnerContinuesAPre01LogInItsOwnLeafFormat(t *testing.T) {
@@ -190,4 +154,29 @@ func TestRunnerRefusesCLL02LeafOnSHA384Log(t *testing.T) {
 	state, err := store.LoadCLL(t.Context())
 	require.NoError(t, err)
 	require.Empty(t, state.Nodes)
+}
+
+// A wrapper that does not pass DefaultsToMMR01 on writes the leaf every
+// release can read, and so do the stores that cannot keep an older release out.
+func TestAStoreThatDeclaresNothingGetsTheCLL02Leaf(t *testing.T) {
+	store, signer := runnerFixture(t)
+	started := time.Date(2026, 9, 2, 12, 0, 0, 0, time.UTC)
+	value := bytes.Repeat([]byte{1}, cll.EntryBytes)
+	_, err := store.Append(t.Context(), cll.AppendInput{Value: value, AppendedAt: started})
+	require.NoError(t, err)
+	wrapper := struct{ cll.CheckpointStore }{store}
+	runner, err := checkpoint.NewRunner(checkpoint.DefaultRunnerConfig("generic-log"), wrapper, signer)
+	require.NoError(t, err)
+	_, err = runner.RunOnce(t.Context(), started)
+	require.NoError(t, err)
+	state, err := store.LoadCLL(t.Context())
+	require.NoError(t, err)
+	format, err := mmr.DetectLeafFormat(state.Nodes[0], value)
+	require.NoError(t, err)
+	require.Equal(t, mmr.LeafFormatCLL02, format)
+
+	for _, silent := range []any{&mysql.Store{}, &postgres.Store{}} {
+		_, declares := silent.(interface{ DefaultsToMMR01() bool })
+		require.False(t, declares, "%T", silent)
+	}
 }

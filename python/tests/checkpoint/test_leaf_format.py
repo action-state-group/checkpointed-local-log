@@ -55,10 +55,9 @@ def _cll02_nodes(entries: list[bytes]) -> list[bytes]:
 # -- the leaf --------------------------------------------------------------------
 
 
-def test_default_leaf_is_cll02_and_the_profile_01_one_is_named():
-    assert core.DEFAULT_LEAF_FORMAT == core.LEAF_FORMAT_CLL02 == "cll-02"
-    assert core.leaf_for(core.DEFAULT_LEAF_FORMAT, 0, KAT_ENTRY) == core.leaf_hash(KAT_ENTRY)
-    assert core.leaf_for(core.LEAF_FORMAT_MMR01, 0, KAT_ENTRY) == KAT_LEAF0
+def test_default_leaf_is_the_profile_01_known_answer():
+    assert core.DEFAULT_LEAF_FORMAT == core.LEAF_FORMAT_MMR01 == "mmr-profile-01"
+    assert core.leaf_for(core.DEFAULT_LEAF_FORMAT, 0, KAT_ENTRY) == KAT_LEAF0
 
 
 def test_cll02_leaf_is_the_earlier_leaf_hash():
@@ -173,14 +172,13 @@ def test_mmr_ledger_appends_in_its_leaf_format(leaf_format):
 # -- the checkpoint runner -------------------------------------------------------
 
 
-@pytest.mark.parametrize("leaf_format", [None, *core.LEAF_FORMATS])
-def test_runner_writes_cll02_unless_a_format_is_named(leaf_format):
+def test_runner_default_append_writes_the_profile_01_leaf():
     store = _store(3)
-    kwargs = {} if leaf_format is None else {"leaf_format": leaf_format}
-    assert CheckpointRunner(store, _signer(), "log", cadence_entries=3, **kwargs).run_once(T0)
+    assert CheckpointRunner(store, _signer(), "log", cadence_entries=3).run_once(T0)
     state = store.load_cll()
     assert state.indexed_seq == 3
-    nodes, _, _ = _tree(leaf_format or core.LEAF_FORMAT_CLL02, 3)
+    assert state.nodes[0] == KAT_LEAF0
+    nodes, _, _ = _tree(core.LEAF_FORMAT_MMR01, 3)
     assert list(state.nodes) == [nodes.node(p) for p in range(nodes.size())]
 
 
@@ -205,15 +203,11 @@ def test_a_pre_01_log_opens_keeps_its_leaf_and_verifies():
     assert not runner.run_once(T0)  # reloads, re-verifies the stored checkpoint, nothing due
 
 
-@pytest.mark.parametrize("continued_with", [None, core.LEAF_FORMAT_CLL02])
-def test_the_new_log_setting_does_not_override_an_indexed_log(continued_with):
+def test_the_new_log_setting_does_not_override_an_indexed_log():
     store = _store(2)
-    assert CheckpointRunner(
-        store, _signer(), "log", cadence_entries=2, leaf_format=core.LEAF_FORMAT_MMR01
-    ).run_once(T0)
+    assert CheckpointRunner(store, _signer(), "log", cadence_entries=2).run_once(T0)
     _store(2, start=2, store=store)
-    kwargs = {} if continued_with is None else {"leaf_format": continued_with}
-    assert CheckpointRunner(store, _signer(), "log", cadence_entries=2, **kwargs).run_once(T0)
+    assert CheckpointRunner(store, _signer(), "log", cadence_entries=2, leaf_format=core.LEAF_FORMAT_CLL02).run_once(T0)
     nodes, _, _ = _tree(core.LEAF_FORMAT_MMR01, 4)
     assert list(store.load_cll().nodes) == [nodes.node(p) for p in range(nodes.size())]
 
@@ -335,3 +329,25 @@ def test_a_bundle_with_an_unknown_leaf_format_fails():
     b = bundle(log, _entry(2).hex(), non_leaf_kinds=frozenset({"checkpoint_stamp"}))
     ok, errors = verify_bundle_log_integrity(replace(b, leaf_format="mmr-profile-02"))
     assert not ok and any("unknown leaf_format" in e for e in errors)
+
+
+def test_a_store_that_declares_nothing_gets_the_cll02_leaf():
+    class Wrapper:
+        def __init__(self, store):
+            self._store = store
+
+        def __getattr__(self, name):
+            if name == "defaults_to_mmr01":
+                raise AttributeError(name)
+            return getattr(self._store, name)
+
+    store = _store(3)
+    assert CheckpointRunner(Wrapper(store), _signer(), "log", cadence_entries=3).run_once(T0)
+    state = store.load_cll()
+    assert list(state.nodes) == _cll02_nodes([_entry(n) for n in range(3)])
+
+
+@pytest.mark.parametrize("module, name", [("mysql", "MysqlStore"), ("postgres", "PostgresStore")])
+def test_a_store_without_the_guard_declares_nothing(module, name):
+    store = getattr(pytest.importorskip(f"cll.log.{module}"), name)
+    assert not hasattr(store, "defaults_to_mmr01")

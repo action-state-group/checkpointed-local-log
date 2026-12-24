@@ -409,6 +409,16 @@ pub trait EntryStore: EntrySource {
 
 /// `CheckpointStateStore`: append-only CLL state with compare-and-set.
 pub trait CheckpointStateStore {
+    /// Whether a new `sha256` log here gets the mmr-profile-01 leaf when its
+    /// writer names no format. A store says so when no older release can mix
+    /// leaf formats in it: the JSONL and SQLite stores mark such a log, and a
+    /// memory store is one process's own. The default, which a wrapper that
+    /// does not forward this method keeps, is the `cll-02` leaf, which every
+    /// release reads.
+    fn defaults_to_mmr01(&self) -> bool {
+        false
+    }
+
     /// The current state.
     fn load_cll(&self) -> Result<State>;
 

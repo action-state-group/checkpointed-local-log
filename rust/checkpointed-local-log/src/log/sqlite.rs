@@ -649,6 +649,10 @@ impl EntryStore for SqliteStore {
 }
 
 impl CheckpointStateStore for SqliteStore {
+    fn defaults_to_mmr01(&self) -> bool {
+        true
+    }
+
     fn load_cll(&self) -> Result<State> {
         self.read(|tx, log| load_state(tx, log))
     }

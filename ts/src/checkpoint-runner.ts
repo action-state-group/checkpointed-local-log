@@ -6,7 +6,6 @@ import {
 } from "./checkpoint.js";
 import { leafCount, MmrTree } from "./mmr-node.js";
 import {
-  DEFAULT_LEAF_FORMAT,
   detectLeafFormat,
   requireLeafFormat,
   type LeafFormat,
@@ -33,12 +32,23 @@ export interface CheckpointRunnerOptions {
   readonly clock?: () => Date;
   /**
    * The leaf format of a log that has no indexed entry yet;
-   * `DEFAULT_LEAF_FORMAT` when absent. A log with an indexed entry always
+   * the store's default when absent (`LeafFormatDefault`). A log with an indexed entry always
    * keeps the format of its first leaf, whatever this says: the runner reads
    * it from stored node 0 and entry 1 and never rewrites a node.
    */
   readonly leafFormat?: LeafFormat;
 }
+/**
+ * A store that declares `defaultsToMmr01` gets the mmr-profile-01 leaf for a
+ * new log whose runner names no format: no older release can mix leaf formats
+ * in it (the JSONL and SQLite stores mark such a log; a memory store is one
+ * process's own). Any other store, a wrapper that does not pass the property
+ * on included, gets `cll-02`, which every release reads.
+ */
+export interface LeafFormatDefault {
+  readonly defaultsToMmr01?: boolean;
+}
+
 export class CheckpointRunner {
   private readonly witnessIds: readonly string[];
   private readonly entryCadence: number;
@@ -78,7 +88,10 @@ export class CheckpointRunner {
       );
     this.clock = options.clock ?? (() => new Date());
     this.newLogLeafFormat = requireLeafFormat(
-      options.leafFormat ?? DEFAULT_LEAF_FORMAT,
+      options.leafFormat ??
+        ((store as CheckpointStore & LeafFormatDefault).defaultsToMmr01 === true
+          ? "mmr-profile-01"
+          : "cll-02"),
     );
   }
 

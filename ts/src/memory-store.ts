@@ -10,6 +10,9 @@ import {
 
 /** In-memory implementation of the complete generic backend contract. */
 export class MemoryStore implements CllBackend, EntryCounter {
+  /** A new log gets the mmr-profile-01 leaf when its runner names no format. */
+  public readonly defaultsToMmr01 = true;
+
   private readonly state = new BackendState();
   private closed = false;
   private queue: Promise<void> = Promise.resolve();

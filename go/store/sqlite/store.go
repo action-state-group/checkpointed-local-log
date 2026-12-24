@@ -1012,3 +1012,7 @@ var (
 	_ cll.EntryCounter       = (*Store)(nil)
 	_ cll.TransactionalStore = (*Store)(nil)
 )
+
+// DefaultsToMMR01 makes a runner give a new SHA-256 log the mmr-profile-01
+// leaf when its writer names no format (checkpoint.RunnerConfig.LeafFormat).
+func (*Store) DefaultsToMMR01() bool { return true }

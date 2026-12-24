@@ -66,7 +66,9 @@ pub struct RunnerConfig {
     pub witness_ids: Vec<String>,
     /// The leaf format of a log with no indexed entry yet. A log that has
     /// indexed entries keeps the format its node 0 shows, whatever this
-    /// says.
+    /// says. `None` is the store's default: the mmr-profile-01 leaf where
+    /// [`defaults_to_mmr01`](crate::log::CheckpointStateStore::defaults_to_mmr01) says so and for every
+    /// MMR_SHA384 log, `cll-02` otherwise.
     pub leaf_format: Option<LeafFormat>,
 }
 
@@ -354,7 +356,12 @@ where
             return Ok(LeafFormat::Mmr01);
         }
         let Some(node0) = state.nodes.first() else {
-            return Ok(self.config.leaf_format.unwrap_or_default());
+            let declared = if self.store.defaults_to_mmr01() {
+                LeafFormat::Mmr01
+            } else {
+                LeafFormat::Cll02
+            };
+            return Ok(self.config.leaf_format.unwrap_or(declared));
         };
         let node0: Hash = node0
             .as_slice()
@@ -1138,12 +1145,12 @@ mod tests {
     const KAT_LEAF: &str = "60221d6ea9c3744053e7d4d82925dfef8c95e2dc23b89a19000b83a020a34823";
 
     #[test]
-    fn a_new_log_gets_cll02_unless_mmr01_is_named() {
+    fn a_new_log_gets_mmr01_unless_cll02_is_named() {
         let entry = hex::decode(KAT_ENTRY).unwrap();
         let legacy = mmr::leaf_hash(&entry.clone().try_into().unwrap());
         for (leaf_format, want) in [
-            (None, hex::encode(legacy)),
-            (Some(LeafFormat::Mmr01), KAT_LEAF.to_string()),
+            (None, KAT_LEAF.to_string()),
+            (Some(LeafFormat::Cll02), hex::encode(legacy)),
         ] {
             let store = Arc::new(MemoryStore::new());
             store

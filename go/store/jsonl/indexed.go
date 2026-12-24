@@ -829,3 +829,7 @@ func (s *Indexed) release() error {
 	}
 	return errors.Join(err, s.log.closeFile())
 }
+
+// DefaultsToMMR01 makes a runner give a new SHA-256 log the mmr-profile-01
+// leaf when its writer names no format (checkpoint.RunnerConfig.LeafFormat).
+func (*Indexed) DefaultsToMMR01() bool { return true }

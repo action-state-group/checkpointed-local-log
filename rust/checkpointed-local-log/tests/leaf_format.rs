@@ -5,7 +5,10 @@
 
 use cll::checkpoint::{MlDsaAlgorithm, MlDsaSigner, SignatureProfile};
 use cll::log::memory::MemoryStore;
-use cll::log::{AppendInput, CheckpointStateStore, EntryStore, ErrorCode, LogHash, Timestamp};
+use cll::log::{
+    AppendInput, CheckpointStateStore, Entry, EntrySource, EntryStore, ErrorCode, LogHash, Result,
+    State, Timestamp, WitnessState, WitnessStateStore,
+};
 use cll::mmr::LogNodes;
 use cll::mmr::{
     add_leaf, detect_leaf_format, inclusion_proof, leaf_hash, peaks, root_from_peaks,
@@ -46,8 +49,8 @@ fn log(format: LeafFormat, count: u8) -> (MemoryNodeStore, Hash) {
 }
 
 #[test]
-fn default_is_cll02_and_names_are_stable() {
-    assert_eq!(LeafFormat::default(), LeafFormat::Cll02);
+fn default_is_mmr01_and_names_are_stable() {
+    assert_eq!(LeafFormat::default(), LeafFormat::Mmr01);
     assert_eq!(LeafFormat::Mmr01.as_str(), "mmr-profile-01");
     assert_eq!(LeafFormat::Cll02.as_str(), "cll-02");
 }
@@ -164,10 +167,11 @@ fn a_sha384_log_has_no_cll02_leaf() {
 #[test]
 fn a_writer_that_names_no_format_follows_the_log_hash() {
     let e = entry(1);
-    assert_eq!(LogHash::Sha256.entry_leaf(0, &e), leaf_hash(&e).to_vec());
+    let positional = LeafFormat::Mmr01.leaf(0, &e).unwrap().to_vec();
+    assert_eq!(LogHash::Sha256.entry_leaf(0, &e), positional);
     let mut sha256 = LogNodes::new(LogHash::Sha256);
     sha256.append(&e).unwrap();
-    assert_eq!(sha256.nodes()[0], leaf_hash(&e).to_vec());
+    assert_eq!(sha256.nodes()[0], positional);
 
     // MMR_SHA384 logs have the -01 leaf only, and its CNSA 2.0 runner starts.
     let store = Arc::new(MemoryStore::with_hash(LogHash::Sha384));
@@ -192,5 +196,76 @@ fn a_writer_that_names_no_format_follows_the_log_hash() {
     assert_eq!(
         store.load_cll().unwrap().nodes[0],
         LogHash::Sha384.entry_leaf(0, &[1; 48])
+    );
+}
+
+/// A wrapper that does not forward `defaults_to_mmr01`.
+struct Silent(Arc<MemoryStore>);
+
+impl EntrySource for Silent {
+    fn scan_entries(&self, after_seq: u64, limit: usize) -> Result<Vec<Entry>> {
+        self.0.scan_entries(after_seq, limit)
+    }
+}
+
+impl CheckpointStateStore for Silent {
+    fn load_cll(&self) -> Result<State> {
+        self.0.load_cll()
+    }
+
+    fn commit_cll(
+        &self,
+        expected_size: u64,
+        expected_checkpoint: Option<&[u8]>,
+        next: &State,
+    ) -> Result<()> {
+        self.0.commit_cll(expected_size, expected_checkpoint, next)
+    }
+}
+
+impl WitnessStateStore for Silent {
+    fn pending_witnesses(&self, now: Timestamp, limit: usize) -> Result<Vec<WitnessState>> {
+        self.0.pending_witnesses(now, limit)
+    }
+
+    fn pending_witnesses_for(
+        &self,
+        witness_id: &str,
+        now: Timestamp,
+        limit: usize,
+    ) -> Result<Vec<WitnessState>> {
+        self.0.pending_witnesses_for(witness_id, now, limit)
+    }
+
+    fn get_witness(&self, witness_id: &str, checkpoint_size: u64) -> Result<Option<WitnessState>> {
+        self.0.get_witness(witness_id, checkpoint_size)
+    }
+
+    fn commit_witness(&self, expected_attempts: u32, next: &WitnessState) -> Result<()> {
+        self.0.commit_witness(expected_attempts, next)
+    }
+}
+
+#[test]
+fn a_store_that_declares_nothing_gets_the_cll02_leaf() {
+    let store = Arc::new(MemoryStore::new());
+    store
+        .append(&AppendInput {
+            value: entry(1).to_vec(),
+            appended_at: Timestamp::from_unix_millis(1_788_436_800_000),
+        })
+        .unwrap();
+    let signer = MlDsaSigner::from_seed(MlDsaAlgorithm::MlDsa65, &[9; 32]).unwrap();
+    let config = RunnerConfig {
+        cadence_entries: 1,
+        ..RunnerConfig::new("generic-log")
+    };
+    let runner = CheckpointRunner::new(config, Arc::new(Silent(store.clone())), signer).unwrap();
+    assert!(runner
+        .run_once(Timestamp::from_unix_millis(1_788_436_900_000))
+        .unwrap());
+    assert_eq!(
+        store.load_cll().unwrap().nodes[0],
+        LeafFormat::Cll02.leaf(0, &entry(1)).unwrap().to_vec()
     );
 }

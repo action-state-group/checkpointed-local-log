@@ -116,6 +116,8 @@ python3 -m venv .venv
 pip install checkpointed-local-log
 ```
 
+The snippet checks `hasattr` so that it runs on the released package and on newer code, where a proof must be checked in the leaf format the log was written in.
+
 **2. Save this as `quickstart.py`**, then **3. run it:** `python quickstart.py` prints the block after the code.
 
 ```python
@@ -197,6 +199,14 @@ if (cp.key_id != trusted_key
         "checkpoint is from another key"
         " or log")
 root = bytes.fromhex(cp.root)
+# Releases after 0.18.0 name the leaf
+# format; verify in the one written.
+new_leaf = (
+    {"leaf_format":
+         core.DEFAULT_LEAF_FORMAT}
+    if hasattr(core,
+               "DEFAULT_LEAF_FORMAT")
+    else {})
 paid = hashlib.sha256(
     records[1]).digest()
 refunded = hashlib.sha256(
@@ -204,11 +214,13 @@ refunded = hashlib.sha256(
 print("record included:",
       core.verify_inclusion(
           root, cp.mmr_size, 1,
-          paid, proof))
+          paid, proof,
+          **new_leaf))
 print("altered record included:",
       core.verify_inclusion(
           root, cp.mmr_size, 1,
-          refunded, proof))
+          refunded, proof,
+          **new_leaf))
 ```
 
 ```text

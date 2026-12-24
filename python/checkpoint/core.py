@@ -9,11 +9,11 @@ implementation.
 
 Production hashing scheme -- MMRIVER-draft-compatible, position-committed:
     leaf value    = by the log's leaf format (``LEAF_FORMAT_*`` below):
-                    "cll-02" (the default under SHA-256) is leaf_hash,
-                    sha256(0x00 || body_digest); "mmr-profile-01" is the
-                    MMR profile -01 leaf, sha256(0x00 || be64(position + 1)
-                    || sha256("") || body_digest), and under SHA-384 the only
-                    one, with SHA-384 as both hashes
+                    "mmr-profile-01" (the default) is the MMR profile -01 leaf,
+                    sha256(0x00 || be64(position + 1) || sha256("") ||
+                    body_digest), and under SHA-384 the only one, with
+                    SHA-384 as both hashes; "cll-02" is leaf_hash,
+                    sha256(0x00 || body_digest)
     interior_hash = sha256(be64(position + 1) || left || right)
                     where `position` is the 0-based flat-array index the new
                     interior node occupies
@@ -166,10 +166,12 @@ def _require_nonneg_int(n: int, what: str) -> None:
 #: The MMR profile -01 leaf with empty ts-leaf-data: what a CLL leaf is
 #: (draft-mih-scitt-checkpointed-local-log-03 and later, The Log Structure).
 LEAF_FORMAT_MMR01 = "mmr-profile-01"
-#: ``sha256(0x00 || body_digest)``: the leaf of CLL -02 and earlier, and the
-#: default of a new SHA-256 log in this release.
+#: ``sha256(0x00 || body_digest)``: the leaf of CLL -02 and earlier. Kept so a
+#: log written with it is read in it; written to a new log only when named.
 LEAF_FORMAT_CLL02 = "cll-02"
-DEFAULT_LEAF_FORMAT = LEAF_FORMAT_CLL02
+#: The leaf of a log built without a store. A runner's default is its store's
+#: (``CheckpointRunner``, ``defaults_to_mmr01``).
+DEFAULT_LEAF_FORMAT = LEAF_FORMAT_MMR01
 LEAF_FORMATS = (LEAF_FORMAT_MMR01, LEAF_FORMAT_CLL02)
 
 
@@ -183,8 +185,8 @@ def positional_leaf_hash(position: int, ts_leaf_data: bytes, entry_digest: bytes
     """The -01 leaf value (draft-ietf-scitt-receipts-mmr-profile-01 Section
     4): H(0x00 || be64(position + 1) || H(ts_leaf_data) || entry_digest), with
     H the MMR's hash. ``position`` is the zero-based node index the leaf
-    occupies. MMR_SHA384 leaves are these; the SHA-256 default leaf is
-    :func:`leaf_hash`."""
+    occupies. New logs get this leaf; :func:`leaf_hash` is the ``cll-02``
+    one of older SHA-256 logs."""
     fn, size = _hash(algo)
     _require_nonneg_int(position, "position")
     if not isinstance(ts_leaf_data, (bytes, bytearray)):
