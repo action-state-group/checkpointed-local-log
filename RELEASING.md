@@ -34,6 +34,20 @@ The prefix is only on the Git tag. The registry version stays plain (`0.5.1`).
    TypeScript CI (`ci-ts.yml`). Merge only when all pass on the branch's
    current head; run them again after any push to the branch, including an
    update from `main`.
+
+   A publish also reaches other repositories at once, so check them before
+   merging and record the results in the pull request. Find them by searching
+   the organization's manifests and workflows for `checkpointed-local-log`.
+   - For each Python package that requires it with no upper bound, build the
+     wheel from the release branch, install it over that package's current
+     `main`, and run the package's test files that use the library, once with
+     the previous release and once with the new wheel.
+   - For each repository whose CI takes this `main`, run its install and build
+     steps against the release branch: a version bump alone can make its
+     resolver refuse.
+
+   The pull request also names the outside user who needs the release. Without
+   one, do not approve the publishers' deployments.
 3. **Merge.** [Release · Tag](https://github.com/action-state-group/checkpointed-local-log/actions/workflows/tag-release.yml)
    runs on the merge. For each package whose version changed it creates the
    tag and GitHub Release on the merge commit and dispatches the package's
