@@ -7,6 +7,10 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+## Python 0.19.0, TypeScript 0.12.0, Rust crate 0.14.0 and Go module 0.12.0 — 2026-12-23
+
+**What happens to an existing log:** the checkpoint runner of each language opens a log written by an earlier release, continues it and verifies it in its old leaf format (`cll-02`); nothing is rewritten. A caller that restores a tree from stored nodes without the runner names that format. A new SHA-256 log gets the `mmr-profile-01` leaf.
+
 Rust callers: `log::State` gains a public `hash` field (default `sha256`) and `checkpoint::DecodedCheckpointCose` gains `log_hash`, `peaks` and `prev_peaks`, so a struct literal of either must add them.
 
 ### Added
