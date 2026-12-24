@@ -14,5 +14,9 @@
 #   Python 3.9               python.yml: test (3.9); python, *-vectors, .github, scripts/check.sh,
 #                            scripts/check-reap.sh
 #   spec build               spec.yml: build; spec
+#   vulnerability scan       vulncheck.yml: scan; go, scripts/govulncheck.sh, its test. It reads
+#                            the vulnerability database, which changes with no commit here. If
+#                            CI skipped it, run: bash scripts/test_govulncheck.sh &&
+#                            (cd go && GOTOOLCHAIN=go1.27.5 ../scripts/govulncheck.sh)
 scripts/check.sh
 scripts/check.sh --full

@@ -7,6 +7,12 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+- Go: `go.mod` names the toolchain `go1.27.5`; the `go` line stays 1.27.0, so
+  consumers need nothing newer. CI scans the module for reachable
+  vulnerabilities on pull requests, on `main` and nightly, and the scan is a
+  step before a Go release tag
+  ([actionstate#3053](https://github.com/action-state-group/actionstate/issues/3053)).
+
 ## Python 0.19.0, TypeScript 0.12.0, Rust crate 0.14.0 and Go module 0.12.0 — 2026-12-23
 
 Tagged, not published yet: PyPI, npm and crates.io still serve 0.18.0, 0.11.0 and

@@ -2,6 +2,8 @@ module github.com/action-state-group/checkpointed-local-log/go
 
 go 1.27.0
 
+toolchain go1.27.5
+
 require (
 	github.com/datatrails/go-datatrails-merklelog/mmr v0.4.2-0.20250428132117-275103a34a08
 	github.com/fxamacker/cbor/v2 v2.9.0
