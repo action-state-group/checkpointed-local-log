@@ -30,7 +30,7 @@ There are no dependencies beyond Lean itself.
 To list the axioms a theorem rests on:
 
 ```sh
-printf 'import CLL\n#print axioms CLL.Extends.trans\n#print axioms CLL.consistency_sound\n#print axioms CLL.Target.result_unique\n' \
+printf 'import CLL\n#print axioms CLL.Extends.trans\n#print axioms CLL.consistency_sound\n#print axioms CLL.Target.result_unique\n#print axioms CLL.Service.Reachable.one_assertion_per_digest\n#print axioms CLL.Counts.is_assertion_for\n' \
   | lake env lean --stdin
 ```
 
