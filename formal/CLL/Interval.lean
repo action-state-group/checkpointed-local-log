@@ -133,4 +133,14 @@ theorem Target.result_unique {pub pub' : PublicInputs} {P Q : Predicate}
   have hrs : rs = rs' := map_recordDigest_inj _ _ (appends_unique hx hx')
   rw [hres, hres', hPQ, hrs]
 
+/-- The other direction of `Target.holdsOver`: when `P` holds over the
+interval, the target with result `true` holds, so an honest prover has
+something to prove. -/
+theorem Target.of_holdsOver {P : Predicate} {c1 c2 : Checkpoint}
+    (h : HoldsOver P.eval c1 c2) :
+    Target ⟨c1.logId, c1, c2, P.digest, true⟩ P := by
+  obtain ⟨hid, rs, ⟨es, h1, h2⟩, hall⟩ := h
+  refine ⟨rfl, rfl, hid.symm, rs, (appends_iff h1).mpr h2, ?_⟩
+  exact (List.all_eq_true.mpr hall).symm
+
 end CLL
