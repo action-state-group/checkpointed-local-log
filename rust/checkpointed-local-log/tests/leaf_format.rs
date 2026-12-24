@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The two leaf formats: the MMR profile -01 leaf every new log uses, and
-//! the -02 leaf a log written before that default keeps. Detection reads a
+//! The two leaf formats: the MMR profile -01 leaf of a new log in a store
+//! that declares it, and the -02 leaf of other and older logs. Detection reads a
 //! log's node 0; inclusion and range verification take the format.
 
 use cll::checkpoint::{MlDsaAlgorithm, MlDsaSigner, SignatureProfile};
@@ -271,15 +271,26 @@ fn a_store_that_declares_nothing_gets_the_cll02_leaf() {
 }
 
 #[test]
-fn the_guarded_stores_declare_the_newer_default() {
+fn the_memory_store_declares_the_newer_default() {
     assert!(MemoryStore::new().defaults_to_mmr01());
-    let dir = std::env::temp_dir().join(format!("cll-leaf-default-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    cll::log::jsonl::JsonlStore::init(dir.join("log.jsonl")).unwrap();
-    let jsonl = cll::log::jsonl::JsonlStore::open(dir.join("log.jsonl")).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn the_jsonl_store_declares_the_newer_default() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("log.jsonl");
+    cll::log::jsonl::JsonlStore::init(&path).unwrap();
+    let jsonl = cll::log::jsonl::JsonlStore::open(&path).unwrap();
     assert!(jsonl.defaults_to_mmr01());
-    cll::log::sqlite::SqliteStore::init(dir.join("log.db"), "leaf-default").unwrap();
-    let sqlite = cll::log::sqlite::SqliteStore::open(dir.join("log.db"), "leaf-default").unwrap();
+}
+
+#[cfg(feature = "sqlite")]
+#[test]
+fn the_sqlite_store_declares_the_newer_default() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("log.db");
+    cll::log::sqlite::SqliteStore::init(&path, "leaf-default").unwrap();
+    let sqlite = cll::log::sqlite::SqliteStore::open(&path, "leaf-default").unwrap();
     assert!(sqlite.defaults_to_mmr01());
-    std::fs::remove_dir_all(&dir).unwrap();
 }

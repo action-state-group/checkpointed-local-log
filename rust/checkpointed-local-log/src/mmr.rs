@@ -198,8 +198,8 @@ pub fn leaf_hash(body_digest: &Hash) -> Hash {
 /// How a log forms its leaf values from its entries.
 ///
 /// A log keeps one format for its whole life: its leaf 0 shows which, and
-/// [`detect_leaf_format`] reads it. New logs use the default,
-/// [`LeafFormat::Mmr01`].
+/// [`detect_leaf_format`] reads it. A tree made without a store uses the
+/// default, [`LeafFormat::Mmr01`]; a runner's default is its store's.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum LeafFormat {
     /// The leaf value of draft-ietf-scitt-receipts-mmr-profile-01 with empty

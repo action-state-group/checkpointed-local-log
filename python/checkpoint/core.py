@@ -167,7 +167,8 @@ def _require_nonneg_int(n: int, what: str) -> None:
 #: (draft-mih-scitt-checkpointed-local-log-03 and later, The Log Structure).
 LEAF_FORMAT_MMR01 = "mmr-profile-01"
 #: ``sha256(0x00 || body_digest)``: the leaf of CLL -02 and earlier. Kept so a
-#: log written with it is read in it; written to a new log only when named.
+#: log written with it is read in it; a new log gets it when named, or in a
+#: store that does not declare the -01 default.
 LEAF_FORMAT_CLL02 = "cll-02"
 #: The leaf of a log built without a store. A runner's default is its store's
 #: (``CheckpointRunner``, ``defaults_to_mmr01``).
