@@ -180,8 +180,10 @@ re-read for this model.
   together except `Counts.is_assertion_for`: the model has no signature on a
   Receipt, and "verifies as proof of inclusion" is the opaque
   `VerifiesInclusion`.
-- **Times are integers.** `iat` and the evaluation time are `Int`, the
-  cadence and the allowance `Nat`. The draft says only "untagged integer".
+- **Times are numbers of seconds.** The service's clock, and so the `iat` it
+  issues, is a `Nat`. The `iat` of a presented Receipt and the verifier's
+  evaluation time are `Int`, since the draft says only "untagged integer".
+  The cadence and the allowance are `Nat`.
 
 ## Not modelled
 
