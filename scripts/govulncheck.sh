@@ -17,7 +17,7 @@ if [ -z "$want" ] || [ "$want" != "$have" ]; then
   echo "govulncheck.sh: go.mod needs a toolchain line, and it must be the Go that runs" >&2
   exit 1
 fi
-[ -z "${GOVULNCHECK_GUARD_ONLY:-}" ] || exit 0
+[ "${GOVULNCHECK_GUARD_ONLY:-}" != 1 ] || exit 0
 
 bin=$(mktemp -d)
 trap 'rm -rf -- "$bin"' EXIT
