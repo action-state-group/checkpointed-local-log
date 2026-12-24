@@ -1115,12 +1115,13 @@ implementation applies the receiver checks of {{checkpoint-key}} and accepts
 the first key for a log identity it holds no state for. It keeps only the
 key's thumbprint and does not yet make the key available to Auditors.
 
-As of this revision, all four append the leaf value of {{log-structure}} to
-a new log by default. The checkpoint runner of each continues with the leaf
-value of -02 (`SHA-256(0x00 || entry)`) a log whose first leaf is that value,
-and a caller can also select it for a new MMR_SHA256 log. A verification call
-that names no leaf format still checks the leaf value of -02 on an MMR_SHA256
-log; a caller verifying a new log names the format. All four emit the checkpoint wire
+As of this revision, the released packages of all four append the leaf value
+of -02 (`SHA-256(0x00 || entry)`) to a new MMR_SHA256 log. In their source, a
+caller can select the leaf value of {{log-structure}} for such a log, and the
+checkpoint runner of each continues a log in the leaf value of its first leaf.
+A verification call that names no leaf format checks the leaf value of -02 on
+an MMR_SHA256 log; a caller verifying a log built with the leaf value of
+{{log-structure}} names that format. All four emit the checkpoint wire
 form specified here, with the commitment of {{commitment}} and the
 consistency proof of {{consistency}}; each still reads the
 form of -01, a CBOR array of node values with an implementation-specific
