@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import * as node from "../src/mmr-node.js";
 import * as browser from "../src/browser.js";
+import { JsonlStore } from "../src/jsonl-store.js";
+import { SqliteStore } from "../src/sqlite-store.js";
 import {
   CheckpointRunner,
   CllError,
@@ -172,7 +177,10 @@ describe.each([
 
 describe("checkpoint runner leaf format", () => {
   const identity = createCheckpointIdentity(new Uint8Array(32).fill(7));
-  const runner = (store: MemoryStore, leafFormat?: LeafFormat) =>
+  const runner = (
+    store: ConstructorParameters<typeof CheckpointRunner>[0],
+    leafFormat?: LeafFormat,
+  ) =>
     new CheckpointRunner(store, {
       logId: "leaf-format",
       identity,
@@ -200,10 +208,21 @@ describe("checkpoint runner leaf format", () => {
       commitWitness: store.commitWitness.bind(store),
       pendingWitnesses: store.pendingWitnesses.bind(store),
       pendingWitnessesFor: store.pendingWitnessesFor.bind(store),
-    } as unknown as MemoryStore;
+    };
     await runner(wrapper).runOnce();
     const state = await store.loadCll();
     expect(state.nodes[0]).toEqual(cll02Leaf(KAT_ENTRY));
+  });
+
+  it("is declared by the JSONL and SQLite stores", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "leaf-default-"));
+    const jsonl = await JsonlStore.open(join(dir, "log.jsonl"));
+    const sqlite = await SqliteStore.open(join(dir, "log.db"), "leaf-format");
+    expect(jsonl.defaultsToMmr01).toBe(true);
+    expect(sqlite.defaultsToMmr01).toBe(true);
+    await jsonl.close();
+    await sqlite.close();
+    rmSync(dir, { recursive: true });
   });
 
   it("continues a pre-01 log in its own leaf format and verifies its checkpoint", async () => {

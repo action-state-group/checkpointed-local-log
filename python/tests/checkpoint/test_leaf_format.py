@@ -351,3 +351,11 @@ def test_a_store_that_declares_nothing_gets_the_cll02_leaf():
 def test_a_store_without_the_guard_declares_nothing(module, name):
     store = getattr(pytest.importorskip(f"cll.log.{module}"), name)
     assert not hasattr(store, "defaults_to_mmr01")
+
+
+def test_the_guarded_stores_declare_the_newer_default():
+    from cll.log.jsonl import JsonlStore
+    from cll.log.sqlite import SqliteStore
+
+    for store in (MemoryStore, JsonlStore, SqliteStore):
+        assert store.defaults_to_mmr01 is True

@@ -185,8 +185,8 @@ def positional_leaf_hash(position: int, ts_leaf_data: bytes, entry_digest: bytes
     """The -01 leaf value (draft-ietf-scitt-receipts-mmr-profile-01 Section
     4): H(0x00 || be64(position + 1) || H(ts_leaf_data) || entry_digest), with
     H the MMR's hash. ``position`` is the zero-based node index the leaf
-    occupies. New logs get this leaf; :func:`leaf_hash` is the ``cll-02``
-    one of older SHA-256 logs."""
+    occupies. :func:`leaf_hash` is the ``cll-02`` leaf, which older SHA-256
+    logs and new ones in a store that does not declare this one have."""
     fn, size = _hash(algo)
     _require_nonneg_int(position, "position")
     if not isinstance(ts_leaf_data, (bytes, bytearray)):

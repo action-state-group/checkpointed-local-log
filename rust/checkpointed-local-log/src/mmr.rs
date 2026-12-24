@@ -82,8 +82,8 @@ impl LogHash {
         }
     }
 
-    /// The format a new log of this hash is written in when its writer names
-    /// none: [`LeafFormat::default`] on SHA-256. MMR_SHA384 logs have the -01
+    /// The format of a tree or leaf made without a store:
+    /// [`LeafFormat::default`] on SHA-256. A runner's default is its store's. MMR_SHA384 logs have the -01
     /// leaf only.
     pub(crate) fn default_leaf_format(self) -> LeafFormat {
         match self {
@@ -92,9 +92,9 @@ impl LogHash {
         }
     }
 
-    /// The leaf value of `entry` appended at node `position` in the format a
-    /// new log of this hash is written in: `H(0x00 || be64(position + 1) ||
-    /// H("") || entry)`.
+    /// The mmr-profile-01 leaf value of `entry` appended at node `position`:
+    /// `H(0x00 || be64(position + 1) || H("") || entry)`. A log whose leaves
+    /// are `cll-02` takes [`LeafFormat::leaf`] instead.
     pub fn entry_leaf(self, position: u64, entry: &[u8]) -> Vec<u8> {
         match self.default_leaf_format() {
             LeafFormat::Cll02 => self.sum(&[&[0], entry]),

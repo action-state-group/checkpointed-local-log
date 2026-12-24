@@ -13,9 +13,11 @@ import (
 	"github.com/action-state-group/checkpointed-local-log/go/checkpoint"
 	"github.com/action-state-group/checkpointed-local-log/go/cll"
 	"github.com/action-state-group/checkpointed-local-log/go/mmr"
+	"github.com/action-state-group/checkpointed-local-log/go/store/jsonl"
 	"github.com/action-state-group/checkpointed-local-log/go/store/memory"
 	"github.com/action-state-group/checkpointed-local-log/go/store/mysql"
 	"github.com/action-state-group/checkpointed-local-log/go/store/postgres"
+	"github.com/action-state-group/checkpointed-local-log/go/store/sqlite"
 	"github.com/stretchr/testify/require"
 )
 
@@ -175,6 +177,10 @@ func TestAStoreThatDeclaresNothingGetsTheCLL02Leaf(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, mmr.LeafFormatCLL02, format)
 
+	for _, declaring := range []any{&memory.Store{}, &jsonl.Store{}, &jsonl.Indexed{}, &sqlite.Store{}} {
+		declared, ok := declaring.(interface{ DefaultsToMMR01() bool })
+		require.True(t, ok && declared.DefaultsToMMR01(), "%T", declaring)
+	}
 	for _, silent := range []any{&mysql.Store{}, &postgres.Store{}} {
 		_, declares := silent.(interface{ DefaultsToMMR01() bool })
 		require.False(t, declares, "%T", silent)

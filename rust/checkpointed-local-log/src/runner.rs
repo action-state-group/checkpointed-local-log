@@ -75,7 +75,8 @@ pub struct RunnerConfig {
 impl RunnerConfig {
     /// The interoperable defaults for `log_id`: 100 entries or 15 minutes,
     /// [`DEFAULT_SCAN_LIMIT`] entries per pass, a one-minute poll, no
-    /// witnesses, and no named leaf format: a new log gets its hash's default.
+    /// witnesses, and no named leaf format: a new log gets its store's default
+    /// ([`RunnerConfig::leaf_format`]).
     pub fn new(log_id: impl Into<String>) -> Self {
         Self {
             log_id: log_id.into(),

@@ -269,3 +269,17 @@ fn a_store_that_declares_nothing_gets_the_cll02_leaf() {
         LeafFormat::Cll02.leaf(0, &entry(1)).unwrap().to_vec()
     );
 }
+
+#[test]
+fn the_guarded_stores_declare_the_newer_default() {
+    assert!(MemoryStore::new().defaults_to_mmr01());
+    let dir = std::env::temp_dir().join(format!("cll-leaf-default-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    cll::log::jsonl::JsonlStore::init(dir.join("log.jsonl")).unwrap();
+    let jsonl = cll::log::jsonl::JsonlStore::open(dir.join("log.jsonl")).unwrap();
+    assert!(jsonl.defaults_to_mmr01());
+    cll::log::sqlite::SqliteStore::init(dir.join("log.db"), "leaf-default").unwrap();
+    let sqlite = cll::log::sqlite::SqliteStore::open(dir.join("log.db"), "leaf-default").unwrap();
+    assert!(sqlite.defaults_to_mmr01());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
