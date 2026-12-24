@@ -83,10 +83,27 @@ impl LogHash {
         }
     }
 
-    /// The leaf value of `entry` appended at node `position` in the default
-    /// [`LeafFormat::Mmr01`]: `H(0x00 || be64(position + 1) || H("") ||
-    /// entry)`.
+    /// The format a new log of this hash is written in when its writer names
+    /// none: [`LeafFormat::default`] on SHA-256. MMR_SHA384 logs have the -01
+    /// leaf only.
+    pub(crate) fn default_leaf_format(self) -> LeafFormat {
+        match self {
+            Self::Sha256 => LeafFormat::default(),
+            Self::Sha384 => LeafFormat::Mmr01,
+        }
+    }
+
+    /// The leaf value of `entry` appended at node `position` in the format a
+    /// new log of this hash is written in: `H(0x00 || entry)` on SHA-256, and
+    /// `H(0x00 || be64(position + 1) || H("") || entry)` on SHA-384.
     pub fn entry_leaf(self, position: u64, entry: &[u8]) -> Vec<u8> {
+        match self.default_leaf_format() {
+            LeafFormat::Cll02 => self.sum(&[&[0], entry]),
+            LeafFormat::Mmr01 => self.positional_leaf(position, entry),
+        }
+    }
+
+    fn positional_leaf(self, position: u64, entry: &[u8]) -> Vec<u8> {
         self.sum(&[&[0], &(position + 1).to_be_bytes(), &self.sum(&[]), entry])
     }
 
@@ -94,7 +111,7 @@ impl LogHash {
     /// have: MMR_SHA384 logs have the -01 leaf only.
     fn leaf_in(self, format: LeafFormat, position: u64, entry: &[u8]) -> Option<Vec<u8>> {
         match (format, self) {
-            (LeafFormat::Mmr01, _) => Some(self.entry_leaf(position, entry)),
+            (LeafFormat::Mmr01, _) => Some(self.positional_leaf(position, entry)),
             (LeafFormat::Cll02, Self::Sha256) => Some(self.sum(&[&[0], entry])),
             (LeafFormat::Cll02, Self::Sha384) => None,
         }
@@ -182,17 +199,18 @@ pub fn leaf_hash(body_digest: &Hash) -> Hash {
 /// How a log forms its leaf values from its entries.
 ///
 /// A log keeps one format for its whole life: its leaf 0 shows which, and
-/// [`detect_leaf_format`] reads it. New logs use the default,
+/// [`detect_leaf_format`] reads it. New SHA-256 logs use the
+/// default, [`LeafFormat::Cll02`]; a later release changes it to
 /// [`LeafFormat::Mmr01`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum LeafFormat {
     /// The leaf value of draft-ietf-scitt-receipts-mmr-profile-01 with empty
     /// ts-leaf-data, as CLL -03 specifies:
     /// [`leaf_value(pos, &[], entry)`](crate::profile01::leaf_value).
-    #[default]
     Mmr01,
     /// The leaf value of CLL -02, sha256(0x00 || entry) ([`leaf_hash`]),
-    /// which logs written before the -01 leaf became the default carry.
+    /// the default.
+    #[default]
     Cll02,
 }
 
@@ -1159,7 +1177,7 @@ impl LogNodes {
     pub fn new(hash: LogHash) -> Self {
         Self {
             hash,
-            format: LeafFormat::default(),
+            format: hash.default_leaf_format(),
             nodes: Vec::new(),
         }
     }
@@ -1191,7 +1209,7 @@ impl LogNodes {
         }
         Ok(Self {
             hash,
-            format: LeafFormat::default(),
+            format: hash.default_leaf_format(),
             nodes,
         })
     }

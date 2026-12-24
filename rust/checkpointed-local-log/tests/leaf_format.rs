@@ -46,17 +46,17 @@ fn log(format: LeafFormat, count: u8) -> (MemoryNodeStore, Hash) {
 }
 
 #[test]
-fn default_is_mmr01_and_names_are_stable() {
-    assert_eq!(LeafFormat::default(), LeafFormat::Mmr01);
+fn default_is_cll02_and_names_are_stable() {
+    assert_eq!(LeafFormat::default(), LeafFormat::Cll02);
     assert_eq!(LeafFormat::Mmr01.as_str(), "mmr-profile-01");
     assert_eq!(LeafFormat::Cll02.as_str(), "cll-02");
 }
 
 #[test]
 fn leaves_are_the_appendix_a_known_answers() {
-    let leaf = LeafFormat::default().leaf(0, &hex32(KAT_ENTRY)).unwrap();
+    let leaf = LeafFormat::Mmr01.leaf(0, &hex32(KAT_ENTRY)).unwrap();
     assert_eq!(hex::encode(leaf), KAT_LEAF);
-    let at_7 = LeafFormat::default().leaf(7, &hex32(KAT_ENTRY)).unwrap();
+    let at_7 = LeafFormat::Mmr01.leaf(7, &hex32(KAT_ENTRY)).unwrap();
     assert_eq!(hex::encode(at_7), KAT_LEAF_AT_7);
     assert_eq!(
         LeafFormat::Cll02.leaf(0, &hex32(KAT_ENTRY)).unwrap(),
@@ -150,7 +150,7 @@ fn a_sha384_log_has_no_cll02_leaf() {
         .with_profile(SignatureProfile::Cnsa2)
         .unwrap();
     let config = RunnerConfig {
-        leaf_format: LeafFormat::Cll02,
+        leaf_format: Some(LeafFormat::Cll02),
         ..RunnerConfig::new("generic-log")
     };
     let runner = CheckpointRunner::new(config, store.clone(), signer).unwrap();
@@ -159,4 +159,38 @@ fn a_sha384_log_has_no_cll02_leaf() {
         .unwrap_err();
     assert_eq!(error.code(), ErrorCode::Invalid, "{error}");
     assert!(store.load_cll().unwrap().nodes.is_empty());
+}
+
+#[test]
+fn a_writer_that_names_no_format_follows_the_log_hash() {
+    let e = entry(1);
+    assert_eq!(LogHash::Sha256.entry_leaf(0, &e), leaf_hash(&e).to_vec());
+    let mut sha256 = LogNodes::new(LogHash::Sha256);
+    sha256.append(&e).unwrap();
+    assert_eq!(sha256.nodes()[0], leaf_hash(&e).to_vec());
+
+    // MMR_SHA384 logs have the -01 leaf only, and its CNSA 2.0 runner starts.
+    let store = Arc::new(MemoryStore::with_hash(LogHash::Sha384));
+    store
+        .append(&AppendInput {
+            value: vec![1; 48],
+            appended_at: Timestamp::from_unix_millis(1_788_436_800_000),
+        })
+        .unwrap();
+    let signer = MlDsaSigner::from_seed(MlDsaAlgorithm::MlDsa87, &[9; 32])
+        .unwrap()
+        .with_profile(SignatureProfile::Cnsa2)
+        .unwrap();
+    let config = RunnerConfig {
+        cadence_entries: 1,
+        ..RunnerConfig::new("generic-log")
+    };
+    let runner = CheckpointRunner::new(config, store.clone(), signer).unwrap();
+    assert!(runner
+        .run_once(Timestamp::from_unix_millis(1_788_436_900_000))
+        .unwrap());
+    assert_eq!(
+        store.load_cll().unwrap().nodes[0],
+        LogHash::Sha384.entry_leaf(0, &[1; 48])
+    );
 }

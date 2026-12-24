@@ -80,7 +80,7 @@ export function leafValue(
  */
 export type LeafFormat = "mmr-profile-01" | "cll-02";
 /** The leaf format a new log is written in. */
-export const DEFAULT_LEAF_FORMAT: LeafFormat = "mmr-profile-01";
+export const DEFAULT_LEAF_FORMAT: LeafFormat = "cll-02";
 const LEAF_FORMATS: readonly string[] = ["mmr-profile-01", "cll-02"];
 
 /** Throws unless `format` is one of the two leaf formats. */

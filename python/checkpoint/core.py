@@ -169,7 +169,7 @@ LEAF_FORMAT_MMR01 = "mmr-profile-01"
 #: ``sha256(0x00 || body_digest)``: the leaf of CLL -02 and earlier. Kept so a
 #: log written with it is read in it; never written to a log that is not.
 LEAF_FORMAT_CLL02 = "cll-02"
-DEFAULT_LEAF_FORMAT = LEAF_FORMAT_MMR01
+DEFAULT_LEAF_FORMAT = LEAF_FORMAT_CLL02
 LEAF_FORMATS = (LEAF_FORMAT_MMR01, LEAF_FORMAT_CLL02)
 
 

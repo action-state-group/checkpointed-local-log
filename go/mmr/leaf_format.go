@@ -21,11 +21,11 @@ const (
 	// entry), where pos is the MMR node index the leaf occupies.
 	LeafFormatMMR01 LeafFormat = "mmr-profile-01"
 	// LeafFormatCLL02 is the leaf of CLL -02 and earlier, SHA-256(0x00 ||
-	// entry). Logs written before the -01 leaf became the default use it, and
-	// keep using it.
+	// entry).
 	LeafFormatCLL02 LeafFormat = "cll-02"
-	// DefaultLeafFormat is the format a new log is written in.
-	DefaultLeafFormat = LeafFormatMMR01
+	// DefaultLeafFormat is the format a new MMR_SHA256 log is written in. A
+	// later release changes it to LeafFormatMMR01.
+	DefaultLeafFormat = LeafFormatCLL02
 )
 
 // orDefault maps the zero value to DefaultLeafFormat.
@@ -58,10 +58,8 @@ func (h Hash) defaultLeafFormat() LeafFormat {
 }
 
 // unnamedVerifyLeafFormat is the format a verifier checks a proof under when
-// its caller names none. For MMR_SHA256 it is LeafFormatCLL02, not the
-// DefaultLeafFormat writers use: callers written before the -01 leaf became
-// the writers' default verify existing logs without naming a format, and keep
-// doing so. An MMR_SHA384 log has the -01 leaf only.
+// its caller names none. For MMR_SHA256 it is LeafFormatCLL02, whatever
+// DefaultLeafFormat writers use. An MMR_SHA384 log has the -01 leaf only.
 func (h Hash) unnamedVerifyLeafFormat() LeafFormat {
 	if h.norm() == SHA384 {
 		return LeafFormatMMR01

@@ -69,13 +69,13 @@ pub struct RunnerConfig {
     /// The leaf format of a log with no indexed entry yet. A log that has
     /// indexed entries keeps the format its node 0 shows, whatever this
     /// says.
-    pub leaf_format: LeafFormat,
+    pub leaf_format: Option<LeafFormat>,
 }
 
 impl RunnerConfig {
     /// The interoperable defaults for `log_id`: 100 entries or 15 minutes,
     /// [`DEFAULT_SCAN_LIMIT`] entries per pass, a one-minute poll, no
-    /// witnesses, and the MMR profile -01 leaf for a new log.
+    /// witnesses, and no named leaf format: a new log gets its hash's default.
     pub fn new(log_id: impl Into<String>) -> Self {
         Self {
             log_id: log_id.into(),
@@ -84,7 +84,7 @@ impl RunnerConfig {
             scan_limit: DEFAULT_SCAN_LIMIT,
             poll_interval: Duration::from_secs(60),
             witness_ids: Vec::new(),
-            leaf_format: LeafFormat::default(),
+            leaf_format: None,
         }
     }
 
@@ -347,19 +347,16 @@ where
     /// yet. An MMR_SHA384 log has the -01 leaf only.
     fn leaf_format(&self, state: &State) -> Result<LeafFormat> {
         if state.hash != LogHash::Sha256 {
-            if self.config.leaf_format != LeafFormat::Mmr01 {
+            if self.config.leaf_format == Some(LeafFormat::Cll02) {
                 return Err(Error::new(
                     ErrorCode::Invalid,
-                    format!(
-                        "a {} log has no {} leaf",
-                        state.hash, self.config.leaf_format
-                    ),
+                    format!("a {} log has no {} leaf", state.hash, LeafFormat::Cll02),
                 ));
             }
             return Ok(LeafFormat::Mmr01);
         }
         let Some(node0) = state.nodes.first() else {
-            return Ok(self.config.leaf_format);
+            return Ok(self.config.leaf_format.unwrap_or_default());
         };
         let node0: Hash = node0
             .as_slice()
@@ -1143,18 +1140,52 @@ mod tests {
     const KAT_LEAF: &str = "60221d6ea9c3744053e7d4d82925dfef8c95e2dc23b89a19000b83a020a34823";
 
     #[test]
-    fn default_append_writes_the_mmr01_leaf() {
+    fn a_new_log_gets_cll02_unless_mmr01_is_named() {
+        let entry = hex::decode(KAT_ENTRY).unwrap();
+        let legacy = mmr::leaf_hash(&entry.clone().try_into().unwrap());
+        for (leaf_format, want) in [
+            (None, hex::encode(legacy)),
+            (Some(LeafFormat::Mmr01), KAT_LEAF.to_string()),
+        ] {
+            let store = Arc::new(MemoryStore::new());
+            store
+                .append(&AppendInput {
+                    value: entry.clone(),
+                    appended_at: at("2026-10-01T12:00:00.000Z"),
+                })
+                .unwrap();
+            let config = RunnerConfig {
+                leaf_format,
+                ..config()
+            };
+            let runner = CheckpointRunner::new(config, store.clone(), key()).unwrap();
+            assert!(runner.run_once(at("2026-10-01T12:00:01.000Z")).unwrap());
+            let state = store.load_cll().unwrap();
+            assert_eq!(hex::encode(&state.nodes[0]), want);
+        }
+    }
+
+    #[test]
+    fn an_unnamed_runner_keeps_an_mmr01_log_in_mmr01() {
         let store = Arc::new(MemoryStore::new());
-        store
-            .append(&AppendInput {
-                value: hex::decode(KAT_ENTRY).unwrap(),
-                appended_at: at("2026-10-01T12:00:00.000Z"),
-            })
-            .unwrap();
+        let named = RunnerConfig {
+            leaf_format: Some(LeafFormat::Mmr01),
+            ..config()
+        };
+        let runner = CheckpointRunner::new(named, store.clone(), key()).unwrap();
+        append(&store, 1, "2026-10-01T12:00:00.000Z");
+        append(&store, 2, "2026-10-01T12:00:01.000Z");
+        assert!(runner.run_once(at("2026-10-01T12:00:02.000Z")).unwrap());
         let runner = CheckpointRunner::new(config(), store.clone(), key()).unwrap();
-        assert!(runner.run_once(at("2026-10-01T12:00:01.000Z")).unwrap());
+        append(&store, 3, "2026-10-01T12:00:03.000Z");
+        append(&store, 4, "2026-10-01T12:00:04.000Z");
+        assert!(runner.run_once(at("2026-10-01T12:00:05.000Z")).unwrap());
         let state = store.load_cll().unwrap();
-        assert_eq!(hex::encode(&state.nodes[0]), KAT_LEAF);
+        // Entry 4 sits at node index 4.
+        assert_eq!(
+            state.nodes[4],
+            LeafFormat::Mmr01.leaf(4, &[4; 32]).unwrap().to_vec()
+        );
     }
 
     /// The node values of a log of `entries` whose leaves are all the -02
@@ -1174,7 +1205,7 @@ mod tests {
         // every leaf sha256(0x00 || entry), checkpointed.
         let store = Arc::new(MemoryStore::new());
         let old = RunnerConfig {
-            leaf_format: LeafFormat::Cll02,
+            leaf_format: Some(LeafFormat::Cll02),
             ..config()
         };
         let runner = CheckpointRunner::new(old, store.clone(), key()).unwrap();

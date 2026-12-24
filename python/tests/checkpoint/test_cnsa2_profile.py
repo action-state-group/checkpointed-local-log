@@ -770,6 +770,9 @@ def test_a_cnsa2_runner_only_verifies_and_changes_nothing():
     with pytest.raises(InvalidError, match="only verifies"):
         runner.run_once(T0)
     assert fresh.load_cll() == before and before.size == 0 and before.checkpoint is None
+    # Its unnamed leaf format is the -01 one; SHA-384 has no other.
+    with pytest.raises(InvalidError, match="configuration"):
+        CheckpointRunner(fresh, _signer(), "log", profile="cnsa2", leaf_format="cll-02")
     # A stored SHA-256 checkpoint is refused on load, and the store is as it was.
     store, signer_, _ = _checkpointed()
     state = store.load_cll()

@@ -309,15 +309,7 @@ const tree = new MmrTree();
 const identity = "ab".repeat(32);
 await tree.appendHexIdentity(identity);
 const proof = await tree.inclusionProof(0n);
-// A verifier checks the cll-02 leaf unless told the log's format.
-await verifyHexInclusion(
-  await tree.root(),
-  tree.size,
-  0n,
-  identity,
-  proof,
-  tree.leafFormat,
-);
+await verifyHexInclusion(await tree.root(), tree.size, 0n, identity, proof);
 
 const metadata = await checkpointMetadata(signedCheckpointBytes);
 const witnessEntryHash = await checkpointEntryHash(signedCheckpointBytes);

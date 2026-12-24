@@ -23,26 +23,39 @@ func cll02Leaf(entry []byte) []byte {
 	return leaf[:]
 }
 
-func TestDefaultAppendWritesProfile01Leaf(t *testing.T) {
-	require.Equal(t, LeafFormatMMR01, DefaultLeafFormat)
+func TestDefaultAppendWritesTheCLL02LeafOnSHA256(t *testing.T) {
+	require.Equal(t, LeafFormatCLL02, DefaultLeafFormat)
+	entry := mustHex(t, appendixAEntry)
 	tree, err := New(nil)
 	require.NoError(t, err)
-	require.Equal(t, LeafFormatMMR01, tree.LeafFormat())
-	_, err = tree.Append(mustHex(t, appendixAEntry))
+	require.Equal(t, LeafFormatCLL02, tree.LeafFormat())
+	_, err = tree.Append(entry)
 	require.NoError(t, err)
-	require.Equal(t, appendixALeaf0, hex.EncodeToString(tree.Nodes()[0]))
+	require.Equal(t, cll02Leaf(entry), tree.Nodes()[0])
 
 	// The zero Tree appends the default leaf too.
 	var zero Tree
-	_, err = zero.Append(mustHex(t, appendixAEntry))
+	_, err = zero.Append(entry)
 	require.NoError(t, err)
-	require.Equal(t, appendixALeaf0, hex.EncodeToString(zero.Nodes()[0]))
+	require.Equal(t, cll02Leaf(entry), zero.Nodes()[0])
+
+	// Named, the -01 leaf is the profile's known answer.
+	named, err := NewWithLeafFormat(nil, LeafFormatMMR01)
+	require.NoError(t, err)
+	_, err = named.Append(entry)
+	require.NoError(t, err)
+	require.Equal(t, appendixALeaf0, hex.EncodeToString(named.Nodes()[0]))
+
+	// An MMR_SHA384 log has the -01 leaf only.
+	sha384, err := NewWithHash(SHA384, nil)
+	require.NoError(t, err)
+	require.Equal(t, LeafFormatMMR01, sha384.LeafFormat())
 }
 
 func TestLeafFormatLeafValues(t *testing.T) {
 	entry := mustHex(t, appendixAEntry)
-	// Every leaf of a default tree is LeafValue at the node index it occupies.
-	tree, err := New(nil)
+	// Every leaf of a -01 tree is LeafValue at the node index it occupies.
+	tree, err := NewWithLeafFormat(nil, LeafFormatMMR01)
 	require.NoError(t, err)
 	for range 5 {
 		index := tree.Size()

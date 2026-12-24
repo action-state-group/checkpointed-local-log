@@ -161,9 +161,12 @@ class CheckpointRunner:
         poll_interval: timedelta = timedelta(minutes=1),
         checkpoint_keys=None,
         profile: str = "default",
-        leaf_format: str = core.DEFAULT_LEAF_FORMAT,
+        leaf_format: str | None = None,
     ) -> None:
         self._profile = check_profile(profile)
+        if leaf_format is None:
+            # CNSA 2.0 logs are MMR_SHA384, which has the -01 leaf only.
+            leaf_format = core.DEFAULT_LEAF_FORMAT if profile == "default" else core.LEAF_FORMAT_MMR01
         witness_ids = tuple(witness_ids)
         if (
             store is None
