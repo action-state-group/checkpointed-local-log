@@ -1578,46 +1578,46 @@ Internet-Draft                     CLL                     December 2026
    ML-DSA-87, Ed25519 under -19 and -8, the CNSA 2.0 profile, and a
    negative case for each rejection rule.  Under the CNSA 2.0 profile
    those vectors sign checkpoints of an MMR_SHA384 log, and they include
-   checkpoints that mix the two hashes; the Go implementation applies
-   check 4 of Section 4.4 with the profile's node value size to them.
-   The MMR_SHA384 log, its inclusion and consistency proofs, and proofs
-   that mix in SHA-256 node values are in [MMR-SHA384-VECTORS],
-   generated from the python blocks of
-   [I-D.ietf-scitt-receipts-mmr-profile] with H = SHA-384.  The Go
-   implementation builds an MMR_SHA384 log, with the positional leaf of
-   the MMR profile only, and signs ML-DSA-87 checkpoints over it under
-   the CNSA 2.0 profile; the other three refuse such a log as
-   unsupported.  The Go implementation can also sign checkpoints with
-   ML-DSA-65 or ML-DSA-87 under the default profile; its CNSA 2.0 signer
-   refuses its own MMR_SHA256 logs.  The other three still sign
-   checkpoints with Ed25519 under -8 only.
+   checkpoints that mix the two hashes; the Go, Python and Rust
+   implementations apply check 4 of Section 4.4 with the profile's node
+   value size to them.  The MMR_SHA384 log, its inclusion and
+   consistency proofs, and proofs that mix in SHA-256 node values are in
+   [MMR-SHA384-VECTORS], generated from the python blocks of
+   [I-D.ietf-scitt-receipts-mmr-profile] with H = SHA-384.  The Go and
+   Rust implementations build an MMR_SHA384 log, with the positional
+   leaf of the MMR profile only, and sign ML-DSA-87 checkpoints over it
+   under the CNSA 2.0 profile.  The Python implementation verifies such
+   a log's proofs and checkpoints but does not build or persist it, and
+   the TypeScript implementation refuses it as unsupported.  The Go and
+   Rust implementations can also sign checkpoints with ML-DSA-65 or ML-
+   DSA-87 under the default profile; their CNSA 2.0 signers refuse their
+   own MMR_SHA256 logs.  The other two sign checkpoints with Ed25519
+   under -8 only.
 
    The witness client of each of the four sends the Checkpoint-Key field
    of Section 4.7 with an ML-DSA checkpoint when its caller supplies the
    checkpoint's public key, and no field with an Ed25519 one.  It sends
    the field on the registration request of a witness interface of their
    own, not on the registration endpoint of [I-D.ietf-scitt-scrapi]; the
-   Go and Rust clients for that endpoint do not send the field yet.  A
-   Transparency Service implementation applies the receiver checks of
-   Section 4.7 and accepts the first key for a log identity it holds no
-   state for.  It keeps only the key's thumbprint and does not yet make
-   the key available to Auditors.
+   Go and Rust clients for that endpoint send it too.  A Transparency
+   Service implementation applies the receiver checks of Section 4.7 and
+   accepts the first key for a log identity it holds no state for.  It
+   keeps only the key's thumbprint and does not yet make the key
+   available to Auditors.
 
    As of this revision, all four append the leaf value of Section 3 to a
    new log by default.  The checkpoint runner of each continues with the
    leaf value of -02 (SHA-256(0x00 || entry)) a log whose first leaf is
    that value, and a caller can also select it for a new MMR_SHA256 log.
-   All four emit the checkpoint wire form specified here, with the
-   commitment of Section 4.2 and the consistency proof of Section 4.3;
-   each still reads the form of -01, a CBOR array of node values with an
-   implementation-specific consistency proof.  The tests of each
-   implementation compare the checkpoint claims it emits byte for byte
-   with the checkpoint vectors [CLL-VECTORS], apart from the optional
-   leaf_count claim, which none writes.  Every check of Section 4.4
-   reads only accumulators and proofs, never a leaf, so those vectors
-   apply to this revision; their logs were built with the -02 leaf
-   value, so their node values are not those of a log built as Section 3
-   specifies.
+   A verification call that names no leaf format still checks the leaf
+   value of -02 on an MMR_SHA256 log; a caller verifying a new log names
+   the format.  All four emit the checkpoint wire form specified here,
+   with the commitment of Section 4.2 and the consistency proof of
+   Section 4.3; each still reads the form of -01, a CBOR array of node
+   values with an implementation-specific consistency proof.  The tests
+   of each implementation compare the checkpoint claims it emits byte
+   for byte with the checkpoint vectors [CLL-VECTORS], apart from the
+   optional leaf_count claim, which none writes.  Every check of
 
 
 
@@ -1625,6 +1625,11 @@ Mih                       Expires 18 June 2027                 [Page 29]
 
 Internet-Draft                     CLL                     December 2026
 
+
+   Section 4.4 reads only accumulators and proofs, never a leaf, so
+   those vectors apply to this revision; their logs were built with the
+   -02 leaf value, so their node values are not those of a log built as
+   Section 3 specifies.
 
    Each of the four also verifies, on a verify-only path, a checkpoint
    in the form specified here, and applies Section 4.9 to Receipts, with
@@ -1664,16 +1669,11 @@ Internet-Draft                     CLL                     December 2026
    inclusion proof for an entry therefore cannot be replayed at another
    position.
 
-
-
-
-
-
-
-
-
-
-
+   *Equivocation.* A producer maintaining two divergent logs under one
+   log identity must present each Transparency Service a consistent
+   view.  With k independent Transparency Services and a verifier that
+   checks Receipts from any subset of them, sustained equivocation
+   requires controlling or partitioning every Transparency Service that
 
 
 
@@ -1682,11 +1682,6 @@ Mih                       Expires 18 June 2027                 [Page 30]
 Internet-Draft                     CLL                     December 2026
 
 
-   *Equivocation.* A producer maintaining two divergent logs under one
-   log identity must present each Transparency Service a consistent
-   view.  With k independent Transparency Services and a verifier that
-   checks Receipts from any subset of them, sustained equivocation
-   requires controlling or partitioning every Transparency Service that
    verifier relies on.  The cheapness of checking a checkpoint (a
    logarithmic proof from the previous commitment, holding no entry
    data) is what makes registration with a meaningful number of
@@ -1728,6 +1723,11 @@ Internet-Draft                     CLL                     December 2026
    at a service with prev_size greater than 0 as a log whose earlier
    history that service did not check.
 
+   *Declared sizes.* The MMR profile notes that a consistency proof does
+   not by itself fix tree-size-2.  A checkpoint signs log_size in its
+   payload and step 8 of Section 4.4 requires the proof's tree-size-2 to
+   equal it, so a presenter cannot choose the size a verifier records.
+
 
 
 
@@ -1737,11 +1737,6 @@ Mih                       Expires 18 June 2027                 [Page 31]
 
 Internet-Draft                     CLL                     December 2026
 
-
-   *Declared sizes.* The MMR profile notes that a consistency proof does
-   not by itself fix tree-size-2.  A checkpoint signs log_size in its
-   payload and step 8 of Section 4.4 requires the proof's tree-size-2 to
-   equal it, so a presenter cannot choose the size a verifier records.
 
    *Backdating.* An entry can be created with any internal timestamp,
    but its position in the log bounds its creation time from above by
@@ -1787,6 +1782,11 @@ Internet-Draft                     CLL                     December 2026
    parameters do not fit its alg, and a signature of the wrong length
    before any signature is computed.
 
+   *Cryptographic agility.* Section 4.1 sets the signature algorithm,
+   and the log's hash is MMR_SHA256, or MMR_SHA384 under the CNSA 2.0
+   profile (Section 3).  The node value size, and therefore the
+   commitment length rule of Section 4.4, follows from the hash.  A
+
 
 
 Mih                       Expires 18 June 2027                 [Page 32]
@@ -1794,10 +1794,6 @@ Mih                       Expires 18 June 2027                 [Page 32]
 Internet-Draft                     CLL                     December 2026
 
 
-   *Cryptographic agility.* Section 4.1 sets the signature algorithm,
-   and the log's hash is MMR_SHA256, or MMR_SHA384 under the CNSA 2.0
-   profile (Section 3).  The node value size, and therefore the
-   commitment length rule of Section 4.4, follows from the hash.  A
    verifier that checked a consistency proof without fixing the log's
    hash could be left holding peaks computed with two hashes
    (Section 12.4 of [I-D.ietf-scitt-receipts-mmr-profile]).  Fixing the
@@ -1841,6 +1837,10 @@ Internet-Draft                     CLL                     December 2026
       checkpoint (Section 4.8 of this document)
 
    Reference:  this document
+
+
+
+
 
 
 
