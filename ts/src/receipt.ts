@@ -6,7 +6,8 @@ import {
   type CborValue,
   decodeReceiptItem,
 } from "./cbor-strict.js";
-import { checkpointEntryHash } from "./checkpoint.js";
+import { checkpointEntryHash, checkpointMetadata } from "./checkpoint.js";
+import { readContinuity, type ReceiptContinuity } from "./continuity.js";
 import { HashFailureError } from "./errors.js";
 import type { TrustedKey } from "./signature.js";
 import { copyTrustedKeys, requireCoveringKey } from "./trusted.js";
@@ -213,6 +214,16 @@ export function verifyReceiptInclusion(
   return undefined;
 }
 
+// The digest cll-continuity names: SHA-256 of the Sig_structure of a
+// statement whose signature was already checked.
+function signedDigest(statement: Uint8Array): Uint8Array {
+  const message = decodeReceiptItem(statement, true);
+  const parts = (message as CborTag).value as readonly Uint8Array[];
+  return sha(
+    encodeCanonical(["Signature1", parts[0], new Uint8Array(), parts[2]]),
+  );
+}
+
 /** Offline RFC 9162 receipt verifier under a pinned Ed25519 authority key. */
 export class ReceiptVerifier {
   private readonly publicKey: Uint8Array;
@@ -235,8 +246,38 @@ export class ReceiptVerifier {
     checkpoint: Uint8Array,
     receipt: WitnessReceipt,
   ): Promise<boolean> {
+    return (await this.verified(checkpoint, receipt)) !== undefined;
+  }
+
+  /**
+   * Verify `receipt` as {@link verify} does and report its continuity
+   * assertion about `checkpoint`; undefined when the Receipt does not verify.
+   * Freshness (`iat`) is not judged; `countReceipts` counts Receipts.
+   */
+  public async continuity(
+    checkpoint: Uint8Array,
+    receipt: WitnessReceipt,
+  ): Promise<ReceiptContinuity | undefined> {
+    const verified = await this.verified(checkpoint, receipt);
+    if (verified === undefined) return undefined;
+    const { statement, headers } = verified;
+    const metadata = await checkpointMetadata(statement, this.trustedKeys);
+    if (metadata === undefined) return undefined;
+    return readContinuity(
+      headers,
+      signedDigest(statement),
+      metadata.previousSize,
+    ).continuity;
+  }
+
+  // The statement as read and the Receipt's protected headers, when the
+  // Receipt verifies.
+  private async verified(
+    checkpoint: Uint8Array,
+    receipt: WitnessReceipt,
+  ): Promise<{ statement: Uint8Array; headers: CborMap } | undefined> {
     // The verifier reads no larger statement, so none is copied.
-    if (checkpoint.length > limits.checkpointPayload) return false;
+    if (checkpoint.length > limits.checkpointPayload) return undefined;
     // Every check below reads the bytes as they were at the call.
     const statement = Uint8Array.from(checkpoint);
     // A statement no key covers is a configuration gap, not a bad receipt.
@@ -251,13 +292,13 @@ export class ReceiptVerifier {
         !Number.isSafeInteger(receipt.treeSize) ||
         !Number.isSafeInteger(receipt.leafIndex)
       )
-        return false;
+        return undefined;
       const entry = await checkpointEntryHash(statement, this.trustedKeys);
       if (
         entry === undefined ||
         Buffer.from(entry).toString("hex") !== receipt.entryHash
       )
-        return false;
+        return undefined;
       const verified = verifyReceiptInclusion(
         this.publicKey,
         entry,
@@ -265,15 +306,15 @@ export class ReceiptVerifier {
       );
       // The runner stores the response's position, so it must be the one the
       // verified proof carries.
-      return (
-        verified !== undefined &&
+      return verified !== undefined &&
         verified.proof.size === BigInt(receipt.treeSize!) &&
         verified.proof.index === BigInt(receipt.leafIndex!)
-      );
+        ? { statement, headers: verified.headers }
+        : undefined;
     } catch (error) {
       // A failed platform hash cannot say the receipt is invalid.
       if (error instanceof HashFailureError) throw error;
-      return false;
+      return undefined;
     }
   }
 }
