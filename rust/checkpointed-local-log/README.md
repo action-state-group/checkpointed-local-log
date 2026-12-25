@@ -15,8 +15,8 @@ checkpointed-local-log = "0.15"
 ```
 
 New in 0.14: the CNSA 2.0 profile and named leaf formats. **Breaking in 0.15:** a
-new log in the memory, JSONL or SQLite store gets the `mmr-profile-01` leaf when
-its writer names none; name `cll-02` to keep the old leaf.
+new SHA-256 log in the memory, JSONL or SQLite store gets the `mmr-profile-01`
+leaf when its writer names none; name `cll-02` to keep the old leaf.
 
 ```rust
 use cll::mmr::{add_leaf, MemoryNodeStore};
