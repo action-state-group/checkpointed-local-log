@@ -11,6 +11,7 @@ import {
   validateAppendInput,
   validateEntryScan,
   validateEntryValue,
+  inNewerLeafFormat,
 } from "./backend-state.js";
 import { requireBackend } from "./optional-backend.js";
 import { cllToWire, entryToWire, witnessToWire } from "./serde.js";
@@ -21,6 +22,7 @@ import {
   witnessFromSqlRow,
   type SqlNodeRow,
   type SqlWitnessRow,
+  guardedCllToWire,
 } from "./sql-state.js";
 import {
   SqlTransaction,
@@ -141,6 +143,8 @@ async function checkSchema(query: Pool | PoolClient): Promise<number> {
 export class PostgresStore
   implements CllBackend, EntryCounter, TransactionStore<PoolClient>
 {
+  /** A new log gets the mmr-profile-01 leaf when its runner names no format. */
+  public readonly defaultsToMmr01 = true;
   private closed = false;
   /** Settles when no transaction of this handle is open. */
   private gate: Promise<unknown> = Promise.resolve();
@@ -636,7 +640,15 @@ export class PostgresStore
   ): Promise<void> {
     const current = await this.loadCllDirect(connection);
     const updated = applyCll(current, expectedSize, expectedCheckpoint, next);
-    const metadata = cllToWire({ ...updated, nodes: [], witnesses: [] });
+    const { rows: firstRows } = await connection.query(
+      "SELECT value FROM cll_entries WHERE log_id=$1 AND seq=1",
+      [this.logId],
+    );
+    const first = (firstRows as Array<{ value: Buffer }>)[0];
+    const header = { ...updated, nodes: [], witnesses: [] };
+    const metadata = inNewerLeafFormat(updated.nodes, first?.value)
+      ? guardedCllToWire(header)
+      : cllToWire(header);
     await connection.query("UPDATE cll_meta SET state=$1 WHERE log_id=$2", [
       Buffer.from(JSON.stringify(metadata)),
       this.logId,

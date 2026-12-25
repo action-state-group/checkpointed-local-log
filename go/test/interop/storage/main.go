@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -45,6 +46,8 @@ func run(ctx context.Context, args []string) (runErr error) {
 	}
 	mode, backendName, target, logID := args[0], args[1], args[2], args[3]
 	switch mode {
+	case "unmark", "expect-marked":
+		return storedState(ctx, mode, backendName, target, logID)
 	case "create-sha384":
 		return createSHA384(ctx, args)
 	case "verify-sha384":
@@ -444,4 +447,33 @@ func summary(ctx context.Context, store cll.Backend) error {
 		root = hex.EncodeToString(mmr.RootFromPeaks(state.Checkpoint.Peaks))
 	}
 	return json.NewEncoder(os.Stdout).Encode(map[string]any{"entries": wireEntries, "state": wireState, "root": root})
+}
+
+// storedState reads cll_meta.state of a MySQL or PostgreSQL log. "unmark"
+// rewrites a marked state as releases before the mark stored it;
+// "expect-marked" fails unless the state is marked.
+func storedState(ctx context.Context, mode, backendName, target, logID string) (stateErr error) {
+	driverName, query, update := "mysql", "SELECT state FROM cll_meta WHERE log_id=?", "UPDATE cll_meta SET state=? WHERE log_id=?"
+	if backendName == "postgres" {
+		driverName, query, update = "pgx", "SELECT state FROM cll_meta WHERE log_id=$1", "UPDATE cll_meta SET state=$1 WHERE log_id=$2"
+	}
+	db, err := sql.Open(driverName, target)
+	if err != nil {
+		return err
+	}
+	defer func() { stateErr = errors.Join(stateErr, db.Close()) }()
+	var state []byte
+	if err := db.QueryRowContext(ctx, query, logID).Scan(&state); err != nil {
+		return err
+	}
+	const marked, leaf = `{"leafSize":`, `,"leaf":"mmr-profile-01"}`
+	if !bytes.HasPrefix(state, []byte(marked)) || !bytes.HasSuffix(state, []byte(leaf)) {
+		return fmt.Errorf("stored state is not marked: %s", state)
+	}
+	if mode == "expect-marked" {
+		return nil
+	}
+	state = append([]byte(`{"size":`), bytes.TrimSuffix(state[len(marked):], []byte(leaf))...)
+	_, err = db.ExecContext(ctx, update, append(state, '}'), logID)
+	return err
 }

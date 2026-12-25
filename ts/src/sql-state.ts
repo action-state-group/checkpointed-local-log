@@ -1,6 +1,7 @@
 import { validateWitness } from "./backend-state.js";
 import {
   cllFromWire,
+  cllToWire,
   entryFromWire,
   witnessFromWire,
   type WireCllState,
@@ -98,6 +99,33 @@ export function witnessFromSqlRow(row: SqlWitnessRow): WitnessState {
 }
 
 /** Reconstruct complete CLL state from a consistent relational snapshot. */
+/** A MySQL or PostgreSQL log in the newer leaf format stores `leafSize`. */
+type StoredCllState = WireCllState & { leafSize?: string; leaf?: string };
+
+function withSize(stored: StoredCllState): WireCllState {
+  const { leafSize, leaf, ...wire } = stored;
+  if (!("leafSize" in stored)) return wire;
+  if (
+    "size" in stored ||
+    leaf !== "mmr-profile-01" ||
+    typeof leafSize !== "string" ||
+    !/^(0|[1-9][0-9]*)$/.test(leafSize)
+  )
+    throw new CllError("corrupt", "stored CLL size is ambiguous");
+  return { ...wire, size: leafSize };
+}
+
+/**
+ * The stored state of a MySQL or PostgreSQL log in the mmr-profile-01 leaf
+ * format. Its size is the member `leafSize`, not `size`, which every earlier
+ * release requires: such a release cannot load the state, so it writes no leaf
+ * and no checkpoint.
+ */
+export function guardedCllToWire(state: CllState): object {
+  const { size, ...wire } = cllToWire(state);
+  return { leafSize: size, ...wire, leaf: "mmr-profile-01" };
+}
+
 export function cllFromSqlRows(
   metadata: Uint8Array | string,
   nodes: readonly SqlNodeRow[],
@@ -108,7 +136,7 @@ export function cllFromSqlRows(
       if (BigInt(row.position) !== BigInt(index) || row.node.length !== 32)
         throw new Error("MMR node positions are not dense and valid");
     });
-    const wire = JSON.parse(text(metadata)) as WireCllState;
+    const wire = withSize(JSON.parse(text(metadata)) as StoredCllState);
     const cll = cllFromWire({
       ...wire,
       nodes: [],

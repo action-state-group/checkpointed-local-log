@@ -88,15 +88,19 @@ def refuse_sha384_log(cursor: Any, log_id: str, table_exists: Callable[[str], bo
         raise UnsupportedError(f"log hash 'sha384': log {log_id!r} is an MMR_SHA384 log, which this library cannot handle")
 
 
-def metadata(state: CllState, leaf: str | None = None) -> bytes:
+def metadata(state: CllState, leaf: str | None = None, hide_size: bool = False) -> bytes:
     """``cll_meta.state``: the state JSON with empty nodes and witnesses, and
-    last the leaf format of a log whose store guards it (``guard_leaf``)."""
+    last the leaf format of a marked log. ``hide_size`` stores the size as
+    ``leafSize``: every earlier release requires ``size``, so it cannot load
+    the state and writes no leaf and no checkpoint."""
     wire = state_to_wire(CllState(
         size=state.size,
         indexed_seq=state.indexed_seq,
         first_pending_at=state.first_pending_at,
         checkpoint=state.checkpoint,
     ))
+    if hide_size:
+        wire = {("leafSize" if key == "size" else key): value for key, value in wire.items()}
     if leaf is not None:
         wire["leaf"] = leaf
     return dumps(wire)
@@ -189,6 +193,10 @@ def load_state(cursor: Any, log_id: str, for_update: bool = False) -> CllState:
             raise CorruptError("stored node is not 32 bytes")
         nodes.append(encode_bytes(node))
     wire = dict(wire)
+    if "leafSize" in wire:
+        if "size" in wire or wire.get("leaf") != NEWER_LEAF_FORMAT or wire["leafSize"] is None:
+            raise CorruptError("stored CLL size is ambiguous")
+        wire["size"] = wire.pop("leafSize")
     wire["nodes"] = nodes
     wire["witnesses"] = []
     state = state_from_wire(wire)
@@ -269,19 +277,22 @@ def scan_entries(cursor: Any, log_id: str, after_seq: int, limit: int) -> list:
 def commit_cll(cursor: Any, log_id: str, expected_size: int, expected_checkpoint: bytes | None, next: CllState,
                for_update: bool, guard_leaf: GuardLeaf | None = None) -> None:
     """Compare-and-set under the caller's write transaction. Inserts only new
-    nodes and new witness rows. ``guard_leaf`` makes the database refuse
-    releases that cannot write a log in the newer leaf format; it is called
-    when this log is one, before its state is stored."""
+    nodes and new witness rows. A log in the newer leaf format is marked so
+    that earlier releases cannot write it: by ``guard_leaf``, which makes the
+    database refuse them, called before the state is stored, or else by
+    hiding the size from them."""
     current = load_state(cursor, log_id, for_update)
     updated = apply_cll(current, expected_size, expected_checkpoint, next)
     leaf = None
-    if guard_leaf is not None and updated.nodes:
+    if updated.nodes:
         cursor.execute("SELECT value FROM cll_entries WHERE log_id=? AND seq=1", (log_id,))
         row = cursor.fetchone()
         if row is not None and in_newer_leaf_format(updated.nodes, binary(row[0])):
-            guard_leaf(cursor)
+            if guard_leaf is not None:
+                guard_leaf(cursor)
             leaf = NEWER_LEAF_FORMAT
-    cursor.execute("UPDATE cll_meta SET state=? WHERE log_id=?", (metadata(updated, leaf), log_id))
+    state = metadata(updated, leaf, hide_size=leaf is not None and guard_leaf is None)
+    cursor.execute("UPDATE cll_meta SET state=? WHERE log_id=?", (state, log_id))
     for position in range(len(current.nodes), len(updated.nodes)):
         cursor.execute(
             "INSERT INTO cll_nodes(log_id,position,node) VALUES(?,?,?)", (log_id, position, updated.nodes[position])

@@ -374,9 +374,9 @@ func loadState(ctx context.Context, q queryer, ref logRef, forUpdate bool) (cll.
 		}
 		return cll.State{}, err
 	}
-	var wire backend.WireState
-	if err := json.Unmarshal(raw, &wire); err != nil {
-		return cll.State{}, fmt.Errorf("%w: decode CLL metadata: %v", cll.ErrCorrupt, err)
+	wire, err := backend.UnmarshalMetadata(raw)
+	if err != nil {
+		return cll.State{}, err
 	}
 	wire.Nodes = []string{}
 	rows, err := q.QueryContext(ctx, ref.sql("SELECT position,node FROM cll_nodes WHERE log_id=? ORDER BY position"), ref.id)
@@ -784,6 +784,22 @@ func (s *Store) CommitCLL(ctx context.Context, expectedSize uint64, expectedChec
 	})
 }
 
+// stateMetadata is the stored state of the log, in the form older releases
+// cannot load once the log is in the mmr-profile-01 leaf format.
+func stateMetadata(ctx context.Context, q queryer, ref logRef, state cll.State) ([]byte, error) {
+	if ref.hash.Normalize() != cll.HashSHA256 || len(state.Nodes) == 0 {
+		return backend.MarshalMetadata(state)
+	}
+	var first []byte
+	if err := q.QueryRowContext(ctx, ref.sql("SELECT value FROM cll_entries WHERE log_id=? AND seq=1"), ref.id).Scan(&first); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	if !backend.InNewerLeafFormat(state.Nodes, first) {
+		return backend.MarshalMetadata(state)
+	}
+	return backend.MarshalGuardedMetadata(state)
+}
+
 // commitState is CommitCLL inside the caller's write transaction.
 func commitState(ctx context.Context, tx queryer, ref logRef, expectedSize uint64, expectedCheckpoint []byte, next cll.State) error {
 	current, err := loadState(ctx, tx, ref, true)
@@ -794,7 +810,7 @@ func commitState(ctx context.Context, tx queryer, ref logRef, expectedSize uint6
 	if err != nil {
 		return err
 	}
-	metadata, err := backend.MarshalMetadata(updated)
+	metadata, err := stateMetadata(ctx, tx, ref, updated)
 	if err != nil {
 		return err
 	}
@@ -976,3 +992,7 @@ var (
 	_ cll.EntryCounter       = (*Store)(nil)
 	_ cll.TransactionalStore = (*Store)(nil)
 )
+
+// DefaultsToMMR01 makes a runner give a new SHA-256 log the mmr-profile-01
+// leaf when its writer names no format (checkpoint.RunnerConfig.LeafFormat).
+func (*Store) DefaultsToMMR01() bool { return true }

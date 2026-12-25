@@ -5,16 +5,19 @@
 # TypeScript 0.12.0 know both. This fetches the releases, pinned, and has each
 # write to such a log.
 #
-# usage: check-released-writers.sh <jsonl|sqlite>
+# usage: check-released-writers.sh <jsonl|sqlite|mysql|postgres>
 # Needs go, cargo, node with npm, and a python3 (CLL_PYTHON) with venv and pip.
+# mysql and postgres need the server URLs check-storage-interop.sh needs.
 set -euo pipefail
 
 backend=${1:-}
 case "$backend" in
   jsonl) reason="unsupported JSONL schema version" ;;
   sqlite) reason="log is in the mmr-profile-01 leaf format" ;;
+  mysql) : "${CLL_MYSQL_DSN:?}" "${CLL_MYSQL_URL:?}" ;;
+  postgres) : "${CLL_POSTGRES_URL:?}" ;;
   *)
-    echo "usage: check-released-writers.sh <jsonl|sqlite>" >&2
+    echo "usage: check-released-writers.sh <jsonl|sqlite|mysql|postgres>" >&2
     exit 2
     ;;
 esac
@@ -38,7 +41,7 @@ for version in v0.11.0 v0.12.0; do
 done
 
 "${CLL_PYTHON:-python3}" -m venv "$work_dir/py"
-"$work_dir/py/bin/python" -m pip install --quiet --disable-pip-version-check checkpointed-local-log==0.18.0 cryptography
+"$work_dir/py/bin/python" -m pip install --quiet --disable-pip-version-check "checkpointed-local-log[mysql,postgres]==0.18.0" cryptography
 
 mkdir -p "$work_dir/rs/src"
 cp "$source_dir/writer.rs" "$work_dir/rs/src/main.rs"
@@ -48,7 +51,7 @@ name = "writer"
 version = "0.0.0"
 edition = "2021"
 [dependencies]
-checkpointed-local-log = { version = "=0.13.0", features = ["sqlite"] }
+checkpointed-local-log = { version = "=0.13.0", features = ["sqlite", "mysql", "postgres"] }
 ed25519-dalek = "2"
 [workspace]
 TOML
@@ -59,7 +62,7 @@ for version in 0.11.0 0.12.0; do
   (
     cd "$work_dir/ts-$version"
     npm init --yes
-    npm install "@action-state-group/cll@$version" better-sqlite3 fs-ext
+    npm install "@action-state-group/cll@$version" better-sqlite3 fs-ext mysql2 pg
   ) >"$work_dir/build.log" 2>&1 || { cat "$work_dir/build.log" >&2; exit 1; }
 done
 
@@ -76,33 +79,86 @@ released() {
 
 driver() { go -C "$go_dir" run ./test/interop/storage "$@"; }
 
+# A log of its own for each case: a path, or a log ID on the shared server.
+run_id=$$-$RANDOM
+log_of() {
+  case "$backend" in
+    jsonl | sqlite) echo log ;;
+    *) echo "released-$run_id-$1" ;;
+  esac
+}
+# target <go|other> <name>: Go takes a MySQL DSN, the others a mysql:// URL.
+target() {
+  case "$backend" in
+    jsonl | sqlite) echo "$work_dir/$2.$backend" ;;
+    mysql) if [[ "$1" == go* ]]; then echo "$CLL_MYSQL_DSN"; else echo "$CLL_MYSQL_URL"; fi ;;
+    postgres) echo "$CLL_POSTGRES_URL" ;;
+  esac
+}
+
+# Why each release refuses a MySQL or PostgreSQL log: it has no "size" to load.
+refusal() {
+  [[ -z "${reason:-}" ]] || { echo "$reason"; return; }
+  case "$1" in
+    go-*) echo "stored CLL size is invalid" ;;
+    py-* | rs-*) echo "size" ;;
+    ts-*) echo "BigInt" ;;
+  esac
+}
+
 # What a checkpoint commits to; entries a refused writer left pending are not.
 signed() {
-  driver summary "$backend" "$1" log | python3 -c 'import json, sys; print(json.dumps(json.load(sys.stdin)["state"], sort_keys=True))'
+  driver summary "$backend" "$(target go "$1")" "$(log_of "$1")" |
+    python3 -c 'import json, sys; print(json.dumps(json.load(sys.stdin)["state"], sort_keys=True))'
+}
+
+count() {
+  driver summary "$backend" "$(target go "$1")" "$(log_of "$1")" |
+    python3 -c 'import json, sys; print(len(json.load(sys.stdin)["entries"]))'
 }
 
 for writer in go-v0.11.0 go-v0.12.0 py-0.18.0 rs-0.13.0 ts-0.11.0 ts-0.12.0; do
   # The writer works: it continues a log in the older format.
-  older="$work_dir/older-$writer.$backend"
-  driver run "$backend" "$older" log cll-02
-  released "$writer" "$backend" "$older" log
+  older=older-$writer
+  driver run "$backend" "$(target go "$older")" "$(log_of "$older")" cll-02
+  released "$writer" "$backend" "$(target "$writer" "$older")" "$(log_of "$older")"
 
-  newer="$work_dir/newer-$writer.$backend"
-  driver run "$backend" "$newer" log mmr-profile-01
+  newer=newer-$writer
+  driver run "$backend" "$(target go "$newer")" "$(log_of "$newer")" mmr-profile-01
   before=$(signed "$newer")
-  [[ "$backend" == jsonl ]] && cp "$newer" "$newer.before"
-  if output=$(released "$writer" "$backend" "$newer" log 2>&1); then
+  [[ "$backend" == jsonl ]] && cp "$(target go "$newer")" "$work_dir/before"
+  if output=$(released "$writer" "$backend" "$(target "$writer" "$newer")" "$(log_of "$newer")" 2>&1); then
     echo "$backend: $writer wrote to a log in the mmr-profile-01 leaf format" >&2
     exit 1
   fi
-  if [[ "$output" != *"$reason"* ]]; then
+  if [[ "$output" != *"$(refusal "$writer")"* ]]; then
     echo "$backend: $writer failed for another reason: $output" >&2
     exit 1
   fi
-  [[ "$backend" == jsonl ]] && cmp "$newer.before" "$newer"
+  [[ "$backend" == jsonl ]] && cmp "$work_dir/before" "$(target go "$newer")"
   if [[ "$(signed "$newer")" != "$before" ]]; then
     echo "$backend: $writer changed the state it refused" >&2
     exit 1
   fi
   echo "$backend: $writer refused the log and left its state as it was"
+
+  # A Go release can still append without reading the state. The entry stays
+  # pending: no leaf of the older format, and a current release indexes it.
+  if [[ "$writer" == go-* && ("$backend" == mysql || "$backend" == postgres) ]]; then
+    entries=$(count "$newer")
+    if output=$(released "$writer" "$backend" "$(target go "$newer")" "$(log_of "$newer")" raw 2>&1); then
+      echo "$backend: $writer ran its runner over a log it cannot read" >&2
+      exit 1
+    fi
+    if [[ "$output" != *"$(refusal "$writer")"* || $(count "$newer") != $((entries + 1)) ]]; then
+      echo "$backend: $writer did not append and then refuse: $output" >&2
+      exit 1
+    fi
+    if [[ "$(signed "$newer")" != "$before" ]]; then
+      echo "$backend: $writer raw append changed the state" >&2
+      exit 1
+    fi
+    driver run "$backend" "$(target go "$newer")" "$(log_of "$newer")" default
+    echo "$backend: $writer appended a raw entry that a current release indexed"
+  fi
 done

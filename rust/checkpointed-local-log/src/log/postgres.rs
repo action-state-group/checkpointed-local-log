@@ -464,12 +464,43 @@ fn insert_witness(client: &mut impl GenericClient, log: Log<'_>, row: &WitnessSt
     Ok(())
 }
 
-fn update_metadata(client: &mut impl GenericClient, log: Log<'_>, state: &State) -> Result<()> {
+/// The stored state of the log, whose node 0 is in `nodes`: a log in the newer
+/// leaf format is stored so that earlier releases cannot load it.
+fn state_metadata(
+    conn: &mut impl GenericClient,
+    log: Log<'_>,
+    state: &State,
+    nodes: &[Vec<u8>],
+) -> Result<Vec<u8>> {
+    if log.hash == LogHash::Sha256 && !nodes.is_empty() {
+        let first: Option<Vec<u8>> = conn
+            .query_opt(
+                log.sql("SELECT value FROM cll_entries WHERE log_id=$1 AND seq=1")
+                    .as_str(),
+                &[&log.id],
+            )
+            .map_err(classify)?
+            .map(|row| column(&row, 0))
+            .transpose()?;
+        if engine::in_newer_leaf_format(nodes, first.as_deref()) {
+            return sql::guarded_metadata_json(state);
+        }
+    }
+    sql::metadata_json(state)
+}
+
+fn update_metadata(
+    client: &mut impl GenericClient,
+    log: Log<'_>,
+    state: &State,
+    nodes: &[Vec<u8>],
+) -> Result<()> {
+    let metadata = state_metadata(client, log, state, nodes)?;
     client
         .execute(
             log.sql("UPDATE cll_meta SET state=$1 WHERE log_id=$2")
                 .as_str(),
-            &[&sql::metadata_json(state)?, &log.id],
+            &[&metadata, &log.id],
         )
         .map_err(classify)?;
     Ok(())
@@ -485,7 +516,7 @@ fn commit_cll_in(
 ) -> Result<()> {
     let current = load_state(client, log, locked)?;
     let updated = engine::apply_cll(&current, expected_size, expected_checkpoint, next)?;
-    update_metadata(client, log, &updated)?;
+    update_metadata(client, log, &updated, &updated.nodes)?;
     let (nodes, witnesses) = sql::added_rows(&current, &updated);
     for (offset, node) in nodes.iter().enumerate() {
         insert_node(client, log, (current.nodes.len() + offset) as u64, node)?;
@@ -702,6 +733,10 @@ impl EntryStore for PostgresStore {
 }
 
 impl CheckpointStateStore for PostgresStore {
+    fn defaults_to_mmr01(&self) -> bool {
+        true
+    }
+
     /// Reads metadata, nodes and witness rows in one consistent read-only
     /// snapshot; never reads entries.
     fn load_cll(&self) -> Result<State> {
@@ -767,7 +802,17 @@ impl CheckpointStateStore for PostgresStore {
                     added.push(engine::stamp_witness(row));
                 }
             }
-            update_metadata(tx, log, &next)?;
+            let node0: Option<Vec<u8>> = tx
+                .query_opt(
+                    log.sql("SELECT node FROM cll_nodes WHERE log_id=$1 AND position=0")
+                        .as_str(),
+                    &[&log.id],
+                )
+                .map_err(classify)?
+                .map(|row| column(&row, 0))
+                .transpose()?;
+            let node0 = node0.or_else(|| update.nodes.first().cloned());
+            update_metadata(tx, log, &next, node0.as_slice())?;
             for (offset, node) in update.nodes.iter().enumerate() {
                 insert_node(tx, log, current.size + offset as u64, node)?;
             }

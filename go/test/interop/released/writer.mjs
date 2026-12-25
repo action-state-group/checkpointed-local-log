@@ -1,4 +1,4 @@
-// main.go in TypeScript: writer.mjs <jsonl|sqlite> <target> <log-id>, with the
+// main.go in TypeScript: writer.mjs <backend> <target> <log-id>, with the
 // package's dist directory in CLL_TS_DIST.
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
@@ -8,11 +8,17 @@ const [backend, target, logId] = process.argv.slice(2);
 const load = (name) =>
   import(pathToFileURL(join(process.env.CLL_TS_DIST, name)).href);
 const core = await load("index.js");
-const { JsonlStore, SqliteStore } = await load(`${backend}.js`);
+const stores = await load(`${backend}.js`);
+const kind = {
+  jsonl: "JsonlStore",
+  sqlite: "SqliteStore",
+  mysql: "MysqlStore",
+  postgres: "PostgresStore",
+}[backend];
 const store =
   backend === "jsonl"
-    ? await JsonlStore.open(target)
-    : SqliteStore.open(target, logId);
+    ? await stores[kind].open(target)
+    : await stores[kind].open(target, logId);
 await store.append({
   value: new Uint8Array(randomBytes(32)),
   appendedAt: new Date(),

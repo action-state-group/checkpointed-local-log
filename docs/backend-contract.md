@@ -725,16 +725,25 @@ language, serialize on `pg_advisory_xact_lock(1668050015)`.
   pending until a current release indexes them. A log in the older format has
   neither the member nor any use of the trigger. A log written before the
   member existed opens, and gets both at its next commit.
-- MySQL and PostgreSQL logs carry no such mark. A new log there therefore
-  keeps the `cll-02` leaf unless its writer names `mmr-profile-01`. **A release
-  older than the ones that write that leaf damages such a log:** it appends the
-  older leaf to it and signs a checkpoint over both. Name it only when every
-  program that writes to the log is new enough
-  ([#403](https://github.com/action-state-group/checkpointed-local-log/issues/403)).
+- In MySQL and PostgreSQL, the state of a `sha256` log in the `mmr-profile-01`
+  leaf format stores its size as `leafSize`, first, in place of `size`, and has
+  `"leaf":"mmr-profile-01"`, last:
+  `{"leafSize":"1","indexedSeq":"1",…,"leaf":"mmr-profile-01"}`. A state with
+  `leafSize` and also `size`, or without that `leaf`, is `corrupt`. Every
+  earlier release requires `size`, so it cannot load the state and writes no
+  leaf and no checkpoint. A Go release that opens without validating can still
+  append entries, which stay pending until a current release indexes them.
+  Every earlier release refuses a log in this form, including Go 0.14.0,
+  TypeScript 0.14.0, Python 0.20.0 and Rust 0.15.0, which know the leaf. A
+  `mmr-profile-01` log one of those four wrote opens here and gets this form
+  at its next commit. From then on an earlier release fails to load the log's
+  state and writes nothing to it. The new form stays. Update every program
+  that reads or writes such a log together: the first one updated closes the
+  log to the rest.
 - A runner gives a new log the `mmr-profile-01` leaf by default only in a store
-  that declares it: the memory, JSONL and SQLite stores. A wrapper around one
-  that does not pass the declaration on gets `cll-02`, which every release
-  reads.
+  that declares it: the memory, JSONL, SQLite, MySQL and PostgreSQL stores. A
+  wrapper around one that does not pass the declaration on gets `cll-02`, which
+  every release reads.
 - `cll_nodes` and `cll_witnesses` are authoritative for those collections.
   `position` is 0-based. `cll_entries.appended_at` holds the portable time
   string. Witness JSON repeats `checkpointSize` and `attempts`; opening a log
@@ -832,6 +841,7 @@ back, and requires every other language to refuse it as `unsupported` and a
 JSONL journal to stay byte for byte as written.
 [`go/scripts/check-released-writers.sh`](../go/scripts/check-released-writers.sh)
 fetches the last releases without the mark, and the last that know only the older
-leaf, and requires each to refuse a JSONL and a SQLite log in the `mmr-profile-01` format, leaving its
-signed state as it was. A pull request that adds a language's
+leaf, and requires each to refuse a JSONL, SQLite, MySQL and PostgreSQL log in the `mmr-profile-01`
+format, leaving its signed state as it was; in MySQL and PostgreSQL a released Go writer can still
+append raw entries, which stay pending. A pull request that adds a language's
 backend adds its driver and conformance step to both.
