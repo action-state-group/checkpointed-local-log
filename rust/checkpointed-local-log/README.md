@@ -14,8 +14,8 @@ The crate is published as `checkpointed-local-log`; the library is named
 checkpointed-local-log = "0.14.1"
 ```
 
-This README describes the source. New in 0.14, not published yet: the CNSA 2.0
-profile and named leaf formats. New on `main` since 0.14.1 was tagged, also not
+This README describes the source. New in 0.14: the CNSA 2.0
+profile and named leaf formats. New on `main` since 0.14.1 was tagged and not
 published: a new log in the memory, JSONL or SQLite store gets the
 `mmr-profile-01` leaf when its writer names none.
 
