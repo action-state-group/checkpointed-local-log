@@ -2,8 +2,10 @@
 # Releases from before a log in the mmr-profile-01 leaf format was marked must
 # refuse such a log. Those that know only the older leaf would append it, sign a
 # checkpoint over both and report success (checkpointed-local-log#401); Go and
-# TypeScript 0.12.0 know both. This fetches the releases, pinned, and has each
-# write to such a log.
+# TypeScript 0.12.0 know both. A MySQL or PostgreSQL log in that format must
+# also be refused by Go and TypeScript 0.14.0, Python 0.20.0 and Rust 0.15.0,
+# which know the leaf but not the form its state is stored in. This fetches the
+# releases, pinned, and has each write to such a log.
 #
 # usage: check-released-writers.sh <jsonl|sqlite|mysql|postgres>
 # Needs go, cargo, node with npm, and a python3 (CLL_PYTHON) with venv and pip.
@@ -26,8 +28,19 @@ source_dir="$go_dir/test/interop/released"
 work_dir=$(mktemp -d)
 trap 'chmod -R u+w "$work_dir" && rm -rf -- "$work_dir"' EXIT
 module=github.com/action-state-group/checkpointed-local-log/go
+go_versions=(v0.11.0 v0.12.0)
+py_versions=(0.18.0)
+rs_versions=(0.13.0)
+ts_versions=(0.11.0 0.12.0)
+# The last releases before the form. A JSONL or SQLite log is theirs to write.
+if [[ "$backend" == mysql || "$backend" == postgres ]]; then
+  go_versions+=(v0.14.0)
+  py_versions+=(0.20.0)
+  rs_versions+=(0.15.0)
+  ts_versions+=(0.14.0)
+fi
 
-for version in v0.11.0 v0.12.0; do
+for version in "${go_versions[@]}"; do
   mkdir "$work_dir/go-$version"
   cp "$source_dir/main.go" "$work_dir/go-$version/"
   (
@@ -40,24 +53,28 @@ for version in v0.11.0 v0.12.0; do
   ) >"$work_dir/build.log" 2>&1 || { cat "$work_dir/build.log" >&2; exit 1; }
 done
 
-"${CLL_PYTHON:-python3}" -m venv "$work_dir/py"
-"$work_dir/py/bin/python" -m pip install --quiet --disable-pip-version-check "checkpointed-local-log[mysql,postgres]==0.18.0" cryptography
+for version in "${py_versions[@]}"; do
+  "${CLL_PYTHON:-python3}" -m venv "$work_dir/py-$version"
+  "$work_dir/py-$version/bin/python" -m pip install --quiet --disable-pip-version-check "checkpointed-local-log[mysql,postgres]==$version" cryptography
+done
 
-mkdir -p "$work_dir/rs/src"
-cp "$source_dir/writer.rs" "$work_dir/rs/src/main.rs"
-cat >"$work_dir/rs/Cargo.toml" <<'TOML'
+for version in "${rs_versions[@]}"; do
+  mkdir -p "$work_dir/rs-$version/src"
+  cp "$source_dir/writer.rs" "$work_dir/rs-$version/src/main.rs"
+  cat >"$work_dir/rs-$version/Cargo.toml" <<TOML
 [package]
 name = "writer"
 version = "0.0.0"
 edition = "2021"
 [dependencies]
-checkpointed-local-log = { version = "=0.13.0", features = ["sqlite", "mysql", "postgres"] }
+checkpointed-local-log = { version = "=$version", features = ["sqlite", "mysql", "postgres"] }
 ed25519-dalek = "2"
 [workspace]
 TOML
-CARGO_TARGET_DIR="$work_dir/rs/target" cargo build --quiet --manifest-path "$work_dir/rs/Cargo.toml"
+  CARGO_TARGET_DIR="$work_dir/rs-$version/target" cargo build --quiet --manifest-path "$work_dir/rs-$version/Cargo.toml"
+done
 
-for version in 0.11.0 0.12.0; do
+for version in "${ts_versions[@]}"; do
   mkdir "$work_dir/ts-$version"
   (
     cd "$work_dir/ts-$version"
@@ -71,8 +88,8 @@ released() {
   shift
   case "$writer" in
     go-*) "$work_dir/$writer/writer" "$@" ;;
-    py-0.18.0) "$work_dir/py/bin/python" "$source_dir/writer.py" "$@" ;;
-    rs-0.13.0) "$work_dir/rs/target/debug/writer" "$@" ;;
+    py-*) "$work_dir/$writer/bin/python" "$source_dir/writer.py" "$@" ;;
+    rs-*) "$work_dir/$writer/target/debug/writer" "$@" ;;
     ts-*) CLL_TS_DIST="$work_dir/$writer/node_modules/@action-state-group/cll/dist" node "$source_dir/writer.mjs" "$@" ;;
   esac
 }
@@ -117,7 +134,8 @@ count() {
     python3 -c 'import json, sys; print(len(json.load(sys.stdin)["entries"]))'
 }
 
-for writer in go-v0.11.0 go-v0.12.0 py-0.18.0 rs-0.13.0 ts-0.11.0 ts-0.12.0; do
+writers=("${go_versions[@]/#/go-}" "${py_versions[@]/#/py-}" "${rs_versions[@]/#/rs-}" "${ts_versions[@]/#/ts-}")
+for writer in "${writers[@]}"; do
   # The writer works: it continues a log in the older format.
   older=older-$writer
   driver run "$backend" "$(target go "$older")" "$(log_of "$older")" cll-02
