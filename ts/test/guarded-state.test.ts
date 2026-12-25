@@ -17,6 +17,9 @@ describe("a MySQL or PostgreSQL state in the newer leaf format", () => {
     for (const stored of [
       '{"leafSize":"0","size":"0","indexedSeq":"0","leaf":"mmr-profile-01"}',
       '{"leafSize":"0","indexedSeq":"0"}',
+      '{"leafSize":null,"size":"0","indexedSeq":"0"}',
+      '{"leafSize":0,"indexedSeq":"0","leaf":"mmr-profile-01"}',
+      '{"leafSize":"00","indexedSeq":"0","leaf":"mmr-profile-01"}',
     ])
       expect(() => cllFromSqlRows(stored, [], [])).toThrow("ambiguous");
   });

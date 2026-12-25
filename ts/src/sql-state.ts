@@ -104,8 +104,13 @@ type StoredCllState = WireCllState & { leafSize?: string; leaf?: string };
 
 function withSize(stored: StoredCllState): WireCllState {
   const { leafSize, leaf, ...wire } = stored;
-  if (leafSize === undefined || leafSize === null) return wire;
-  if ("size" in stored || leaf !== "mmr-profile-01")
+  if (!("leafSize" in stored)) return wire;
+  if (
+    "size" in stored ||
+    leaf !== "mmr-profile-01" ||
+    typeof leafSize !== "string" ||
+    !/^(0|[1-9][0-9]*)$/.test(leafSize)
+  )
     throw new CllError("corrupt", "stored CLL size is ambiguous");
   return { ...wire, size: leafSize };
 }

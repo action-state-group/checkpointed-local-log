@@ -174,6 +174,21 @@ for format in mmr-profile-01 cll-02; do
   done
 done
 
+# A MySQL or PostgreSQL log written before its stored state hid the size: each
+# language continues it naming no format, and the state gets the new form.
+if [[ $backend == mysql || $backend == postgres ]]; then
+  for language in "${languages[@]}"; do
+    name="unmarked-$language-$suffix"
+    driver go run "$backend" "$(target go "$name")" "$name" mmr-profile-01
+    driver go unmark "$backend" "$(target go "$name")" "$name"
+    driver "$language" run "$backend" "$(target "$language" "$name")" "$name" default
+    driver go expect-marked "$backend" "$(target go "$name")" "$name"
+    driver go summary "$backend" "$(target go "$name")" "$name" | canonical >"$work_dir/$name.summary"
+    check_leaves "$work_dir/$name.summary" mmr-profile-01
+    echo "$backend: an unmarked log continued by $language passed"
+  done
+fi
+
 # A SHA-384 log (MMR_SHA384, the CNSA 2.0 profile's log), which Go and Rust
 # build: each writes it, empty and after a CNSA 2.0 checkpoint, and both read it
 # back; every other language refuses it as `unsupported`, naming sha384. A

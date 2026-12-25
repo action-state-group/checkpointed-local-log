@@ -193,8 +193,8 @@ def load_state(cursor: Any, log_id: str, for_update: bool = False) -> CllState:
             raise CorruptError("stored node is not 32 bytes")
         nodes.append(encode_bytes(node))
     wire = dict(wire)
-    if wire.get("leafSize") is not None:
-        if "size" in wire or wire.get("leaf") != NEWER_LEAF_FORMAT:
+    if "leafSize" in wire:
+        if "size" in wire or wire.get("leaf") != NEWER_LEAF_FORMAT or wire["leafSize"] is None:
             raise CorruptError("stored CLL size is ambiguous")
         wire["size"] = wire.pop("leafSize")
     wire["nodes"] = nodes

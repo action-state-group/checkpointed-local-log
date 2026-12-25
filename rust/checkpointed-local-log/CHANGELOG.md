@@ -10,8 +10,6 @@ release refuses to load. Those include Go 0.14.0, TypeScript 0.14.0, Python
 writes such a log before one of them writes it. Name `cll-02` to keep the old
 leaf and state.
 
-## Unreleased
-
 ## 0.15.0 — 2026-12-25
 
 **Breaking:** a new SHA-256 log in the memory, JSONL or SQLite store gets the

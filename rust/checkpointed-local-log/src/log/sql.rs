@@ -94,7 +94,7 @@ fn state_from_metadata(metadata: &[u8]) -> Result<WireState> {
         return serde_json::from_slice(metadata).map_err(decode);
     };
     match members.remove("leafSize") {
-        None | Some(serde_json::Value::Null) => serde_json::from_slice(metadata).map_err(decode),
+        None => serde_json::from_slice(metadata).map_err(decode),
         Some(size) => {
             let leaf = members.get("leaf").and_then(serde_json::Value::as_str);
             if members.contains_key("size") || leaf != Some(crate::mmr::LeafFormat::Mmr01.as_str())
@@ -332,6 +332,8 @@ mod tests {
         for bad in [
             r#"{"leafSize":"0","size":"0","indexedSeq":"0","nodes":[],"witnesses":[],"leaf":"mmr-profile-01"}"#,
             r#"{"leafSize":"0","indexedSeq":"0","nodes":[],"witnesses":[]}"#,
+            r#"{"leafSize":null,"size":"0","indexedSeq":"0","nodes":[],"witnesses":[]}"#,
+            r#"{"leafSize":0,"indexedSeq":"0","nodes":[],"witnesses":[],"leaf":"mmr-profile-01"}"#,
         ] {
             let error = header_from_metadata(bad.as_bytes(), LogHash::Sha256).unwrap_err();
             assert_eq!(error.code(), ErrorCode::Corrupt, "{bad}");

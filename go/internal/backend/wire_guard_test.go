@@ -29,6 +29,10 @@ func TestAnAmbiguousStoredSizeIsCorrupt(t *testing.T) {
 	for _, raw := range []string{
 		`{"leafSize":"3","size":"3","leaf":"mmr-profile-01"}`,
 		`{"leafSize":"3"}`,
+		`{"leafSize":"3","size":"","leaf":"mmr-profile-01"}`,
+		`{"leafSize":"3","size":null,"leaf":"mmr-profile-01"}`,
+		`{"leafSize":null,"size":"3"}`,
+		`{"leafSize":3,"leaf":"mmr-profile-01"}`,
 		`{"leafSize":"3","leaf":"cll-02"}`,
 		`{`,
 	} {

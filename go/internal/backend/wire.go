@@ -409,17 +409,33 @@ func MarshalGuardedMetadata(value cll.State) ([]byte, error) {
 func UnmarshalMetadata(raw []byte) (WireState, error) {
 	var stored struct {
 		WireState
-		LeafSize *string        `json:"leafSize"`
-		Leaf     mmr.LeafFormat `json:"leaf"`
+		Leaf mmr.LeafFormat `json:"leaf"`
 	}
-	if err := json.Unmarshal(raw, &stored); err != nil {
+	var members map[string]json.RawMessage
+	err := json.Unmarshal(raw, &stored)
+	if err == nil {
+		err = json.Unmarshal(raw, &members)
+	}
+	if err != nil {
 		return WireState{}, fmt.Errorf("%w: decode CLL metadata: %v", cll.ErrCorrupt, err)
 	}
-	if stored.LeafSize != nil {
-		if stored.Size != "" || stored.Leaf != mmr.LeafFormatMMR01 {
+	// encoding/json matches member names case-insensitively; compare the same way.
+	var leafSize json.RawMessage
+	var size bool
+	for name, value := range members {
+		switch {
+		case strings.EqualFold(name, "leafSize"):
+			leafSize = value
+		case strings.EqualFold(name, "size"):
+			size = true
+		}
+	}
+	if leafSize != nil {
+		var decoded *string
+		if size || stored.Leaf != mmr.LeafFormatMMR01 || json.Unmarshal(leafSize, &decoded) != nil || decoded == nil {
 			return WireState{}, fmt.Errorf("%w: stored CLL size is ambiguous", cll.ErrCorrupt)
 		}
-		stored.Size = *stored.LeafSize
+		stored.Size = *decoded
 	}
 	return stored.WireState, nil
 }

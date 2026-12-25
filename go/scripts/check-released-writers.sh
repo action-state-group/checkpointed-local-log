@@ -112,6 +112,11 @@ signed() {
     python3 -c 'import json, sys; print(json.dumps(json.load(sys.stdin)["state"], sort_keys=True))'
 }
 
+count() {
+  driver summary "$backend" "$(target go "$1")" "$(log_of "$1")" |
+    python3 -c 'import json, sys; print(len(json.load(sys.stdin)["entries"]))'
+}
+
 for writer in go-v0.11.0 go-v0.12.0 py-0.18.0 rs-0.13.0 ts-0.11.0 ts-0.12.0; do
   # The writer works: it continues a log in the older format.
   older=older-$writer
@@ -140,7 +145,15 @@ for writer in go-v0.11.0 go-v0.12.0 py-0.18.0 rs-0.13.0 ts-0.11.0 ts-0.12.0; do
   # A Go release can still append without reading the state. The entry stays
   # pending: no leaf of the older format, and a current release indexes it.
   if [[ "$writer" == go-* && ("$backend" == mysql || "$backend" == postgres) ]]; then
-    released "$writer" "$backend" "$(target go "$newer")" "$(log_of "$newer")" raw
+    entries=$(count "$newer")
+    if output=$(released "$writer" "$backend" "$(target go "$newer")" "$(log_of "$newer")" raw 2>&1); then
+      echo "$backend: $writer ran its runner over a log it cannot read" >&2
+      exit 1
+    fi
+    if [[ "$output" != *"$(refusal "$writer")"* || $(count "$newer") != $((entries + 1)) ]]; then
+      echo "$backend: $writer did not append and then refuse: $output" >&2
+      exit 1
+    fi
     if [[ "$(signed "$newer")" != "$before" ]]; then
       echo "$backend: $writer raw append changed the state" >&2
       exit 1

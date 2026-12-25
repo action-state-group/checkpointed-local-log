@@ -366,3 +366,26 @@ def test_guarded_metadata_hides_the_size_from_earlier_releases():
     state = CllState(size=3, indexed_seq=2)
     assert sql.metadata(state, "mmr-profile-01", hide_size=True) == (
         b'{"leafSize":"3","indexedSeq":"2","nodes":[],"witnesses":[],"leaf":"mmr-profile-01"}')
+
+
+@pytest.mark.parametrize("stored", [
+    '{"leafSize":"0","size":"0","indexedSeq":"0","leaf":"mmr-profile-01"}',
+    '{"leafSize":"0","indexedSeq":"0"}',
+    '{"leafSize":null,"size":"0","indexedSeq":"0"}',
+    '{"leafSize":0,"indexedSeq":"0","leaf":"mmr-profile-01"}',
+])
+def test_an_ambiguous_stored_size_is_corrupt(stored):
+    from cll.log import CorruptError, sql
+
+    class Cursor:
+        def execute(self, *_):
+            pass
+
+        def fetchone(self):
+            return (stored,)
+
+        def fetchall(self):
+            return []
+
+    with pytest.raises(CorruptError):
+        sql.load_state(Cursor(), "log")

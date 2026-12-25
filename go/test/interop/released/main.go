@@ -4,8 +4,8 @@
 //
 // usage: released <jsonl|sqlite|mysql|postgres> <target> <log-id> [raw]
 //
-// "raw" opens a MySQL or PostgreSQL log without validating it and only
-// appends, which a release before the leaf-format mark still does.
+// "raw" opens a MySQL or PostgreSQL log without validating it, which lets a
+// release before the leaf-format mark append; its runner must still refuse.
 package main
 
 import (
@@ -63,9 +63,6 @@ func run(backend, target, logID string, raw bool) error {
 	now := time.Now().UTC()
 	if _, err := store.Append(context.Background(), cll.AppendInput{Value: value, AppendedAt: now}); err != nil {
 		return err
-	}
-	if raw {
-		return store.Close()
 	}
 	// The interop drivers' key.
 	signer, err := checkpoint.NewEd25519Signer(ed25519.NewKeyFromSeed([]byte("\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07")))

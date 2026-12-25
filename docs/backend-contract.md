@@ -839,6 +839,7 @@ back, and requires every other language to refuse it as `unsupported` and a
 JSONL journal to stay byte for byte as written.
 [`go/scripts/check-released-writers.sh`](../go/scripts/check-released-writers.sh)
 fetches the last releases without the mark, and the last that know only the older
-leaf, and requires each to refuse a JSONL and a SQLite log in the `mmr-profile-01` format, leaving its
-signed state as it was. A pull request that adds a language's
+leaf, and requires each to refuse a JSONL, SQLite, MySQL and PostgreSQL log in the `mmr-profile-01`
+format, leaving its signed state as it was; in MySQL and PostgreSQL a released Go writer can still
+append raw entries, which stay pending. A pull request that adds a language's
 backend adds its driver and conformance step to both.
