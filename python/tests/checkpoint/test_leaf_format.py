@@ -347,15 +347,22 @@ def test_a_store_that_declares_nothing_gets_the_cll02_leaf():
     assert list(state.nodes) == _cll02_nodes([_entry(n) for n in range(3)])
 
 
-@pytest.mark.parametrize("module, name", [("mysql", "MysqlStore"), ("postgres", "PostgresStore")])
-def test_a_store_without_the_guard_declares_nothing(module, name):
-    store = getattr(pytest.importorskip(f"cll.log.{module}"), name)
-    assert not hasattr(store, "defaults_to_mmr01")
-
-
 def test_the_guarded_stores_declare_the_newer_default():
     from cll.log.jsonl import JsonlStore
     from cll.log.sqlite import SqliteStore
 
     for store in (MemoryStore, JsonlStore, SqliteStore):
         assert store.defaults_to_mmr01 is True
+
+
+@pytest.mark.parametrize("module, name", [("mysql", "MysqlStore"), ("postgres", "PostgresStore")])
+def test_the_database_stores_declare_the_newer_default(module, name):
+    assert getattr(pytest.importorskip(f"cll.log.{module}"), name).defaults_to_mmr01 is True
+
+
+def test_guarded_metadata_hides_the_size_from_earlier_releases():
+    from cll.log import CllState, sql
+
+    state = CllState(size=3, indexed_seq=2)
+    assert sql.metadata(state, "mmr-profile-01", hide_size=True) == (
+        b'{"leafSize":"3","indexedSeq":"2","nodes":[],"witnesses":[],"leaf":"mmr-profile-01"}')

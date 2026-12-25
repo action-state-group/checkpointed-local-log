@@ -41,7 +41,7 @@ export interface CheckpointRunnerOptions {
 /**
  * A store that declares `defaultsToMmr01` gets the mmr-profile-01 leaf for a
  * new log whose runner names no format: no older release can mix leaf formats
- * in it (the JSONL and SQLite stores mark such a log; a memory store is one
+ * in it (the JSONL, SQLite, MySQL and PostgreSQL stores mark such a log; a memory store is one
  * process's own). Any other store, a wrapper that does not pass the property
  * on included, gets `cll-02`, which every release reads.
  */

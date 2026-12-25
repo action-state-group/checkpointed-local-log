@@ -37,7 +37,7 @@ type RunnerConfig struct {
 	// LeafFormat is the leaf format the runner writes when it indexes a log
 	// that has no indexed entries yet. The zero value means
 	// mmr.LeafFormatMMR01 for a SHA-256 log in a store that declares
-	// DefaultsToMMR01 (memory, JSONL, SQLite) and for every MMR_SHA384 log,
+	// DefaultsToMMR01 (every store here) and for every MMR_SHA384 log,
 	// and mmr.LeafFormatCLL02 otherwise. A log that already has indexed entries is
 	// continued in the format of its own leaf 0 (mmr.DetectLeafFormat),
 	// whatever this field says; its nodes are never rewritten.
@@ -51,8 +51,8 @@ func DefaultRunnerConfig(logID string) RunnerConfig {
 
 // mmr01Default is a store whose new SHA-256 logs get mmr.LeafFormatMMR01 when
 // the writer names no format. A store declares it when no older release can
-// mix leaf formats in it: the JSONL and SQLite stores mark such a log, and a
-// memory store is one process's own. Any other store, a wrapper that does not
+// mix leaf formats in it: the JSONL, SQLite, MySQL and PostgreSQL stores mark
+// such a log, and a memory store is one process's own. Any other store, a wrapper that does not
 // pass the method on included, gets mmr.LeafFormatCLL02, which every release
 // can read.
 type mmr01Default interface{ DefaultsToMMR01() bool }

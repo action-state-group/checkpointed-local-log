@@ -391,6 +391,39 @@ func marshalMetadata(value cll.State, format mmr.LeafFormat) ([]byte, error) {
 	}{wire, format})
 }
 
+// MarshalGuardedMetadata is the stored state of a MySQL or PostgreSQL log in
+// the mmr-profile-01 leaf format. Its size is the member "leafSize", not
+// "size", which every release before this one requires: such a release cannot
+// load the state, so it writes no leaf and no checkpoint.
+func MarshalGuardedMetadata(value cll.State) ([]byte, error) {
+	encoded, err := MarshalMetadataWithLeaf(value, mmr.LeafFormatMMR01)
+	if err != nil {
+		return nil, err
+	}
+	// Size is the first member of WireState.
+	return bytes.Replace(encoded, []byte(`{"size":`), []byte(`{"leafSize":`), 1), nil
+}
+
+// UnmarshalMetadata decodes the stored state of a MySQL or PostgreSQL log, in
+// either form.
+func UnmarshalMetadata(raw []byte) (WireState, error) {
+	var stored struct {
+		WireState
+		LeafSize *string        `json:"leafSize"`
+		Leaf     mmr.LeafFormat `json:"leaf"`
+	}
+	if err := json.Unmarshal(raw, &stored); err != nil {
+		return WireState{}, fmt.Errorf("%w: decode CLL metadata: %v", cll.ErrCorrupt, err)
+	}
+	if stored.LeafSize != nil {
+		if stored.Size != "" || stored.Leaf != mmr.LeafFormatMMR01 {
+			return WireState{}, fmt.Errorf("%w: stored CLL size is ambiguous", cll.ErrCorrupt)
+		}
+		stored.Size = *stored.LeafSize
+	}
+	return stored.WireState, nil
+}
+
 // InNewerLeafFormat reports whether a SHA-256 log with these nodes and this
 // first entry is in the mmr-profile-01 leaf format. Releases before it append
 // the older leaf to any log, so a store marks such a log for them to refuse.

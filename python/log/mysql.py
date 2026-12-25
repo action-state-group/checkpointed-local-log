@@ -189,6 +189,9 @@ class _Cursor:
 class MysqlStore:
     """A MySQL ``Backend`` for one log. Use ``open`` or ``init``."""
 
+    #: A new log gets the mmr-profile-01 leaf when its runner names no format.
+    defaults_to_mmr01 = True
+
     def __init__(self, connect: Callable[[], Any], log_id: str) -> None:
         self._connect = connect
         self._connection = connect()

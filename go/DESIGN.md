@@ -198,7 +198,7 @@ implementation is added.
 The interior-node and peak-bagging rules remain unchanged. A new log's leaf is
 the MMR profile -01 leaf value with empty ts-leaf-data, at the node index `pos`
 the leaf occupies (`mmr.LeafFormatMMR01`). A runner whose writer names no
-format gives that leaf to a new log in the memory, JSONL and SQLite stores, and
+format gives that leaf to a new log in every store here, and
 the older `cll-02` leaf to one in any other store; a log whose leaf 0 was
 written as `SHA256(0x00 || entry_value_32)` (`mmr.LeafFormatCLL02`) is
 continued in that format, detected from its leaf 0 and entry 1. Verifiers

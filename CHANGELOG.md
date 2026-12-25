@@ -7,6 +7,14 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+**Breaking:** a new SHA-256 log in the MySQL or PostgreSQL store gets the
+`mmr-profile-01` leaf when its writer names no format, and a log there in that
+format stores its size as `leafSize` in `cll_meta.state`, which every earlier
+release refuses to load. Those include Go 0.14.0, TypeScript 0.14.0, Python
+0.20.0 and Rust 0.15.0, which know the leaf: update every program that reads or
+writes such a log before one of them writes it. Name `cll-02` to keep the old
+leaf and state.
+
 ## Python 0.20.0, TypeScript 0.14.0, Rust crate 0.15.0 and Go module 0.14.0 — 2026-12-25
 
 **Breaking:** a new SHA-256 log in the memory, JSONL or SQLite store gets the

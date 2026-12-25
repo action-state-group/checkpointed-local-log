@@ -18,7 +18,6 @@ pub(crate) fn metadata_json(state: &State) -> Result<Vec<u8>> {
 
 /// [`metadata_json`] that names, last, the leaf format of a log in the newer
 /// one. Only a store that guards such a log writes it.
-#[cfg(feature = "sqlite")]
 pub(crate) fn metadata_json_with_leaf(state: &State) -> Result<Vec<u8>> {
     #[derive(serde::Serialize)]
     struct Marked {
@@ -30,6 +29,21 @@ pub(crate) fn metadata_json_with_leaf(state: &State) -> Result<Vec<u8>> {
         state: wire::state_to_wire(&state.clone_header())?,
         leaf: crate::mmr::LeafFormat::Mmr01.as_str(),
     })
+}
+
+/// The stored state of a MySQL or PostgreSQL log in the `mmr-profile-01` leaf
+/// format. Its size is the member `leafSize`, not `size`, which every earlier
+/// release requires: such a release cannot load the state, so it writes no
+/// leaf and no checkpoint.
+#[cfg(any(feature = "mysql", feature = "postgres"))]
+pub(crate) fn guarded_metadata_json(state: &State) -> Result<Vec<u8>> {
+    const SIZE: &[u8] = br#"{"size":"#;
+    let marked = metadata_json_with_leaf(state)?;
+    // `size` is the first member of the state.
+    let rest = marked
+        .strip_prefix(SIZE)
+        .ok_or_else(|| Error::corrupt("encode CLL metadata: size is not first"))?;
+    Ok([br#"{"leafSize":"#.as_slice(), rest].concat())
 }
 
 /// One complete witness row's JSON.
@@ -66,11 +80,31 @@ pub(crate) fn witness_from_row(row: &WitnessRow, hash: LogHash) -> Result<Witnes
 /// Decodes the metadata row alone: the state without nodes and witness rows,
 /// whose `size` is the number of stored nodes.
 pub(crate) fn header_from_metadata(metadata: &[u8], hash: LogHash) -> Result<State> {
-    let mut wire: WireState = serde_json::from_slice(metadata)
-        .map_err(|e| Error::corrupt(format!("decode CLL metadata: {e}")))?;
+    let mut wire = state_from_metadata(metadata)?;
     wire.nodes.clear();
     wire.witnesses.clear();
     wire::decode_state(&wire, hash, super::ErrorCode::Corrupt)
+}
+
+/// The stored state in either form: with `size`, or with `leafSize`.
+fn state_from_metadata(metadata: &[u8]) -> Result<WireState> {
+    let decode = |e: serde_json::Error| Error::corrupt(format!("decode CLL metadata: {e}"));
+    let mut value: serde_json::Value = serde_json::from_slice(metadata).map_err(decode)?;
+    let Some(members) = value.as_object_mut() else {
+        return serde_json::from_slice(metadata).map_err(decode);
+    };
+    match members.remove("leafSize") {
+        None | Some(serde_json::Value::Null) => serde_json::from_slice(metadata).map_err(decode),
+        Some(size) => {
+            let leaf = members.get("leaf").and_then(serde_json::Value::as_str);
+            if members.contains_key("size") || leaf != Some(crate::mmr::LeafFormat::Mmr01.as_str())
+            {
+                return Err(Error::corrupt("stored CLL size is ambiguous"));
+            }
+            members.insert("size".into(), size);
+            serde_json::from_value(value).map_err(decode)
+        }
+    }
 }
 
 /// Assembles and validates the full state from metadata, ordered node rows
@@ -281,6 +315,28 @@ pub(crate) fn unsupported_hash(found: LogHash, reason: &str) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(any(feature = "mysql", feature = "postgres"))]
+    #[test]
+    fn guarded_metadata_hides_the_size_from_earlier_releases() {
+        let guarded = guarded_metadata_json(&State::default()).unwrap();
+        let text = String::from_utf8(guarded.clone()).unwrap();
+        assert!(text.starts_with(r#"{"leafSize":"0","#), "{text}");
+        assert!(!text.contains(r#""size""#), "{text}");
+        assert_eq!(
+            header_from_metadata(&guarded, LogHash::Sha256)
+                .unwrap()
+                .size,
+            0
+        );
+        for bad in [
+            r#"{"leafSize":"0","size":"0","indexedSeq":"0","nodes":[],"witnesses":[],"leaf":"mmr-profile-01"}"#,
+            r#"{"leafSize":"0","indexedSeq":"0","nodes":[],"witnesses":[]}"#,
+        ] {
+            let error = header_from_metadata(bad.as_bytes(), LogHash::Sha256).unwrap_err();
+            assert_eq!(error.code(), ErrorCode::Corrupt, "{bad}");
+        }
+    }
 
     #[test]
     fn metadata_omits_collections_and_rows_must_agree() {

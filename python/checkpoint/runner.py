@@ -145,7 +145,7 @@ class CheckpointRunner:
     leaf 0 was written in, found by recomputing that leaf from entry 1, and is
     never rewritten. ``leaf_format`` applies only to a log with no leaf yet;
     naming none means ``"mmr-profile-01"`` for a store whose
-    ``defaults_to_mmr01`` is true (memory, JSONL, SQLite) and under
+    ``defaults_to_mmr01`` is true (every store here) and under
     ``"cnsa2"``, which has no other leaf, and ``"cll-02"`` otherwise.
     """
 

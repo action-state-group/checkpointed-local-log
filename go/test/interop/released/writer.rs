@@ -1,5 +1,5 @@
-//! main.go in Rust: `writer <jsonl|sqlite> <target> <log-id>`.
-use cll::log::{jsonl, sqlite, AppendInput, CheckpointStore, EntryStore, Timestamp};
+//! main.go in Rust: `writer <backend> <target> <log-id>`.
+use cll::log::{jsonl, mysql, postgres, sqlite, AppendInput, CheckpointStore, EntryStore, Timestamp};
 use cll::runner::{CheckpointRunner, RunnerConfig};
 use std::sync::Arc;
 
@@ -23,9 +23,11 @@ fn write<B: EntryStore + CheckpointStore + 'static>(store: B, log_id: &str) -> O
 
 fn main() -> Outcome {
     let args: Vec<String> = std::env::args().collect();
-    if args[1] == "jsonl" {
-        write(jsonl::JsonlStore::open(&args[2])?, &args[3])
-    } else {
-        write(sqlite::SqliteStore::open(&args[2], &args[3])?, &args[3])
+    let (target, log_id) = (&args[2], &args[3]);
+    match args[1].as_str() {
+        "jsonl" => write(jsonl::JsonlStore::open(target)?, log_id),
+        "mysql" => write(mysql::MysqlStore::open(target, log_id)?, log_id),
+        "postgres" => write(postgres::PostgresStore::open(target, log_id)?, log_id),
+        _ => write(sqlite::SqliteStore::open(target, log_id)?, log_id),
     }
 }

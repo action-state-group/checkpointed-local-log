@@ -11,6 +11,7 @@ import {
   validateAppendInput,
   validateEntryScan,
   validateEntryValue,
+  inNewerLeafFormat,
 } from "./backend-state.js";
 import { requireBackend } from "./optional-backend.js";
 import { cllToWire, entryToWire, witnessToWire } from "./serde.js";
@@ -21,6 +22,7 @@ import {
   witnessFromSqlRow,
   type SqlNodeRow,
   type SqlWitnessRow,
+  guardedCllToWire,
 } from "./sql-state.js";
 import {
   SqlTransaction,
@@ -66,6 +68,8 @@ interface MysqlEntryRow {
 export class MysqlStore
   implements CllBackend, EntryCounter, TransactionStore<PoolConnection>
 {
+  /** A new log gets the mmr-profile-01 leaf when its runner names no format. */
+  public readonly defaultsToMmr01 = true;
   private closed = false;
   /** Settles when no transaction of this handle is open. */
   private gate: Promise<unknown> = Promise.resolve();
@@ -597,7 +601,15 @@ export class MysqlStore
   ): Promise<void> {
     const current = await this.loadCllDirect(connection);
     const updated = applyCll(current, expectedSize, expectedCheckpoint, next);
-    const metadata = cllToWire({ ...updated, nodes: [], witnesses: [] });
+    const [firstRows] = await connection.execute(
+      "SELECT value FROM cll_entries WHERE log_id=? AND seq=1",
+      [this.logId],
+    );
+    const first = (firstRows as Array<{ value: Buffer }>)[0];
+    const header = { ...updated, nodes: [], witnesses: [] };
+    const metadata = inNewerLeafFormat(updated.nodes, first?.value)
+      ? guardedCllToWire(header)
+      : cllToWire(header);
     await connection.execute("UPDATE cll_meta SET state=? WHERE log_id=?", [
       JSON.stringify(metadata),
       this.logId,

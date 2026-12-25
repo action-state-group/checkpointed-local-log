@@ -468,7 +468,7 @@ storage_interlock() {
         *) cargo test -p checkpointed-local-log --features sqlite,mysql --test log_conformance -- --exact "${backend}_with_reopen" ;;
       esac) &&
       bash go/scripts/check-storage-interop.sh "$backend" &&
-      { [[ $backend != jsonl && $backend != sqlite ]] || bash go/scripts/check-released-writers.sh "$backend"; }
+      bash go/scripts/check-released-writers.sh "$backend"
   )
   local status=$?
   [[ $backend != mysql ]] || stop_mysql interlock

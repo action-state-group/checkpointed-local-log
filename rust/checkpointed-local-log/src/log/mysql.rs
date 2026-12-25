@@ -505,6 +505,29 @@ fn append_in(tx: &mut impl Queryable, log: Log<'_>, input: &AppendInput) -> Resu
     })
 }
 
+/// The stored state of the log, whose node 0 is in `nodes`: a log in the newer
+/// leaf format is stored so that earlier releases cannot load it.
+fn state_metadata(
+    conn: &mut impl Queryable,
+    log: Log<'_>,
+    state: &State,
+    nodes: &[Vec<u8>],
+) -> Result<Vec<u8>> {
+    if log.hash == LogHash::Sha256 && !nodes.is_empty() {
+        let first: Option<Vec<u8>> = conn
+            .exec_first(
+                log.sql("SELECT value FROM cll_entries WHERE log_id=? AND seq=1")
+                    .as_str(),
+                (log.id,),
+            )
+            .map_err(classify)?;
+        if engine::in_newer_leaf_format(nodes, first.as_deref()) {
+            return sql::guarded_metadata_json(state);
+        }
+    }
+    sql::metadata_json(state)
+}
+
 fn commit_cll_in(
     tx: &mut impl Queryable,
     log: Log<'_>,
@@ -515,10 +538,11 @@ fn commit_cll_in(
     let metadata = lock_metadata(tx, log)?;
     let current = load_state(tx, log, Some(metadata))?;
     let updated = engine::apply_cll(&current, expected_size, expected_checkpoint, next)?;
+    let metadata = state_metadata(tx, log, &updated, &updated.nodes)?;
     tx.exec_drop(
         log.sql("UPDATE cll_meta SET state=? WHERE log_id=?")
             .as_str(),
-        (sql::metadata_json(&updated)?, log.id),
+        (metadata, log.id),
     )
     .map_err(classify)?;
     let (nodes, witnesses) = sql::added_rows(&current, &updated);
@@ -594,6 +618,10 @@ impl EntryStore for MysqlStore {
 }
 
 impl CheckpointStateStore for MysqlStore {
+    fn defaults_to_mmr01(&self) -> bool {
+        true
+    }
+
     /// Reads metadata, nodes and witness rows in one consistent read-only
     /// snapshot; never reads entries.
     fn load_cll(&self) -> Result<State> {
@@ -638,9 +666,18 @@ impl CheckpointStateStore for MysqlStore {
                     added.push(engine::stamp_witness(row));
                 }
             }
+            let node0: Option<Vec<u8>> = tx
+                .exec_first(
+                    log.sql("SELECT node FROM cll_nodes WHERE log_id=? AND position=0")
+                        .as_str(),
+                    (log.id,),
+                )
+                .map_err(classify)?;
+            let node0 = node0.or_else(|| update.nodes.first().cloned());
+            let metadata = state_metadata(tx, log, &next, node0.as_slice())?;
             tx.exec_drop(
                 log.sql("UPDATE cll_meta SET state=? WHERE log_id=?").as_str(),
-                (sql::metadata_json(&next)?, log.id),
+                (metadata, log.id),
             )
             .map_err(classify)?;
             for (offset, node) in update.nodes.iter().enumerate() {

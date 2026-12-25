@@ -159,7 +159,7 @@ func TestRunnerRefusesCLL02LeafOnSHA384Log(t *testing.T) {
 }
 
 // A wrapper that does not pass DefaultsToMMR01 on writes the leaf every
-// release can read, and so do the stores that cannot keep an older release out.
+// release can read.
 func TestAStoreThatDeclaresNothingGetsTheCLL02Leaf(t *testing.T) {
 	store, signer := runnerFixture(t)
 	started := time.Date(2026, 9, 2, 12, 0, 0, 0, time.UTC)
@@ -177,12 +177,8 @@ func TestAStoreThatDeclaresNothingGetsTheCLL02Leaf(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, mmr.LeafFormatCLL02, format)
 
-	for _, declaring := range []any{&memory.Store{}, &jsonl.Store{}, &jsonl.Indexed{}, &sqlite.Store{}} {
+	for _, declaring := range []any{&memory.Store{}, &jsonl.Store{}, &jsonl.Indexed{}, &sqlite.Store{}, &mysql.Store{}, &postgres.Store{}} {
 		declared, ok := declaring.(interface{ DefaultsToMMR01() bool })
 		require.True(t, ok && declared.DefaultsToMMR01(), "%T", declaring)
-	}
-	for _, silent := range []any{&mysql.Store{}, &postgres.Store{}} {
-		_, declares := silent.(interface{ DefaultsToMMR01() bool })
-		require.False(t, declares, "%T", silent)
 	}
 }
