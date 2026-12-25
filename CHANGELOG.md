@@ -5,7 +5,7 @@ TypeScript) and its drafts are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project uses
 [Semantic Versioning](https://semver.org/) once it reaches 1.0.
 
-## Unreleased
+## Python 0.21.0, TypeScript 0.15.0, Rust crate 0.16.0 and Go module 0.15.0 — 2026-12-25
 
 **Breaking:** a new SHA-256 log in the MySQL or PostgreSQL store gets the
 `mmr-profile-01` leaf when its writer names no format. Every earlier release
@@ -16,7 +16,10 @@ log one of those four wrote: this release opens it and stores the new form
 (its size as `leafSize` in `cll_meta.state`) at its next commit. From then
 on an earlier release fails to load the log's state and writes nothing to
 it. The new form stays. Update every program that reads or writes such a log
-together: the first one updated closes the log to the rest. A `cll-02` log
+together: the first one updated closes the log to the rest.
+One exception: a Go writer opened with `OpenUnvalidated` can still append a
+raw entry; its checkpoint runner then fails, and a current release indexes the
+entry, so do not retry that append. A `cll-02` log
 is not changed; name `cll-02` to keep the old leaf.
 
 ## Python 0.20.0, TypeScript 0.14.0, Rust crate 0.15.0 and Go module 0.14.0 — 2026-12-25
