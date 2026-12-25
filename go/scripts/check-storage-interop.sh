@@ -183,6 +183,8 @@ if [[ $backend == mysql || $backend == postgres ]]; then
     driver go unmark "$backend" "$(target go "$name")" "$name"
     driver "$language" run "$backend" "$(target "$language" "$name")" "$name" default
     driver go expect-marked "$backend" "$(target go "$name")" "$name"
+    # A third entry, which check_leaves reads.
+    driver "$language" run "$backend" "$(target "$language" "$name")" "$name" default
     driver go summary "$backend" "$(target go "$name")" "$name" | canonical >"$work_dir/$name.summary"
     check_leaves "$work_dir/$name.summary" mmr-profile-01
     echo "$backend: an unmarked log continued by $language passed"

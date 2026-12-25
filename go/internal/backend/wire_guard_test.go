@@ -25,6 +25,14 @@ func TestGuardedMetadataHidesTheSizeFromEarlierReleases(t *testing.T) {
 	require.Equal(t, "3", wire.Size)
 }
 
+func TestOnlyTheExactLeafSizeMemberIsRead(t *testing.T) {
+	for range 50 {
+		wire, err := UnmarshalMetadata([]byte(`{"leafSize":"1","LeafSize":null,"leaf":"mmr-profile-01"}`))
+		require.NoError(t, err)
+		require.Equal(t, "1", wire.Size)
+	}
+}
+
 func TestAnAmbiguousStoredSizeIsCorrupt(t *testing.T) {
 	for _, raw := range []string{
 		`{"leafSize":"3","size":"3","leaf":"mmr-profile-01"}`,

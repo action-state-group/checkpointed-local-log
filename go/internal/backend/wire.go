@@ -419,18 +419,13 @@ func UnmarshalMetadata(raw []byte) (WireState, error) {
 	if err != nil {
 		return WireState{}, fmt.Errorf("%w: decode CLL metadata: %v", cll.ErrCorrupt, err)
 	}
-	// encoding/json matches member names case-insensitively; compare the same way.
-	var leafSize json.RawMessage
+	// "leafSize" is matched exactly, as in every binding. "size" is matched as
+	// encoding/json matches it into WireState.
 	var size bool
-	for name, value := range members {
-		switch {
-		case strings.EqualFold(name, "leafSize"):
-			leafSize = value
-		case strings.EqualFold(name, "size"):
-			size = true
-		}
+	for name := range members {
+		size = size || strings.EqualFold(name, "size")
 	}
-	if leafSize != nil {
+	if leafSize, ok := members["leafSize"]; ok {
 		var decoded *string
 		if size || stored.Leaf != mmr.LeafFormatMMR01 || json.Unmarshal(leafSize, &decoded) != nil || decoded == nil {
 			return WireState{}, fmt.Errorf("%w: stored CLL size is ambiguous", cll.ErrCorrupt)
