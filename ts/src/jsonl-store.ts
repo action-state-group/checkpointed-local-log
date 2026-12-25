@@ -64,6 +64,9 @@ type JournalEvent =
 
 /** Single-writer append-only JSONL backend with fsync per complete event. */
 export class JsonlStore implements CllBackend, EntryCounter {
+  /** A new log gets the mmr-profile-01 leaf when its runner names no format. */
+  public readonly defaultsToMmr01 = true;
+
   private readonly state = new BackendState();
   private queue: Promise<void> = Promise.resolve();
   private closed = false;

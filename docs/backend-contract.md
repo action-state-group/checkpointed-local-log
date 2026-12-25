@@ -725,8 +725,16 @@ language, serialize on `pg_advisory_xact_lock(1668050015)`.
   pending until a current release indexes them. A log in the older format has
   neither the member nor any use of the trigger. A log written before the
   member existed opens, and gets both at its next commit.
-- MySQL and PostgreSQL logs carry no such mark: keep releases older than the
-  ones that write `mmr-profile-01` away from a log in that format there.
+- MySQL and PostgreSQL logs carry no such mark. A new log there therefore
+  keeps the `cll-02` leaf unless its writer names `mmr-profile-01`. **A release
+  older than the ones that write that leaf damages such a log:** it appends the
+  older leaf to it and signs a checkpoint over both. Name it only when every
+  program that writes to the log is new enough
+  ([#403](https://github.com/action-state-group/checkpointed-local-log/issues/403)).
+- A runner gives a new log the `mmr-profile-01` leaf by default only in a store
+  that declares it: the memory, JSONL and SQLite stores. A wrapper around one
+  that does not pass the declaration on gets `cll-02`, which every release
+  reads.
 - `cll_nodes` and `cll_witnesses` are authoritative for those collections.
   `position` is 0-based. `cll_entries.appended_at` holds the portable time
   string. Witness JSON repeats `checkpointSize` and `attempts`; opening a log

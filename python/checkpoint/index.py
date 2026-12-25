@@ -139,8 +139,9 @@ def verify_range(
 class MmrLedger:
     """MMR-backed inclusion/range-proof index over any ``LogSource`` binding.
 
-    Leaves are written in ``leaf_format``: ``core.LEAF_FORMAT_CLL02`` by
-    default, or ``core.LEAF_FORMAT_MMR01``, the MMR profile -01 leaf. The format is fixed for the
+    Leaves are written in ``leaf_format``: ``core.LEAF_FORMAT_MMR01``,
+    the MMR profile -01 leaf, by default, or ``core.LEAF_FORMAT_CLL02`` for an
+    older log. The format is fixed for the
     index's life; verifiers of its proofs pass the same value."""
 
     def __init__(

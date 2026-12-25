@@ -75,6 +75,9 @@ def open(path: str | os.PathLike) -> JsonlStore:
 class JsonlStore:
     """A single-writer JSONL v4 ``Backend``. Use ``open`` or ``init``."""
 
+    #: A new log gets the mmr-profile-01 leaf when its runner names no format.
+    defaults_to_mmr01 = True
+
     def __init__(self, fd: int) -> None:
         self._fd = fd
         self._engine = Engine()

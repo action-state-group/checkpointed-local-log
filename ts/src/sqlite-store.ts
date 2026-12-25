@@ -78,6 +78,8 @@ interface SqliteEntryRow {
 export class SqliteStore
   implements CllBackend, EntryCounter, TransactionStore<Database.Database>
 {
+  /** A new log gets the mmr-profile-01 leaf when its runner names no format. */
+  public readonly defaultsToMmr01 = true;
   private static memories = 0;
   private static readonly locks = new Map<string, SharedLock>();
   /** Settles when this handle's open transaction ends. */

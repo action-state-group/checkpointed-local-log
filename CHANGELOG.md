@@ -7,6 +7,22 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+- **Upgrade `agent-action-capsule` first.** A new SHA-256 log in the memory,
+  JSONL or SQLite store now gets the `mmr-profile-01` leaf when its writer names
+  no format, in all four implementations (not published yet). In any other
+  store, MySQL, PostgreSQL and a wrapper that does not pass the default on
+  included, it keeps `cll-02`. `agent-action-capsule` reads Evidence
+  Bundles from a log with the new leaf from npm 0.24.0, `go/v0.35.0`, Python
+  0.26.0 and the Rust crate 0.23.0 on. A writer that must keep
+  the old leaf names `cll-02`. A checkpoint runner keeps the format of a log's
+  first leaf; a caller that restores a tree from stored nodes and appends
+  without a runner names that log's format. A verify call that names no format
+  still checks `cll-02` on a SHA-256 log, and SHA-384 logs are unchanged
+  (checkpointed-local-log#396).
+  Name `mmr-profile-01` for a MySQL or PostgreSQL log only when every program
+  that writes to it is new enough: an older release damages such a log
+  (checkpointed-local-log#403).
+
 ## Python 0.19.1, TypeScript 0.13.0, Rust crate 0.14.1 and Go module 0.13.0 — 2026-12-24
 
 Python 0.19.0 and the Rust crate 0.14.0 were tagged and never published: PyPI

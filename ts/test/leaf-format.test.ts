@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import * as node from "../src/mmr-node.js";
 import * as browser from "../src/browser.js";
+import { JsonlStore } from "../src/jsonl-store.js";
+import { SqliteStore } from "../src/sqlite-store.js";
 import {
   CheckpointRunner,
   CllError,
@@ -44,8 +49,8 @@ const at = (n: number): Date => new Date(Date.UTC(2026, 11, 1, 0, 0, n));
 type Mmr = typeof node;
 
 describe("leaf format", () => {
-  it("is cll-02 by default, with MMR profile -01 named", () => {
-    expect(DEFAULT_LEAF_FORMAT).toBe("cll-02");
+  it("is MMR profile -01 by default", () => {
+    expect(DEFAULT_LEAF_FORMAT).toBe("mmr-profile-01");
     expect(hex(cllLeaf("mmr-profile-01", 0n, KAT_ENTRY))).toBe(KAT_LEAF);
     expect(cllLeaf("cll-02", 5n, KAT_ENTRY)).toEqual(cll02Leaf(KAT_ENTRY));
     expect(cllLeaf("mmr-profile-01", 7n, KAT_ENTRY)).toEqual(
@@ -56,18 +61,18 @@ describe("leaf format", () => {
   it.each([
     ["node", node],
     ["browser", browser as unknown as Mmr],
-  ])("MmrTree.append writes cll-02 unless -01 is named (%s)", async (_, m) => {
-    const plain = new m.MmrTree();
-    expect(plain.leafFormat).toBe("cll-02");
-    await plain.append(KAT_ENTRY);
-    expect(plain.nodes()[0]).toEqual(cll02Leaf(KAT_ENTRY));
-    const tree = new m.MmrTree([], { leafFormat: "mmr-profile-01" });
+  ])("MmrTree.append writes the -01 leaf by default (%s)", async (_, m) => {
+    const tree = new m.MmrTree();
+    expect(tree.leafFormat).toBe("mmr-profile-01");
     await tree.append(KAT_ENTRY);
     expect(hex(tree.nodes()[0]!)).toBe(KAT_LEAF);
     // Each leaf commits the node index it occupies (3 for the third leaf).
     await tree.append(entry(1));
     await tree.append(entry(2));
     expect(tree.nodes()[3]).toEqual(leafValue(3n, new Uint8Array(), entry(2)));
+    const legacy = new m.MmrTree([], { leafFormat: "cll-02" });
+    await legacy.append(KAT_ENTRY);
+    expect(legacy.nodes()[0]).toEqual(cll02Leaf(KAT_ENTRY));
   });
 
   it("refuses an unknown leaf format", async () => {
@@ -117,7 +122,7 @@ describe.each([
   };
 
   it.each([
-    ["mmr-profile-01", "cll-02"],
+    [undefined, "cll-02"],
     ["cll-02", "mmr-profile-01"],
   ] as const)(
     "an inclusion proof of a %s log verifies only under its own format",
@@ -125,8 +130,10 @@ describe.each([
       const { tree, entries, root } = await build(written);
       const proof = await tree.inclusionProof(3n);
       const args = [root, tree.size, 3n, entries[3]!, proof] as const;
-      expect(await m.verifyInclusionValue(...args, written)).toBe(true);
-      // Naming no format checks the cll-02 leaf, whatever the log was written in.
+      expect(
+        await m.verifyInclusionValue(...args, written ?? "mmr-profile-01"),
+      ).toBe(true);
+      // Naming no format checks the cll-02 leaf, not the one new logs get.
       expect(await m.verifyInclusionValue(...args)).toBe(written === "cll-02");
       expect(await m.verifyInclusionValue(...args, other)).toBe(false);
       expect(
@@ -143,7 +150,7 @@ describe.each([
   );
 
   it.each([
-    ["mmr-profile-01", "cll-02"],
+    [undefined, "cll-02"],
     ["cll-02", "mmr-profile-01"],
   ] as const)(
     "a range proof of a %s log verifies only under its own format",
@@ -158,8 +165,10 @@ describe.each([
         entries.slice(1, 4),
         proof,
       ] as const;
-      expect(await m.verifyRange(...args, written)).toBe(true);
-      // Naming no format checks the cll-02 leaf, whatever the log was written in.
+      expect(await m.verifyRange(...args, written ?? "mmr-profile-01")).toBe(
+        true,
+      );
+      // Naming no format checks the cll-02 leaf, not the one new logs get.
       expect(await m.verifyRange(...args)).toBe(written === "cll-02");
       expect(await m.verifyRange(...args, other)).toBe(false);
     },
@@ -168,7 +177,10 @@ describe.each([
 
 describe("checkpoint runner leaf format", () => {
   const identity = createCheckpointIdentity(new Uint8Array(32).fill(7));
-  const runner = (store: MemoryStore, leafFormat?: LeafFormat) =>
+  const runner = (
+    store: ConstructorParameters<typeof CheckpointRunner>[0],
+    leafFormat?: LeafFormat,
+  ) =>
     new CheckpointRunner(store, {
       logId: "leaf-format",
       identity,
@@ -177,24 +189,47 @@ describe("checkpoint runner leaf format", () => {
       ...(leafFormat === undefined ? {} : { leafFormat }),
     });
 
-  it("writes cll-02 into a new log unless -01 is named", async () => {
-    for (const [format, leaf] of [
-      [undefined, hex(cll02Leaf(KAT_ENTRY))],
-      ["mmr-profile-01", KAT_LEAF],
-    ] as const) {
-      const store = new MemoryStore();
-      await store.append({ value: KAT_ENTRY, appendedAt: at(1) });
-      await runner(store, format).runOnce();
-      const state = await store.loadCll();
-      expect(hex(state.nodes[0]!)).toBe(leaf);
-    }
+  it("writes the -01 leaf into a new log by default", async () => {
+    const store = new MemoryStore();
+    await store.append({ value: KAT_ENTRY, appendedAt: at(1) });
+    await runner(store).runOnce();
+    const state = await store.loadCll();
+    expect(hex(state.nodes[0]!)).toBe(KAT_LEAF);
+  });
+
+  it("writes the -02 leaf into a store that declares nothing", async () => {
+    const store = new MemoryStore();
+    await store.append({ value: KAT_ENTRY, appendedAt: at(1) });
+    const wrapper = {
+      scanEntries: store.scanEntries.bind(store),
+      loadCll: store.loadCll.bind(store),
+      commitCll: store.commitCll.bind(store),
+      getWitness: store.getWitness.bind(store),
+      commitWitness: store.commitWitness.bind(store),
+      pendingWitnesses: store.pendingWitnesses.bind(store),
+      pendingWitnessesFor: store.pendingWitnessesFor.bind(store),
+    };
+    await runner(wrapper).runOnce();
+    const state = await store.loadCll();
+    expect(state.nodes[0]).toEqual(cll02Leaf(KAT_ENTRY));
+  });
+
+  it("is declared by the JSONL and SQLite stores", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "leaf-default-"));
+    const jsonl = await JsonlStore.open(join(dir, "log.jsonl"));
+    const sqlite = await SqliteStore.open(join(dir, "log.db"), "leaf-format");
+    expect(jsonl.defaultsToMmr01).toBe(true);
+    expect(sqlite.defaultsToMmr01).toBe(true);
+    await jsonl.close();
+    await sqlite.close();
+    rmSync(dir, { recursive: true });
   });
 
   it("continues a pre-01 log in its own leaf format and verifies its checkpoint", async () => {
     const store = new MemoryStore();
     for (const n of [1, 2, 3])
       await store.append({ value: entry(n), appendedAt: at(n) });
-    // A log as the runner wrote it with the cll-02 leaf.
+    // A log as the runner wrote it before -01 became the default.
     const first = await runner(store, "cll-02").runOnce();
     expect(first).toBeDefined();
     const before = await store.loadCll();
@@ -238,18 +273,15 @@ describe("checkpoint runner leaf format", () => {
     ).toBe(false);
   });
 
-  it.each([undefined, "cll-02"] as const)(
-    "keeps a -01 log in -01 when continued with %s",
-    async (continued) => {
-      const store = new MemoryStore();
-      await store.append({ value: entry(1), appendedAt: at(1) });
-      await runner(store, "mmr-profile-01").runOnce();
-      await store.append({ value: entry(2), appendedAt: at(2) });
-      await runner(store, continued).runOnce();
-      const state = await store.loadCll();
-      expect(state.nodes[1]).toEqual(leafValue(1n, new Uint8Array(), entry(2)));
-    },
-  );
+  it("keeps a -01 log in -01 whatever the configuration says", async () => {
+    const store = new MemoryStore();
+    await store.append({ value: entry(1), appendedAt: at(1) });
+    await runner(store).runOnce();
+    await store.append({ value: entry(2), appendedAt: at(2) });
+    await runner(store, "cll-02").runOnce();
+    const state = await store.loadCll();
+    expect(state.nodes[1]).toEqual(leafValue(1n, new Uint8Array(), entry(2)));
+  });
 
   it("refuses a log whose node 0 is the leaf of entry 1 in neither format", async () => {
     const store = new MemoryStore();

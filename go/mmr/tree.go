@@ -131,8 +131,7 @@ func (t *Tree) AppendHexIdentity(identity string) (uint64, error) {
 // Append commits an application-neutral record identity of the log hash's
 // width (32 bytes for MMR_SHA256, 48 for MMR_SHA384) as the next CLL leaf,
 // computed in the tree's leaf format (unless the tree was built with
-// NewWithLeafFormat, LeafFormatCLL02 on SHA-256 and LeafFormatMMR01 on
-// SHA-384), and returns the new MMR size.
+// NewWithLeafFormat, LeafFormatMMR01), and returns the new MMR size.
 func (t *Tree) Append(value []byte) (uint64, error) {
 	if len(value) != t.hash.Size() {
 		return 0, fmt.Errorf("CLL leaf value must be exactly %d bytes (%s)", t.hash.Size(), t.hash)

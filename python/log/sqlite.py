@@ -218,6 +218,9 @@ def _contention(exc: sqlite3.Error) -> bool:
 class SqliteStore:
     """A SQLite ``Backend`` for one log. Use ``open`` or ``init``."""
 
+    #: A new log gets the mmr-profile-01 leaf when its runner names no format.
+    defaults_to_mmr01 = True
+
     def __init__(self, connection: sqlite3.Connection, log_id: str) -> None:
         self._connection = connection
         self._log_id = log_id

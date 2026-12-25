@@ -144,8 +144,9 @@ class CheckpointRunner:
     ``LEAF_FORMAT_*``). A log that already has a leaf keeps the format its
     leaf 0 was written in, found by recomputing that leaf from entry 1, and is
     never rewritten. ``leaf_format`` applies only to a log with no leaf yet;
-    naming none means ``"cll-02"`` under the default profile and
-    ``"mmr-profile-01"`` under ``"cnsa2"``.
+    naming none means ``"mmr-profile-01"`` for a store whose
+    ``defaults_to_mmr01`` is true (memory, JSONL, SQLite) and under
+    ``"cnsa2"``, which has no other leaf, and ``"cll-02"`` otherwise.
     """
 
     def __init__(
@@ -165,8 +166,11 @@ class CheckpointRunner:
     ) -> None:
         self._profile = check_profile(profile)
         if leaf_format is None:
-            # CNSA 2.0 logs are MMR_SHA384, which has the -01 leaf only.
-            leaf_format = core.DEFAULT_LEAF_FORMAT if profile == "default" else core.LEAF_FORMAT_MMR01
+            # CNSA 2.0 logs are MMR_SHA384, which has the -01 leaf only. A
+            # store that does not declare the newer default, a wrapper that
+            # does not pass it on included, gets the leaf every release reads.
+            newer = profile != "default" or getattr(store, "defaults_to_mmr01", False) is True
+            leaf_format = core.LEAF_FORMAT_MMR01 if newer else core.LEAF_FORMAT_CLL02
         witness_ids = tuple(witness_ids)
         if (
             store is None

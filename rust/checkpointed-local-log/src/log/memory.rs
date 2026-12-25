@@ -77,6 +77,10 @@ impl EntryStore for MemoryStore {
 }
 
 impl CheckpointStateStore for MemoryStore {
+    fn defaults_to_mmr01(&self) -> bool {
+        true
+    }
+
     fn load_cll(&self) -> Result<State> {
         Ok(self.open()?.engine.state().clone())
     }

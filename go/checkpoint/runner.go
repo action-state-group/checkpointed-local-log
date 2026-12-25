@@ -36,7 +36,9 @@ type RunnerConfig struct {
 	PriorSigners []TrustedSigner
 	// LeafFormat is the leaf format the runner writes when it indexes a log
 	// that has no indexed entries yet. The zero value means
-	// mmr.DefaultLeafFormat. A log that already has indexed entries is
+	// mmr.LeafFormatMMR01 for a SHA-256 log in a store that declares
+	// DefaultsToMMR01 (memory, JSONL, SQLite) and for every MMR_SHA384 log,
+	// and mmr.LeafFormatCLL02 otherwise. A log that already has indexed entries is
 	// continued in the format of its own leaf 0 (mmr.DetectLeafFormat),
 	// whatever this field says; its nodes are never rewritten.
 	LeafFormat mmr.LeafFormat
@@ -46,6 +48,14 @@ type RunnerConfig struct {
 func DefaultRunnerConfig(logID string) RunnerConfig {
 	return RunnerConfig{LogID: logID, Cadence: DefaultConfig(), ScanLimit: cll.DefaultScanLimit, PollInterval: time.Minute}
 }
+
+// mmr01Default is a store whose new SHA-256 logs get mmr.LeafFormatMMR01 when
+// the writer names no format. A store declares it when no older release can
+// mix leaf formats in it: the JSONL and SQLite stores mark such a log, and a
+// memory store is one process's own. Any other store, a wrapper that does not
+// pass the method on included, gets mmr.LeafFormatCLL02, which every release
+// can read.
+type mmr01Default interface{ DefaultsToMMR01() bool }
 
 // Runner advances durable CLL state when explicitly run by its host.
 type Runner struct {
@@ -72,8 +82,8 @@ func NewRunner(config RunnerConfig, store cll.CheckpointStore, signer Signer) (*
 	}
 	if config.LeafFormat == "" {
 		// An MMR_SHA384 log has the -01 leaf only.
-		config.LeafFormat = mmr.DefaultLeafFormat
-		if SignerHash(signer) == mmr.SHA384 {
+		config.LeafFormat = mmr.LeafFormatCLL02
+		if declared, ok := store.(mmr01Default); (ok && declared.DefaultsToMMR01()) || SignerHash(signer) == mmr.SHA384 {
 			config.LeafFormat = mmr.LeafFormatMMR01
 		}
 	}
