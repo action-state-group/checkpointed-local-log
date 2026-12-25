@@ -7,9 +7,15 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+## Python 0.20.0, TypeScript 0.14.0, Rust crate 0.15.0 and Go module 0.14.0 — 2026-12-25
+
+**Breaking:** a new SHA-256 log in the memory, JSONL or SQLite store gets the
+`mmr-profile-01` leaf when its writer names no format. Name `cll-02` to keep
+the old leaf.
+
 - **Upgrade `agent-action-capsule` first.** A new SHA-256 log in the memory,
   JSONL or SQLite store now gets the `mmr-profile-01` leaf when its writer names
-  no format, in all four implementations (not published yet). In any other
+  no format, in all four implementations. In any other
   store, MySQL, PostgreSQL and a wrapper that does not pass the default on
   included, it keeps `cll-02`. `agent-action-capsule` reads Evidence
   Bundles from a log with the new leaf from npm 0.24.0, `go/v0.35.0`, Python

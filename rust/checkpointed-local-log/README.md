@@ -11,13 +11,12 @@ The crate is published as `checkpointed-local-log`; the library is named
 
 ```toml
 [dependencies]
-checkpointed-local-log = "0.14.1"
+checkpointed-local-log = "0.15"
 ```
 
-This README describes the source. New in 0.14: the CNSA 2.0
-profile and named leaf formats. New on `main` since 0.14.1 was tagged and not
-published: a new log in the memory, JSONL or SQLite store gets the
-`mmr-profile-01` leaf when its writer names none.
+New in 0.14: the CNSA 2.0 profile and named leaf formats. **Breaking in 0.15:** a
+new log in the memory, JSONL or SQLite store gets the `mmr-profile-01` leaf when
+its writer names none; name `cll-02` to keep the old leaf.
 
 ```rust
 use cll::mmr::{add_leaf, MemoryNodeStore};
@@ -114,7 +113,7 @@ the working draft -05 (not yet posted; -04 is the latest posted), section "The C
 whether the key should be trusted: that is the witness's decision.
 
 ```toml
-checkpointed-local-log = { version = "0.14.1", features = ["sqlite"] }
+checkpointed-local-log = { version = "0.15", features = ["sqlite"] }
 ```
 
 ```rust
