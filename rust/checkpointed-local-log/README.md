@@ -18,7 +18,7 @@ New in 0.14: the CNSA 2.0 profile and named leaf formats. **Breaking in 0.15:** 
 new SHA-256 log in the memory, JSONL or SQLite store gets the `mmr-profile-01`
 leaf when its writer names none; name `cll-02` to keep the old leaf.
 **Breaking in 0.16:** so does a new SHA-256 log in the MySQL or PostgreSQL store,
-and no earlier release opens such a log (see the [changelog](CHANGELOG.md)).
+and no earlier release can checkpoint such a log (see the [changelog](CHANGELOG.md)).
 
 ```rust
 use cll::mmr::{add_leaf, MemoryNodeStore};

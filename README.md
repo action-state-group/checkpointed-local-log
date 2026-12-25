@@ -116,7 +116,7 @@ python3 -m venv .venv
 pip install checkpointed-local-log
 ```
 
-The snippet checks `hasattr` so that it runs on the released package and on newer code, where a proof must be checked in the leaf format the log was written in.
+The snippet checks `hasattr` so that it also runs on 0.18.0 and earlier; from 0.19.0 a proof is checked in the leaf format the log was written in.
 
 **2. Save this as `quickstart.py`**, then **3. run it:** `python quickstart.py` prints the block after the code.
 

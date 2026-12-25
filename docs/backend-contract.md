@@ -740,6 +740,9 @@ language, serialize on `pg_advisory_xact_lock(1668050015)`.
   state and writes nothing to it. The new form stays. Update every program
   that reads or writes such a log together: the first one updated closes the
   log to the rest.
+  One exception: a Go writer opened with `OpenUnvalidated` can still append a
+  raw entry; its checkpoint runner then fails, and a current release indexes
+  the entry, so do not retry that append.
 - A runner gives a new log the `mmr-profile-01` leaf by default only in a store
   that declares it: the memory, JSONL, SQLite, MySQL and PostgreSQL stores. A
   wrapper around one that does not pass the declaration on gets `cll-02`, which
