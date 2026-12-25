@@ -733,11 +733,13 @@ language, serialize on `pg_advisory_xact_lock(1668050015)`.
   earlier release requires `size`, so it cannot load the state and writes no
   leaf and no checkpoint. A Go release that opens without validating can still
   append entries, which stay pending until a current release indexes them.
-  Releases before this form cannot open such a log at all, Go 0.14.0,
-  TypeScript 0.14.0, Python 0.20.0 and Rust 0.15.0 among them, although they
-  know the leaf. A log that one of them wrote opens, and gets this form at its
-  next commit: update every program that reads or writes a `mmr-profile-01`
-  log before one of them does.
+  Every earlier release refuses a log in this form, including Go 0.14.0,
+  TypeScript 0.14.0, Python 0.20.0 and Rust 0.15.0, which know the leaf. A
+  `mmr-profile-01` log one of those four wrote opens here and gets this form
+  at its next commit. From then on an earlier release fails to load the log's
+  state and writes nothing to it. The new form stays. Update every program
+  that reads or writes such a log together: the first one updated closes the
+  log to the rest.
 - A runner gives a new log the `mmr-profile-01` leaf by default only in a store
   that declares it: the memory, JSONL, SQLite, MySQL and PostgreSQL stores. A
   wrapper around one that does not pass the declaration on gets `cll-02`, which
