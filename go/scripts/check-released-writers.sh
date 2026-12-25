@@ -118,8 +118,9 @@ refusal() {
   [[ -z "${reason:-}" ]] || { echo "$reason"; return; }
   case "$1" in
     go-*) echo "stored CLL size is invalid" ;;
-    py-* | rs-*) echo "size" ;;
-    ts-*) echo "BigInt" ;;
+    py-*) echo "missing field size" ;;
+    rs-*) echo 'missing field `size`' ;;
+    ts-*) echo "Cannot convert undefined to a BigInt" ;;
   esac
 }
 
