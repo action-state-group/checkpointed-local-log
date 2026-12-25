@@ -5,7 +5,7 @@ TypeScript) and its drafts are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project uses
 [Semantic Versioning](https://semver.org/) once it reaches 1.0.
 
-## Unreleased
+## Python 0.21.0, TypeScript 0.15.0, Rust crate 0.16.0 and Go module 0.15.0 — 2026-12-25
 
 **Breaking:** a new SHA-256 log in the MySQL or PostgreSQL store gets the
 `mmr-profile-01` leaf when its writer names no format. Every earlier release

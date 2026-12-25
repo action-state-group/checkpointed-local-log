@@ -1,6 +1,6 @@
 # Changelog: checkpointed-local-log (Rust)
 
-## Unreleased
+## 0.16.0 — 2026-12-25
 
 **Breaking:** a new SHA-256 log in the MySQL or PostgreSQL store gets the
 `mmr-profile-01` leaf when its writer names no format. Every earlier release
