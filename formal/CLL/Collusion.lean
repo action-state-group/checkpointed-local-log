@@ -12,9 +12,9 @@ the two verifiers incompatible histories therefore takes at least 2q - n
 services that do not.
 
 Two histories are compatible here when one checkpoint is reached from the
-other by `prev_size` and `prev_commitment` links. That each link is an
-extension of the log is the consistency check of "Checking a Checkpoint",
-which `PassesChecks` keeps opaque.
+other by `prev_size` and `prev_commitment` links, each to a checkpoint that
+passes "Checking a Checkpoint". That such a link is an extension of the log
+is check 8 of those checks, which `PassesChecks` keeps opaque.
 -/
 
 namespace CLL
@@ -27,16 +27,36 @@ def Signed.Follows (a b : Signed) : Prop :=
   b.checkpoint.logId = a.checkpoint.logId ∧
   (b.prevSize, b.prevCommitment) = (a.checkpoint.size, a.checkpoint.accumulator)
 
-/-- `b` is `a`, or is reached from `a` by such links. -/
+/-- `b` is `a`, or is reached from `a` by such links, each to a checkpoint
+that passes the checks under some signature. Without that condition any two
+checkpoints of one log identity would be linked through an invented one. -/
 inductive Signed.Chain : Signed → Signed → Prop
   | refl (a : Signed) : Chain a a
-  | tail {a b c : Signed} : Chain a b → Signed.Follows b c → Chain a c
+  | tail {a b c : Signed} : Chain a b → Signed.Follows b c →
+      (∃ sig, PassesChecks ⟨c, sig⟩) → Chain a c
 
 theorem Signed.Chain.logId {a b : Signed} (h : Signed.Chain a b) :
     b.checkpoint.logId = a.checkpoint.logId := by
   induction h with
   | refl => rfl
-  | tail _ hf ih => exact hf.1.trans ih
+  | tail _ hf _ ih => exact hf.1.trans ih
+
+/-- A chain is not free: if the checks give `prev_size ≤ log_size` (check 3
+with the profile's size rule), sizes never fall along a chain. So two
+checkpoints of one log identity are not always on one. `PassesChecks` is
+opaque, so that property of the checks is a hypothesis here. -/
+theorem Signed.Chain.size_le {a b : Signed}
+    (hchecks : ∀ st : Statement, PassesChecks st →
+      st.signed.prevSize ≤ st.signed.checkpoint.size)
+    (h : Signed.Chain a b) : a.checkpoint.size ≤ b.checkpoint.size := by
+  induction h with
+  | refl => exact Nat.le_refl _
+  | tail _ hf hp ih =>
+    obtain ⟨sig, hp⟩ := hp
+    have h1 := hchecks _ hp
+    have h2 : _ = _ := congrArg Prod.fst hf.2
+    simp only at h1 h2
+    omega
 
 /-- The registration's Receipt carries `cll-continuity`. -/
 abbrev Asserted (r : Registration) : Prop := r.header.continuity ≠ none
@@ -105,11 +125,11 @@ theorem Service.Step.linear {now : Nat} {s s' : Service} {st : Statement} {o : O
   | signedAgain _ _ _ _ => exact hl.record st now
   | startOfHistory _ _ hnone _ => exact hl.advance st _ (fresh hnone)
   | first _ _ hnone _ => exact hl.advance st _ (fresh hnone)
-  | continuity _ _ _ hstate =>
+  | continuity _ hpass _ hstate =>
     refine hl.advance st _ fun r hr a hid => ?_
     obtain ⟨b, hb, hsb⟩ := hl.reaches r hr a
     rw [hid, hstate] at hsb
-    exact .tail hb ⟨(hb.logId.trans hid).symm, Option.some.inj hsb⟩
+    exact .tail hb ⟨(hb.logId.trans hid).symm, Option.some.inj hsb⟩ ⟨_, hpass⟩
 
 theorem Service.Reachable.linear {s : Service} (h : s.Reachable) : s.Linear := by
   induction h with
