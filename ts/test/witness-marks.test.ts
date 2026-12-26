@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Witness marks: the stored form, rows that predate marks, corrupt stored
 // marks and the witness runner keeping marks across attempts.
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
@@ -20,6 +19,7 @@ import {
 import { JsonlStore } from "../src/jsonl.js";
 import { witnessFromWire, witnessToWire } from "../src/serde.js";
 import { SqliteStore } from "../src/sqlite.js";
+import { tempDir } from "./temp-dir.js";
 
 const at = new Date("2026-09-01T12:00:00.000Z");
 const witness = (extra: Partial<WitnessState> = {}): WitnessState => ({
@@ -37,8 +37,6 @@ const empty = (witnesses: WitnessState[]) => ({
   indexedSeq: 0n,
   witnesses,
 });
-const tempDir = () => mkdtempSync(join(tmpdir(), "cll-marks-"));
-
 describe("stored form", () => {
   it("writes members in order and omits what is empty", () => {
     const wire = witnessToWire(
@@ -108,7 +106,7 @@ describe("stored form", () => {
 
 describe("a journal that predates marks", () => {
   it("keeps its rows at version 0 through reopen, append and reopen", async () => {
-    const path = join(tempDir(), "cll.jsonl");
+    const path = join(tempDir("cll-marks-"), "cll.jsonl");
     const first = await JsonlStore.open(path);
     await first.commitCll(0n, undefined, empty([witness()]));
     await first.close();
@@ -139,7 +137,7 @@ describe("a journal that predates marks", () => {
   });
 
   it("stamps the journal event of a witness commit", async () => {
-    const path = join(tempDir(), "cll.jsonl");
+    const path = join(tempDir("cll-marks-"), "cll.jsonl");
     const store = await JsonlStore.open(path);
     await store.commitCll(0n, undefined, empty([witness()]));
     await store.commitWitness(
@@ -173,7 +171,7 @@ describe("corrupt stored marks", () => {
     ["bad time", { version: 1, timedOutAt: "nope" }],
     ["long reason", { version: 1, reason: "x".repeat(257) }],
   ])("a journal with %s does not open", async (_label, marks) => {
-    const path = join(tempDir(), "cll.jsonl");
+    const path = join(tempDir("cll-marks-"), "cll.jsonl");
     const store = await JsonlStore.open(path);
     await store.commitCll(0n, undefined, empty([witness()]));
     await store.close();
@@ -195,7 +193,7 @@ describe("corrupt stored marks", () => {
   });
 
   it("a SQLite row with bad marks is corrupt when read", async () => {
-    const path = join(tempDir(), "cll.sqlite");
+    const path = join(tempDir("cll-marks-"), "cll.sqlite");
     const store = SqliteStore.open(path);
     await store.commitCll(0n, undefined, empty([witness()]));
     const db = new Database(path);

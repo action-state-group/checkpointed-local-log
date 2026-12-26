@@ -2,8 +2,7 @@
 // A log in the mmr-profile-01 leaf format is marked so that a release that
 // knows only the older leaf refuses it (docs/backend-contract.md): its journal
 // moves to version 6, and its SQLite state names the format.
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { expect, it } from "vitest";
@@ -16,6 +15,7 @@ import {
 } from "../src/index.js";
 import { JsonlStore } from "../src/jsonl.js";
 import { SqliteStore } from "../src/sqlite.js";
+import { tempDir } from "./temp-dir.js";
 
 const now = new Date("2026-12-24T00:00:00.000Z");
 const newer = "mmr-profile-01";
@@ -36,8 +36,7 @@ async function entry(store: CllBackend, leafFormat: LeafFormat, seq: number) {
   await store.close();
 }
 
-const temporary = (name: string) =>
-  join(mkdtempSync(join(tmpdir(), "cll-leaf-")), name);
+const temporary = (name: string) => join(tempDir("cll-leaf-"), name);
 const lines = (path: string) =>
   readFileSync(path, "utf8").trimEnd().split("\n");
 const versions = (path: string) =>

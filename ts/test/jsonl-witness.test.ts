@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // A JSONL journal whose witness JSON has a field of the wrong type is corrupt,
 // in a state event and in a witness event.
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 
 import { JsonlStore } from "../src/jsonl.js";
+import { tempDir } from "./temp-dir.js";
 
 const witness = {
   witnessId: "w",
@@ -20,7 +20,7 @@ const witness = {
 // The write rules coerce a one-element array to a string; the encoder must
 // still not write what a reader refuses.
 it("refuses to write a witness field it could not read back", async () => {
-  const path = join(mkdtempSync(join(tmpdir(), "cll-journal-")), "cll.jsonl");
+  const path = join(tempDir("cll-journal-"), "cll.jsonl");
   const store = await JsonlStore.open(path);
   await store.commitCll(0n, undefined, {
     size: 1n,
@@ -48,7 +48,7 @@ it("refuses to write a witness field it could not read back", async () => {
 });
 
 it("writes the witness fields, whatever a toJSON on the value says", async () => {
-  const path = join(mkdtempSync(join(tmpdir(), "cll-journal-")), "cll.jsonl");
+  const path = join(tempDir("cll-journal-"), "cll.jsonl");
   const store = await JsonlStore.open(path);
   await store.commitCll(0n, undefined, {
     size: 1n,
@@ -67,7 +67,7 @@ it("writes the witness fields, whatever a toJSON on the value says", async () =>
 });
 
 it("reports a mistyped witness field in a journal as corrupt", async () => {
-  const path = join(mkdtempSync(join(tmpdir(), "cll-journal-")), "cll.jsonl");
+  const path = join(tempDir("cll-journal-"), "cll.jsonl");
   const store = await JsonlStore.open(path);
   await store.commitCll(0n, undefined, {
     size: 1n,

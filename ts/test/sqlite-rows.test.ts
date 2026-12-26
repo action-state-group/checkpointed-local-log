@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // What the SQLite backend does with rows written outside the library, with bad
 // arguments, and with a write lock held elsewhere.
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { SqliteStore } from "../src/sqlite.js";
+import { tempDir } from "./temp-dir.js";
 
 const closers: (() => unknown)[] = [];
 afterEach(async () => {
@@ -15,7 +14,7 @@ afterEach(async () => {
 });
 
 function rawLog() {
-  const path = join(mkdtempSync(join(tmpdir(), "cll-rows-")), "cll.sqlite");
+  const path = join(tempDir("cll-rows-"), "cll.sqlite");
   const seed = SqliteStore.open(path, "log");
   closers.push(() => seed.close());
   const db = new Database(path);

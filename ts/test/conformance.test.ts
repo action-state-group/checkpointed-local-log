@@ -1,11 +1,11 @@
-import { mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { conformanceCases, TransactionSubject } from "../src/conformance.js";
 import { MemoryStore } from "../src/index.js";
 import { JsonlStore } from "../src/jsonl.js";
 import { SqliteStore } from "../src/sqlite.js";
+import { tempDir } from "./temp-dir.js";
 
 it("pins the repository conformance vectors", () => {
   expect(readFileSync(resolve("src/conformance/vectors.json"), "utf8")).toBe(
@@ -16,8 +16,7 @@ it("pins the repository conformance vectors", () => {
   );
 });
 
-const temp = (name: string) =>
-  join(mkdtempSync(join(tmpdir(), `cll-conformance-${name}-`)), name);
+const temp = (name: string) => join(tempDir(`cll-conformance-${name}-`), name);
 
 // Every built-in backend also implements EntryCounter.
 const withCount = [

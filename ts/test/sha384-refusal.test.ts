@@ -3,8 +3,7 @@ import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import Database from "better-sqlite3";
 import mysql from "mysql2/promise";
 import pg from "pg";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CllError } from "../src/index.js";
@@ -12,6 +11,7 @@ import { JsonlStore } from "../src/jsonl.js";
 import { MysqlStore } from "../src/mysql.js";
 import { PostgresStore } from "../src/postgres.js";
 import { SqliteStore } from "../src/sqlite.js";
+import { tempDir } from "./temp-dir.js";
 
 // This library builds SHA-256 logs only. A SHA-384 log (CNSA 2.0), in any
 // storage format, is `unsupported`, names the hash, and is left untouched.
@@ -46,8 +46,6 @@ const state = (checkpointed: boolean) =>
   });
 
 describe("JSONL journal of a SHA-384 log", () => {
-  const dir = mkdtempSync(join(tmpdir(), "cll-sha384-"));
-  afterAll(() => rmSync(dir, { recursive: true, force: true }));
   const init = '{"version":5,"type":"cll.init","hash":"sha384"}\n';
   const entry = `{"version":5,"type":"entry.append","entry":{"seq":"1","value":"${bytes48.toString("base64")}","appendedAt":"2026-12-16T12:00:00Z"}}\n`;
   const commit = `{"version":5,"type":"cll.commit","expected_size":"0","state":{"size":"1","indexedSeq":"1","nodes":["${bytes48.toString("base64")}"],"witnesses":[]}}\n`;
@@ -58,7 +56,10 @@ describe("JSONL journal of a SHA-384 log", () => {
     ["with a torn tail", init + '{"version":5,"type":"entr'],
   ] as const) {
     it(`refuses it ${name} and leaves the bytes`, async () => {
-      const path = join(dir, `${name.replaceAll(" ", "-")}.jsonl`);
+      const path = join(
+        tempDir("cll-sha384-"),
+        `${name.replaceAll(" ", "-")}.jsonl`,
+      );
       writeFileSync(path, text);
       await refused(() => JsonlStore.open(path));
       expect(readFileSync(path, "utf8")).toBe(text);
@@ -76,7 +77,10 @@ describe("JSONL journal of a SHA-384 log", () => {
       '{"version":4,"type":"cll.init","hash":"sha384"}\n',
     ],
   ])("keeps %s corrupt", async (name, text) => {
-    const path = join(dir, `${name.replaceAll(" ", "-")}.jsonl`);
+    const path = join(
+      tempDir("cll-sha384-"),
+      `${name.replaceAll(" ", "-")}.jsonl`,
+    );
     writeFileSync(path, text);
     await expect(JsonlStore.open(path)).rejects.toMatchObject({
       code: "corrupt",
@@ -86,8 +90,6 @@ describe("JSONL journal of a SHA-384 log", () => {
 });
 
 describe("SQLite database of a SHA-384 log", () => {
-  const dir = mkdtempSync(join(tmpdir(), "cll-sha384-"));
-  afterAll(() => rmSync(dir, { recursive: true, force: true }));
   const dump = (path: string): unknown => {
     const db = new Database(path, { readonly: true });
     try {
@@ -106,7 +108,10 @@ describe("SQLite database of a SHA-384 log", () => {
   for (const checkpointed of [false, true]) {
     for (const validate of [true, false]) {
       it(`refuses it ${checkpointed ? "after a checkpoint" : "empty"}, validate ${validate}, and changes nothing`, async () => {
-        const path = join(dir, `${checkpointed}-${validate}.db`);
+        const path = join(
+          tempDir("cll-sha384-"),
+          `${checkpointed}-${validate}.db`,
+        );
         const db = new Database(path);
         db.exec(`
           CREATE TABLE cll384_meta (log_id TEXT PRIMARY KEY, state BLOB NOT NULL);
@@ -140,7 +145,7 @@ describe("SQLite database of a SHA-384 log", () => {
   }
 
   it("still opens a SHA-256 log in the same database", () => {
-    const path = join(dir, "both.db");
+    const path = join(tempDir("cll-sha384-"), "both.db");
     const db = new Database(path);
     db.exec(
       "CREATE TABLE cll384_meta (log_id TEXT PRIMARY KEY, state BLOB NOT NULL)",
