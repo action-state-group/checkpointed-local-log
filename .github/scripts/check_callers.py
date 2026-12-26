@@ -55,7 +55,7 @@ _fetched = set()
 # full disk, an unwritable cache) says nothing about the caller.
 RUSTC = r"^error(\[E\d+\])?: .*\n\s*--> \S+\.rs:\d+:\d+"
 GO = r"^(vet: )?\S+\.go:\d+:\d+: "
-TSC = r"\berror TS\d+: "
+TSC = r"^\S+\.[cm]?tsx?\(\d+,\d+\): error TS\d+: "
 
 
 class SetupError(Exception):

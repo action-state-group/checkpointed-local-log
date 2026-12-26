@@ -85,6 +85,8 @@ class Attempt(unittest.TestCase):
 
     def test_a_failure_without_one_is_a_setup_failure(self):
         cache = "go: failed to initialize build cache: operation not permitted"
+        with self.assertRaises(cc.SetupError):
+            cc.run(self.fail("error TS5081: Cannot find a tsconfig.json file."), diagnostic=cc.TSC)
         for diagnostic in (cc.GO, cc.RUSTC, cc.TSC, None):
             with self.subTest(diagnostic=diagnostic), self.assertRaises(cc.SetupError):
                 cc.run(self.fail(cache), diagnostic=diagnostic)
