@@ -1,5 +1,9 @@
 # Changelog: checkpointed-local-log (Rust)
 
+## 0.16.1 — 2026-12-26
+
+Documentation only; no behaviour change. Each inclusion and range verify call, and the README, says that a call naming no leaf format checks the `cll-02` leaf, and how to name the format a log was written with.
+
 ## 0.16.0 — 2026-12-25
 
 **Breaking:** a new SHA-256 log in the MySQL or PostgreSQL store gets the

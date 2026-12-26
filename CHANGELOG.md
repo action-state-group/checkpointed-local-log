@@ -7,6 +7,11 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+## Python 0.21.1, TypeScript 0.15.1, Rust crate 0.16.1 and Go module 0.15.1 — 2026-12-26
+
+Documentation only; no behaviour change.
+
+- Each inclusion and range verify call, and each package README, says that a call naming no leaf format checks the `cll-02` leaf on SHA-256, and how to name the format a log was written with (checkpointed-local-log#417).
 - Draft -05 (`spec/`), Security Considerations, "Counted Receipts": treating one operator's services as one service gives a bound in operators only if those services keep one state per log identity between them, and a verifier has no way to check that (checkpointed-local-log#405).
 
 ## Python 0.21.0, TypeScript 0.15.0, Rust crate 0.16.0 and Go module 0.15.0 — 2026-12-25
