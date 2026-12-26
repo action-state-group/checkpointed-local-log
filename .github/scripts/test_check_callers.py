@@ -21,6 +21,7 @@ class ParseList(unittest.TestCase):
 
     def test_refuses_a_bad_line(self):
         for text in (f"loop {URL}", "loop/02-book", "loop/02-book soon", f"loop/02-book {URL} extra",
+                     "loop/02-book https://github.com/invalid/issues/1",
                      f"loop/02-book {URL}\nloop/02-book {URL}"):
             with self.subTest(text=text), self.assertRaises(cc.SetupError):
                 cc.parse_list(text)
@@ -77,6 +78,27 @@ class Attempt(unittest.TestCase):
             cc.run(fail)
         with self.assertRaises(cc.Broken):
             cc.run(fail, error=cc.Broken)
+
+    def test_a_killed_or_missing_tool_is_not_a_broken_unit(self):
+        for code in ("import os, signal; os.kill(os.getpid(), signal.SIGKILL)", "raise SystemExit(127)"):
+            with self.subTest(code=code), self.assertRaises(cc.SetupError):
+                cc.run([sys.executable, "-c", code], error=cc.Broken)
+
+    def test_empty_helper_output_is_a_setup_failure(self):
+        self.assertEqual(cc.last_line("a\nb\n", "x"), "b")
+        with self.assertRaises(cc.SetupError):
+            cc.last_line("\n", "x")
+
+    def test_a_reused_work_directory_is_fetched_again_and_once_per_run(self):
+        with mock.patch.object(cc, "run", return_value="0" * 40) as run, mock.patch.object(cc, "_fetched", set()):
+            with tempfile.TemporaryDirectory() as tmp:
+                stale = Path(tmp) / "o-r-main" / "old"
+                stale.mkdir(parents=True)
+                dest = cc.checkout(Path(tmp), "o/r", "main")
+                cc.checkout(Path(tmp), "o/r", "main")
+                self.assertFalse(stale.exists())
+                self.assertEqual(run.call_count, 4)
+                self.assertEqual(dest.name, "o-r-main")
 
     def test_a_missing_lock_row_is_a_setup_failure(self):
         self.assertEqual(cc.lock_row("a o/r main\n", "a"), ("o/r", "main"))

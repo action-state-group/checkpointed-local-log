@@ -50,6 +50,7 @@ LOOP_UNITS = {
     "loop/05-deal": ("05-deal.d", _BOOK, ("evidencebook", CRATE)),
 }
 UNITS = (*LOOP_UNITS, "actionstate/go", "actionstate/ts")
+_fetched = set()
 
 
 class SetupError(Exception):
@@ -68,7 +69,7 @@ def parse_list(text):
         if not line or line.startswith("#"):
             continue
         parts = line.split()
-        if len(parts) != 2 or parts[0] not in UNITS or not re.fullmatch(r"https://github\.com/\S+/(pull|issues)/\d+", parts[1]):
+        if len(parts) != 2 or parts[0] not in UNITS or not re.fullmatch(r"https://github\.com/[\w.-]+/[\w.-]+/(pull|issues)/\d+", parts[1]):
             raise SetupError(f"callers-broken.txt:{number}: want '<unit> <pull request or issue URL>', got {line!r}")
         if parts[0] in listed:
             raise SetupError(f"callers-broken.txt:{number}: {parts[0]} is listed twice")
@@ -103,20 +104,32 @@ def run(argv, cwd=None, env=None, error=SetupError):
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if done.returncode:
         print(done.stdout[-6000:], flush=True)
+        # Killed by a signal, or not run at all: says nothing about the source.
+        if done.returncode < 0 or done.returncode >= 126:
+            error = SetupError
         raise error(f"`{' '.join(map(str, argv[:4]))} ...` exited {done.returncode}")
     return done.stdout
 
 
 def checkout(work, repo, ref):
-    """A shallow checkout of github.com/<repo> at ref, made once per run."""
+    """A shallow checkout of github.com/<repo> at ref, fetched once per run, so
+    a reused work directory never builds an earlier run's main."""
     dest = work / f"{repo.replace('/', '-')}-{ref}"
-    if not (dest / ".complete").exists():
+    if dest not in _fetched:
         shutil.rmtree(dest, ignore_errors=True)
         run(["git", "init", "-q", dest])
         run(["git", "-C", dest, "fetch", "-q", "--depth", "1", f"https://github.com/{repo}.git", ref])
         run(["git", "-C", dest, "checkout", "-q", "--detach", "FETCH_HEAD"])
-        (dest / ".complete").touch()
+        print(f"{repo} {ref}: {run(['git', '-C', dest, 'rev-parse', 'HEAD']).strip()}", flush=True)
+        _fetched.add(dest)
     return dest
+
+
+def last_line(output, what):
+    lines = output.strip().splitlines()
+    if not lines:
+        raise SetupError(f"{what} printed nothing")
+    return lines[-1]
 
 
 def lock_row(text, name):
@@ -159,7 +172,7 @@ def aac_at_actionstate(work):
 def build_go(unit, work):
     aac = aac_at_actionstate(work)
     out = run([sys.executable, "-B", aac / "scripts" / "cll_source.py", "go", ROOT, work / "go-mod"])
-    flag = out.strip().splitlines()[-1]
+    flag = last_line(out, "cll_source.py go")
     if not flag.startswith("-modfile="):
         raise SetupError(f"cll_source.py go printed no -modfile flag: {flag!r}")
     env = dict(os.environ, GOWORK="off", GOFLAGS="")
@@ -170,7 +183,8 @@ def build_go(unit, work):
 def build_ts(unit, work):
     aac = aac_at_actionstate(work)
     script = [sys.executable, "-B", aac / "scripts" / "cll_source.py"]
-    tarball = run([*script, "ts-pack", ROOT, work / "ts-pack"]).strip().splitlines()[-1]
+    shutil.rmtree(work / "ts-pack", ignore_errors=True)
+    tarball = last_line(run([*script, "ts-pack", ROOT, work / "ts-pack"]), "cll_source.py ts-pack")
     run(["npm", "ci", "--no-audit", "--no-fund"], cwd=aac / "ts")
     run([*script, "ts-install", tarball])
     run(["npx", "--no-install", "tsc", "--noEmit", "-p", "."], cwd=aac / "ts", error=Broken)
