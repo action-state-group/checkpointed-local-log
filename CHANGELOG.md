@@ -16,7 +16,8 @@ version, so nothing changes for it until it moves to this one:
   the removed functions. A module that takes Go 0.16.0 moves those in the same
   change; the main branches of `agent-action-capsule` and `capsulectl` build.
 - Rust: `agent-action-capsule` 0.24.0 and `evidence-request` 0.14.0 require a
-  version below 0.17, so they cannot be used with this crate yet.
+  version below 0.17. A build can hold both, but they keep using 0.16 and do not
+  share types with 0.17.
 - The `agent-action-capsule` commit that `actionstate` pins for its CI does not
   compile against this release; the pin moves with capsule-evidence#1167.
 

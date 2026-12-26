@@ -5,7 +5,8 @@
 ## 0.17.0 — 2026-12-26
 
 `agent-action-capsule` 0.24.0 and `evidence-request` 0.14.0 require a version of
-this crate below 0.17, so they cannot be used with it yet.
+this crate below 0.17. A build can hold both, but they keep using 0.16 and do not
+share types with 0.17.
 
 **Breaking:** `mmr::verify_inclusion`, `mmr::verify_inclusion_with` and `range_proof::verify_range` take the leaf format the log was written with; before, they checked the `cll-02` leaf on SHA-256.
 
