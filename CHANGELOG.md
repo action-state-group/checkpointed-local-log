@@ -34,6 +34,7 @@ change.
   and `verify_inclusion_with(hash, format, &root, ...)`. The `_with_format`
   forms are unchanged.
 
+- Draft -05 (`spec/`), "Implementation Status": the released packages of all four now append the Section 3 leaf to a new SHA-256 log in their memory, JSONL, SQLite, MySQL and PostgreSQL stores when no format is named; the SCITT Reference APIs reference is now RFC 10103; two cited Internet-Draft revisions are refreshed.
 - Draft -05 (`spec/`), Security Considerations, "Counted Receipts": treating one operator's services as one service gives a bound in operators only if those services keep one state per log identity between them, and a verifier has no way to check that (checkpointed-local-log#405).
 
 ## Python 0.21.0, TypeScript 0.15.0, Rust crate 0.16.0 and Go module 0.15.0 — 2026-12-25

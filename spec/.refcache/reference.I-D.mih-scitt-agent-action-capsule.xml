@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<reference anchor="I-D.mih-scitt-agent-action-capsule" target="https://datatracker.ietf.org/doc/html/draft-mih-scitt-agent-action-capsule-06">
+<reference anchor="I-D.mih-scitt-agent-action-capsule" target="https://datatracker.ietf.org/doc/html/draft-mih-scitt-agent-action-capsule-07">
    <front>
       <title>An Agent Action Capsule Profile for SCITT</title>
       <author initials="S." surname="Mih" fullname="Steven Mih">
          <organization>Action State Group, Inc.</organization>
       </author>
-      <date month="November" day="25" year="2026" />
+      <date month="December" day="19" year="2026" />
       <abstract>
 	 <t>   This document defines a SCITT statement profile for recording what an
    AI agent did: the Agent Action Capsule.  A Capsule is a digest-
@@ -24,6 +24,6 @@
 	 </t>
       </abstract>
    </front>
-   <seriesInfo name="Internet-Draft" value="draft-mih-scitt-agent-action-capsule-06" />
+   <seriesInfo name="Internet-Draft" value="draft-mih-scitt-agent-action-capsule-07" />
    
 </reference>

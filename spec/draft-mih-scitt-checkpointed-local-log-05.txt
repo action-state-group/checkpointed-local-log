@@ -4,8 +4,8 @@
 
 SCITT                                                             S. Mih
 Internet-Draft                                        Action State Group
-Intended status: Standards Track                        15 December 2026
-Expires: 18 June 2027
+Intended status: Standards Track                        26 December 2026
+Expires: 29 June 2027
 
 
                     The Checkpointed Local Log (CLL)
@@ -47,13 +47,13 @@ Status of This Memo
    time.  It is inappropriate to use Internet-Drafts as reference
    material or to cite them other than as "work in progress."
 
-   This Internet-Draft will expire on 18 June 2027.
+   This Internet-Draft will expire on 29 June 2027.
 
 
 
 
 
-Mih                       Expires 18 June 2027                  [Page 1]
+Mih                       Expires 29 June 2027                  [Page 1]
 
 Internet-Draft                     CLL                     December 2026
 
@@ -109,7 +109,7 @@ Table of Contents
 
 
 
-Mih                       Expires 18 June 2027                  [Page 2]
+Mih                       Expires 29 June 2027                  [Page 2]
 
 Internet-Draft                     CLL                     December 2026
 
@@ -165,7 +165,7 @@ Internet-Draft                     CLL                     December 2026
 
 
 
-Mih                       Expires 18 June 2027                  [Page 3]
+Mih                       Expires 29 June 2027                  [Page 3]
 
 Internet-Draft                     CLL                     December 2026
 
@@ -221,7 +221,7 @@ Internet-Draft                     CLL                     December 2026
 
 
 
-Mih                       Expires 18 June 2027                  [Page 4]
+Mih                       Expires 29 June 2027                  [Page 4]
 
 Internet-Draft                     CLL                     December 2026
 
@@ -277,7 +277,7 @@ Internet-Draft                     CLL                     December 2026
 
 
 
-Mih                       Expires 18 June 2027                  [Page 5]
+Mih                       Expires 29 June 2027                  [Page 5]
 
 Internet-Draft                     CLL                     December 2026
 
@@ -333,7 +333,7 @@ Internet-Draft                     CLL                     December 2026
 
 
 
-Mih                       Expires 18 June 2027                  [Page 6]
+Mih                       Expires 29 June 2027                  [Page 6]
 
 Internet-Draft                     CLL                     December 2026
 
@@ -389,7 +389,7 @@ Internet-Draft                     CLL                     December 2026
 
 
 
-Mih                       Expires 18 June 2027                  [Page 7]
+Mih                       Expires 29 June 2027                  [Page 7]
 
 Internet-Draft                     CLL                     December 2026
 
@@ -445,7 +445,7 @@ Internet-Draft                     CLL                     December 2026
 
 
 
-Mih                       Expires 18 June 2027                  [Page 8]
+Mih                       Expires 29 June 2027                  [Page 8]
 
 Internet-Draft                     CLL                     December 2026
 
@@ -501,7 +501,7 @@ Internet-Draft                     CLL                     December 2026
 
 
 
-Mih                       Expires 18 June 2027                  [Page 9]
+Mih                       Expires 29 June 2027                  [Page 9]
 
 Internet-Draft                     CLL                     December 2026
 
@@ -557,7 +557,7 @@ Internet-Draft                     CLL                     December 2026
 
 
 
-Mih                       Expires 18 June 2027                 [Page 10]
+Mih                       Expires 29 June 2027                 [Page 10]
 
 Internet-Draft                     CLL                     December 2026
 
@@ -613,7 +613,7 @@ Internet-Draft                     CLL                     December 2026
 
 
 
-Mih                       Expires 18 June 2027                 [Page 11]
+Mih                       Expires 29 June 2027                 [Page 11]
 
 Internet-Draft                     CLL                     December 2026
 
@@ -669,7 +669,7 @@ Internet-Draft                     CLL                     December 2026
 
 
 
-Mih                       Expires 18 June 2027                 [Page 12]
+Mih                       Expires 29 June 2027                 [Page 12]
 
 Internet-Draft                     CLL                     December 2026
 
@@ -725,7 +725,7 @@ Internet-Draft                     CLL                     December 2026
 
 
 
-Mih                       Expires 18 June 2027                 [Page 13]
+Mih                       Expires 29 June 2027                 [Page 13]
 
 Internet-Draft                     CLL                     December 2026
 
@@ -753,17 +753,16 @@ Internet-Draft                     CLL                     December 2026
 
    The checkpoint is registered as a Signed Statement per [RFC9943].
    The interoperable transport for registering it is the registration
-   endpoint of the SCITT Reference APIs (Section 2.3 of
-   [I-D.ietf-scitt-scrapi]): POST /entries, with the checkpoint
-   COSE_Sign1 as the Signed Statement.  A producer SHOULD support
-   registering checkpoints over this transport, and MAY support other
-   transports.  A Transparency Service applying a Consistency
-   Registration Policy SHOULD accept checkpoints over this transport.  A
-   Transparency Service unaware of this document can register a
-   checkpoint as an ordinary Signed Statement, over this transport or
-   any other it accepts.  The transport changes nothing about the checks
-   of Section 4.4, the continuity check below, or the meaning of the
-   Receipt.
+   endpoint of the SCITT Reference APIs (Section 2.3 of [RFC10103]):
+   POST /entries, with the checkpoint COSE_Sign1 as the Signed
+   Statement.  A producer SHOULD support registering checkpoints over
+   this transport, and MAY support other transports.  A Transparency
+   Service applying a Consistency Registration Policy SHOULD accept
+   checkpoints over this transport.  A Transparency Service unaware of
+   this document can register a checkpoint as an ordinary Signed
+   Statement, over this transport or any other it accepts.  The
+   transport changes nothing about the checks of Section 4.4, the
+   continuity check below, or the meaning of the Receipt.
 
    A Transparency Service applying a Consistency Registration Policy
    performs the checks of Section 4.4 and, in addition, keeps for each
@@ -781,7 +780,8 @@ Internet-Draft                     CLL                     December 2026
 
 
 
-Mih                       Expires 18 June 2027                 [Page 14]
+
+Mih                       Expires 29 June 2027                 [Page 14]
 
 Internet-Draft                     CLL                     December 2026
 
@@ -837,7 +837,7 @@ Internet-Draft                     CLL                     December 2026
 
 
 
-Mih                       Expires 18 June 2027                 [Page 15]
+Mih                       Expires 29 June 2027                 [Page 15]
 
 Internet-Draft                     CLL                     December 2026
 
@@ -883,17 +883,17 @@ Internet-Draft                     CLL                     December 2026
    Service that holds no key for a log cannot check that log's ML-DSA
    checkpoint from the checkpoint alone.  The Checkpoint-Key HTTP
    request header field carries the public key with a registration
-   request made over HTTP: the registration endpoint of
-   [I-D.ietf-scitt-scrapi] or any other HTTP transport (Section 4.6).
-   It supplies a key; it does not make the key trusted for the log
-   identity.  A transport other than HTTP can carry the same key by its
-   own means, which this document does not define.
+   request made over HTTP: the registration endpoint of [RFC10103] or
+   any other HTTP transport (Section 4.6).  It supplies a key; it does
+   not make the key trusted for the log identity.  A transport other
+   than HTTP can carry the same key by its own means, which this
+   document does not define.
 
 
 
 
 
-Mih                       Expires 18 June 2027                 [Page 16]
+Mih                       Expires 29 June 2027                 [Page 16]
 
 Internet-Draft                     CLL                     December 2026
 
@@ -949,7 +949,7 @@ Internet-Draft                     CLL                     December 2026
 
 
 
-Mih                       Expires 18 June 2027                 [Page 17]
+Mih                       Expires 29 June 2027                 [Page 17]
 
 Internet-Draft                     CLL                     December 2026
 
@@ -1005,7 +1005,7 @@ Internet-Draft                     CLL                     December 2026
 
 
 
-Mih                       Expires 18 June 2027                 [Page 18]
+Mih                       Expires 29 June 2027                 [Page 18]
 
 Internet-Draft                     CLL                     December 2026
 
@@ -1061,7 +1061,7 @@ Internet-Draft                     CLL                     December 2026
 
 
 
-Mih                       Expires 18 June 2027                 [Page 19]
+Mih                       Expires 29 June 2027                 [Page 19]
 
 Internet-Draft                     CLL                     December 2026
 
@@ -1117,7 +1117,7 @@ Internet-Draft                     CLL                     December 2026
 
 
 
-Mih                       Expires 18 June 2027                 [Page 20]
+Mih                       Expires 29 June 2027                 [Page 20]
 
 Internet-Draft                     CLL                     December 2026
 
@@ -1173,7 +1173,7 @@ Internet-Draft                     CLL                     December 2026
 
 
 
-Mih                       Expires 18 June 2027                 [Page 21]
+Mih                       Expires 29 June 2027                 [Page 21]
 
 Internet-Draft                     CLL                     December 2026
 
@@ -1229,7 +1229,7 @@ Internet-Draft                     CLL                     December 2026
 
 
 
-Mih                       Expires 18 June 2027                 [Page 22]
+Mih                       Expires 29 June 2027                 [Page 22]
 
 Internet-Draft                     CLL                     December 2026
 
@@ -1285,7 +1285,7 @@ Internet-Draft                     CLL                     December 2026
 
 
 
-Mih                       Expires 18 June 2027                 [Page 23]
+Mih                       Expires 29 June 2027                 [Page 23]
 
 Internet-Draft                     CLL                     December 2026
 
@@ -1341,7 +1341,7 @@ Internet-Draft                     CLL                     December 2026
 
 
 
-Mih                       Expires 18 June 2027                 [Page 24]
+Mih                       Expires 29 June 2027                 [Page 24]
 
 Internet-Draft                     CLL                     December 2026
 
@@ -1397,7 +1397,7 @@ Internet-Draft                     CLL                     December 2026
 
 
 
-Mih                       Expires 18 June 2027                 [Page 25]
+Mih                       Expires 29 June 2027                 [Page 25]
 
 Internet-Draft                     CLL                     December 2026
 
@@ -1453,7 +1453,7 @@ Internet-Draft                     CLL                     December 2026
 
 
 
-Mih                       Expires 18 June 2027                 [Page 26]
+Mih                       Expires 29 June 2027                 [Page 26]
 
 Internet-Draft                     CLL                     December 2026
 
@@ -1509,7 +1509,7 @@ Internet-Draft                     CLL                     December 2026
 
 
 
-Mih                       Expires 18 June 2027                 [Page 27]
+Mih                       Expires 29 June 2027                 [Page 27]
 
 Internet-Draft                     CLL                     December 2026
 
@@ -1565,7 +1565,7 @@ Internet-Draft                     CLL                     December 2026
 
 
 
-Mih                       Expires 18 June 2027                 [Page 28]
+Mih                       Expires 29 June 2027                 [Page 28]
 
 Internet-Draft                     CLL                     December 2026
 
@@ -1605,39 +1605,40 @@ Internet-Draft                     CLL                     December 2026
    of Section 4.7 with an ML-DSA checkpoint when its caller supplies the
    checkpoint's public key, and no field with an Ed25519 one.  It sends
    the field on the registration request of a witness interface of their
-   own, not on the registration endpoint of [I-D.ietf-scitt-scrapi]; the
-   Go and Rust clients for that endpoint send it too.  A Transparency
-   Service implementation applies the receiver checks of Section 4.7 and
-   accepts the first key for a log identity it holds no state for.  It
-   keeps only the key's thumbprint and does not yet make the key
-   available to Auditors.
+   own, not on the registration endpoint of [RFC10103]; the Go and Rust
+   clients for that endpoint send it too.  A Transparency Service
+   implementation applies the receiver checks of Section 4.7 and accepts
+   the first key for a log identity it holds no state for.  It keeps
+   only the key's thumbprint and does not yet make the key available to
+   Auditors.
 
    As of this revision, the released packages of all four append the
-   leaf value of -02 (SHA-256(0x00 || entry)) to a new MMR_SHA256 log.
-   In their source, a caller can select the leaf value of Section 3 for
-   such a log, and the checkpoint runner of each continues a log in the
-   leaf value of its first leaf.  A verification call that names no leaf
-   format checks the leaf value of -02 on an MMR_SHA256 log; a caller
+   leaf value of Section 3 to a new MMR_SHA256 log in their memory,
+   JSONL, SQLite, MySQL and PostgreSQL stores, when the writer names no
+   leaf format.  A caller can select the leaf value of -02 (SHA-
+   256(0x00 || entry)) for such a log, and the checkpoint runner of each
+   continues a log in the leaf value of its first leaf.  A verification
 
 
 
-Mih                       Expires 18 June 2027                 [Page 29]
+Mih                       Expires 29 June 2027                 [Page 29]
 
 Internet-Draft                     CLL                     December 2026
 
 
-   verifying a log built with the leaf value of Section 3 names that
-   format.  All four emit the checkpoint wire form specified here, with
-   the commitment of Section 4.2 and the consistency proof of
-   Section 4.3; each still reads the form of -01, a CBOR array of node
-   values with an implementation-specific consistency proof.  The tests
-   of each implementation compare the checkpoint claims it emits byte
-   for byte with the checkpoint vectors [CLL-VECTORS], apart from the
-   optional leaf_count claim, which none writes.  Every check of
-   Section 4.4 reads only accumulators and proofs, never a leaf, so
-   those vectors apply to this revision; their logs were built with the
-   -02 leaf value, so their node values are not those of a log built as
-   Section 3 specifies.
+   call that names no leaf format still checks the leaf value of -02 on
+   an MMR_SHA256 log; a caller verifying a log built with the leaf value
+   of Section 3 names that format.  All four emit the checkpoint wire
+   form specified here, with the commitment of Section 4.2 and the
+   consistency proof of Section 4.3; each still reads the form of -01, a
+   CBOR array of node values with an implementation-specific consistency
+   proof.  The tests of each implementation compare the checkpoint
+   claims it emits byte for byte with the checkpoint vectors
+   [CLL-VECTORS], apart from the optional leaf_count claim, which none
+   writes.  Every check of Section 4.4 reads only accumulators and
+   proofs, never a leaf, so those vectors apply to this revision; their
+   logs were built with the -02 leaf value, so their node values are not
+   those of a log built as Section 3 specifies.
 
    Each of the four also verifies, on a verify-only path, a checkpoint
    in the form specified here, and applies Section 4.9 to Receipts, with
@@ -1669,23 +1670,18 @@ Internet-Draft                     CLL                     December 2026
    The security considerations of [I-D.ietf-scitt-receipts-mmr-profile]
    apply.
 
-
-
-
-
-
-
-
-
-Mih                       Expires 18 June 2027                 [Page 30]
-
-Internet-Draft                     CLL                     December 2026
-
-
    *Leaf and interior values.* A CLL leaf pre-image is 73 bytes and an
    interior pre-image 72 bytes under MMR_SHA256 (105 and 104 under
    MMR_SHA384), so a leaf value equal to an interior node value is a
    collision of the log's hash H, and every node value commits its
+
+
+
+Mih                       Expires 29 June 2027                 [Page 30]
+
+Internet-Draft                     CLL                     December 2026
+
+
    position (Section 12.1 of [I-D.ietf-scitt-receipts-mmr-profile]).  An
    inclusion proof for an entry therefore cannot be replayed at another
    position.
@@ -1730,17 +1726,17 @@ Internet-Draft                     CLL                     December 2026
    that services share that state.  The bound is zero unless 2q is
    greater than n, and it says nothing about verifiers that rely on
    different sets of services.  It does not protect a verifier that sees
-
-
-
-Mih                       Expires 18 June 2027                 [Page 31]
-
-Internet-Draft                     CLL                     December 2026
-
-
    a log for the first time from being shown a fork, unless verifiers
    compare the (log_size, commitment) pairs they accepted; this document
    does not specify that exchange.
+
+
+
+
+Mih                       Expires 29 June 2027                 [Page 31]
+
+Internet-Draft                     CLL                     December 2026
+
 
    *Log identity.* Continuity is enforced per (iss, sub).  A producer
    that changes sub between checkpoints, or registers a checkpoint under
@@ -1784,22 +1780,20 @@ Internet-Draft                     CLL                     December 2026
    authenticate producers authorizes their keys by other means, such as
    its configuration.
 
-
-
-
-
-
-Mih                       Expires 18 June 2027                 [Page 32]
-
-Internet-Draft                     CLL                     December 2026
-
-
    *Signature algorithm.* A checkpoint signed with Ed25519 can be forged
    by an attacker able to compute discrete logarithms, which a
    cryptographically relevant quantum computer could do; one signed with
    ML-DSA is not exposed to that attack.  A verifier that still accepts
    Ed25519 for a log accepts checkpoints such an attacker could forge,
    so a verifier SHOULD stop accepting Ed25519 for a log once its
+
+
+
+Mih                       Expires 29 June 2027                 [Page 32]
+
+Internet-Draft                     CLL                     December 2026
+
+
    producer has moved the log to ML-DSA (Section 4.1).  Registered
    checkpoints keep their registration-time evidence only to the extent
    the Transparency Service's own Receipt algorithm holds, which re-
@@ -1843,18 +1837,18 @@ Internet-Draft                     CLL                     December 2026
    IANA is requested to register the following in the "COSE Header
    Parameters" registry [RFC9052]:
 
-
-
-Mih                       Expires 18 June 2027                 [Page 33]
-
-Internet-Draft                     CLL                     December 2026
-
-
    Name:  cll-continuity
 
    Label:  TBD1
 
    Value Type:  array
+
+
+
+Mih                       Expires 29 June 2027                 [Page 33]
+
+Internet-Draft                     CLL                     December 2026
+
 
    Value Registry:  none
 
@@ -1898,19 +1892,19 @@ Internet-Draft                     CLL                     December 2026
       log_size, which [I-D.ietf-scitt-receipts-mmr-profile] names the
       detached payload of a Receipt of consistency.
 
-
-
-
-Mih                       Expires 18 June 2027                 [Page 34]
-
-Internet-Draft                     CLL                     December 2026
-
-
    Hash function and representation:  SHA-256; 64-character lowercase
       hexadecimal, as the as-transmitted registration fixes, for an
       MMR_SHA256 and an MMR_SHA384 log alike.  The selected bytes are
       the commitment of either size (Section 4.2); the digest names them
       for payload binding and is not a value of the log.
+
+
+
+
+Mih                       Expires 29 June 2027                 [Page 34]
+
+Internet-Draft                     CLL                     December 2026
+
 
    Composite:  no.  The commitment embeds no other artifact type's
       payload bytes; prev_commitment refers to the previous log state by
@@ -1931,14 +1925,6 @@ Internet-Draft                     CLL                     December 2026
               <https://datatracker.ietf.org/doc/html/draft-ietf-scitt-
               receipts-mmr-profile-01>.
 
-   [I-D.ietf-scitt-scrapi]
-              Birkholz, H., Geater, J., and A. Delignat-Lavaud, "Supply
-              Chain Integrity, Transparency, and Trust (SCITT) Reference
-              APIs", Work in Progress, Internet-Draft, draft-ietf-scitt-
-              scrapi-11, 26 June 2026,
-              <https://datatracker.ietf.org/doc/html/draft-ietf-scitt-
-              scrapi-11>.
-
    [RFC2119]  Bradner, S., "Key words for use in RFCs to Indicate
               Requirement Levels", BCP 14, RFC 2119,
               DOI 10.17487/RFC2119, March 1997,
@@ -1952,16 +1938,6 @@ Internet-Draft                     CLL                     December 2026
               Encodings", RFC 4648, DOI 10.17487/RFC4648, October 2006,
               <https://www.rfc-editor.org/rfc/rfc4648>.
 
-
-
-
-
-
-Mih                       Expires 18 June 2027                 [Page 35]
-
-Internet-Draft                     CLL                     December 2026
-
-
    [RFC5234]  Crocker, D., Ed. and P. Overell, "Augmented BNF for Syntax
               Specifications: ABNF", STD 68, RFC 5234,
               DOI 10.17487/RFC5234, January 2008,
@@ -1974,6 +1950,17 @@ Internet-Draft                     CLL                     December 2026
    [RFC8392]  Jones, M., Wahlstroem, E., Erdtman, S., and H. Tschofenig,
               "CBOR Web Token (CWT)", RFC 8392, DOI 10.17487/RFC8392,
               May 2018, <https://www.rfc-editor.org/rfc/rfc8392>.
+
+
+
+
+
+
+
+Mih                       Expires 29 June 2027                 [Page 35]
+
+Internet-Draft                     CLL                     December 2026
+
 
    [RFC8949]  Bormann, C. and P. Hoffman, "Concise Binary Object
               Representation (CBOR)", STD 94, RFC 8949,
@@ -2009,15 +1996,6 @@ Internet-Draft                     CLL                     December 2026
               DOI 10.17487/RFC9864, October 2025,
               <https://www.rfc-editor.org/rfc/rfc9864>.
 
-
-
-
-
-Mih                       Expires 18 June 2027                 [Page 36]
-
-Internet-Draft                     CLL                     December 2026
-
-
    [RFC9942]  Steele, O., Birkholz, H., Delignat-Lavaud, A., and C.
               Fournet, "CBOR Object Signing and Encryption (COSE)
               Receipts", RFC 9942, DOI 10.17487/RFC9942, June 2026,
@@ -2029,10 +2007,26 @@ Internet-Draft                     CLL                     December 2026
               DOI 10.17487/RFC9943, June 2026,
               <https://www.rfc-editor.org/rfc/rfc9943>.
 
+
+
+
+
+
+
+Mih                       Expires 29 June 2027                 [Page 36]
+
+Internet-Draft                     CLL                     December 2026
+
+
    [RFC9964]  Prorock, M. and O. Steele, "ML-DSA for JSON Object Signing
               and Encryption (JOSE) and CBOR Object Signing and
               Encryption (COSE)", RFC 9964, DOI 10.17487/RFC9964, May
               2026, <https://www.rfc-editor.org/rfc/rfc9964>.
+
+   [RFC10103] Birkholz, H., Geater, J., and A. Delignat-Lavaud, "Supply
+              Chain Integrity, Transparency, and Trust (SCITT) Reference
+              APIs", RFC 10103, DOI 10.17487/RFC10103, December 2026,
+              <https://www.rfc-editor.org/rfc/rfc10103>.
 
 12.2.  Informative References
 
@@ -2046,7 +2040,7 @@ Internet-Draft                     CLL                     December 2026
               "Receipt continuity vectors for the checkpointed local
               log", December 2026, <https://github.com/action-state-
               group/checkpointed-local-
-              log/tree/f038c61be08190d36ab46b870c0dd35b51501c97/receipt-
+              log/tree/2c31c51236a82d0d254a075e2dd9cc22fc747f57/receipt-
               continuity-vectors>.
 
    [CLL-VECTORS]
@@ -2062,24 +2056,23 @@ Internet-Draft                     CLL                     December 2026
    [I-D.mih-scitt-agent-action-capsule]
               Mih, S., "An Agent Action Capsule Profile for SCITT", Work
               in Progress, Internet-Draft, draft-mih-scitt-agent-action-
-              capsule-06, 25 November 2026,
+              capsule-07, 19 December 2026,
               <https://datatracker.ietf.org/doc/html/draft-mih-scitt-
-              agent-action-capsule-06>.
-
-
-
-
-Mih                       Expires 18 June 2027                 [Page 37]
-
-Internet-Draft                     CLL                     December 2026
-
+              agent-action-capsule-07>.
 
    [I-D.mih-sokolov-scitt-payload-binding]
               Mih, S. and A. Sokolov, "Canonicalization Declaration for
               SCITT Signed Statements", Work in Progress, Internet-
-              Draft, draft-mih-sokolov-scitt-payload-binding-05, 12
-              September 2026, <https://datatracker.ietf.org/doc/html/
-              draft-mih-sokolov-scitt-payload-binding-05>.
+              Draft, draft-mih-sokolov-scitt-payload-binding-06, 25
+              October 2026, <https://datatracker.ietf.org/doc/html/
+              draft-mih-sokolov-scitt-payload-binding-06>.
+
+
+
+Mih                       Expires 29 June 2027                 [Page 37]
+
+Internet-Draft                     CLL                     December 2026
+
 
    [MMR01-VECTORS]
               "draft-ietf-scitt-receipts-mmr-profile-01 leaf and root
@@ -2099,6 +2092,9 @@ Internet-Draft                     CLL                     December 2026
 Appendix A.  Changes since -04
 
    This section is to be removed before publishing as an RFC.
+
+   *  The SCITT Reference APIs are now [RFC10103], and the normative
+      reference names the RFC.
 
    *  Section 9, "Counted Receipts": the bound in operators that a
       verifier gets by treating one operator's services as one service
@@ -2122,17 +2118,17 @@ Appendix A.  Changes since -04
       the protected and unprotected header maps, the CWT_Claims map, the
       payload and any map nested within them, an ignored claim's value
       included, have only integer or text-string keys and repeat none;
-
-
-
-Mih                       Expires 18 June 2027                 [Page 38]
-
-Internet-Draft                     CLL                     December 2026
-
-
       the payload's own keys are text strings; check 2 of Section 4.4
       includes the rule. -04 said only that the payload has text-string
       keys.
+
+
+
+
+Mih                       Expires 29 June 2027                 [Page 38]
+
+Internet-Draft                     CLL                     December 2026
+
 
    *  The CNSA 2.0 profile of Section 4.1 uses MMR_SHA384, which
       [I-D.ietf-scitt-receipts-mmr-profile] registers, as the log's hash
@@ -2178,17 +2174,17 @@ Appendix B.  Changes since -03
       Registration Policy MUST put a registration time (iat) in the
       protected header of the Receipt, and a cll-continuity assertion
       naming the checkpoint when it checked continuity or registered a
-
-
-
-Mih                       Expires 18 June 2027                 [Page 39]
-
-Internet-Draft                     CLL                     December 2026
-
-
       first checkpoint. -03 said a Receipt proves the time of
       registration only if it carries a signed time claim, and left
       continuity to knowledge of the service's policy.
+
+
+
+
+Mih                       Expires 29 June 2027                 [Page 39]
+
+Internet-Draft                     CLL                     December 2026
+
 
    *  Section 4.9: which Receipts a verifier relying on continuity
       counts: one per Transparency Service known to apply the policy,
@@ -2218,7 +2214,8 @@ Appendix C.  Changes since -02
       changes nothing about the checks, the continuity check, or the
       meaning of the Receipt.
 
-   *  Added [I-D.ietf-scitt-scrapi] as a normative reference.
+   *  Added the SCITT Reference APIs Internet-Draft as a normative
+      reference.
 
    *  Section 4.6: under a Consistency Registration Policy, reading the
       state, the check, registration and the state update are one atomic
@@ -2234,17 +2231,16 @@ Appendix C.  Changes since -02
       256(0x00 || entry), 33 bytes, which the profile then left to the
       application.  Every leaf value, and every node value above it,
       changes; tree sizes, the accumulator encoding, the consistency
-
-
-
-Mih                       Expires 18 June 2027                 [Page 40]
-
-Internet-Draft                     CLL                     December 2026
-
-
       proof, the checkpoint claims and the checkpoint checks do not.  A
       log begun under -02 cannot be continued under -03 with leaves that
       verify under one rule.
+
+
+
+Mih                       Expires 29 June 2027                 [Page 40]
+
+Internet-Draft                     CLL                     December 2026
+
 
    *  Section 4.1 sets the checkpoint signature algorithms: a verifier
       MUST verify Ed25519 (-19, and -8 with an Ed25519 key), ML-DSA-65
@@ -2290,18 +2286,18 @@ Appendix D.  Changes since -01
 
    Wire changes (each is a break from -01 for producers and verifiers):
 
-
-
-
-Mih                       Expires 18 June 2027                 [Page 41]
-
-Internet-Draft                     CLL                     December 2026
-
-
    *  commitment and prev_commitment are the accumulator's node values
       concatenated in descending height order, the encoding the MMR
       profile's editors' copy specifies for the payload of a Receipt of
       consistency. -01 said "canonical-CBOR-encoded exactly as the
+
+
+
+Mih                       Expires 29 June 2027                 [Page 41]
+
+Internet-Draft                     CLL                     December 2026
+
+
       commitment object" of the profile, which no published revision of
       the profile defines.  A verifier reading -01 checkpoints sees a
       CBOR array of byte strings.
@@ -2349,7 +2345,11 @@ Internet-Draft                     CLL                     December 2026
 
 
 
-Mih                       Expires 18 June 2027                 [Page 42]
+
+
+
+
+Mih                       Expires 29 June 2027                 [Page 42]
 
 Internet-Draft                     CLL                     December 2026
 
@@ -2405,4 +2405,4 @@ Author's Address
 
 
 
-Mih                       Expires 18 June 2027                 [Page 43]
+Mih                       Expires 29 June 2027                 [Page 43]

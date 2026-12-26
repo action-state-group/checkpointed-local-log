@@ -2,7 +2,7 @@
 title: "The Checkpointed Local Log (CLL)"
 abbrev: "CLL"
 docname: draft-mih-scitt-checkpointed-local-log-05
-date: 2026-12-15
+date: 2026-12-26
 category: std
 ipr: trust200902
 area: Security
@@ -39,7 +39,7 @@ normative:
   RFC9679:
   RFC9864:
   RFC9964:
-  I-D.ietf-scitt-scrapi:
+  RFC10103:
 
 informative:
   RFC9162:
@@ -65,7 +65,7 @@ informative:
     date: 2026-12
   CLL-CONTINUITY-VECTORS:
     title: "Receipt continuity vectors for the checkpointed local log"
-    target: https://github.com/action-state-group/checkpointed-local-log/tree/f038c61be08190d36ab46b870c0dd35b51501c97/receipt-continuity-vectors
+    target: https://github.com/action-state-group/checkpointed-local-log/tree/2c31c51236a82d0d254a075e2dd9cc22fc747f57/receipt-continuity-vectors
     date: 2026-12
   MMR-SHA384-VECTORS:
     title: "MMR_SHA384 log and proof vectors"
@@ -539,7 +539,7 @@ against, and continuity is silently never enforced.
 
 The checkpoint is registered as a Signed Statement per {{RFC9943}}. The
 interoperable transport for registering it is the registration endpoint of
-the SCITT Reference APIs ({{Section 2.3 of I-D.ietf-scitt-scrapi}}):
+the SCITT Reference APIs ({{Section 2.3 of RFC10103}}):
 `POST /entries`, with the checkpoint COSE_Sign1 as the Signed Statement. A
 producer SHOULD support registering checkpoints over this transport, and MAY
 support other transports. A Transparency Service applying a Consistency
@@ -648,7 +648,7 @@ An ML-DSA `kid` is a key thumbprint ({{signature}}), so a Transparency
 Service that holds no key for a log cannot check that log's ML-DSA
 checkpoint from the checkpoint alone. The `Checkpoint-Key` HTTP request
 header field carries the public key with a registration request made over
-HTTP: the registration endpoint of {{I-D.ietf-scitt-scrapi}} or any other
+HTTP: the registration endpoint of {{RFC10103}} or any other
 HTTP transport ({{registration}}). It supplies a key; it does not make the
 key trusted for the log identity. A transport other than HTTP can carry the
 same key by its own means, which this document does not define.
@@ -1109,18 +1109,19 @@ with Ed25519 under -8 only.
 The witness client of each of the four sends the `Checkpoint-Key` field of
 {{checkpoint-key}} with an ML-DSA checkpoint when its caller supplies the
 checkpoint's public key, and no field with an Ed25519 one. It sends the
-field on the registration request of a witness interface of their own, not on the registration endpoint of {{I-D.ietf-scitt-scrapi}}; the Go and Rust
+field on the registration request of a witness interface of their own, not on the registration endpoint of {{RFC10103}}; the Go and Rust
 clients for that endpoint send it too. A Transparency Service
 implementation applies the receiver checks of {{checkpoint-key}} and accepts
 the first key for a log identity it holds no state for. It keeps only the
 key's thumbprint and does not yet make the key available to Auditors.
 
 As of this revision, the released packages of all four append the leaf value
-of -02 (`SHA-256(0x00 || entry)`) to a new MMR_SHA256 log. In their source, a
-caller can select the leaf value of {{log-structure}} for such a log, and the
-checkpoint runner of each continues a log in the leaf value of its first leaf.
-A verification call that names no leaf format checks the leaf value of -02 on
-an MMR_SHA256 log; a caller verifying a log built with the leaf value of
+of {{log-structure}} to a new MMR_SHA256 log in their memory, JSONL, SQLite,
+MySQL and PostgreSQL stores, when the writer names no leaf format. A caller can select the leaf
+value of -02 (`SHA-256(0x00 || entry)`) for such a log, and the checkpoint
+runner of each continues a log in the leaf value of its first leaf. A
+verification call that names no leaf format still checks the leaf value of -02
+on an MMR_SHA256 log; a caller verifying a log built with the leaf value of
 {{log-structure}} names that format. All four emit the checkpoint wire
 form specified here, with the commitment of {{commitment}} and the
 consistency proof of {{consistency}}; each still reads the
@@ -1374,6 +1375,9 @@ the MMR_SHA384 log.
 # Changes since -04
 {:removeinrfc="true"}
 
+* The SCITT Reference APIs are now {{RFC10103}}, and the normative reference
+  names the RFC.
+
 * {{security}}, "Counted Receipts": the bound in operators that a verifier
   gets by treating one operator's services as one service now holds only if
   those services keep one state per log identity between them, and the
@@ -1460,7 +1464,7 @@ the MMR_SHA384 log.
   accept it. -02 said only "by any transport the Transparency Service
   accepts". The transport changes nothing about the checks, the continuity
   check, or the meaning of the Receipt.
-* Added {{I-D.ietf-scitt-scrapi}} as a normative reference.
+* Added the SCITT Reference APIs Internet-Draft as a normative reference.
 * {{registration}}: under a Consistency Registration Policy, reading the
   state, the check, registration and the state update are one atomic step per
   log identity, with no Receipt before they are committed. -02 did not say
