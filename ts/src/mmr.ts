@@ -1,5 +1,9 @@
 import { encode, rfc8949EncodeOptions } from "cborg";
-import { guardHash, HashFailureError } from "./errors.js";
+import {
+  guardHash,
+  HashFailureError,
+  MissingLeafFormatError,
+} from "./errors.js";
 import {
   DEFAULT_LEAF_FORMAT,
   requireLeafFormat,
@@ -491,6 +495,13 @@ export async function consistencyProof(
     new_peaks: next.peaks.map((x) => toHex(nodes[x]!)),
   };
 }
+// A verify call that names no format is its own error; an unknown one is
+// refused as writers refuse it.
+function requireVerifyLeafFormat(format: unknown): void {
+  if (format === undefined || format === null || format === "")
+    throw new MissingLeafFormatError();
+  requireLeafFormat(format);
+}
 /**
  * Checks an entry's inclusion proof. `leafFormat` is the leaf format the log was
  * written with and has no default: a call that names none rejects with
@@ -505,7 +516,7 @@ export async function verifyInclusionValue(
   proof: readonly Uint8Array[],
   leafFormat: LeafFormat,
 ): Promise<boolean> {
-  requireLeafFormat(leafFormat);
+  requireVerifyLeafFormat(leafFormat);
   const hash = guardHash(platformHash);
   const leaves = leafCount(size);
   if (
@@ -559,7 +570,7 @@ export async function verifyHexInclusion(
   proof: readonly Uint8Array[],
   leafFormat: LeafFormat,
 ): Promise<boolean> {
-  requireLeafFormat(leafFormat);
+  requireVerifyLeafFormat(leafFormat);
   const value = hex(identity);
   return (
     value !== undefined &&
@@ -694,7 +705,7 @@ export async function verifyRange(
   proof: MmrRangeProof,
   leafFormat: LeafFormat,
 ): Promise<boolean> {
-  requireLeafFormat(leafFormat);
+  requireVerifyLeafFormat(leafFormat);
   // A failed platform hash rejects; it is not a verdict on the proof.
   const hash = guardHash(platformHash);
   try {

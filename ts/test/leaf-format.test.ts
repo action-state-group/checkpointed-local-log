@@ -21,6 +21,7 @@ import {
 } from "../src/index.js";
 import { tempDir } from "./temp-dir.js";
 import { MissingLeafFormatError } from "../src/errors.js";
+import { requireLeafFormat } from "../src/profile01.js";
 
 // MMR profile -01 Appendix A: entry-digest SHA-256("content-1") at index 0
 // with empty ts-leaf-data (mmr-profile-01-vectors/vectors.json appendix_a[0]).
@@ -348,5 +349,14 @@ describe("a verify call that names no leaf format", () => {
       expect((error as Error).message).toContain('"mmr-profile-01"');
       expect((error as Error).message).toContain('"cll-02"');
     }
+  });
+});
+
+describe("a writer's leaf format", () => {
+  it.each([null, ""])("is refused as before when it is %j", (format) => {
+    expect(() => requireLeafFormat(format)).toThrow(
+      'leaf format must be "mmr-profile-01" or "cll-02"',
+    );
+    expect(() => requireLeafFormat(format)).not.toThrow(MissingLeafFormatError);
   });
 });
