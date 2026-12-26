@@ -72,17 +72,28 @@ class Attempt(unittest.TestCase):
             with mock.patch.dict(cc.BUILDERS, {"loop/02-book": mock.Mock(side_effect=error)}):
                 self.assertEqual(cc.attempt("loop/02-book", Path())[0], status)
 
-    def test_run_raises_what_its_caller_names(self):
-        fail = [sys.executable, "-c", "raise SystemExit(3)"]
-        with self.assertRaises(cc.SetupError):
-            cc.run(fail)
-        with self.assertRaises(cc.Broken):
-            cc.run(fail, error=cc.Broken)
+    def fail(self, output, code=1):
+        return [sys.executable, "-c", f"import sys; print({output!r}); sys.exit({code})"]
 
-    def test_a_killed_or_missing_tool_is_not_a_broken_unit(self):
-        for code in ("import os, signal; os.kill(os.getpid(), signal.SIGKILL)", "raise SystemExit(127)"):
-            with self.subTest(code=code), self.assertRaises(cc.SetupError):
-                cc.run([sys.executable, "-c", code], error=cc.Broken)
+    def test_a_compiler_diagnostic_is_a_broken_unit(self):
+        for diagnostic, output in ((cc.GO, "bundle/bundle.go:620:13: undefined: mmr.VerifyRange"),
+                                   (cc.GO, "vet: a.go:1:2: undefined: x"),
+                                   (cc.RUSTC, "error[E0061]: this function takes 7 arguments\n   --> src/main.rs:152:9"),
+                                   (cc.TSC, "src/bundle.ts(1879,5): error TS2554: Expected 7 arguments, but got 6.")):
+            with self.subTest(output=output), self.assertRaises(cc.Broken):
+                cc.run(self.fail(output), diagnostic=diagnostic)
+
+    def test_a_failure_without_one_is_a_setup_failure(self):
+        cache = "go: failed to initialize build cache: operation not permitted"
+        for diagnostic in (cc.GO, cc.RUSTC, cc.TSC, None):
+            with self.subTest(diagnostic=diagnostic), self.assertRaises(cc.SetupError):
+                cc.run(self.fail(cache), diagnostic=diagnostic)
+
+    def test_a_killed_or_missing_tool_is_a_setup_failure(self):
+        killed = [sys.executable, "-c", "import os, signal; os.kill(os.getpid(), signal.SIGKILL)"]
+        for argv in (killed, self.fail("a.go:1:2: x", 127)):
+            with self.subTest(argv=argv[-1]), self.assertRaises(cc.SetupError):
+                cc.run(argv, diagnostic=cc.GO)
 
     def test_empty_helper_output_is_a_setup_failure(self):
         self.assertEqual(cc.last_line("a\nb\n", "x"), "b")

@@ -51,6 +51,11 @@ LOOP_UNITS = {
 }
 UNITS = (*LOOP_UNITS, "actionstate/go", "actionstate/ts")
 _fetched = set()
+# A compiler's own report of a source error. A build that fails without one (a
+# full disk, an unwritable cache) says nothing about the caller.
+RUSTC = r"^error(\[E\d+\])?: .*\n\s*--> \S+\.rs:\d+:\d+"
+GO = r"^(vet: )?\S+\.go:\d+:\d+: "
+TSC = r"\berror TS\d+: "
 
 
 class SetupError(Exception):
@@ -98,15 +103,17 @@ def evaluate(results, listed):
     return (2 if setup else 1 if unlisted else 0), lines
 
 
-def run(argv, cwd=None, env=None, error=SetupError):
+def run(argv, cwd=None, env=None, diagnostic=None):
+    """The output of argv. A failure is Broken only when `diagnostic`, a
+    compiler's source error, is in the output; otherwise SetupError."""
     print("+", " ".join(map(str, argv)), flush=True)
     done = subprocess.run([str(a) for a in argv], cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if done.returncode:
         print(done.stdout[-6000:], flush=True)
         # Killed by a signal, or not run at all: says nothing about the source.
-        if done.returncode < 0 or done.returncode >= 126:
-            error = SetupError
+        compiled = diagnostic and 0 < done.returncode < 126 and re.search(diagnostic, done.stdout, re.M)
+        error = Broken if compiled else SetupError
         raise error(f"`{' '.join(map(str, argv[:4]))} ...` exited {done.returncode}")
     return done.stdout
 
@@ -157,7 +164,7 @@ def build_loop(unit, work):
     required = [a for crate in require for a in ("--require", crate)]
     run([*script, "check", "--work", prepared, *args, *required])
     run(["cargo", "check", "--all-targets", "--manifest-path", manifest],
-        env=dict(os.environ, CARGO_TARGET_DIR=str(work / "cargo-target")), error=Broken)
+        env=dict(os.environ, CARGO_TARGET_DIR=str(work / "cargo-target")), diagnostic=RUSTC)
 
 
 def aac_at_actionstate(work):
@@ -177,7 +184,7 @@ def build_go(unit, work):
         raise SetupError(f"cll_source.py go printed no -modfile flag: {flag!r}")
     env = dict(os.environ, GOWORK="off", GOFLAGS="")
     run(["go", "mod", "download", flag], cwd=aac / "go", env=env)
-    run(["go", "vet", flag, "./..."], cwd=aac / "go", env=env, error=Broken)
+    run(["go", "vet", flag, "./..."], cwd=aac / "go", env=env, diagnostic=GO)
 
 
 def build_ts(unit, work):
@@ -187,7 +194,7 @@ def build_ts(unit, work):
     tarball = last_line(run([*script, "ts-pack", ROOT, work / "ts-pack"]), "cll_source.py ts-pack")
     run(["npm", "ci", "--no-audit", "--no-fund"], cwd=aac / "ts")
     run([*script, "ts-install", tarball])
-    run(["npx", "--no-install", "tsc", "--noEmit", "-p", "."], cwd=aac / "ts", error=Broken)
+    run(["npx", "--no-install", "tsc", "--noEmit", "-p", "."], cwd=aac / "ts", diagnostic=TSC)
 
 
 BUILDERS = {**{unit: build_loop for unit in LOOP_UNITS}, "actionstate/go": build_go, "actionstate/ts": build_ts}
