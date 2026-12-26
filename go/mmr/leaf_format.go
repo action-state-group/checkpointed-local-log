@@ -5,7 +5,6 @@ package mmr
 import (
 	"bytes"
 	"crypto/sha256"
-	"errors"
 	"fmt"
 )
 
@@ -28,10 +27,6 @@ const (
 	// checkpoint runner's default is its store's (checkpoint.RunnerConfig).
 	DefaultLeafFormat = LeafFormatMMR01
 )
-
-// ErrNoLeafFormat is what a verify call returns when it names no leaf format.
-var ErrNoLeafFormat = errors.New(`no CLL leaf format named: name the one the log was written with, "` +
-	string(LeafFormatMMR01) + `" or "` + string(LeafFormatCLL02) + `"`)
 
 // orDefault maps the zero value to DefaultLeafFormat.
 func (f LeafFormat) orDefault() LeafFormat {

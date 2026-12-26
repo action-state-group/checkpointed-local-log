@@ -22,11 +22,12 @@ change.
 - TypeScript: `verifyRange(..., proof)` becomes `verifyRange(..., proof, "cll-02")`;
   the same for `verifyInclusionValue` and `verifyHexInclusion`. A call that
   names none rejects with `MissingLeafFormatError`, a `TypeError`.
-- Go: `ok := mmr.VerifyInclusion(root, ...)` becomes
-  `ok, err := mmr.VerifyInclusion(mmr.LeafFormatCLL02, root, ...)`; the format
-  follows the hash in `VerifyInclusionWith`, `VerifyRangeWith` and
-  `VerifyHexInclusionWith`. The `WithLeafFormat` forms also return
-  `(bool, error)` now. An empty format returns `mmr.ErrNoLeafFormat`.
+- Go: `VerifyInclusion`, `VerifyRange` and `VerifyHexInclusion` are removed.
+  `mmr.VerifyInclusion(root, ...)` becomes
+  `mmr.VerifyInclusionWithLeafFormat(mmr.LeafFormatCLL02, root, ...)`, and the
+  same for the other two. `VerifyInclusionWith`, `VerifyRangeWith` and
+  `VerifyHexInclusionWith` take the format after the hash. The
+  `WithLeafFormat` forms keep their signatures. An empty format returns false.
 - Rust: `verify_inclusion(&root, ...)` becomes
   `verify_inclusion(LeafFormat::Cll02, &root, ...)`; the same for `verify_range`,
   and `verify_inclusion_with(hash, format, &root, ...)`. The `_with_format`

@@ -203,7 +203,7 @@ the older `cll-02` leaf to one in any other store; a log whose leaf 0 was
 written as `SHA256(0x00 || entry_value_32)` (`mmr.LeafFormatCLL02`) is
 continued in that format, detected from its leaf 0 and entry 1. A verifier
 assumes no format: a verify call names the one the log was written with, and
-one that names none returns `mmr.ErrNoLeafFormat`:
+one given an empty format returns false:
 
 ```text
 leaf   = SHA256(0x00 || be64(pos + 1) || SHA256("") || entry_value_32)

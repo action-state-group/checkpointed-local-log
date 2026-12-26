@@ -143,13 +143,13 @@ func TestSHA384ConsistencyAndInclusionProofsVerify(t *testing.T) {
 		digest := sha512.Sum384(raw)
 		proof, err := tree.InclusionProofAt(uint64(index), v.MMRSize)
 		require.NoError(t, err)
-		require.True(t, verdict(VerifyInclusionWith(SHA384, LeafFormatMMR01, newRootOf(t, tree), v.MMRSize, uint64(index), digest[:], proof)), "leaf %d", index)
+		require.True(t, VerifyInclusionWith(SHA384, LeafFormatMMR01, newRootOf(t, tree), v.MMRSize, uint64(index), digest[:], proof), "leaf %d", index)
 		// An MMR_SHA384 log has no cll-02 leaf.
-		require.False(t, verdict(VerifyInclusionWith(SHA384, LeafFormatCLL02, newRootOf(t, tree), v.MMRSize, uint64(index), digest[:], proof)))
+		require.False(t, VerifyInclusionWith(SHA384, LeafFormatCLL02, newRootOf(t, tree), v.MMRSize, uint64(index), digest[:], proof))
 		other := append([]byte(nil), digest[:]...)
 		other[0] ^= 1
-		require.False(t, verdict(VerifyInclusionWith(SHA384, LeafFormatMMR01, newRootOf(t, tree), v.MMRSize, uint64(index), other, proof)))
-		require.False(t, verdict(VerifyInclusionWith(SHA384, LeafFormatMMR01, newRootOf(t, tree), v.MMRSize, uint64(index)+1, digest[:], proof)))
+		require.False(t, VerifyInclusionWith(SHA384, LeafFormatMMR01, newRootOf(t, tree), v.MMRSize, uint64(index), other, proof))
+		require.False(t, VerifyInclusionWith(SHA384, LeafFormatMMR01, newRootOf(t, tree), v.MMRSize, uint64(index)+1, digest[:], proof))
 	}
 	bodies := make([][]byte, 0, len(v.Entries))
 	for _, entry := range v.Entries[2:7] {
@@ -158,8 +158,8 @@ func TestSHA384ConsistencyAndInclusionProofsVerify(t *testing.T) {
 	}
 	rangeProof, err := tree.RangeProofAt(2, 6, v.MMRSize)
 	require.NoError(t, err)
-	require.True(t, verdict(VerifyRangeWith(SHA384, LeafFormatMMR01, newRootOf(t, tree), v.MMRSize, 2, 6, bodies, rangeProof)))
-	require.False(t, verdict(VerifyRange(LeafFormatCLL02, newRootOf(t, tree), v.MMRSize, 2, 6, bodies, rangeProof)))
+	require.True(t, VerifyRangeWith(SHA384, LeafFormatMMR01, newRootOf(t, tree), v.MMRSize, 2, 6, bodies, rangeProof))
+	require.False(t, VerifyRangeWithLeafFormat(LeafFormatCLL02, newRootOf(t, tree), v.MMRSize, 2, 6, bodies, rangeProof))
 }
 
 func TestSHA384TreeRefusesOtherWidths(t *testing.T) {
