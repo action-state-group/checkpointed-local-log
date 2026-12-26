@@ -1,0 +1,95 @@
+# SPDX-License-Identifier: Apache-2.0
+"""check_callers.py: the list of callers broken on purpose, and the verdict.
+
+    python3 -m unittest discover -s .github/scripts -p test_check_callers.py
+"""
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_callers as cc  # noqa: E402
+
+URL = "https://github.com/evidence-network/loop/issues/743"
+
+
+class ParseList(unittest.TestCase):
+    def test_reads_units_and_skips_comments(self):
+        self.assertEqual(cc.parse_list(f"# c\n\nloop/ledger-check {URL}\n"), {"loop/ledger-check": URL})
+
+    def test_refuses_a_bad_line(self):
+        for text in (f"loop {URL}", "loop/02-book", "loop/02-book soon", f"loop/02-book {URL} extra",
+                     f"loop/02-book {URL}\nloop/02-book {URL}"):
+            with self.subTest(text=text), self.assertRaises(cc.SetupError):
+                cc.parse_list(text)
+
+    def test_the_committed_list_parses(self):
+        cc.parse_list(cc.LIST.read_text())
+
+
+class Evaluate(unittest.TestCase):
+    def check(self, statuses, listed=()):
+        results = {unit: (status, "why") for unit, status in statuses.items()}
+        code, lines = cc.evaluate(results, {unit: URL for unit in listed})
+        return code, "\n".join(lines)
+
+    def test_every_unit_builds(self):
+        self.assertEqual(self.check({"loop/02-book": "ok"}), (0, "loop/02-book: builds"))
+
+    def test_a_listed_broken_unit_passes_and_is_named(self):
+        code, text = self.check({"loop/ledger-check": "broken"}, ["loop/ledger-check"])
+        self.assertEqual(code, 0)
+        self.assertIn(URL, text)
+
+    def test_an_unlisted_broken_unit_fails(self):
+        code, text = self.check({"loop/05-deal": "broken"})
+        self.assertEqual(code, 1)
+        self.assertIn("::error::loop/05-deal", text)
+
+    def test_a_listed_unit_does_not_cover_another(self):
+        code, text = self.check({"loop/ledger-check": "broken", "loop/02-book": "broken"}, ["loop/ledger-check"])
+        self.assertEqual(code, 1)
+        self.assertIn("::error::loop/02-book", text)
+        self.assertNotIn("::error::loop/ledger-check", text)
+
+    def test_a_listed_unit_that_builds_again_warns(self):
+        code, text = self.check({"actionstate/go": "ok"}, ["actionstate/go"])
+        self.assertEqual(code, 0)
+        self.assertIn("::warning::actionstate/go: builds again", text)
+
+    def test_a_setup_failure_is_not_a_broken_unit_even_when_listed(self):
+        code, text = self.check({"actionstate/ts": "setup", "loop/02-book": "broken"}, ["actionstate/ts"])
+        self.assertEqual(code, 2)
+        self.assertIn("actionstate/ts: could not be tried", text)
+
+
+class Attempt(unittest.TestCase):
+    def test_tells_a_broken_build_from_a_failed_setup(self):
+        for error, status in ((cc.Broken("b"), "broken"), (cc.SetupError("s"), "setup"), (FileNotFoundError("x"), "setup")):
+            with mock.patch.dict(cc.BUILDERS, {"loop/02-book": mock.Mock(side_effect=error)}):
+                self.assertEqual(cc.attempt("loop/02-book", Path())[0], status)
+
+    def test_run_raises_what_its_caller_names(self):
+        fail = [sys.executable, "-c", "raise SystemExit(3)"]
+        with self.assertRaises(cc.SetupError):
+            cc.run(fail)
+        with self.assertRaises(cc.Broken):
+            cc.run(fail, error=cc.Broken)
+
+    def test_a_missing_lock_row_is_a_setup_failure(self):
+        self.assertEqual(cc.lock_row("a o/r main\n", "a"), ("o/r", "main"))
+        with self.assertRaises(cc.SetupError):
+            cc.lock_row("a o/r main\n", "b")
+
+    def test_a_malformed_list_exits_2(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / "list"
+            bad.write_text("nonsense\n")
+            with mock.patch.object(cc, "LIST", bad):
+                self.assertEqual(cc.main(["--work", tmp]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -339,6 +339,7 @@ python_test() {
       python -m pytest -q ../.github/test_gate_workflows.py &&
       python -m pytest -q ../.github/test_release.py &&
       python -m pytest -q ../.github/test_check_script.py &&
+      python -m pytest -q ../.github/scripts/test_check_callers.py &&
       python -m pip install -q build &&
       bash ../.github/scripts/check_python_package.sh
   )
