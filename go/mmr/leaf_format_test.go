@@ -90,8 +90,7 @@ func TestDetectLeafFormat(t *testing.T) {
 }
 
 // Proofs verify under the format their log was written in and fail under the
-// other. A verify call naming no format checks cll-02, so a -01 proof verifies
-// only when the format is named.
+// other.
 func TestVerifyUsesTheLeafFormat(t *testing.T) {
 	const leaves = 7
 	bodies := make([][]byte, leaves)

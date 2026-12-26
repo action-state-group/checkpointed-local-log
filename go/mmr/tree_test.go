@@ -28,13 +28,13 @@ func TestBaggedInclusionRoundTrip(t *testing.T) {
 		proof, err := tree.InclusionProof(uint64(index), tree.Size())
 		require.NoError(t, err)
 		require.True(t, VerifyHexInclusionWithLeafFormat(LeafFormatMMR01, root, tree.Size(), uint64(index), id, proof))
-		// Naming no format checks the cll-02 leaf, not the one new logs get.
+		// The leaf of the other format does not verify.
 		require.False(t, VerifyHexInclusionWithLeafFormat(LeafFormatCLL02, root, tree.Size(), uint64(index), id, proof))
 		proof.V = 2
 		require.False(t, VerifyHexInclusionWithLeafFormat(LeafFormatMMR01, root, tree.Size(), uint64(index), id, proof))
 	}
 
-	// The same entries in a named cll-02 tree verify with no format named,
+	// The same entries in a named cll-02 tree verify under cll-02,
 	// for the entry that was appended and no other.
 	named, err := NewWithLeafFormat(nil, LeafFormatCLL02)
 	require.NoError(t, err)
