@@ -1196,8 +1196,13 @@ alone: with q = n = 3 and one operator running all three, that operator
 alone can show two histories; with n = 4, q = 3 and one operator running two
 of the services, one colluding operator is enough. A verifier that wants a
 bound in operators treats the services of one operator as one service
-({{counting}}). The bound is zero unless 2q is greater than n, and it says
-nothing about verifiers that rely on different sets of services. It does not protect a
+({{counting}}). That bound holds only if the services counted as one keep
+one state per log identity between them. Otherwise the grouping only stops
+one operator from supplying several of the counted Receipts, and gives no
+bound in operators. This document gives a verifier no way to check that
+services share that state. The bound is zero unless 2q is greater than n,
+and it says nothing about verifiers that rely on different sets of services.
+It does not protect a
 verifier that sees a log for the first time from being shown a fork, unless
 verifiers compare the (`log_size`, `commitment`) pairs they accepted; this
 document does not specify that exchange.
@@ -1368,6 +1373,12 @@ the MMR_SHA384 log.
 
 # Changes since -04
 {:removeinrfc="true"}
+
+* {{security}}, "Counted Receipts": the bound in operators that a verifier
+  gets by treating one operator's services as one service now holds only if
+  those services keep one state per log identity between them, and the
+  document says that a verifier has no way to check this. -04 stated the
+  bound without the condition.
 
 * {{checkpoint-key}} defines the `Checkpoint-Key` HTTP request header field,
   with which a producer registering an ML-DSA checkpoint over HTTP sends its

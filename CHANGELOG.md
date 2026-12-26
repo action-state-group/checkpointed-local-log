@@ -5,6 +5,10 @@ TypeScript) and its drafts are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project uses
 [Semantic Versioning](https://semver.org/) once it reaches 1.0.
 
+## Unreleased
+
+- Draft -05 (`spec/`), Security Considerations, "Counted Receipts": treating one operator's services as one service gives a bound in operators only if those services keep one state per log identity between them, and a verifier has no way to check that (checkpointed-local-log#405).
+
 ## Python 0.21.0, TypeScript 0.15.0, Rust crate 0.16.0 and Go module 0.15.0 — 2026-12-25
 
 **Breaking:** a new SHA-256 log in the MySQL or PostgreSQL store gets the
