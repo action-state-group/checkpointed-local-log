@@ -272,32 +272,39 @@ theorem Meets.overlap {pol1 pol2 : Policy} {now1 now2 : Int} {st1 st2 : Statemen
 
 /-! ## The bound -/
 
-/-- The services a verifier counts as `v` apply the policy and keep one state
-between them: every assertion in a Receipt of theirs that verifies for a
-checkpoint is one that a single service, reached by submissions, made. For a
-verifier that counts each service as itself this is one service keeping its
-state. For one that counts an operator's services as one it also says those
-services share their state. -/
-def KeepsState (countsAs : ServiceId → ServiceId) (v : ServiceId) : Prop :=
+/-- As far as the Receipts `rs` show, the services a verifier counts as `v`
+apply the policy and keep one state between them: every checkpoint that a
+Receipt of theirs in `rs` verifies for and names in `cll-continuity` is one
+that a single service, reached by submissions, asserted continuity for. Only
+the digest is matched, not `status` or `iat`. The Receipts are a given finite
+list, so a service that goes on registering satisfies this at any point of
+its run. For a verifier that counts each service as itself this is one
+service keeping its state. For one that counts an operator's services as one
+it also says those services share their state. -/
+def KeepsState (countsAs : ServiceId → ServiceId) (rs : List Receipt) (v : ServiceId) :
+    Prop :=
   ∃ s : Service, s.Reachable ∧
-    ∀ (r : Receipt) (st : Statement) (status : Nat),
+    ∀ (r : Receipt) (st : Statement) (status : Nat), r ∈ rs →
       countsAs r.service = v → VerifiesInclusion r st →
       r.continuity = .array status st.digest →
       ∃ reg, reg ∈ s.registered ∧ Asserted reg ∧ reg.statement.digest = st.digest
 
-/-- A service that keeps its state is not counted for two checkpoints of one
-log identity unless one is reached from the other. -/
+/-- A service that keeps its state, as far as the Receipts presented to the
+two verifiers show, is not counted for two checkpoints of one log identity
+unless one is reached from the other. -/
 theorem KeepsState.compatible {pol1 pol2 : Policy} {now1 now2 : Int} {st1 st2 : Statement}
     {rs1 rs2 : List Receipt} {v : ServiceId}
     (hsame : pol2.countsAs = pol1.countsAs) (hid : st1.logId = st2.logId)
-    (hk : KeepsState pol1.countsAs v)
+    (hk : KeepsState pol1.countsAs (rs1 ++ rs2) v)
     (c1 : CountedFor pol1 now1 st1 rs1 v) (c2 : CountedFor pol2 now2 st2 rs2 v) :
     Signed.Chain st1.signed st2.signed ∨ Signed.Chain st2.signed st1.signed := by
   obtain ⟨s, hreach, hk⟩ := hk
-  obtain ⟨r1, _, hv1, _, _, hinc1, ⟨status1, hcont1, _⟩, _⟩ := c1
-  obtain ⟨r2, _, hv2, _, _, hinc2, ⟨status2, hcont2, _⟩, _⟩ := c2
-  obtain ⟨reg1, hm1, a1, hd1⟩ := hk r1 st1 status1 hv1 hinc1 hcont1
-  obtain ⟨reg2, hm2, a2, hd2⟩ := hk r2 st2 status2 (hsame ▸ hv2) hinc2 hcont2
+  obtain ⟨r1, hr1, hv1, _, _, hinc1, ⟨status1, hcont1, _⟩, _⟩ := c1
+  obtain ⟨r2, hr2, hv2, _, _, hinc2, ⟨status2, hcont2, _⟩, _⟩ := c2
+  obtain ⟨reg1, hm1, a1, hd1⟩ :=
+    hk r1 st1 status1 (List.mem_append_left _ hr1) hv1 hinc1 hcont1
+  obtain ⟨reg2, hm2, a2, hd2⟩ :=
+    hk r2 st2 status2 (List.mem_append_right _ hr2) (hsame ▸ hv2) hinc2 hcont2
   have e1 : reg1.statement.signed = st1.signed := sigDigest_inj hd1
   have e2 : reg2.statement.signed = st2.signed := sigDigest_inj hd2
   have hid' : reg1.statement.logId = reg2.statement.logId := by
@@ -310,7 +317,8 @@ therefore takes at least max(0, 2q - n) colluding services": if each of two
 verifiers, configured with the `n` services of `us` and counting them alike,
 has counted Receipts from `q` distinct services, for two checkpoints of one
 log identity neither of which is reached from the other, then at least
-`2q - n` of the services did not keep their state. -/
+`2q - n` of those `n` services, each with a Receipt counted by both
+verifiers, did not keep their state as far as the Receipts presented show. -/
 theorem collusion_bound {pol1 pol2 : Policy} {now1 now2 : Int} {st1 st2 : Statement}
     {rs1 rs2 : List Receipt} {q : Nat} (us : List ServiceId)
     (hu : ∀ x, x ∈ pol1.services → pol1.countsAs x ∈ us)
@@ -320,10 +328,12 @@ theorem collusion_bound {pol1 pol2 : Policy} {now1 now2 : Int} {st1 st2 : Statem
     (hfork1 : ¬ Signed.Chain st1.signed st2.signed)
     (hfork2 : ¬ Signed.Chain st2.signed st1.signed) :
     ∃ bad : List ServiceId, bad.Nodup ∧ 2 * q ≤ bad.length + us.length ∧
-      ∀ v, v ∈ bad → ¬ KeepsState pol1.countsAs v := by
+      ∀ v, v ∈ bad → v ∈ us ∧ CountedFor pol1 now1 st1 rs1 v ∧
+        CountedFor pol2 now2 st2 rs2 v ∧ ¬ KeepsState pol1.countsAs (rs1 ++ rs2) v := by
   obtain ⟨both, hb, hlen, hboth⟩ :=
     Meets.overlap us hu (by rw [hservices, hsame]; exact hu) m1 m2
-  refine ⟨both, hb, hlen, fun v hv hk => ?_⟩
+  refine ⟨both, hb, hlen, fun v hv =>
+    ⟨(hboth v hv).1.configured hu, (hboth v hv).1, (hboth v hv).2, fun hk => ?_⟩⟩
   cases hk.compatible hsame hid (hboth v hv).1 (hboth v hv).2 with
   | inl h => exact hfork1 h
   | inr h => exact hfork2 h
