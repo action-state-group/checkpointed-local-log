@@ -7,6 +7,19 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+## Python 0.22.0, TypeScript 0.16.0, Rust crate 0.17.0 and Go module 0.16.0 — 2026-12-26
+
+**Callers that do not build against this release yet.** Each pins an earlier
+version, so nothing changes for it until it moves to this one:
+
+- Go: `agent-action-capsule` v0.34.0 and earlier and `capsulectl` v0.1.27 call
+  the removed functions. A module that takes Go 0.16.0 moves those in the same
+  change; the main branches of `agent-action-capsule` and `capsulectl` build.
+- Rust: `agent-action-capsule` 0.24.0 and `evidence-request` 0.14.0 require a
+  version below 0.17, so they cannot be used with this crate yet.
+- The `agent-action-capsule` commit that `actionstate` pins for its CI does not
+  compile against this release; the pin moves with capsule-evidence#1167.
+
 **Breaking** (TypeScript, Go, Rust): a verify call that computes a leaf from an
 entry has no default leaf format (checkpointed-local-log#417). Name the one the log was written
 with: `mmr-profile-01`, the default for a new log, or `cll-02` for an older

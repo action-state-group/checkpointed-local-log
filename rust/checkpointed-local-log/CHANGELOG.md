@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.17.0 — 2026-12-26
+
+`agent-action-capsule` 0.24.0 and `evidence-request` 0.14.0 require a version of
+this crate below 0.17, so they cannot be used with it yet.
+
 **Breaking:** `mmr::verify_inclusion`, `mmr::verify_inclusion_with` and `range_proof::verify_range` take the leaf format the log was written with; before, they checked the `cll-02` leaf on SHA-256.
 
 - `verify_inclusion(&root, ...)` becomes `verify_inclusion(LeafFormat::Cll02, &root, ...)`.
