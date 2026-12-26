@@ -77,10 +77,11 @@ The bound on colluding services (`CLL/Collusion.lean`):
 
 | Theorem | Statement |
 |---|---|
-| `Service.Reachable.one_history` | "Holds one state per log identity": any two checkpoints of one log identity that a service asserted continuity for are on one chain of `prev_size` and `prev_commitment` links. |
+| `Signed.Chain.size_le` | A chain is not free: if the checks give `prev_size ≤ log_size`, sizes never fall along a chain. That property of the checks is a hypothesis, since `PassesChecks` is opaque. |
+| `Service.Reachable.one_history` | "holds one state per log identity": any two checkpoints of one log identity that a service asserted continuity for are on one chain of `prev_size` and `prev_commitment` links, each to a checkpoint that passes the checks. |
 | `Meets.overlap` | "The services whose Receipts they count overlap in at least 2q - n." |
-| `KeepsState.compatible` | A service that keeps its state is not counted for two checkpoints of one log identity unless one is reached from the other. |
-| `collusion_bound` | If two verifiers with the same `n` services each have counted Receipts from `q` distinct services, for two checkpoints of one log identity neither reached from the other, at least `2q - n` of the services did not keep their state. |
+| `KeepsState.compatible` | A service that keeps its state is not counted, by two verifiers that count services alike, for two checkpoints of one log identity unless one is reached from the other. |
+| `collusion_bound` | If two verifiers with the same `n` services, counting them alike, each have counted Receipts from `q` distinct services, for two checkpoints of one log identity neither reached from the other, at least `2q - n` of the services did not keep their state. |
 
 `Target` (in `CLL/Interval.lean`) is the statement for Phase 2. It is a
 definition; nothing in this directory proves it for any log. It asks only for
@@ -161,7 +162,7 @@ re-read for this model.
 | `FreshWithin`, `Policy.Fresh` | `Counting.lean` | CLL "Counting Receipts", condition 4; its limits are checked against `../receipt-continuity-vectors/` |
 | `Counts pol now st r` | `Counting.lean` | CLL "Counting Receipts", conditions 1 to 4, for a checkpoint that passes the checks and a configured service |
 | `CountedFor`, `Meets pol now st rs q` | `Counting.lean` | CLL "Counting Receipts": counted Receipts from `q` distinct services, at most one per service |
-| `Signed.Follows`, `Signed.Chain` | `Collusion.lean` | CLL Security Considerations, "Counted Receipts": compatible histories. `b` follows `a` when its `prev_size` and `prev_commitment` are `a`'s `log_size` and `commitment` |
+| `Signed.Follows`, `Signed.Chain` | `Collusion.lean` | CLL Security Considerations, "Counted Receipts": compatible histories. `b` follows `a` when its `prev_size` and `prev_commitment` are `a`'s `log_size` and `commitment`; a chain is such links, each to a checkpoint that passes the checks under some signature |
 | `Asserted`, `Service.Linear` | `Collusion.lean` | A registration whose Receipt carries `cll-continuity`; the invariant behind `one_history` |
 | `KeepsState countsAs v` | `Collusion.lean` | CLL Security Considerations: a service that "applies its policy and keeps its state" |
 
@@ -205,9 +206,15 @@ re-read for this model.
   each assertion in a Receipt of it that verifies is one a reachable
   `Service` made. `collusion_bound` counts the services for which it fails.
 - **Compatible histories are chains of `prev` links.** `Signed.Chain` follows
-  `prev_size` and `prev_commitment` only. That each link is an extension of
-  the log is check 8 of "Checking a Checkpoint", inside the opaque
-  `PassesChecks`, so `collusion_bound` does not conclude `Extends`.
+  `prev_size` and `prev_commitment`, and each link goes to a checkpoint that
+  passes the checks under some signature. Without that condition any two
+  checkpoints of one log identity are linked through an invented one, and the
+  bound says nothing. That a link is an extension of the log is check 8 of
+  "Checking a Checkpoint", inside the opaque `PassesChecks`, so
+  `collusion_bound` does not conclude `Extends`, and the model does not prove
+  that any two checkpoints are off one chain. `Signed.Chain.size_le` shows a
+  chain is constrained once the checks are known to give `prev_size ≤
+  log_size`.
 - **Services counted as one must share one state.** `KeepsState` is stated
   for a service as the verifier counts it. When a verifier counts an
   operator's services as one, it asks for one `Service` behind all of them.
