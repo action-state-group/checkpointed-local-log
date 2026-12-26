@@ -495,6 +495,11 @@ export async function consistencyProof(
 // DEFAULT_LEAF_FORMAT writers use, so that changing that default does not
 // change what a verify call naming no format checks.
 const UNNAMED_VERIFY_LEAF_FORMAT: LeafFormat = "cll-02";
+/**
+ * Checks an entry's inclusion proof. Pass the leaf format the log was written with: a call that names none
+ * checks the cll-02 leaf and returns false for a log in mmr-profile-01, the
+ * default for a new log in this package's stores.
+ */
 export async function verifyInclusionValue(
   platformHash: MmrHash,
   root: Uint8Array,
@@ -544,6 +549,11 @@ export async function verifyInclusionValue(
   }
   return i === proof.length && same(v, root);
 }
+/**
+ * verifyInclusionValue for a hex entry identity. Pass the leaf format the log was written with: a call that names none
+ * checks the cll-02 leaf and returns false for a log in mmr-profile-01, the
+ * default for a new log in this package's stores.
+ */
 export async function verifyHexInclusion(
   hash: MmrHash,
   root: Uint8Array,
@@ -672,6 +682,11 @@ export async function rangeProof(
     witness,
   };
 }
+/**
+ * Checks a range proof over consecutive entries. Pass the leaf format the log was written with: a call that names none
+ * checks the cll-02 leaf and returns false for a log in mmr-profile-01, the
+ * default for a new log in this package's stores.
+ */
 export async function verifyRange(
   platformHash: MmrHash,
   root: Uint8Array,

@@ -86,6 +86,10 @@ export class MmrTree extends CoreMmrTree {
 }
 export const rootFromPeaks = (peaks: readonly Uint8Array[]) =>
   coreRootFromPeaks(hash, peaks);
+/**
+ * Without `leafFormat` this checks the cll-02 leaf: pass the format the log
+ * was written with (`tree.leafFormat`).
+ */
 export const verifyInclusionValue = (
   root: Uint8Array,
   size: bigint,
@@ -103,6 +107,10 @@ export const verifyInclusionValue = (
     proof,
     leafFormat,
   );
+/**
+ * Without `leafFormat` this checks the cll-02 leaf: pass the format the log
+ * was written with (`tree.leafFormat`).
+ */
 export const verifyHexInclusion = (
   root: Uint8Array,
   size: bigint,
@@ -125,6 +133,10 @@ export const verifyConsistency = (
   newRoot: Uint8Array,
   proof: MmrConsistencyProof,
 ) => coreVerifyConsistency(hash, oldRoot, newRoot, proof);
+/**
+ * Without `leafFormat` this checks the cll-02 leaf: pass the format the log
+ * was written with (`tree.leafFormat`).
+ */
 export const verifyRange = (
   root: Uint8Array,
   size: bigint,

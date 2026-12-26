@@ -621,7 +621,8 @@ def verify_inclusion(
     node are 48 bytes and ``body_digest`` is the 48-byte entry digest.
     ``leaf_format`` is the format of the log the proof is from. Naming none
     checks the ``cll-02`` leaf under SHA-256; a proof from a log written with
-    the -01 leaf needs ``leaf_format=LEAF_FORMAT_MMR01``. A ``sha384`` log has the -01 leaf
+    the -01 leaf, the default for a new log in this package's stores, needs
+    ``leaf_format=LEAF_FORMAT_MMR01``. A ``sha384`` log has the -01 leaf
     only, which is what naming none checks there."""
     _, n = _hash(algo)
     leaf_format = unnamed_verify_leaf_format(algo) if leaf_format is None else leaf_format
@@ -953,8 +954,10 @@ def verify_range(
     an altered, deleted, or replaced interior leaf changes the peak it falls
     under and is caught here, unlike a two-boundary inclusion check that
     never looks at any leaf strictly between the two endpoints.
-    ``leaf_format`` is the format of the log the proof is from; naming none
-    means what it does for :func:`verify_inclusion`."""
+    ``leaf_format`` is the format of the log the proof is from: name it.
+    Naming none checks the ``cll-02`` leaf under SHA-256, so it returns False
+    for a log in ``mmr-profile-01``, the default for a new log in this
+    package's stores."""
     _, n = _hash(algo)
     leaf_format = unnamed_verify_leaf_format(algo) if leaf_format is None else leaf_format
     try:
