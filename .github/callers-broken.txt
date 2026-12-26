@@ -2,6 +2,5 @@
 # <unit> <URL of the caller's fixing pull request or issue>
 # .github/scripts/check_callers.py names the units. Remove a line once the
 # check says the unit builds again.
-loop/ledger-check https://github.com/evidence-network/loop/issues/743
 actionstate/go https://github.com/action-state-group/capsule-evidence/issues/1167
 actionstate/ts https://github.com/action-state-group/capsule-evidence/issues/1167
