@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.17.0 — 2026-12-26
+
 **Breaking:** `mmr::verify_inclusion`, `mmr::verify_inclusion_with` and `range_proof::verify_range` take the leaf format the log was written with; before, they checked the `cll-02` leaf on SHA-256.
 
 - `verify_inclusion(&root, ...)` becomes `verify_inclusion(LeafFormat::Cll02, &root, ...)`.

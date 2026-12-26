@@ -7,6 +7,8 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+## Python 0.22.0, TypeScript 0.16.0, Rust crate 0.17.0 and Go module 0.16.0 — 2026-12-26
+
 **Breaking** (TypeScript, Go, Rust): a verify call that computes a leaf from an
 entry has no default leaf format (checkpointed-local-log#417). Name the one the log was written
 with: `mmr-profile-01`, the default for a new log, or `cll-02` for an older
