@@ -160,31 +160,10 @@ fn reconstruct_range_subtree(
 /// is caught here, unlike a two-boundary inclusion check that never looks
 /// at any leaf strictly between the two endpoints.
 ///
-/// Leaves are taken to be in [`LeafFormat::Cll02`]. Name the format the log
-/// was written with to [`verify_range_with_format`]: this call
-/// returns false for a log in [`LeafFormat::Mmr01`], the default for a new log
-/// in this crate's stores.
+/// `format` is the leaf format the log was written with and is never assumed:
+/// [`LeafFormat::Mmr01`], the default for a new log in this crate's stores, or
+/// [`LeafFormat::Cll02`] for an older one.
 pub fn verify_range(
-    root: &Hash,
-    size: u64,
-    from_index: u64,
-    to_index: u64,
-    body_digests: &[Hash],
-    proof: &RangeProof,
-) -> bool {
-    verify_range_with_format(
-        LeafFormat::Cll02,
-        root,
-        size,
-        from_index,
-        to_index,
-        body_digests,
-        proof,
-    )
-}
-
-/// [`verify_range`] for a log whose leaves are in `format`.
-pub fn verify_range_with_format(
     format: LeafFormat,
     root: &Hash,
     size: u64,
@@ -252,4 +231,25 @@ pub fn verify_range_with_format(
         Ok(&computed_root == root)
     })()
     .unwrap_or(false)
+}
+
+/// The same as [`verify_range`].
+pub fn verify_range_with_format(
+    format: LeafFormat,
+    root: &Hash,
+    size: u64,
+    from_index: u64,
+    to_index: u64,
+    body_digests: &[Hash],
+    proof: &RangeProof,
+) -> bool {
+    verify_range(
+        format,
+        root,
+        size,
+        from_index,
+        to_index,
+        body_digests,
+        proof,
+    )
 }

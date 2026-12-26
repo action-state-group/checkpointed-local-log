@@ -138,7 +138,8 @@ MMR verifiers `verify_inclusion`, `verify_consistency` and `verify_range`
 (`core` and `index`) take the log hash as `algo="sha384"`.
 
 Pass `verify_inclusion` and `verify_range` the `leaf_format` the log was written
-with. A call that names none checks the `cll-02` leaf under SHA-256, so it
+with. Naming none is deprecated: the call raises a `DeprecationWarning`, and a
+later release requires the argument. Until then it checks the `cll-02` leaf under SHA-256, so it
 returns False for a log in `mmr-profile-01`, the default for a new log in this
 package's memory, JSONL, SQLite, MySQL and PostgreSQL stores.
 

@@ -1,5 +1,9 @@
 import { encode, rfc8949EncodeOptions } from "cborg";
-import { guardHash, HashFailureError } from "./errors.js";
+import {
+  guardHash,
+  HashFailureError,
+  MissingLeafFormatError,
+} from "./errors.js";
 import {
   DEFAULT_LEAF_FORMAT,
   requireLeafFormat,
@@ -491,14 +495,17 @@ export async function consistencyProof(
     new_peaks: next.peaks.map((x) => toHex(nodes[x]!)),
   };
 }
-// The format a verifier checks under when its caller names none. It is not the
-// DEFAULT_LEAF_FORMAT writers use, so that changing that default does not
-// change what a verify call naming no format checks.
-const UNNAMED_VERIFY_LEAF_FORMAT: LeafFormat = "cll-02";
+// A verify call that names no format is its own error; an unknown one is
+// refused as writers refuse it.
+function requireVerifyLeafFormat(format: unknown): void {
+  if (format === undefined || format === null || format === "")
+    throw new MissingLeafFormatError();
+  requireLeafFormat(format);
+}
 /**
- * Checks an entry's inclusion proof. Pass the leaf format the log was written with: a call that names none
- * checks the cll-02 leaf and returns false for a log in mmr-profile-01, the
- * default for a new log in this package's stores.
+ * Checks an entry's inclusion proof. `leafFormat` is the leaf format the log was
+ * written with and has no default: a call that names none rejects with
+ * MissingLeafFormatError.
  */
 export async function verifyInclusionValue(
   platformHash: MmrHash,
@@ -507,9 +514,9 @@ export async function verifyInclusionValue(
   leafIndex: bigint,
   value: Uint8Array,
   proof: readonly Uint8Array[],
-  leafFormat: LeafFormat = UNNAMED_VERIFY_LEAF_FORMAT,
+  leafFormat: LeafFormat,
 ): Promise<boolean> {
-  requireLeafFormat(leafFormat);
+  requireVerifyLeafFormat(leafFormat);
   const hash = guardHash(platformHash);
   const leaves = leafCount(size);
   if (
@@ -550,9 +557,9 @@ export async function verifyInclusionValue(
   return i === proof.length && same(v, root);
 }
 /**
- * verifyInclusionValue for a hex entry identity. Pass the leaf format the log was written with: a call that names none
- * checks the cll-02 leaf and returns false for a log in mmr-profile-01, the
- * default for a new log in this package's stores.
+ * verifyInclusionValue for a hex entry identity. `leafFormat` is the leaf format the log was
+ * written with and has no default: a call that names none rejects with
+ * MissingLeafFormatError.
  */
 export async function verifyHexInclusion(
   hash: MmrHash,
@@ -561,8 +568,9 @@ export async function verifyHexInclusion(
   leafIndex: bigint,
   identity: string,
   proof: readonly Uint8Array[],
-  leafFormat: LeafFormat = UNNAMED_VERIFY_LEAF_FORMAT,
+  leafFormat: LeafFormat,
 ): Promise<boolean> {
+  requireVerifyLeafFormat(leafFormat);
   const value = hex(identity);
   return (
     value !== undefined &&
@@ -683,9 +691,9 @@ export async function rangeProof(
   };
 }
 /**
- * Checks a range proof over consecutive entries. Pass the leaf format the log was written with: a call that names none
- * checks the cll-02 leaf and returns false for a log in mmr-profile-01, the
- * default for a new log in this package's stores.
+ * Checks a range proof over consecutive entries.
+ * `leafFormat` is the leaf format the log was written with and has no default:
+ * a call that names none rejects with MissingLeafFormatError.
  */
 export async function verifyRange(
   platformHash: MmrHash,
@@ -695,9 +703,9 @@ export async function verifyRange(
   toIndex: bigint,
   bodyDigests: readonly Uint8Array[],
   proof: MmrRangeProof,
-  leafFormat: LeafFormat = UNNAMED_VERIFY_LEAF_FORMAT,
+  leafFormat: LeafFormat,
 ): Promise<boolean> {
-  requireLeafFormat(leafFormat);
+  requireVerifyLeafFormat(leafFormat);
   // A failed platform hash rejects; it is not a verdict on the proof.
   const hash = guardHash(platformHash);
   try {

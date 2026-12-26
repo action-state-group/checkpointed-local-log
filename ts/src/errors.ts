@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// The error the verifiers throw when the platform cannot compute a hash.
+// The errors the verifiers throw.
 import type { MmrHash } from "./mmr.js";
 
 /**
@@ -14,6 +14,20 @@ export class HashFailureError extends Error {
   public constructor(cause: unknown) {
     super("the platform hash failed", { cause });
     this.name = "HashFailureError";
+  }
+}
+
+/**
+ * What a verify call that names no leaf format rejects with. It is a caller
+ * error, never a `false`. Recognize it with `instanceof` or
+ * `err.name === "MissingLeafFormatError"`.
+ */
+export class MissingLeafFormatError extends TypeError {
+  public constructor() {
+    super(
+      'no leaf format named: pass the one the log was written with, "mmr-profile-01" or "cll-02"',
+    );
+    this.name = "MissingLeafFormatError";
   }
 }
 

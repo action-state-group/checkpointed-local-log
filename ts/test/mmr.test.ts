@@ -57,6 +57,7 @@ describe("CLL MMR", () => {
           BigInt(index),
           entry(index + 1),
           proof,
+          "cll-02",
         ),
       ).toBe(true);
       const bad = proof.map((node) => Uint8Array.from(node));
@@ -68,6 +69,7 @@ describe("CLL MMR", () => {
           BigInt(index),
           entry(index + 1),
           bad,
+          "cll-02",
         ),
       ).toBe(false);
     }
@@ -81,7 +83,14 @@ describe("CLL MMR", () => {
     const tree = new MmrTree([], { leafFormat: "cll-02" });
     await tree.appendHexIdentity(identity);
     expect(
-      await verifyHexInclusion(await tree.root(), tree.size, 0n, identity, []),
+      await verifyHexInclusion(
+        await tree.root(),
+        tree.size,
+        0n,
+        identity,
+        [],
+        "cll-02",
+      ),
     ).toBe(true);
     expect(
       await verifyHexInclusion(
@@ -90,6 +99,7 @@ describe("CLL MMR", () => {
         0n,
         identity.toUpperCase(),
         [],
+        "cll-02",
       ),
     ).toBe(false);
     await expect(
@@ -145,20 +155,35 @@ describe("CLL MMR", () => {
 
     it("verifyInclusionValue", async () => {
       expect(
-        await verifyInclusionValue(entry(1), hugeSize, 0n, entry(0), []),
+        await verifyInclusionValue(
+          entry(1),
+          hugeSize,
+          0n,
+          entry(0),
+          [],
+          "cll-02",
+        ),
       ).toBe(false);
     }, 2000);
 
     it("verifyRange", async () => {
       expect(
-        await verifyRange(entry(1), hugeSize, 0n, 0n, [entry(0)], {
-          v: 1,
-          kind: "range",
-          size: Number(hugeSize),
-          from_index: 0,
-          to_index: 0,
-          witness: [],
-        }),
+        await verifyRange(
+          entry(1),
+          hugeSize,
+          0n,
+          0n,
+          [entry(0)],
+          {
+            v: 1,
+            kind: "range",
+            size: Number(hugeSize),
+            from_index: 0,
+            to_index: 0,
+            witness: [],
+          },
+          "cll-02",
+        ),
       ).toBe(false);
     }, 2000);
 
@@ -217,6 +242,7 @@ describe("CLL MMR", () => {
         0n,
         value,
         below,
+        "cll-02",
       ),
     ).toBe(true);
     // Identical construction one level taller: size 2**51 - 1 (>= 2**50). This
@@ -230,6 +256,7 @@ describe("CLL MMR", () => {
         0n,
         value,
         above,
+        "cll-02",
       ),
     ).toBe(false);
   }, 4000);
@@ -253,7 +280,14 @@ describe("CLL MMR", () => {
       for (let i = 0; i < n; i += 1) {
         const proof = await tree.inclusionProof(BigInt(i));
         expect(
-          await verifyInclusionValue(root, size, BigInt(i), value(i), proof),
+          await verifyInclusionValue(
+            root,
+            size,
+            BigInt(i),
+            value(i),
+            proof,
+            "cll-02",
+          ),
         ).toBe(true);
         // A wrong leaf value at the same index must fail (root mismatch).
         expect(
@@ -263,6 +297,7 @@ describe("CLL MMR", () => {
             BigInt(i),
             value(i + 100),
             proof,
+            "cll-02",
           ),
         ).toBe(false);
       }
@@ -273,11 +308,27 @@ describe("CLL MMR", () => {
         const rp = await rangeProof(tree, BigInt(lo), BigInt(hi), size);
         const body = digests.slice(lo, hi + 1);
         expect(
-          await verifyRange(root, size, BigInt(lo), BigInt(hi), body, rp),
+          await verifyRange(
+            root,
+            size,
+            BigInt(lo),
+            BigInt(hi),
+            body,
+            rp,
+            "cll-02",
+          ),
         ).toBe(true);
         const tampered = body.map((d, i) => (i === 0 ? entry(0) : d));
         expect(
-          await verifyRange(root, size, BigInt(lo), BigInt(hi), tampered, rp),
+          await verifyRange(
+            root,
+            size,
+            BigInt(lo),
+            BigInt(hi),
+            tampered,
+            rp,
+            "cll-02",
+          ),
         ).toBe(false);
       }
     }

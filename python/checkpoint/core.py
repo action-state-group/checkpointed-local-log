@@ -74,6 +74,7 @@ could not be hashed is not an invalid proof.
 """
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -604,6 +605,21 @@ def unnamed_verify_leaf_format(algo: str = "sha256") -> str:
     return LEAF_FORMAT_CLL02 if algo == "sha256" else LEAF_FORMAT_MMR01
 
 
+def warn_unnamed_leaf_format(function: str, algo: str) -> None:
+    """Warn the caller of ``function``, a verify function, that it named no
+    ``leaf_format``. The warning is attributed to that caller's line."""
+    pass_it = f"{LEAF_FORMAT_MMR01!r} or {LEAF_FORMAT_CLL02!r}"
+    if algo != "sha256":
+        pass_it = f"{LEAF_FORMAT_MMR01!r}, the only one a {algo} log has ({LEAF_FORMAT_CLL02!r} is refused)"
+    warnings.warn(
+        f"{function} was called without leaf_format and checked "
+        f"{unnamed_verify_leaf_format(algo)!r}. Pass the format the log was written with: "
+        f"{pass_it}. A later release requires the argument.",
+        DeprecationWarning,
+        stacklevel=3,
+    )
+
+
 def verify_inclusion(
     root: bytes,
     size: int,
@@ -619,13 +635,16 @@ def verify_inclusion(
 
     ``algo="sha384"`` verifies an MMR_SHA384 log: ``root`` and every proof
     node are 48 bytes and ``body_digest`` is the 48-byte entry digest.
-    ``leaf_format`` is the format of the log the proof is from. Naming none
-    checks the ``cll-02`` leaf under SHA-256; a proof from a log written with
+    ``leaf_format`` is the format of the log the proof is from: pass it. Naming
+    none is deprecated (``DeprecationWarning``; a later release requires the
+    argument) and checks the ``cll-02`` leaf under SHA-256; a proof from a log written with
     the -01 leaf, the default for a new log in this package's stores, needs
     ``leaf_format=LEAF_FORMAT_MMR01``. A ``sha384`` log has the -01 leaf
     only, which is what naming none checks there."""
     _, n = _hash(algo)
-    leaf_format = unnamed_verify_leaf_format(algo) if leaf_format is None else leaf_format
+    if leaf_format is None:
+        warn_unnamed_leaf_format("verify_inclusion", algo)
+        leaf_format = unnamed_verify_leaf_format(algo)
     try:
         _assert_digest(root, "root", n)
         _assert_digest(body_digest, "body_digest", n)
@@ -954,12 +973,15 @@ def verify_range(
     an altered, deleted, or replaced interior leaf changes the peak it falls
     under and is caught here, unlike a two-boundary inclusion check that
     never looks at any leaf strictly between the two endpoints.
-    ``leaf_format`` is the format of the log the proof is from: name it.
-    Naming none checks the ``cll-02`` leaf under SHA-256, so it returns False
+    ``leaf_format`` is the format of the log the proof is from: pass it. Naming
+    none is deprecated (``DeprecationWarning``; a later release requires the
+    argument) and checks the ``cll-02`` leaf under SHA-256, so it returns False
     for a log in ``mmr-profile-01``, the default for a new log in this
     package's stores."""
     _, n = _hash(algo)
-    leaf_format = unnamed_verify_leaf_format(algo) if leaf_format is None else leaf_format
+    if leaf_format is None:
+        warn_unnamed_leaf_format("verify_range", algo)
+        leaf_format = unnamed_verify_leaf_format(algo)
     try:
         _assert_digest(root, "root", n)
         if proof is None or proof.v != 1 or proof.kind != "range":

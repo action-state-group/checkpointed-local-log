@@ -90,8 +90,7 @@ func TestDetectLeafFormat(t *testing.T) {
 }
 
 // Proofs verify under the format their log was written in and fail under the
-// other. A verify call naming no format checks cll-02, so a -01 proof verifies
-// only when the format is named.
+// other.
 func TestVerifyUsesTheLeafFormat(t *testing.T) {
 	const leaves = 7
 	bodies := make([][]byte, leaves)
@@ -119,13 +118,11 @@ func TestVerifyUsesTheLeafFormat(t *testing.T) {
 			require.NoError(t, err)
 			require.True(t, VerifyInclusionWithLeafFormat(written, root, size, index, bodies[index], proof), "%s leaf %d", written, index)
 			require.False(t, VerifyInclusionWithLeafFormat(other, root, size, index, bodies[index], proof), "%s leaf %d under %s", written, index, other)
-			require.Equal(t, written == LeafFormatCLL02, VerifyInclusion(root, size, index, bodies[index], proof))
 		}
 		proof, err := tree.RangeProof(1, 5, size)
 		require.NoError(t, err)
 		require.True(t, VerifyRangeWithLeafFormat(written, root, size, 1, 5, bodies[1:6], proof))
 		require.False(t, VerifyRangeWithLeafFormat(other, root, size, 1, 5, bodies[1:6], proof))
-		require.Equal(t, written == LeafFormatCLL02, VerifyRange(root, size, 1, 5, bodies[1:6], proof))
 
 		inclusion, err := tree.InclusionProof(0, size)
 		require.NoError(t, err)
@@ -158,4 +155,34 @@ func TestRebuildFileNodeStoreUsesTheLeafFormat(t *testing.T) {
 	}
 	_, err := RebuildFileNodeStoreFromLeavesWithLeafFormat(filepath.Join(t.TempDir(), "n.bin"), bodies, LeafFormat("cll-03"))
 	require.Error(t, err)
+}
+
+// No verify call assumes a leaf format: the zero value is refused, even for a
+// proof that holds under either format.
+func TestVerifyNamingNoLeafFormatIsRefused(t *testing.T) {
+	for _, written := range []LeafFormat{LeafFormatMMR01, LeafFormatCLL02} {
+		tree, err := NewWithLeafFormat(nil, written)
+		require.NoError(t, err)
+		var bodies [][]byte
+		for i := range 4 {
+			body := sha256.Sum256([]byte{byte(i)})
+			bodies = append(bodies, body[:])
+			_, err := tree.Append(body[:])
+			require.NoError(t, err)
+		}
+		size := tree.Size()
+		root := newRootOf(t, tree)
+		inclusion, err := tree.InclusionProof(1, size)
+		require.NoError(t, err)
+		ranged, err := tree.RangeProof(0, 3, size)
+		require.NoError(t, err)
+		identity := hex.EncodeToString(bodies[1])
+		require.True(t, VerifyInclusionWithLeafFormat(written, root, size, 1, bodies[1], inclusion))
+		require.False(t, VerifyInclusionWithLeafFormat("", root, size, 1, bodies[1], inclusion))
+		require.False(t, VerifyInclusionWith(SHA256, "", root, size, 1, bodies[1], inclusion))
+		require.False(t, VerifyRangeWithLeafFormat("", root, size, 0, 3, bodies, ranged))
+		require.False(t, VerifyRangeWith(SHA256, "", root, size, 0, 3, bodies, ranged))
+		require.False(t, VerifyHexInclusionWithLeafFormat("", root, size, 1, identity, inclusion))
+		require.False(t, VerifyHexInclusionWith(SHA256, "", root, size, 1, identity, inclusion))
+	}
 }

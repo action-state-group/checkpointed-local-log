@@ -87,8 +87,8 @@ export class MmrTree extends CoreMmrTree {
 export const rootFromPeaks = (peaks: readonly Uint8Array[]) =>
   coreRootFromPeaks(hash, peaks);
 /**
- * Without `leafFormat` this checks the cll-02 leaf: pass the format the log
- * was written with (`tree.leafFormat`).
+ * `leafFormat` is the format the log was written with (`tree.leafFormat`) and
+ * has no default: a call that names none rejects with MissingLeafFormatError.
  */
 export const verifyInclusionValue = (
   root: Uint8Array,
@@ -96,7 +96,7 @@ export const verifyInclusionValue = (
   leafIndex: bigint,
   value: Uint8Array,
   proof: readonly Uint8Array[],
-  leafFormat?: LeafFormat,
+  leafFormat: LeafFormat,
 ) =>
   coreVerifyInclusionValue(
     hash,
@@ -108,8 +108,8 @@ export const verifyInclusionValue = (
     leafFormat,
   );
 /**
- * Without `leafFormat` this checks the cll-02 leaf: pass the format the log
- * was written with (`tree.leafFormat`).
+ * `leafFormat` is the format the log was written with (`tree.leafFormat`) and
+ * has no default: a call that names none rejects with MissingLeafFormatError.
  */
 export const verifyHexInclusion = (
   root: Uint8Array,
@@ -117,7 +117,7 @@ export const verifyHexInclusion = (
   leafIndex: bigint,
   identity: string,
   proof: readonly Uint8Array[],
-  leafFormat?: LeafFormat,
+  leafFormat: LeafFormat,
 ) =>
   coreVerifyHexInclusion(
     hash,
@@ -134,8 +134,8 @@ export const verifyConsistency = (
   proof: MmrConsistencyProof,
 ) => coreVerifyConsistency(hash, oldRoot, newRoot, proof);
 /**
- * Without `leafFormat` this checks the cll-02 leaf: pass the format the log
- * was written with (`tree.leafFormat`).
+ * `leafFormat` is the format the log was written with (`tree.leafFormat`) and
+ * has no default: a call that names none rejects with MissingLeafFormatError.
  */
 export const verifyRange = (
   root: Uint8Array,
@@ -144,7 +144,7 @@ export const verifyRange = (
   toIndex: bigint,
   bodyDigests: readonly Uint8Array[],
   proof: MmrRangeProof,
-  leafFormat?: LeafFormat,
+  leafFormat: LeafFormat,
 ) =>
   coreVerifyRange(
     hash,
@@ -170,7 +170,7 @@ export {
   type InclusionProofContent,
   type LeafFormat,
 } from "./profile01.js";
-export { HashFailureError } from "./errors.js";
+export { HashFailureError, MissingLeafFormatError } from "./errors.js";
 export { CHECKPOINT_CONTENT_TYPE } from "./checkpoint-verify.js";
 export { verifyEd25519 } from "./ed25519.js";
 export { verifyWire02Checkpoint } from "./wire02.js";

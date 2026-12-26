@@ -20,11 +20,11 @@ leaf when its writer names none; name `cll-02` to keep the old leaf.
 **Breaking in 0.16:** so does a new SHA-256 log in the MySQL or PostgreSQL store,
 and no earlier release can checkpoint such a log (see the [changelog](CHANGELOG.md)).
 
-Check a proof with `verify_inclusion_with_format` or
-`range_proof::verify_range_with_format`, naming the format the log was written
-with. `verify_inclusion`, `verify_inclusion_with` and `verify_range` check the
-`cll-02` leaf on a SHA-256 log, so they return false for a log in
-`mmr-profile-01`, the default for a new log in this crate's stores.
+Check a proof with `mmr::verify_inclusion` or `range_proof::verify_range`,
+naming the leaf format the log was written with: `LeafFormat::Mmr01`, the
+default for a new log in this crate's stores, or `LeafFormat::Cll02` for an
+older one. The format is a required argument. A SHA-384 log has the positional
+leaf only, so name `LeafFormat::Mmr01` to `verify_inclusion_with`.
 
 ```rust
 use cll::mmr::{add_leaf, MemoryNodeStore};

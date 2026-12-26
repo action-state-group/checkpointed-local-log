@@ -57,24 +57,6 @@ func (h Hash) defaultLeafFormat() LeafFormat {
 	return DefaultLeafFormat
 }
 
-// unnamedVerifyLeafFormat is the format a verifier checks a proof under when
-// its caller names none. For MMR_SHA256 it is LeafFormatCLL02, whatever
-// DefaultLeafFormat writers use. An MMR_SHA384 log has the -01 leaf only.
-func (h Hash) unnamedVerifyLeafFormat() LeafFormat {
-	if h.norm() == SHA384 {
-		return LeafFormatMMR01
-	}
-	return LeafFormatCLL02
-}
-
-// orUnnamedVerify maps the zero value to unnamedVerifyLeafFormat.
-func (f LeafFormat) orUnnamedVerify(h Hash) LeafFormat {
-	if f == "" {
-		return h.unnamedVerifyLeafFormat()
-	}
-	return f
-}
-
 // Leaf returns the MMR_SHA256 leaf value of the 32-byte entry when it
 // occupies MMR node index pos. The zero LeafFormat means DefaultLeafFormat.
 // LeafFormatCLL02 ignores pos.

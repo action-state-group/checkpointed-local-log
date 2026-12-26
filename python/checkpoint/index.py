@@ -110,7 +110,8 @@ def verify_range(
     log, as :func:`cll.checkpoint.core.verify_range`).
 
     ``leaf_format`` is the leaf format of the log the proof is from
-    (:attr:`MmrLedger.leaf_format`): name it. Naming none checks the
+    (:attr:`MmrLedger.leaf_format`): pass it. Naming none is deprecated
+    (``DeprecationWarning``; a later release requires the argument) and checks the
     ``cll-02`` leaf under SHA-256, so it returns False for a log written with
     ``mmr-profile-01``, the default for a new log in this package's stores.
 
@@ -120,6 +121,9 @@ def verify_range(
     rebuilding the root, not just the two boundaries.
     """
     core.node_size(algo)  # an unknown hash is a caller error, not a failed proof
+    if leaf_format is None:
+        core.warn_unnamed_leaf_format("verify_range", algo)
+        leaf_format = core.unnamed_verify_leaf_format(algo)
     try:
         if proof is None or proof.from_seq != from_seq or proof.to_seq != to_seq:
             return False

@@ -28,13 +28,13 @@ func TestBaggedInclusionRoundTrip(t *testing.T) {
 		proof, err := tree.InclusionProof(uint64(index), tree.Size())
 		require.NoError(t, err)
 		require.True(t, VerifyHexInclusionWithLeafFormat(LeafFormatMMR01, root, tree.Size(), uint64(index), id, proof))
-		// Naming no format checks the cll-02 leaf, not the one new logs get.
-		require.False(t, VerifyHexInclusion(root, tree.Size(), uint64(index), id, proof))
+		// The leaf of the other format does not verify.
+		require.False(t, VerifyHexInclusionWithLeafFormat(LeafFormatCLL02, root, tree.Size(), uint64(index), id, proof))
 		proof.V = 2
 		require.False(t, VerifyHexInclusionWithLeafFormat(LeafFormatMMR01, root, tree.Size(), uint64(index), id, proof))
 	}
 
-	// The same entries in a named cll-02 tree verify with no format named,
+	// The same entries in a named cll-02 tree verify under cll-02,
 	// for the entry that was appended and no other.
 	named, err := NewWithLeafFormat(nil, LeafFormatCLL02)
 	require.NoError(t, err)
@@ -47,10 +47,10 @@ func TestBaggedInclusionRoundTrip(t *testing.T) {
 	for index, id := range ids {
 		proof, err := named.InclusionProof(uint64(index), named.Size())
 		require.NoError(t, err)
-		require.True(t, VerifyHexInclusion(root, named.Size(), uint64(index), id, proof))
+		require.True(t, VerifyHexInclusionWithLeafFormat(LeafFormatCLL02, root, named.Size(), uint64(index), id, proof))
 		require.False(t, VerifyHexInclusionWithLeafFormat(LeafFormatMMR01, root, named.Size(), uint64(index), id, proof))
 		other := ids[(index+1)%len(ids)]
-		require.False(t, VerifyHexInclusion(root, named.Size(), uint64(index), other, proof))
+		require.False(t, VerifyHexInclusionWithLeafFormat(LeafFormatCLL02, root, named.Size(), uint64(index), other, proof))
 	}
 }
 
@@ -145,7 +145,7 @@ func TestEmptyRootAndAdversarialInputs(t *testing.T) {
 	root, err := tree.Root()
 	require.NoError(t, err)
 	require.Equal(t, make([]byte, 32), root)
-	require.False(t, VerifyHexInclusion(root, 0, 0, "bad", InclusionProof{}))
+	require.False(t, VerifyHexInclusionWithLeafFormat(LeafFormatCLL02, root, 0, 0, "bad", InclusionProof{}))
 	_, err = New([][]byte{{1}})
 	require.Error(t, err)
 	_, err = New([][]byte{make([]byte, 32), make([]byte, 32)})
@@ -153,5 +153,5 @@ func TestEmptyRootAndAdversarialInputs(t *testing.T) {
 	corrupt := [][]byte{make([]byte, 32), make([]byte, 32), make([]byte, 32)}
 	_, err = New(corrupt)
 	require.Error(t, err)
-	require.False(t, VerifyHexInclusion(make([]byte, 32), 2, 0, fmt.Sprintf("%064x", 1), InclusionProof{}))
+	require.False(t, VerifyHexInclusionWithLeafFormat(LeafFormatCLL02, make([]byte, 32), 2, 0, fmt.Sprintf("%064x", 1), InclusionProof{}))
 }

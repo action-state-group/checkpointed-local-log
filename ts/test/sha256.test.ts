@@ -90,6 +90,7 @@ describe("browser MMR hash without SubtleCrypto", () => {
         8n,
         leaves.slice(2, 9).map((l) => Uint8Array.from(l)),
         proof,
+        "cll-02",
       );
       return { root: hex(root), verified };
     };
