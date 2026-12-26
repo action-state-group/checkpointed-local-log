@@ -192,7 +192,8 @@ inductive Service.Reachable : Service → Prop
   | step {now : Nat} {s s' : Service} {st : Statement} {o : Outcome} :
       Reachable s → Service.Step now s st o s' → Reachable s'
 
-/-- The table leaves no case out: every submission has an outcome. -/
+/-- Every submission has an outcome. The draft's table covers checkpoints
+that pass the checks; `failsChecks` completes it for one that fails them. -/
 theorem Service.Step.total (now : Nat) (s : Service) (st : Statement) :
     ∃ o s', Service.Step now s st o s' := by
   by_cases hre : s.IsResubmission st
