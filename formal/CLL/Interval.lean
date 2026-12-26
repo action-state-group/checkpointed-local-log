@@ -119,22 +119,28 @@ theorem Target.holdsOver {pub : PublicInputs} {P : Predicate}
   have hall : rs.all P.eval = true := hres ▸ hr
   exact fun e he => List.all_eq_true.mp hall e he
 
-/-- With some log behind `c1`, two proofs for the same checkpoints and
-predicate digest report the same result. -/
+/-- Two proofs for the same checkpoints and predicate digest report the same
+result. No log is assumed behind `c1`: the checkpoints alone fix the records
+a proof speaks about. -/
 theorem Target.result_unique {pub pub' : PublicInputs} {P Q : Predicate}
     (h : Target pub P) (h' : Target pub' Q)
     (h1 : pub.c1 = pub'.c1) (h2 : pub.c2 = pub'.c2)
-    (hd : pub.predicateDigest = pub'.predicateDigest)
-    (hlog : ∃ es, Commits pub.c1 (build es)) : pub.result = pub'.result := by
+    (hd : pub.predicateDigest = pub'.predicateDigest) : pub.result = pub'.result := by
   obtain ⟨hP, _, _, rs, hx, hres⟩ := h
   obtain ⟨hQ, _, _, rs', hx', hres'⟩ := h'
   have hPQ : P = Q := Predicate.digest_inj (hP.symm.trans (hd.trans hQ))
-  obtain ⟨es, hes⟩ := hlog
-  have a := (appends_iff hes).mp hx
-  have b := (appends_iff (h1 ▸ hes)).mp hx'
-  rw [← h2] at b
-  have hrs : rs = rs' := map_recordDigest_inj _ _
-    (List.append_cancel_left (build_inj (commits_unique a b)))
+  rw [← h1, ← h2] at hx'
+  have hrs : rs = rs' := map_recordDigest_inj _ _ (appends_unique hx hx')
   rw [hres, hres', hPQ, hrs]
+
+/-- The other direction of `Target.holdsOver`: when `P` holds over the
+interval, the target with result `true` holds, so an honest prover has
+something to prove. -/
+theorem Target.of_holdsOver {P : Predicate} {c1 c2 : Checkpoint}
+    (h : HoldsOver P.eval c1 c2) :
+    Target ⟨c1.logId, c1, c2, P.digest, true⟩ P := by
+  obtain ⟨hid, rs, ⟨es, h1, h2⟩, hall⟩ := h
+  refine ⟨rfl, rfl, hid.symm, rs, (appends_iff h1).mpr h2, ?_⟩
+  exact (List.all_eq_true.mpr hall).symm
 
 end CLL
