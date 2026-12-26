@@ -391,7 +391,7 @@ def test_an_ambiguous_stored_size_is_corrupt(stored):
         sql.load_state(Cursor(), "log")
 
 
-@pytest.mark.parametrize("named", [{}, {"leaf_format": None}], ids=["omitted", "None"])
+@pytest.mark.parametrize("named", [{}, {"leaf_format": None}, {"leaf_format": ""}], ids=["omitted", "None", "empty"])
 @pytest.mark.parametrize("algo", ["sha256", "sha384", "no-such-hash"])
 def test_a_verify_call_naming_no_leaf_format_is_an_error(named, algo):
     """Before anything about the proof is checked, so a malformed proof raises

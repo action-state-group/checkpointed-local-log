@@ -90,7 +90,7 @@ const LEAF_FORMATS: readonly string[] = ["mmr-profile-01", "cll-02"];
 
 /** Throws unless `format` is one of the two leaf formats. */
 export function requireLeafFormat(format: unknown): LeafFormat {
-  if (format === undefined || format === null)
+  if (format === undefined || format === null || format === "")
     throw new MissingLeafFormatError();
   if (typeof format !== "string" || !LEAF_FORMATS.includes(format))
     throw new TypeError(

@@ -336,6 +336,7 @@ describe("a verify call that names no leaf format", () => {
   it.each([
     ["undefined", none],
     ["null", nil],
+    ["empty", "" as unknown as LeafFormat],
   ])("rejects with its own error when it is %s", async (_, format) => {
     for (const call of [node, browser].flatMap((m) => calls(m, format))) {
       const error = await call().then(

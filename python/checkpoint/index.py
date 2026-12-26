@@ -118,7 +118,7 @@ def verify_range(
     per-record membership means every one of them participates in
     rebuilding the root, not just the two boundaries.
     """
-    if leaf_format is None:
+    if leaf_format is None or leaf_format == "":
         raise core.MissingLeafFormatError()
     core.node_size(algo)  # an unknown hash is a caller error, not a failed proof
     try:

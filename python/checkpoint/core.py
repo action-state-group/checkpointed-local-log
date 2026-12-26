@@ -68,9 +68,11 @@ Verification functions (`verify_inclusion`/`verify_consistency`/`verify_range`)
 are pure and take no reader. Any malformed input (wrong lengths, bad hex,
 wrong type) is a verification *failure* (return False), not an exception: a
 verifier is a total function from (possibly adversarial) bytes to a boolean.
-The one exception is a failing platform hash: that raises
+The exceptions are a failing platform hash, which raises
 ``cll.checkpoint.errors.HashFailureError`` (cause kept), because a proof that
-could not be hashed is not an invalid proof.
+could not be hashed is not an invalid proof, and caller errors: an unknown
+``algo`` (``InvalidArgumentError``) and a verify call that names no leaf format
+(``MissingLeafFormatError``).
 """
 from __future__ import annotations
 
@@ -629,7 +631,7 @@ def verify_inclusion(
     default: ``LEAF_FORMAT_MMR01`` (the default for a new log in this
     package's stores) or ``LEAF_FORMAT_CLL02``. A ``sha384`` log has the -01
     leaf only, so name ``LEAF_FORMAT_MMR01`` for one."""
-    if leaf_format is None:
+    if leaf_format is None or leaf_format == "":
         raise MissingLeafFormatError()
     _, n = _hash(algo)
     try:
@@ -963,7 +965,7 @@ def verify_range(
     never looks at any leaf strictly between the two endpoints.
     ``leaf_format`` is the format of the log the proof is from, and has no
     default."""
-    if leaf_format is None:
+    if leaf_format is None or leaf_format == "":
         raise MissingLeafFormatError()
     _, n = _hash(algo)
     try:
