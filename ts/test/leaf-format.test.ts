@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import * as node from "../src/mmr-node.js";
@@ -21,6 +19,7 @@ import {
   verifyCheckpoint,
   type LeafFormat,
 } from "../src/index.js";
+import { tempDir } from "./temp-dir.js";
 
 // MMR profile -01 Appendix A: entry-digest SHA-256("content-1") at index 0
 // with empty ts-leaf-data (mmr-profile-01-vectors/vectors.json appendix_a[0]).
@@ -215,14 +214,13 @@ describe("checkpoint runner leaf format", () => {
   });
 
   it("is declared by the JSONL and SQLite stores", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "leaf-default-"));
+    const dir = tempDir("leaf-default-");
     const jsonl = await JsonlStore.open(join(dir, "log.jsonl"));
     const sqlite = await SqliteStore.open(join(dir, "log.db"), "leaf-format");
     expect(jsonl.defaultsToMmr01).toBe(true);
     expect(sqlite.defaultsToMmr01).toBe(true);
     await jsonl.close();
     await sqlite.close();
-    rmSync(dir, { recursive: true });
   });
 
   it("continues a pre-01 log in its own leaf format and verifies its checkpoint", async () => {

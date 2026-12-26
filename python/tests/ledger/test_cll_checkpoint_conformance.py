@@ -37,6 +37,16 @@ pytest.importorskip("scitt_cose")
 from scitt_cose.cll import Checkpoint  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _own_temp_dir(monkeypatch, tmp_path_factory):
+    """Removes what a test makes with tempfile.mkdtemp(), pass or fail."""
+    # pytest picks its own base folder once: before this one replaces the default.
+    tmp_path_factory.getbasetemp()
+    with tempfile.TemporaryDirectory() as root:
+        monkeypatch.setattr(tempfile, "tempdir", root)
+        yield
+
+
 @dataclass(frozen=True)
 class _LocalSigner:
     """Minimal in-process HMAC-SHA256 ``Signer`` -- see ``test_checkpoint.py``."""

@@ -1,5 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
@@ -11,6 +10,7 @@ import {
   crossHandleContract,
   marksContract,
 } from "./backend-contract.js";
+import { tempDir } from "./temp-dir.js";
 
 const open: CllBackend[] = [];
 afterEach(async () => {
@@ -25,7 +25,7 @@ describe("shared backend contract", () => {
   });
 
   it("witness marks: Memory, JSONL and SQLite", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "cll-marks-"));
+    const dir = tempDir("cll-marks-");
     for (const backend of [
       new MemoryStore(),
       await JsonlStore.open(join(dir, "cll.jsonl")),
@@ -37,7 +37,7 @@ describe("shared backend contract", () => {
   });
 
   it("JSONL", async () => {
-    const path = join(mkdtempSync(join(tmpdir(), "cll-jsonl-")), "cll.jsonl");
+    const path = join(tempDir("cll-jsonl-"), "cll.jsonl");
     const backend = await JsonlStore.open(path);
     open.push(backend);
     await backendContract(backend);
@@ -50,7 +50,7 @@ describe("shared backend contract", () => {
   });
 
   it("SQLite", async () => {
-    const path = join(mkdtempSync(join(tmpdir(), "cll-sqlite-")), "cll.sqlite");
+    const path = join(tempDir("cll-sqlite-"), "cll.sqlite");
     const backend = SqliteStore.open(path);
     open.push(backend);
     await backendContract(backend);
@@ -63,10 +63,7 @@ describe("shared backend contract", () => {
   });
 
   it("SQLite writes fail closed if log metadata disappears", async () => {
-    const path = join(
-      mkdtempSync(join(tmpdir(), "cll-sqlite-missing-meta-")),
-      "cll.sqlite",
-    );
+    const path = join(tempDir("cll-sqlite-missing-meta-"), "cll.sqlite");
     const backend = SqliteStore.open(path, "missing-meta");
     open.push(backend);
     const external = new Database(path);
@@ -83,10 +80,7 @@ describe("shared backend contract", () => {
   });
 
   it("SQLite rejects an entry sequence gap when reopened", async () => {
-    const path = join(
-      mkdtempSync(join(tmpdir(), "cll-sqlite-entry-gap-")),
-      "cll.sqlite",
-    );
+    const path = join(tempDir("cll-sqlite-entry-gap-"), "cll.sqlite");
     const backend = SqliteStore.open(path, "entry-gap");
     await backend.append({
       value: new Uint8Array(32),
@@ -111,10 +105,7 @@ describe("shared backend contract", () => {
   });
 
   it("JSONL rejects a second writer and truncates only a torn tail", async () => {
-    const path = join(
-      mkdtempSync(join(tmpdir(), "cll-jsonl-lock-")),
-      "cll.jsonl",
-    );
+    const path = join(tempDir("cll-jsonl-lock-"), "cll.jsonl");
     const first = await JsonlStore.open(path);
     open.push(first);
     await expect(JsonlStore.open(path)).rejects.toMatchObject({
@@ -135,10 +126,7 @@ describe("shared backend contract", () => {
       '{"version":3,"type":"log.init"}\n',
       '{"version":4,"type":"cll.init"}\n{not-json}\n',
     ]) {
-      const path = join(
-        mkdtempSync(join(tmpdir(), "cll-jsonl-bad-")),
-        "cll.jsonl",
-      );
+      const path = join(tempDir("cll-jsonl-bad-"), "cll.jsonl");
       writeFileSync(path, content);
       await expect(JsonlStore.open(path)).rejects.toMatchObject({
         code: "corrupt",
@@ -147,10 +135,7 @@ describe("shared backend contract", () => {
   });
 
   it("JSONL checkpoints persist only new MMR nodes", async () => {
-    const path = join(
-      mkdtempSync(join(tmpdir(), "cll-jsonl-delta-")),
-      "cll.jsonl",
-    );
+    const path = join(tempDir("cll-jsonl-delta-"), "cll.jsonl");
     const backend = await JsonlStore.open(path);
     open.push(backend);
     // An MMR of 50 leaves has 97 nodes; the 51st leaf adds one more.
@@ -179,10 +164,7 @@ describe("shared backend contract", () => {
   });
 
   it("JSONL reports a complete line that breaks a transition rule as corrupt", async () => {
-    const path = join(
-      mkdtempSync(join(tmpdir(), "cll-jsonl-rule-")),
-      "cll.jsonl",
-    );
+    const path = join(tempDir("cll-jsonl-rule-"), "cll.jsonl");
     writeFileSync(
       path,
       [
@@ -198,10 +180,7 @@ describe("shared backend contract", () => {
   });
 
   it("SQLite allocates dense sequences across handles", async () => {
-    const path = join(
-      mkdtempSync(join(tmpdir(), "cll-sqlite-two-")),
-      "cll.sqlite",
-    );
+    const path = join(tempDir("cll-sqlite-two-"), "cll.sqlite");
     const first = SqliteStore.open(path, "shared");
     const second = SqliteStore.open(path, "shared");
     open.push(first, second);

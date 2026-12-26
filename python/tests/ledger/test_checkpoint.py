@@ -60,6 +60,16 @@ from cll.ledger.checkpoint import (
 from cll.ledger.store import LedgerStore
 
 
+@pytest.fixture(autouse=True)
+def _own_temp_dir(monkeypatch, tmp_path_factory):
+    """Removes what a test makes with tempfile.mkdtemp(), pass or fail."""
+    # pytest picks its own base folder once: before this one replaces the default.
+    tmp_path_factory.getbasetemp()
+    with tempfile.TemporaryDirectory() as root:
+        monkeypatch.setattr(tempfile, "tempdir", root)
+        yield
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------

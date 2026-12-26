@@ -1,9 +1,9 @@
-import { mkdtempSync, existsSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
 import { SqliteStore } from "../src/sqlite.js";
+import { tempDir } from "./temp-dir.js";
 
 const at = new Date("2026-09-01T12:00:00Z");
 const entry = (n: number) => ({
@@ -21,7 +21,7 @@ afterEach(async () => {
 });
 
 function path(): string {
-  return join(mkdtempSync(join(tmpdir(), "cll-transaction-")), "log.sqlite");
+  return join(tempDir("cll-transaction-"), "log.sqlite");
 }
 
 function handle(file: string, logId = "log"): SqliteStore {

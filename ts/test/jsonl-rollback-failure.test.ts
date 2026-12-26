@@ -2,10 +2,9 @@
 // When a journal write and its rollback both fail, the file may hold a line
 // the store's memory does not. The store closes, so that no later line is
 // written after one it does not know of; a new open reads what the file holds.
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
+import { tempDir } from "./temp-dir.js";
 
 const disk = vi.hoisted(() => ({ fails: false }));
 vi.mock("node:fs", async (importOriginal) => {
@@ -26,7 +25,7 @@ vi.mock("node:fs", async (importOriginal) => {
 const { JsonlStore } = await import("../src/jsonl.js");
 
 it("closes the store when a write and its rollback both fail", async () => {
-  const path = join(mkdtempSync(join(tmpdir(), "cll-journal-")), "cll.jsonl");
+  const path = join(tempDir("cll-journal-"), "cll.jsonl");
   const entry = (seq: number) => ({
     value: new Uint8Array(32).fill(seq),
     appendedAt: new Date("2026-12-24T00:00:00.000Z"),
