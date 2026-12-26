@@ -309,7 +309,7 @@ const tree = new MmrTree();
 const identity = "ab".repeat(32);
 await tree.appendHexIdentity(identity);
 const proof = await tree.inclusionProof(0n);
-// A verifier checks the cll-02 leaf unless told the log's format.
+// Name the log's leaf format: a call that names none checks the cll-02 leaf.
 await verifyHexInclusion(
   await tree.root(),
   tree.size,
@@ -326,6 +326,11 @@ const witnessEntryHash = await checkpointEntryHash(signedCheckpointBytes);
 `checkpointMetadata` returns data only after complete checkpoint shape,
 commitment, consistency-proof, and signature verification. The entry hash is
 the RFC 9162 checkpoint entry identity used by witness receipts.
+
+Pass `verifyInclusionValue`, `verifyHexInclusion` and `verifyRange` the leaf
+format the log was written with. A call that names none checks the `cll-02`
+leaf, so it returns false for a log in `mmr-profile-01`, the default for a new
+log in this package's stores.
 
 ## In a browser
 

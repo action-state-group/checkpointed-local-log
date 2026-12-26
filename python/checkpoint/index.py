@@ -110,8 +110,9 @@ def verify_range(
     log, as :func:`cll.checkpoint.core.verify_range`).
 
     ``leaf_format`` is the leaf format of the log the proof is from
-    (:attr:`MmrLedger.leaf_format`); naming none means what it does for
-    :func:`cll.checkpoint.core.verify_inclusion`.
+    (:attr:`MmrLedger.leaf_format`): name it. Naming none checks the
+    ``cll-02`` leaf under SHA-256, so it returns False for a log written with
+    ``mmr-profile-01``, the default for a new log in this package's stores.
 
     ``body_digests`` must hold every record's body digest in the range,
     ordered ``body_digests[i]`` == the digest for seq ``from_seq + i`` --
