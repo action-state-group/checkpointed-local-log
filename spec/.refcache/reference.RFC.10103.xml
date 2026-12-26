@@ -1,0 +1,14 @@
+<reference anchor="RFC10103" target="https://www.rfc-editor.org/info/rfc10103">
+  <front>
+    <title>Supply Chain Integrity, Transparency, and Trust (SCITT) Reference APIs</title>
+    <author fullname="H. Birkholz" initials="H." surname="Birkholz"/>
+    <author fullname="J. Geater" initials="J." surname="Geater"/>
+    <author fullname="A. Delignat-Lavaud" initials="A." surname="Delignat-Lavaud"/>
+    <date month="December" year="2026"/>
+    <abstract>
+      <t>This document specifies a Representational State Transfer (REST) API with the HTTP resources, request and response messages, and error handling needed for an interoperable implementation of a Transparency Service, as defined by the Supply Chain Integrity, Transparency, and Trust (SCITT) Architecture in RFC 9943.</t>
+    </abstract>
+  </front>
+  <seriesInfo name="RFC" value="10103"/>
+  <seriesInfo name="DOI" value="10.17487/RFC10103"/>
+</reference>
