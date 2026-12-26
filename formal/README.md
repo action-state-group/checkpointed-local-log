@@ -10,6 +10,18 @@ fixed statement to establish.
 This is Phase 1 of that issue. It contains no proof system and no code that
 runs on a log.
 
+It also models the draft's "Receipt Requirements" and "Counting Receipts":
+what a Transparency Service puts in a Receipt for a checkpoint, and which
+Receipts a verifier relying on continuity counts. Those two are modelled from
+the posted -04. The in-tree -05 leaves "Counting Receipts" as it is and
+changes one sentence of "Receipt Requirements", on the log hash under the
+CNSA 2.0 profile, which the model does not touch.
+
+`CLL/Collusion.lean` proves the bound of the draft's Security Considerations,
+"Counted Receipts", from those two models: how many services must fail to
+keep their state before two verifiers can be shown incompatible histories.
+That paragraph is the same in -04 and -05.
+
 ## Build
 
 ```sh
@@ -23,7 +35,7 @@ There are no dependencies beyond Lean itself.
 To list the axioms a theorem rests on:
 
 ```sh
-printf 'import CLL\n#print axioms CLL.Extends.trans\n#print axioms CLL.consistency_sound\n#print axioms CLL.Target.result_unique\n' \
+printf 'import CLL\n#print axioms CLL.Extends.trans\n#print axioms CLL.consistency_sound\n#print axioms CLL.Target.result_unique\n#print axioms CLL.Service.Reachable.one_assertion_per_digest\n#print axioms CLL.Counts.is_assertion_for\n#print axioms CLL.collusion_bound\n#print axioms CLL.Signed.Chain.not_of_fork\n' \
   | lake env lean --stdin
 ```
 
@@ -38,14 +50,49 @@ None lists `sorryAx`.
 | `consistency_prefix` | The same, as a statement about the two logs: the later one starts with the earlier one. |
 | `interval_unique` | Two checkpoints fix the entries between them. |
 | `appends_iff` | If some log stands behind `c1`, then appending `x` to `c1`'s peaks gives `c2` exactly when `c2` commits that log with `x` appended. |
+| `appends_unique` | Two checkpoints fix the entries appended between them. No log is assumed behind `c1`. |
+| `Target.result_unique` | Two targets with the same checkpoints and predicate digest have the same result. No log is assumed behind `c1`. |
 | `Target.holdsOver` | If some log stands behind `c1`, a target with result `true` gives `HoldsOver`. |
-| `Target.result_unique` | If some log stands behind `c1`, two targets with the same checkpoints and predicate digest have the same result. |
+| `Target.of_holdsOver` | The other direction: when `P` holds over the interval, the target with result `true` holds. |
+
+Receipts (`CLL/Receipt.lean`, `CLL/Counting.lean`):
+
+| Theorem | Statement |
+|---|---|
+| `Service.Step.total` | Every submission has an outcome. The draft's table covers checkpoints that pass the checks; `failsChecks`, the model's completion, covers one that fails them. |
+| `Service.Step.registered_iat` | A Receipt for a new registration carries the service's clock at that registration. |
+| `Service.Step.earlier_unchanged` | A resubmission that gets a Receipt changes nothing; the Receipt has the earlier registration's `iat` and `cll-continuity` or lack of one. A resubmission refused as a duplicate gets no Receipt and is not covered. |
+| `Service.Step.assertion_is_state` | A Receipt carrying `cll-continuity` names the checkpoint registered, and that checkpoint became the service's state for its log identity. |
+| `Service.Step.status_zero`, `status_one`, `status_range` | Status 0 only for `prev_size` 0 with no state held; status 1 only when `prev_size` and `prev_commitment` equal the state; no other status. |
+| `Service.Step.first_asserts`, `continuity_asserts` | The other direction: a registration in the first-checkpoint case carries status 0, and one in the continuity-checked case carries status 1. |
+| `Service.Reachable.one_assertion_per_digest` | "One digest therefore never has two registrations that assert continuity". |
+| `Service.Step.signed_again_no_assertion` | A new registration of a checkpoint whose digest a reachable service has already registered carries no assertion. A resubmission still gets the earlier Receipt. |
+| `not_counted_*` (12 theorems) | Each way the draft says a Receipt is not counted: failing checkpoint, service not configured, no proof of inclusion of the checkpoint, no `cll-continuity`, not the array, status other than 0 or 1, status 0 with `prev_size` above 0, an assertion naming another checkpoint, no `iat`, `iat` not an integer, `iat` stale or too far ahead, malformed `cadence`. |
+| `Policy.cadenceFor_le_max` | The cadence a verifier uses never exceeds its maximum. |
+| `Counts.recent` | A counted Receipt's `iat` is no older than the maximum cadence plus the allowance. |
+| `Meets.mono` | Presenting more Receipts never lowers what a checkpoint meets. |
+| `Counts.is_assertion_for` | If a counted Receipt's assertion names the digest of some registration, that registration's checkpoint signs the same content as the checkpoint presented. It says nothing about the signature, or about which entry the inclusion proof is for. |
+
+The bound on colluding services (`CLL/Collusion.lean`):
+
+| Theorem | Statement |
+|---|---|
+| `Signed.Chain.size_le` | A chain is not free: if the checks give `prev_size ≤ log_size`, sizes never fall along a chain. That property of the checks is a hypothesis, since `PassesChecks` is opaque. |
+| `Signed.Chain.commitment_eq`, `Signed.Chain.not_of_fork` | Histories that are not compatible exist: if the checks give `prev_size ≤ log_size` (check 3) and equal `commitment` and `prev_commitment` when the sizes are equal (check 7), two checkpoints of one size with different commitments are on no chain in either direction. Both checks are hypotheses. |
+| `Service.Reachable.one_history` | "holds one state per log identity": any two checkpoints of one log identity that a service asserted continuity for are on one chain of `prev_size` and `prev_commitment` links, each to a checkpoint that passes the checks. |
+| `Meets.overlap` | "The services whose Receipts they count overlap in at least 2q - n." |
+| `KeepsState.compatible` | A service that keeps its state, as far as the Receipts presented to two verifiers that count services alike show, is not counted for two checkpoints of one log identity unless one is reached from the other. |
+| `collusion_bound` | If two verifiers with the same `n` services, counting them alike, each have counted Receipts from `q` distinct services, for two checkpoints of one log identity neither reached from the other, then at least `2q - n` of those `n` services have a Receipt counted by both verifiers and did not keep their state, as far as the Receipts presented show. |
 
 `Target` (in `CLL/Interval.lean`) is the statement for Phase 2. It is a
 definition; nothing in this directory proves it for any log. It asks only for
 what a prover holding `c1` and the new records can show: appending their
-digests to `c1`'s peaks gives `c2`. That `c1` commits a log is an assumption of
-the theorems, not part of `Target`. A verifier accepts only `result = true`.
+digests to `c1`'s peaks gives `c2`. That `c1` commits a log is not part of
+`Target`. It is an assumption of `appends_iff` and `Target.holdsOver`, which
+tie `Target` to the log model, and of no other theorem that starts from a
+`Target`: `appends_unique` and
+`Target.result_unique` hold without it. A verifier accepts only
+`result = true`.
 
 ## Assumptions
 
@@ -61,6 +108,16 @@ The hash functions are axioms, as the issue asks:
   log holds for it.
 - `Predicate`, `Predicate.eval`, `Predicate.digest` and `Predicate.digest_inj`:
   the program a proof runs on records, and the digest that identifies it.
+- `Signature` and `OtherClaims`: a checkpoint's signature, and whatever it
+  signs beyond the fields the model names. Opaque types.
+- `sigDigest` and `sigDigest_inj`: the SHA-256 digest of a checkpoint's
+  Sig_structure, idealised as injective.
+- `PassesChecks`: the checkpoint passes "Checking a Checkpoint". An opaque
+  predicate; the checks are not modelled for Receipts.
+- `ServiceId` and `VerifiesInclusion`: a Transparency Service as a verifier
+  names it, and condition 1 of "Counting Receipts": the Receipt verifies,
+  under a key the verifier has configured for that service, as proof of
+  inclusion of the checkpoint. Receipt verification is not modelled.
 
 The byte encodings (CBOR, COSE, the 8-byte big-endian position, the
 `SHA-256("")` in the leaf pre-image) are not modelled.
@@ -95,6 +152,21 @@ re-read for this model.
 | `IsInterval c1 c2 x` | `Interval.lean` | Issue #271: the entries added between the two checkpoints |
 | `HoldsOver P c1 c2` | `Interval.lean` | Issue #271: "the log grew validly, and every entry added in that interval satisfies predicate P" |
 | `Predicate`, `PublicInputs`, `Target` | `Interval.lean` | Issue #271: the public journal `(L, C1, C2, digest(P), result)` and what a proof with it establishes |
+| `Signed`, `Statement` | `Receipt.lean` | CLL "The Checkpoint": the signed content (protected header and payload) and the Signed Statement; CLL "Checkpoint Registration": a resubmission has identical `protected`, `payload` and `signature` |
+| `sigDigest`, `Continuity` | `Receipt.lean` | CLL "Receipt Requirements": `cll-continuity = [status, checkpoint]`, `checkpoint` the SHA-256 digest of the Sig_structure |
+| `Header` | `Receipt.lean` | CLL "Receipt Requirements", items 1 and 2: the `iat` and the `cll-continuity` of a Receipt's protected header |
+| `Service` (`state`, `registered`) | `Receipt.lean` | CLL "Checkpoint Registration": per log identity, the `log_size` and `commitment` of the last checkpoint the service registered |
+| `Service.Step` | `Receipt.lean` | CLL "Receipt Requirements", the table "Registration outcomes under a Consistency Registration Policy", one constructor per outcome, in the table's order: two for a resubmission, `declined` for "may be registered", and `failsChecks` for a checkpoint that fails the checks, which the table leaves out |
+| `Outcome.earlier`, `Outcome.duplicate` | `Receipt.lean` | CLL "Checkpoint Registration": a resubmission gets the Receipt of the earlier registration, or is refused as a duplicate |
+| `IatField`, `ContinuityField`, `Receipt` | `Counting.lean` | A Receipt as presented to a verifier: either field can be missing or of the wrong type |
+| `Policy` | `Counting.lean` | CLL "Counting Receipts": the configured services, the allowance, the configured and the maximum cadence; `countsAs` is "MAY treat services run by one operator as one service" |
+| `cappedCadence`, `Policy.cadenceFor` | `Counting.lean` | CLL "Counting Receipts": the `cadence` claim or the configured value, the lower of that and the maximum; nothing when the claim is malformed |
+| `FreshWithin`, `Policy.Fresh` | `Counting.lean` | CLL "Counting Receipts", condition 4; its limits are checked against `../receipt-continuity-vectors/` |
+| `Counts pol now st r` | `Counting.lean` | CLL "Counting Receipts", conditions 1 to 4, for a checkpoint that passes the checks and a configured service |
+| `CountedFor`, `Meets pol now st rs q` | `Counting.lean` | CLL "Counting Receipts": counted Receipts from `q` distinct services, at most one per service |
+| `Signed.Follows`, `Signed.Chain` | `Collusion.lean` | CLL Security Considerations, "Counted Receipts": compatible histories. `b` follows `a` when its `prev_size` and `prev_commitment` are `a`'s `log_size` and `commitment`; a chain is such links, each to a checkpoint that passes the checks under some signature |
+| `Asserted`, `Service.Linear` | `Collusion.lean` | A registration whose Receipt carries `cll-continuity`; the invariant behind `one_history` |
+| `KeepsState countsAs rs v` | `Collusion.lean` | CLL Security Considerations: a service that "applies its policy and keeps its state", as far as the Receipts `rs` show |
 
 ## Where the model differs from the text
 
@@ -122,11 +194,76 @@ re-read for this model.
   `Extends` relates any two checkpoints of a log; `Extends.trans` chains the
   adjacent steps.
 
+- **The service is a relation, and it always applies the policy.**
+  `Service.Step` has one constructor per outcome. Where the draft says "may be
+  registered", both registering and declining are steps; a resubmission may
+  get the earlier Receipt or a duplicate refusal. A statement registered
+  before the service applied the policy, which the draft says does not count
+  as registered for a resubmission, has no place in the model.
+- **A Receipt is two header fields.** `Header` is what an honest service
+  issues; `Receipt` is what a verifier is handed. The model has no signature
+  on a Receipt, and verifying as proof of inclusion is the opaque
+  `VerifiesInclusion`, so nothing in it makes a `Receipt` come from a
+  `Service`. `KeepsState` is that link, as an assumption about one service
+  and a list of Receipts: every checkpoint that a Receipt of the service in
+  the list verifies for and names in `cll-continuity` is one a reachable
+  `Service` asserted continuity for. It matches the digest only, not
+  `status` or `iat`. `collusion_bound` counts the services for which it
+  fails.
+- **`KeepsState` is about the Receipts presented.** A `Service` holds a
+  finite list of registrations, so "every Receipt the service ever issues"
+  would describe a finite run and fail for a service that goes on
+  registering. `KeepsState` takes the Receipts under consideration instead,
+  those presented to the two verifiers, and a running service satisfies it
+  at any point of its run.
+- **Compatible histories are chains of `prev` links.** `Signed.Chain` follows
+  `prev_size` and `prev_commitment`, and each link goes to a checkpoint that
+  passes the checks under some signature. Without that condition any two
+  checkpoints of one log identity are linked through an invented one, and the
+  bound says nothing. That a link is an extension of the log is check 8 of
+  "Checking a Checkpoint", inside the opaque `PassesChecks`, so
+  `collusion_bound` does not conclude `Extends`, and without assumptions on
+  the checks the model does not prove that any two checkpoints are off one
+  chain. `Signed.Chain.not_of_fork` does, taking checks 3 and 7 as
+  hypotheses: two checkpoints of one size with different commitments are on
+  no chain.
+- **Services counted as one must share one state.** `KeepsState` is stated
+  for a service as the verifier counts it. When a verifier counts an
+  operator's services as one, it asks for one `Service` behind all of them.
+  Two services of one operator that each apply the policy with their own
+  state need not satisfy it, and the bound does not hold for them: a producer
+  can give each a different history with no operator colluding.
+- **The checks are one opaque predicate.** `PassesChecks` is the same for the
+  service and for every verifier, and `VerifiesInclusion` does not depend on
+  a verifier's keys. In the draft both depend on the keys each party holds,
+  and a key can be retired.
+- **A refusal is one outcome.** `Outcome.refused` covers a checkpoint that
+  fails the checks and one that is not continuous. The draft treats only the
+  second as evidence of log mutation.
+- **"Signed again" leaves the state as it is.** The draft says the state is
+  unchanged. That it still equals the last registered checkpoint follows from
+  checks 3 and 7, which the model keeps opaque, so it is not a theorem here.
+- **The cap applies to the verifier's own cadence too.** `cappedCadence`
+  takes the lower of the maximum and whichever cadence applies, the claim or
+  the configured value. The draft's "use the lower of the two" could be read
+  as capping the claim only. No vector separates the two readings; the Go,
+  TypeScript and Rust implementations cap both.
+- **Not proved: that the outcome is determined.** Beyond the two choices the
+  draft leaves open ("may be registered", and a Receipt or a refusal for a
+  resubmission), the header and the new state follow from the submission and
+  the service. The model has no theorem saying so.
+- **Times are numbers of seconds.** The service's clock, and so the `iat` it
+  issues, is a `Nat`. The `iat` of a presented Receipt and the verifier's
+  evaluation time are `Int`, since the draft says only "untagged integer".
+  The cadence and the allowance are `Nat`.
+
 ## Not modelled
 
-- Receipts, `cll-continuity`, `iat` and Counting Receipts (CLL "Receipt
-  Requirements", "Counting Receipts"). The issue lists them for Phase 1.
-- Signatures, key identifiers, `issued_at`, `cadence`, `leaf_count`.
+- Receipt bytes: COSE, the `crit` rule of "Receipt Requirements" item 3, the
+  inclusion proof, the service's signature and its log.
+- The atomic step of "Checkpoint Registration": `Service.Step` handles one
+  submission at a time, so concurrent submissions do not arise.
+- Signature verification, key identifiers, `issued_at`, `leaf_count`.
 - The equivalence of the tree model with the profile's index arithmetic
   (`index_height`, `peaks`, `inclusion_proof_path`, `consistent_roots`).
 - How a record's digest or a predicate's digest is computed from bytes.
