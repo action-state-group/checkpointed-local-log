@@ -254,11 +254,13 @@ interface and `SignCheckpoint` path remain compatible.
 Names and error handling remain idiomatic to Go rather than mirroring TypeScript
 signatures literally.
 
-Check an inclusion or range proof with `VerifyInclusionWithLeafFormat`,
-`VerifyHexInclusionWithLeafFormat` or `VerifyRangeWithLeafFormat`, naming the
-format the log was written with. The calls without a format check the `cll-02`
-leaf on a SHA-256 log, so they return false for a log in `mmr-profile-01`, the
-default for a new log in this module's stores. A SHA-384 log has the positional leaf only.
+Check an inclusion or range proof with `VerifyInclusion`,
+`VerifyHexInclusion` or `VerifyRange`, naming the leaf format the log was
+written with: `mmr.LeafFormatMMR01`, the default for a new log in this module's
+stores, or `mmr.LeafFormatCLL02` for an older one. No format is assumed: the
+zero value returns `mmr.ErrNoLeafFormat`. A SHA-384 log has the positional leaf
+only, so name `mmr.LeafFormatMMR01` to `VerifyInclusionWith` and
+`VerifyRangeWith`.
 
 ### Sign with ML-DSA
 

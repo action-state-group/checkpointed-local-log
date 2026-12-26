@@ -105,20 +105,21 @@ def verify_range(
     *,
     leaf_format: str | None = None,
 ) -> bool:
-    """Pure range verification. No reader; raises only HashFailureError, and
+    """Pure range verification. No reader; raises only HashFailureError,
+    MissingLeafFormatError for a call that names no ``leaf_format``, and
     InvalidArgumentError for an unknown ``algo`` (``"sha384"``: an MMR_SHA384
     log, as :func:`cll.checkpoint.core.verify_range`).
 
     ``leaf_format`` is the leaf format of the log the proof is from
-    (:attr:`MmrLedger.leaf_format`): name it. Naming none checks the
-    ``cll-02`` leaf under SHA-256, so it returns False for a log written with
-    ``mmr-profile-01``, the default for a new log in this package's stores.
+    (:attr:`MmrLedger.leaf_format`); it has no default.
 
     ``body_digests`` must hold every record's body digest in the range,
     ordered ``body_digests[i]`` == the digest for seq ``from_seq + i`` --
     per-record membership means every one of them participates in
     rebuilding the root, not just the two boundaries.
     """
+    if leaf_format is None:
+        raise core.MissingLeafFormatError()
     core.node_size(algo)  # an unknown hash is a caller error, not a failed proof
     try:
         if proof is None or proof.from_seq != from_seq or proof.to_seq != to_seq:

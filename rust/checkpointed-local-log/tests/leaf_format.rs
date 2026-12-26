@@ -103,7 +103,7 @@ fn inclusion_verifies_only_under_the_log_format() {
                 other, &root, size, index, &e, &proof
             ));
             assert_eq!(
-                verify_inclusion(&root, size, index, &e, &proof),
+                verify_inclusion(LeafFormat::Cll02, &root, size, index, &e, &proof),
                 format == LeafFormat::Cll02
             );
         }
@@ -129,7 +129,7 @@ fn range_verifies_only_under_the_log_format() {
             other, &root, size, from, to, &digests, &proof
         ));
         assert_eq!(
-            verify_range(&root, size, from, to, &digests, &proof),
+            verify_range(LeafFormat::Cll02, &root, size, from, to, &digests, &proof),
             format == LeafFormat::Cll02
         );
     }

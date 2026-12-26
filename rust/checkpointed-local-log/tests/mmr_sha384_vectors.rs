@@ -3,7 +3,7 @@
 //! consistency proof of it verified; a SHA-256 accumulator never verifies in
 //! its place.
 
-use cll::mmr::{verify_consistency_with, verify_inclusion_with, LogHash, LogNodes};
+use cll::mmr::{verify_consistency_with, verify_inclusion_with, LeafFormat, LogHash, LogNodes};
 use serde_json::Value;
 
 fn vectors() -> Value {
@@ -75,6 +75,17 @@ fn every_inclusion_and_consistency_proof_verifies() {
         let proof = tree.inclusion_proof(index, size).unwrap();
         assert!(verify_inclusion_with(
             LogHash::Sha384,
+            LeafFormat::Mmr01,
+            &root,
+            size,
+            index,
+            &entry,
+            &proof
+        ));
+        // An MMR_SHA384 log has no cll-02 leaf.
+        assert!(!verify_inclusion_with(
+            LogHash::Sha384,
+            LeafFormat::Cll02,
             &root,
             size,
             index,
@@ -86,6 +97,7 @@ fn every_inclusion_and_consistency_proof_verifies() {
         other[0] ^= 1;
         assert!(!verify_inclusion_with(
             LogHash::Sha384,
+            LeafFormat::Mmr01,
             &root,
             size,
             index,
@@ -94,6 +106,7 @@ fn every_inclusion_and_consistency_proof_verifies() {
         ));
         assert!(!verify_inclusion_with(
             LogHash::Sha256,
+            LeafFormat::Mmr01,
             &root,
             size,
             index,

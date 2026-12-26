@@ -99,7 +99,7 @@ describe("a failed platform hash rejects", () => {
     it(`verifyRange, each hash call ${mode}ing`, async () => {
       const f = await fixtures();
       const run = (hash: MmrHash) =>
-        verifyRange(hash, f.root, f.size, 1n, 4n, f.body, f.proof);
+        verifyRange(hash, f.root, f.size, 1n, 4n, f.body, f.proof, "cll-02");
       const calls = await countCalls(run);
       expect(calls).toBeGreaterThan(0);
       for (let at = 1; at <= calls; at += 1) {
@@ -158,7 +158,15 @@ describe("the shared MMR verifiers reject too", () => {
     const runs = {
       rootFromPeaks: (h: MmrHash) => rootFromPeaks(h, tree.peakHashes()),
       verifyInclusionValue: (h: MmrHash) =>
-        verifyInclusionValue(h, f.root, f.size, 3n, leaf(4), inclusion),
+        verifyInclusionValue(
+          h,
+          f.root,
+          f.size,
+          3n,
+          leaf(4),
+          inclusion,
+          "cll-02",
+        ),
       verifyHexInclusion: (h: MmrHash) =>
         verifyHexInclusion(
           h,
@@ -167,6 +175,7 @@ describe("the shared MMR verifiers reject too", () => {
           3n,
           Buffer.from(leaf(4)).toString("hex"),
           inclusion,
+          "cll-02",
         ),
       verifyConsistency: (h: MmrHash) =>
         verifyConsistency(h, oldRoot, f.root, consistency),
@@ -190,6 +199,7 @@ describe("the shared MMR verifiers reject too", () => {
         3n,
         leaf(5),
         inclusion,
+        "cll-02",
       ),
     ).toBe(false);
   });
@@ -201,7 +211,16 @@ describe("malformed input is never a hash failure", () => {
     const failing = failingHash(1, "reject").hash;
     const plain = f.body.map((d) => Array.from(d) as unknown as Uint8Array);
     expect(
-      await verifyRange(failing, f.root, f.size, 1n, 4n, plain, f.proof),
+      await verifyRange(
+        failing,
+        f.root,
+        f.size,
+        1n,
+        4n,
+        plain,
+        f.proof,
+        "cll-02",
+      ),
     ).toBe(false);
     // The array changes during the first await: the part that is no longer
     // bytes is bad input (the baseline's negative), not a hash failure.
@@ -214,6 +233,7 @@ describe("malformed input is never a hash failure", () => {
       4n,
       mutated,
       f.proof,
+      "cll-02",
     );
     mutated.pop();
     expect(await pending).toBe(false);
@@ -265,14 +285,32 @@ describe("invalid input still reads as a negative with a working hash", () => {
     const tampered = f.body.map((d) => Uint8Array.from(d));
     tampered[0]![0]! ^= 1;
     expect(
-      await verifyRange(nodeHash, f.root, f.size, 1n, 4n, tampered, f.proof),
+      await verifyRange(
+        nodeHash,
+        f.root,
+        f.size,
+        1n,
+        4n,
+        tampered,
+        f.proof,
+        "cll-02",
+      ),
     ).toBe(false);
     // `some` skips the hole, which must not reach the hash.
     const sparse: Uint8Array[] = [];
     sparse.length = 4;
     sparse[1] = f.body[1]!;
     expect(
-      await verifyRange(nodeHash, f.root, f.size, 1n, 4n, sparse, f.proof),
+      await verifyRange(
+        nodeHash,
+        f.root,
+        f.size,
+        1n,
+        4n,
+        sparse,
+        f.proof,
+        "cll-02",
+      ),
     ).toBe(false);
     expect(
       await verifyRange(
@@ -283,10 +321,20 @@ describe("invalid input still reads as a negative with a working hash", () => {
         4n,
         f.body,
         f.proof,
+        "cll-02",
       ),
     ).toBe(false);
     expect(
-      await verifyRange(nodeHash, f.root, f.size, 1n, 4n, f.body, f.proof),
+      await verifyRange(
+        nodeHash,
+        f.root,
+        f.size,
+        1n,
+        4n,
+        f.body,
+        f.proof,
+        "cll-02",
+      ),
     ).toBe(true);
   });
 
@@ -303,6 +351,7 @@ describe("invalid input still reads as a negative with a working hash", () => {
         4n,
         sparse,
         f.proof,
+        "cll-02",
       ),
     ).toBe(false);
   });
@@ -341,7 +390,15 @@ describe("the browser build with a rejecting crypto.subtle.digest", () => {
     vi.stubGlobal("crypto", {
       subtle: { digest: () => Promise.reject(platformError) },
     });
-    const range = browser.verifyRange(root, f.size, 1n, 4n, f.body, f.proof);
+    const range = browser.verifyRange(
+      root,
+      f.size,
+      1n,
+      4n,
+      f.body,
+      f.proof,
+      "cll-02",
+    );
     await expect(range).rejects.toBeInstanceOf(browser.HashFailureError);
     await expect(range).rejects.toMatchObject({ cause: platformError });
     for (const run of [

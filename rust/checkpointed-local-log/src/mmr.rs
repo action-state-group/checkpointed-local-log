@@ -798,30 +798,11 @@ fn inclusion_proof_of(
     })
 }
 
-/// Pure, total inclusion verification of a [`LeafFormat::Cll02`] leaf. Name
-/// the format the log was written with to [`verify_inclusion_with_format`]: this
-/// call returns false for a log in [`LeafFormat::Mmr01`], the default for a
-/// new log in this crate's stores.
-/// Never panics on malformed proof data.
+/// Pure, total inclusion verification. `format` is the leaf format the log
+/// was written with and is never assumed: [`LeafFormat::Mmr01`], the default
+/// for a new log in this crate's stores, or [`LeafFormat::Cll02`] for an older
+/// one. Never panics on malformed proof data.
 pub fn verify_inclusion(
-    root: &Hash,
-    size: u64,
-    leaf_index: u64,
-    body_digest: &Hash,
-    proof: &InclusionProof,
-) -> bool {
-    verify_inclusion_with_format(
-        LeafFormat::Cll02,
-        root,
-        size,
-        leaf_index,
-        body_digest,
-        proof,
-    )
-}
-
-/// [`verify_inclusion`] for a log whose leaves are in `format`.
-pub fn verify_inclusion_with_format(
     format: LeafFormat,
     root: &Hash,
     size: u64,
@@ -840,24 +821,34 @@ pub fn verify_inclusion_with_format(
     )
 }
 
+/// The same as [`verify_inclusion`].
+pub fn verify_inclusion_with_format(
+    format: LeafFormat,
+    root: &Hash,
+    size: u64,
+    leaf_index: u64,
+    body_digest: &Hash,
+    proof: &InclusionProof,
+) -> bool {
+    verify_inclusion(format, root, size, leaf_index, body_digest, proof)
+}
+
 /// [`verify_inclusion`] in a log of the hash `hash`: `root`, `entry` and
-/// every node of the proof are [`LogHash::size`] bytes. The leaf is the
-/// [`LeafFormat::Cll02`] one for SHA-256, as in [`verify_inclusion`], and
-/// [`LogHash::entry_leaf`] for SHA-384. For a SHA-256 log in
-/// [`LeafFormat::Mmr01`], the default for a new log in this crate's stores, it returns false: use
-/// [`verify_inclusion_with_format`]. Never panics.
+/// every node of the proof are [`LogHash::size`] bytes. A SHA-384 log has the
+/// [`LeafFormat::Mmr01`] leaf only, so naming [`LeafFormat::Cll02`] for one
+/// returns false. Never panics.
 pub fn verify_inclusion_with(
     hash: LogHash,
+    format: LeafFormat,
     root: &[u8],
     size: u64,
     leaf_index: u64,
     entry: &[u8],
     proof: &InclusionProof,
 ) -> bool {
-    let format = match hash {
-        LogHash::Sha256 => LeafFormat::Cll02,
-        _ => LeafFormat::Mmr01,
-    };
+    if !matches!(hash, LogHash::Sha256) && format == LeafFormat::Cll02 {
+        return false;
+    }
     verify_inclusion_in(hash, format, root, size, leaf_index, entry, proof)
 }
 

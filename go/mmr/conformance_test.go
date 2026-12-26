@@ -100,7 +100,7 @@ func TestPythonMMRConformanceVectors(t *testing.T) {
 			case "inclusion":
 				var expected inclusionVectorProof
 				require.NoError(t, json.Unmarshal(vector.Proof, &expected))
-				verified := VerifyInclusionWithLeafFormat(LeafFormatCLL02, mustHex(t, vector.RootHex), vector.Size, vector.LeafIndex, mustHex(t, vector.BodyDigestHex), inclusionProofFromVector(t, expected))
+				verified := verdict(VerifyInclusionWithLeafFormat(LeafFormatCLL02, mustHex(t, vector.RootHex), vector.Size, vector.LeafIndex, mustHex(t, vector.BodyDigestHex), inclusionProofFromVector(t, expected)))
 				require.Equal(t, expect, verified)
 				if expect {
 					proof, err := tree.InclusionProof(vector.LeafIndex, vector.Size)
@@ -124,7 +124,7 @@ func TestPythonMMRConformanceVectors(t *testing.T) {
 				var expected rangeVectorProof
 				require.NoError(t, json.Unmarshal(vector.Proof, &expected))
 				bodies := hexes(t, vector.BodyDigests)
-				verified := VerifyRangeWithLeafFormat(LeafFormatCLL02, mustHex(t, vector.RootHex), vector.Size, vector.FromIndex, vector.ToIndex, bodies, rangeProofFromVector(t, expected))
+				verified := verdict(VerifyRangeWithLeafFormat(LeafFormatCLL02, mustHex(t, vector.RootHex), vector.Size, vector.FromIndex, vector.ToIndex, bodies, rangeProofFromVector(t, expected)))
 				require.Equal(t, expect, verified)
 				if expect {
 					proof, err := tree.RangeProof(vector.FromIndex, vector.ToIndex, vector.Size)

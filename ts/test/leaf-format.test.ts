@@ -20,6 +20,7 @@ import {
   type LeafFormat,
 } from "../src/index.js";
 import { tempDir } from "./temp-dir.js";
+import { MissingLeafFormatError } from "../src/errors.js";
 
 // MMR profile -01 Appendix A: entry-digest SHA-256("content-1") at index 0
 // with empty ts-leaf-data (mmr-profile-01-vectors/vectors.json appendix_a[0]).
@@ -132,8 +133,6 @@ describe.each([
       expect(
         await m.verifyInclusionValue(...args, written ?? "mmr-profile-01"),
       ).toBe(true);
-      // Naming no format checks the cll-02 leaf, not the one new logs get.
-      expect(await m.verifyInclusionValue(...args)).toBe(written === "cll-02");
       expect(await m.verifyInclusionValue(...args, other)).toBe(false);
       expect(
         await m.verifyHexInclusion(
@@ -167,8 +166,6 @@ describe.each([
       expect(await m.verifyRange(...args, written ?? "mmr-profile-01")).toBe(
         true,
       );
-      // Naming no format checks the cll-02 leaf, not the one new logs get.
-      expect(await m.verifyRange(...args)).toBe(written === "cll-02");
       expect(await m.verifyRange(...args, other)).toBe(false);
     },
   );
@@ -257,7 +254,14 @@ describe("checkpoint runner leaf format", () => {
     const proof = await tree.inclusionProof(4n);
     const root = await tree.root();
     expect(
-      await node.verifyInclusionValue(root, tree.size, 4n, entry(5), proof),
+      await node.verifyInclusionValue(
+        root,
+        tree.size,
+        4n,
+        entry(5),
+        proof,
+        "cll-02",
+      ),
     ).toBe(true);
     expect(
       await node.verifyInclusionValue(
@@ -313,4 +317,35 @@ describe("concurrent appends", () => {
       expect(concurrent.nodes()).toEqual(serial.nodes());
     },
   );
+});
+
+describe("a verify call that names no leaf format", () => {
+  // Malformed proofs: the missing format is reported before any of this is
+  // looked at, and never as a failed proof.
+  const root = new Uint8Array(1);
+  const none = undefined as unknown as LeafFormat;
+  const nil = null as unknown as LeafFormat;
+  const digest = hex(new Uint8Array(32));
+  const calls = (m: typeof node | typeof browser, format: LeafFormat) => [
+    () => m.verifyInclusionValue(root, -1n, -1n, root, [root], format),
+    () => m.verifyHexInclusion(root, -1n, -1n, "bad", [], format),
+    () => m.verifyHexInclusion(root, 1n, 0n, digest, [], format),
+    () => m.verifyRange(root, -1n, 1n, 0n, [], null as never, format),
+  ];
+
+  it.each([
+    ["undefined", none],
+    ["null", nil],
+  ])("rejects with its own error when it is %s", async (_, format) => {
+    for (const call of [node, browser].flatMap((m) => calls(m, format))) {
+      const error = await call().then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      expect(error).toBeInstanceOf(MissingLeafFormatError);
+      expect(error).toBeInstanceOf(TypeError);
+      expect((error as Error).message).toContain('"mmr-profile-01"');
+      expect((error as Error).message).toContain('"cll-02"');
+    }
+  });
 });

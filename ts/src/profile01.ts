@@ -8,6 +8,7 @@
 // `MmrTree.append(entry)` appends one when the tree's leaf format is
 // `"mmr-profile-01"` (the default), as does
 // `MmrTree.appendLeafValue(leafValue(tree.size, new Uint8Array(), entry))`. The vectors in mmr-profile-01-vectors/ pin every value here.
+import { MissingLeafFormatError } from "./errors.js";
 import { decodeReceiptItem, type CborValue } from "./cbor-strict.js";
 import { sha256 } from "./sha256.js";
 
@@ -89,6 +90,8 @@ const LEAF_FORMATS: readonly string[] = ["mmr-profile-01", "cll-02"];
 
 /** Throws unless `format` is one of the two leaf formats. */
 export function requireLeafFormat(format: unknown): LeafFormat {
+  if (format === undefined || format === null)
+    throw new MissingLeafFormatError();
   if (typeof format !== "string" || !LEAF_FORMATS.includes(format))
     throw new TypeError(
       `leaf format must be "mmr-profile-01" or "cll-02": ${String(format)}`,

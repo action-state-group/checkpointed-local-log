@@ -134,11 +134,11 @@ def test_inclusion_vectors(case):
 def test_core_verifies_every_leaf_under_sha384_only(leaf_index):
     proof = core.inclusion_proof(_Reader(), leaf_index, SIZE_B)
     root, digest = _root(SIZE_B), ENTRY_DIGESTS[leaf_index]
-    assert core.verify_inclusion(root, SIZE_B, leaf_index, digest, proof, "sha384")
+    assert core.verify_inclusion(root, SIZE_B, leaf_index, digest, proof, "sha384", leaf_format="mmr-profile-01")
     wrong = bytes([digest[0] ^ 1]) + digest[1:]
-    assert not core.verify_inclusion(root, SIZE_B, leaf_index, wrong, proof, "sha384")
+    assert not core.verify_inclusion(root, SIZE_B, leaf_index, wrong, proof, "sha384", leaf_format="mmr-profile-01")
     # The default hash reads 48-byte nodes as the wrong width.
-    assert not core.verify_inclusion(root, SIZE_B, leaf_index, digest, proof)
+    assert not core.verify_inclusion(root, SIZE_B, leaf_index, digest, proof, leaf_format="cll-02")
 
 
 def test_core_range_and_index_verify_under_sha384():
@@ -149,18 +149,18 @@ def test_core_range_and_index_verify_under_sha384():
     assert ledger.commitment_at(SIZE_B, "sha384") == core.commitment_object(ACC, "sha384")
     proof = core.range_proof(_Reader(), 3, 9, SIZE_B)
     digests = ENTRY_DIGESTS[3:10]
-    assert core.verify_range(_root(SIZE_B), SIZE_B, 3, 9, digests, proof, "sha384")
-    assert not core.verify_range(_root(SIZE_B), SIZE_B, 3, 9, digests, proof)
+    assert core.verify_range(_root(SIZE_B), SIZE_B, 3, 9, digests, proof, "sha384", leaf_format="mmr-profile-01")
+    assert not core.verify_range(_root(SIZE_B), SIZE_B, 3, 9, digests, proof, leaf_format="cll-02")
     broken = list(digests)
     broken[4] = bytes([broken[4][0] ^ 1]) + broken[4][1:]
-    assert not core.verify_range(_root(SIZE_B), SIZE_B, 3, 9, broken, proof, "sha384")
+    assert not core.verify_range(_root(SIZE_B), SIZE_B, 3, 9, broken, proof, "sha384", leaf_format="mmr-profile-01")
     # Sequence-numbered range: the leaves 4 to 6 of a log whose MMR ends at their own size.
     to_seq = 7
     size = core.node_count(to_seq)
     inner = core.range_proof(_Reader(), 3, 6, size)
     seq_proof = index.RangeProof(4, to_seq, size, 3, 6, inner.witness)
-    assert index.verify_range(_root(size), 4, to_seq, ENTRY_DIGESTS[3:7], seq_proof, "sha384")
-    assert not index.verify_range(_root(size), 4, to_seq, ENTRY_DIGESTS[3:7], seq_proof)
+    assert index.verify_range(_root(size), 4, to_seq, ENTRY_DIGESTS[3:7], seq_proof, "sha384", leaf_format="mmr-profile-01")
+    assert not index.verify_range(_root(size), 4, to_seq, ENTRY_DIGESTS[3:7], seq_proof, leaf_format="cll-02")
 
 
 @pytest.mark.parametrize("case", LOGV["consistency"], ids=lambda c: f"{c['tree_size_1']}-{c['tree_size_2']}")
@@ -859,11 +859,11 @@ def test_an_unknown_mmr_hash_is_an_error_not_the_default(algo):
         lambda: core.commitment_object([], algo),
         lambda: core.node_size(algo),
         lambda: core.positional_leaf_hash(0, b"", node, algo),
-        lambda: core.verify_inclusion(node, 3, 0, node, proof, algo),
-        lambda: core.verify_inclusion(b"short", 3, 0, node, None, algo),
+        lambda: core.verify_inclusion(node, 3, 0, node, proof, algo, leaf_format="cll-02"),
+        lambda: core.verify_inclusion(b"short", 3, 0, node, None, algo, leaf_format="cll-02"),
         lambda: core.verify_consistency(node, 1, node, 3, cproof, algo),
-        lambda: core.verify_range(node, 3, 0, 1, [node, node], rproof, algo),
-        lambda: index.verify_range(node, 1, 2, [node, node], seq_proof, algo),
+        lambda: core.verify_range(node, 3, 0, 1, [node, node], rproof, algo, leaf_format="cll-02"),
+        lambda: index.verify_range(node, 1, 2, [node, node], seq_proof, algo, leaf_format="cll-02"),
         lambda: profile01.leaf_value(0, b"", node, algo),
         lambda: profile01.included_peak(0, node, [], algo),
     ):
@@ -880,7 +880,7 @@ def test_a_failing_sha384_is_a_hash_failure_not_a_negative(signer, monkeypatch):
     root, record = _root(SIZE_B), _record(signer, SIZE_A)
     verifiers = {
         "cose": lambda: verify_checkpoint_cose_offline(statement, trusted_keys=[signer.key], profile="cnsa2").ok,
-        "inclusion": lambda: core.verify_inclusion(root, SIZE_B, 5, ENTRY_DIGESTS[5], proof, "sha384"),
+        "inclusion": lambda: core.verify_inclusion(root, SIZE_B, 5, ENTRY_DIGESTS[5], proof, "sha384", leaf_format="mmr-profile-01"),
         "record": lambda: verify_checkpoint_signature_offline(record, trusted_keys=[signer.key], profile="cnsa2"),
     }
     for name, verify in verifiers.items():

@@ -92,7 +92,7 @@ def test_inclusion_proof_round_trips(log_source):
     for seq in range(1, n + 1):
         proof = mmr.inclusion_proof(seq)
         bd = mmr.body_digest(seq)
-        assert core.verify_inclusion(root, size, seq - 1, bd, proof)
+        assert core.verify_inclusion(root, size, seq - 1, bd, proof, leaf_format="cll-02")
 
 
 def test_inclusion_proof_rejects_tampered_body_digest(log_source):
@@ -106,8 +106,8 @@ def test_inclusion_proof_rejects_tampered_body_digest(log_source):
     proof = mmr.inclusion_proof(seq)
     bd = bytearray(mmr.body_digest(seq))
     bd[0] ^= 0xFF
-    assert not core.verify_inclusion(root, size, seq - 1, bytes(bd), proof)
-    assert core.verify_inclusion(root, size, seq - 1, mmr.body_digest(seq), proof)
+    assert not core.verify_inclusion(root, size, seq - 1, bytes(bd), proof, leaf_format="cll-02")
+    assert core.verify_inclusion(root, size, seq - 1, mmr.body_digest(seq), proof, leaf_format="cll-02")
 
 
 # -- range proofs -----------------------------------------------------------
@@ -131,7 +131,7 @@ def test_range_proof_round_trips(log_source):
     proof = mmr.range_proof(from_seq, to_seq)
     root = mmr.root_at(proof.size)
     digests = _body_digests(mmr, from_seq, to_seq)
-    assert verify_range(root, from_seq, to_seq, digests, proof)
+    assert verify_range(root, from_seq, to_seq, digests, proof, leaf_format="cll-02")
 
 
 def test_range_proof_single_leaf(log_source):
@@ -141,7 +141,7 @@ def test_range_proof_single_leaf(log_source):
 
     proof = mmr.range_proof(3, 3)
     root = mmr.root_at(proof.size)
-    assert verify_range(root, 3, 3, _body_digests(mmr, 3, 3), proof)
+    assert verify_range(root, 3, 3, _body_digests(mmr, 3, 3), proof, leaf_format="cll-02")
 
 
 def test_range_proof_first_leaf(log_source):
@@ -153,7 +153,7 @@ def test_range_proof_first_leaf(log_source):
 
     proof = mmr.range_proof(1, 3)
     root = mmr.root_at(proof.size)
-    assert verify_range(root, 1, 3, _body_digests(mmr, 1, 3), proof)
+    assert verify_range(root, 1, 3, _body_digests(mmr, 1, 3), proof, leaf_format="cll-02")
 
 
 def test_range_proof_three_leaves(log_source):
@@ -165,7 +165,7 @@ def test_range_proof_three_leaves(log_source):
 
     proof = mmr.range_proof(3, 5)
     root = mmr.root_at(proof.size)
-    assert verify_range(root, 3, 5, _body_digests(mmr, 3, 5), proof)
+    assert verify_range(root, 3, 5, _body_digests(mmr, 3, 5), proof, leaf_format="cll-02")
 
 
 def test_range_proof_crosses_multiple_peaks(log_source):
@@ -181,7 +181,7 @@ def test_range_proof_crosses_multiple_peaks(log_source):
     from_seq, to_seq = 3, 7
     proof = mmr.range_proof(from_seq, to_seq)
     root = mmr.root_at(proof.size)
-    assert verify_range(root, from_seq, to_seq, _body_digests(mmr, from_seq, to_seq), proof)
+    assert verify_range(root, from_seq, to_seq, _body_digests(mmr, from_seq, to_seq), proof, leaf_format="cll-02")
 
 
 def test_range_proof_rejects_tampered_boundary_digest(log_source):
@@ -194,13 +194,13 @@ def test_range_proof_rejects_tampered_boundary_digest(log_source):
     proof = mmr.range_proof(from_seq, to_seq)
     root = mmr.root_at(proof.size)
     digests = _body_digests(mmr, from_seq, to_seq)
-    assert verify_range(root, from_seq, to_seq, digests, proof)
+    assert verify_range(root, from_seq, to_seq, digests, proof, leaf_format="cll-02")
 
     tampered = list(digests)
     last = bytearray(tampered[-1])
     last[0] ^= 0xFF
     tampered[-1] = bytes(last)
-    assert not verify_range(root, from_seq, to_seq, tampered, proof)
+    assert not verify_range(root, from_seq, to_seq, tampered, proof, leaf_format="cll-02")
 
 
 def test_range_proof_rejects_replaced_interior_digest(log_source):
@@ -218,14 +218,14 @@ def test_range_proof_rejects_replaced_interior_digest(log_source):
     proof = mmr.range_proof(from_seq, to_seq)
     root = mmr.root_at(proof.size)
     digests = _body_digests(mmr, from_seq, to_seq)
-    assert verify_range(root, from_seq, to_seq, digests, proof)
+    assert verify_range(root, from_seq, to_seq, digests, proof, leaf_format="cll-02")
 
     interior_offset = 2  # seq 4, strictly between 2 and 6
     tampered = list(digests)
     replaced = bytearray(tampered[interior_offset])
     replaced[0] ^= 0xFF
     tampered[interior_offset] = bytes(replaced)
-    assert not verify_range(root, from_seq, to_seq, tampered, proof)
+    assert not verify_range(root, from_seq, to_seq, tampered, proof, leaf_format="cll-02")
 
 
 def test_range_proof_rejects_deleted_interior_leaf(log_source):
@@ -241,12 +241,12 @@ def test_range_proof_rejects_deleted_interior_leaf(log_source):
     proof = mmr.range_proof(from_seq, to_seq)
     root = mmr.root_at(proof.size)
     digests = _body_digests(mmr, from_seq, to_seq)
-    assert verify_range(root, from_seq, to_seq, digests, proof)
+    assert verify_range(root, from_seq, to_seq, digests, proof, leaf_format="cll-02")
 
     deleted_offset = 2  # drop seq 4
     with_deletion = digests[:deleted_offset] + digests[deleted_offset + 1 :]
     assert len(with_deletion) != len(digests)
-    assert not verify_range(root, from_seq, to_seq, with_deletion, proof)
+    assert not verify_range(root, from_seq, to_seq, with_deletion, proof, leaf_format="cll-02")
 
 
 def test_range_proof_rejects_sparse_selection():
@@ -262,7 +262,7 @@ def test_range_proof_rejects_sparse_selection():
     proof = mmr.range_proof(2, 6)
     root = mmr.root_at(proof.size)
     other_digests = _body_digests(mmr, 3, 7)  # right shape, wrong window
-    assert not verify_range(root, 2, 6, other_digests, proof)
+    assert not verify_range(root, 2, 6, other_digests, proof, leaf_format="cll-02")
 
 
 def test_range_proof_rejects_mismatched_checkpoint(log_source):
@@ -275,7 +275,7 @@ def test_range_proof_rejects_mismatched_checkpoint(log_source):
     digests = _body_digests(mmr, from_seq, to_seq)
 
     wrong_root = bytes(range(32))
-    assert not verify_range(wrong_root, from_seq, to_seq, digests, proof)
+    assert not verify_range(wrong_root, from_seq, to_seq, digests, proof, leaf_format="cll-02")
 
 
 # -- stability across appends: the whole point of an MMR ---------------------
@@ -298,7 +298,7 @@ def test_inclusion_proof_stability_across_appends(log_source):
     assert core.peaks(old_size) == [6, 9, 10]
     old_peak_bytes_before = mmr.peak_hashes_at(old_size)[0]  # peak at pos 6
 
-    assert core.verify_inclusion(old_root, old_size, seq - 1, old_body_digest, old_proof)
+    assert core.verify_inclusion(old_root, old_size, seq - 1, old_body_digest, old_proof, leaf_format="cll-02")
 
     for i in range(7, 10):
         mmr.append(synthetic_capsule(i), consequential=False)
@@ -316,7 +316,7 @@ def test_inclusion_proof_stability_across_appends(log_source):
     assert old_peak_bytes_after == old_peak_bytes_before
 
     # the ORIGINAL proof against the ORIGINAL root still verifies, untouched
-    assert core.verify_inclusion(old_root, old_size, seq - 1, old_body_digest, old_proof)
+    assert core.verify_inclusion(old_root, old_size, seq - 1, old_body_digest, old_proof, leaf_format="cll-02")
 
     # trust bridges to the new root via a cheap consistency proof
     bridge = mmr.consistency_proof(old_size, new_size)
@@ -332,7 +332,7 @@ def test_range_proof_stability_across_appends(log_source):
     old_size = old_range.size
     digests = _body_digests(mmr, 2, 5)
     root_at_old_size = core.root_from_peaks(mmr.peak_hashes_at(old_size))
-    assert verify_range(root_at_old_size, 2, 5, digests, old_range)
+    assert verify_range(root_at_old_size, 2, 5, digests, old_range, leaf_format="cll-02")
 
     for i in range(7, 10):
         mmr.append(synthetic_capsule(i), consequential=False)
@@ -340,7 +340,7 @@ def test_range_proof_stability_across_appends(log_source):
     new_size = mmr.size()
     new_root = mmr.root()
 
-    assert verify_range(root_at_old_size, 2, 5, digests, old_range)
+    assert verify_range(root_at_old_size, 2, 5, digests, old_range, leaf_format="cll-02")
 
     bridge = mmr.consistency_proof(old_size, new_size)
     assert core.verify_consistency(root_at_old_size, old_size, new_root, new_size, bridge)

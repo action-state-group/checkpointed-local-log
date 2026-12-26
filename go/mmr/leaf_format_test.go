@@ -5,6 +5,7 @@ package mmr
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"path/filepath"
 	"testing"
 
@@ -117,20 +118,18 @@ func TestVerifyUsesTheLeafFormat(t *testing.T) {
 		for index := range uint64(leaves) {
 			proof, err := tree.InclusionProof(index, size)
 			require.NoError(t, err)
-			require.True(t, VerifyInclusionWithLeafFormat(written, root, size, index, bodies[index], proof), "%s leaf %d", written, index)
-			require.False(t, VerifyInclusionWithLeafFormat(other, root, size, index, bodies[index], proof), "%s leaf %d under %s", written, index, other)
-			require.Equal(t, written == LeafFormatCLL02, VerifyInclusion(root, size, index, bodies[index], proof))
+			require.True(t, verdict(VerifyInclusionWithLeafFormat(written, root, size, index, bodies[index], proof)), "%s leaf %d", written, index)
+			require.False(t, verdict(VerifyInclusionWithLeafFormat(other, root, size, index, bodies[index], proof)), "%s leaf %d under %s", written, index, other)
 		}
 		proof, err := tree.RangeProof(1, 5, size)
 		require.NoError(t, err)
-		require.True(t, VerifyRangeWithLeafFormat(written, root, size, 1, 5, bodies[1:6], proof))
-		require.False(t, VerifyRangeWithLeafFormat(other, root, size, 1, 5, bodies[1:6], proof))
-		require.Equal(t, written == LeafFormatCLL02, VerifyRange(root, size, 1, 5, bodies[1:6], proof))
+		require.True(t, verdict(VerifyRangeWithLeafFormat(written, root, size, 1, 5, bodies[1:6], proof)))
+		require.False(t, verdict(VerifyRangeWithLeafFormat(other, root, size, 1, 5, bodies[1:6], proof)))
 
 		inclusion, err := tree.InclusionProof(0, size)
 		require.NoError(t, err)
-		require.False(t, VerifyInclusionWithLeafFormat(LeafFormat("cll-03"), root, size, 0, bodies[0], inclusion))
-		require.False(t, VerifyRangeWithLeafFormat(LeafFormat("cll-03"), root, size, 1, 5, bodies[1:6], proof))
+		require.False(t, verdict(VerifyInclusionWithLeafFormat(LeafFormat("cll-03"), root, size, 0, bodies[0], inclusion)))
+		require.False(t, verdict(VerifyRangeWithLeafFormat(LeafFormat("cll-03"), root, size, 1, 5, bodies[1:6], proof)))
 	}
 }
 
@@ -158,4 +157,43 @@ func TestRebuildFileNodeStoreUsesTheLeafFormat(t *testing.T) {
 	}
 	_, err := RebuildFileNodeStoreFromLeavesWithLeafFormat(filepath.Join(t.TempDir(), "n.bin"), bodies, LeafFormat("cll-03"))
 	require.Error(t, err)
+}
+
+// verdict is the answer of a verify call that names a format.
+func verdict(ok bool, err error) bool {
+	if err != nil {
+		panic(err)
+	}
+	return ok
+}
+
+// A verify call that names no format is an error naming both formats, whatever
+// the proof looks like, and not a failed proof.
+func TestVerifyNamingNoLeafFormatIsAnError(t *testing.T) {
+	root := make([]byte, 32)
+	value := make([]byte, 32)
+	identity := fmt.Sprintf("%064x", 1)
+	for name, call := range map[string]func() (bool, error){
+		"inclusion":            func() (bool, error) { return VerifyInclusion("", root, 1, 0, value, InclusionProof{}) },
+		"inclusion with named": func() (bool, error) { return VerifyInclusionWithLeafFormat("", nil, 0, 0, nil, InclusionProof{}) },
+		"inclusion sha384":     func() (bool, error) { return VerifyInclusionWith(SHA384, "", nil, 0, 0, nil, InclusionProof{}) },
+		"range":                func() (bool, error) { return VerifyRange("", root, 1, 0, 0, [][]byte{value}, RangeProof{}) },
+		"range with named":     func() (bool, error) { return VerifyRangeWithLeafFormat("", nil, 0, 1, 0, nil, RangeProof{}) },
+		"range sha384":         func() (bool, error) { return VerifyRangeWith(SHA384, "", nil, 0, 0, 0, nil, RangeProof{}) },
+		"hex":                  func() (bool, error) { return VerifyHexInclusion("", root, 1, 0, identity, InclusionProof{}) },
+		"hex bad identity":     func() (bool, error) { return VerifyHexInclusion("", nil, 0, 0, "bad", InclusionProof{}) },
+		"hex with named": func() (bool, error) {
+			return VerifyHexInclusionWithLeafFormat("", root, 1, 0, identity, InclusionProof{})
+		},
+		"hex sha384": func() (bool, error) { return VerifyHexInclusionWith(SHA384, "", nil, 0, 0, "bad", InclusionProof{}) },
+	} {
+		ok, err := call()
+		require.False(t, ok, name)
+		require.ErrorIs(t, err, ErrNoLeafFormat, name)
+		require.ErrorContains(t, err, string(LeafFormatMMR01), name)
+		require.ErrorContains(t, err, string(LeafFormatCLL02), name)
+	}
+	ok, err := VerifyInclusion(LeafFormatCLL02, root, 1, 0, value, InclusionProof{})
+	require.False(t, ok)
+	require.NoError(t, err)
 }

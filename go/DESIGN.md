@@ -201,11 +201,9 @@ the leaf occupies (`mmr.LeafFormatMMR01`). A runner whose writer names no
 format gives that leaf to a new log in every store here, and
 the older `cll-02` leaf to one in any other store; a log whose leaf 0 was
 written as `SHA256(0x00 || entry_value_32)` (`mmr.LeafFormatCLL02`) is
-continued in that format, detected from its leaf 0 and entry 1. Verifiers
-differ from writers on purpose: a verify call that names no format checks
-`cll-02` on a SHA-256 log, so callers written before the change keep verifying
-existing logs, and a proof from a new log is checked by naming
-`mmr-profile-01`:
+continued in that format, detected from its leaf 0 and entry 1. A verifier
+assumes no format: a verify call names the one the log was written with, and
+one that names none returns `mmr.ErrNoLeafFormat`:
 
 ```text
 leaf   = SHA256(0x00 || be64(pos + 1) || SHA256("") || entry_value_32)

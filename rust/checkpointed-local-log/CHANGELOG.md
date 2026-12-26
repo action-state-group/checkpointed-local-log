@@ -1,5 +1,15 @@
 # Changelog: checkpointed-local-log (Rust)
 
+## Unreleased
+
+**Breaking:** `mmr::verify_inclusion`, `mmr::verify_inclusion_with` and `range_proof::verify_range` take the leaf format the log was written with; before, they checked the `cll-02` leaf on SHA-256.
+
+- `verify_inclusion(&root, ...)` becomes `verify_inclusion(LeafFormat::Cll02, &root, ...)`.
+- `verify_range(&root, ...)` becomes `verify_range(LeafFormat::Cll02, &root, ...)`.
+- `verify_inclusion_with(hash, &root, ...)` becomes `verify_inclusion_with(hash, format, &root, ...)`; a SHA-384 log has only `LeafFormat::Mmr01`.
+
+The `_with_format` forms are unchanged.
+
 ## 0.16.0 — 2026-12-25
 
 **Breaking:** a new SHA-256 log in the MySQL or PostgreSQL store gets the

@@ -88,7 +88,7 @@ def test_verify_inclusion_raises_when_the_hash_fails(monkeypatch):
     size = store.size()
     root = _root(store, size)
     proof = core.inclusion_proof(store, 4, size)
-    run = lambda: core.verify_inclusion(root, size, 4, digests[4], proof)  # noqa: E731
+    run = lambda: core.verify_inclusion(root, size, 4, digests[4], proof, leaf_format="cll-02")  # noqa: E731
     assert run() is True
     _assert_every_call_failure_raises(monkeypatch, run)
 
@@ -98,8 +98,8 @@ def test_verify_inclusion_still_rejects_an_invalid_proof(monkeypatch):
     size = store.size()
     root = _root(store, size)
     proof = core.inclusion_proof(store, 4, size)
-    assert core.verify_inclusion(root, size, 4, digests[3], proof) is False
-    assert core.verify_inclusion(root, size, 4, b"short", proof) is False
+    assert core.verify_inclusion(root, size, 4, digests[3], proof, leaf_format="cll-02") is False
+    assert core.verify_inclusion(root, size, 4, b"short", proof, leaf_format="cll-02") is False
 
 
 def test_verify_consistency_raises_when_the_hash_fails(monkeypatch):
@@ -125,10 +125,10 @@ def test_verify_range_raises_when_the_hash_fails(monkeypatch):
     size = store.size()
     root = _root(store, size)
     proof = core.range_proof(store, 1, 4, size)
-    run = lambda: core.verify_range(root, size, 1, 4, digests[1:5], proof)  # noqa: E731
+    run = lambda: core.verify_range(root, size, 1, 4, digests[1:5], proof, leaf_format="cll-02")  # noqa: E731
     assert run() is True
     _assert_every_call_failure_raises(monkeypatch, run)
-    assert core.verify_range(root, size, 1, 4, [digests[0], *digests[2:5]], proof) is False
+    assert core.verify_range(root, size, 1, 4, [digests[0], *digests[2:5]], proof, leaf_format="cll-02") is False
 
 
 def test_the_seq_range_wrapper_raises_when_the_hash_fails(monkeypatch):
@@ -137,10 +137,10 @@ def test_the_seq_range_wrapper_raises_when_the_hash_fails(monkeypatch):
     root = _root(store, size)
     core_proof = core.range_proof(store, 1, 4, size)
     proof = SeqRangeProof(2, 5, size, 1, 4, core_proof.witness)
-    run = lambda: verify_seq_range(root, 2, 5, digests[1:5], proof)  # noqa: E731
+    run = lambda: verify_seq_range(root, 2, 5, digests[1:5], proof, leaf_format="cll-02")  # noqa: E731
     assert run() is True
     _assert_every_call_failure_raises(monkeypatch, run)
-    assert verify_seq_range(root, 2, 5, [digests[0], *digests[2:5]], proof) is False
+    assert verify_seq_range(root, 2, 5, [digests[0], *digests[2:5]], proof, leaf_format="cll-02") is False
 
 
 # -- COSE checkpoints ----------------------------------------------------------

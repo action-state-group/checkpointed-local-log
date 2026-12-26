@@ -7,6 +7,31 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+**Breaking:** a verify call that computes a leaf from an entry has no default
+leaf format (checkpointed-local-log#417). Name the one the log was written
+with: `mmr-profile-01`, the default for a new log, or `cll-02` for an older
+one. Before, a call that named none checked `cll-02` on a SHA-256 log. A
+SHA-384 log has the `mmr-profile-01` leaf only, so its callers name that.
+Bundle verifiers, which read the format from the bundle, and writers do not
+change.
+
+- Python: `core.verify_inclusion(..., proof)` becomes
+  `core.verify_inclusion(..., proof, leaf_format="cll-02")`; the same for
+  `core.verify_range` and `index.verify_range`. A call that names none raises
+  `MissingLeafFormatError`, a `TypeError`.
+- TypeScript: `verifyRange(..., proof)` becomes `verifyRange(..., proof, "cll-02")`;
+  the same for `verifyInclusionValue` and `verifyHexInclusion`. A call that
+  names none rejects with `MissingLeafFormatError`, a `TypeError`.
+- Go: `ok := mmr.VerifyInclusion(root, ...)` becomes
+  `ok, err := mmr.VerifyInclusion(mmr.LeafFormatCLL02, root, ...)`; the format
+  follows the hash in `VerifyInclusionWith`, `VerifyRangeWith` and
+  `VerifyHexInclusionWith`. The `WithLeafFormat` forms also return
+  `(bool, error)` now. An empty format returns `mmr.ErrNoLeafFormat`.
+- Rust: `verify_inclusion(&root, ...)` becomes
+  `verify_inclusion(LeafFormat::Cll02, &root, ...)`; the same for `verify_range`,
+  and `verify_inclusion_with(hash, format, &root, ...)`. The `_with_format`
+  forms are unchanged.
+
 - Draft -05 (`spec/`), Security Considerations, "Counted Receipts": treating one operator's services as one service gives a bound in operators only if those services keep one state per log identity between them, and a verifier has no way to check that (checkpointed-local-log#405).
 
 ## Python 0.21.0, TypeScript 0.15.0, Rust crate 0.16.0 and Go module 0.15.0 — 2026-12-25
