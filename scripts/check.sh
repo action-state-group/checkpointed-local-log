@@ -339,6 +339,7 @@ python_test() {
       python -m pytest -q ../.github/test_gate_workflows.py &&
       python -m pytest -q ../.github/test_release.py &&
       python -m pytest -q ../.github/test_check_script.py &&
+      python -m pytest -q ../.github/scripts/test_check_callers.py &&
       python -m pip install -q build &&
       bash ../.github/scripts/check_python_package.sh
   )
@@ -613,7 +614,7 @@ tooling_tests() (
   python -m pip install -q -e "./python[dev]" &&
     cd python &&
     python -m pytest -q ../.github/test_leak_lint.py ../.github/test_gate_workflows.py \
-      ../.github/test_release.py ../.github/test_check_script.py
+      ../.github/test_release.py ../.github/test_check_script.py ../.github/scripts/test_check_callers.py
 )
 
 light_go_group() {

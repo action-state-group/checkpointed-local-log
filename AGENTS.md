@@ -105,6 +105,20 @@ workflow rebuilds the gating draft (`DRAFT` in `spec/Makefile`) and fails when
 the committed files still differ after build-date and generator differences are
 normalized.
 
+## Callers that follow main
+
+Some callers build against this repository's main, so a breaking change can
+stop them building. The `Callers` workflow (`callers.yml`,
+`.github/scripts/check_callers.py`) builds each at its own main against the
+pull request: `evidence-network/loop`'s Rust step drivers, and the
+agent-action-capsule that `actionstate` holds, in Go and TypeScript. It builds
+only, so a change in behaviour that still compiles, and any Python caller, is
+not caught. To merge a break made on purpose, first open the caller's fixing
+pull request, then add one line naming the unit and that URL to
+`.github/callers-broken.txt`; remove the line once the check says the unit
+builds again. Locally: `python3 .github/scripts/check_callers.py --work <dir>`
+(needs cargo, Go, Node.js and network access).
+
 ## Checks that run only in CI
 
 These need the pull request's commit range or a repository secret, so
