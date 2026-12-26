@@ -426,3 +426,11 @@ def test_the_index_range_verifier_warns_once_at_its_caller():
     with pytest.warns(DeprecationWarning) as seen:
         assert verify_range(root, 2, 5, digests, proof) is True
     assert len(seen) == 1 and seen[0].filename == __file__
+
+
+def test_the_warning_for_a_sha384_log_recommends_its_only_format():
+    with pytest.warns(DeprecationWarning) as seen:
+        core.warn_unnamed_leaf_format("verify_inclusion", "sha384")
+    message = str(seen[0].message)
+    assert f"checked {core.LEAF_FORMAT_MMR01!r}" in message
+    assert f"({core.LEAF_FORMAT_CLL02!r} is refused)" in message

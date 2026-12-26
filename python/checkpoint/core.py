@@ -608,10 +608,13 @@ def unnamed_verify_leaf_format(algo: str = "sha256") -> str:
 def warn_unnamed_leaf_format(function: str, algo: str) -> None:
     """Warn the caller of ``function``, a verify function, that it named no
     ``leaf_format``. The warning is attributed to that caller's line."""
+    pass_it = f"{LEAF_FORMAT_MMR01!r} or {LEAF_FORMAT_CLL02!r}"
+    if algo != "sha256":
+        pass_it = f"{LEAF_FORMAT_MMR01!r}, the only one a {algo} log has ({LEAF_FORMAT_CLL02!r} is refused)"
     warnings.warn(
         f"{function} was called without leaf_format and checked "
-        f"{unnamed_verify_leaf_format(algo)!r}. Pass the format the log was written with, "
-        f"{LEAF_FORMAT_MMR01!r} or {LEAF_FORMAT_CLL02!r}; a later release requires the argument.",
+        f"{unnamed_verify_leaf_format(algo)!r}. Pass the format the log was written with: "
+        f"{pass_it}. A later release requires the argument.",
         DeprecationWarning,
         stacklevel=3,
     )
