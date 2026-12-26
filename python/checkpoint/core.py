@@ -68,14 +68,13 @@ Verification functions (`verify_inclusion`/`verify_consistency`/`verify_range`)
 are pure and take no reader. Any malformed input (wrong lengths, bad hex,
 wrong type) is a verification *failure* (return False), not an exception: a
 verifier is a total function from (possibly adversarial) bytes to a boolean.
-The exceptions are a failing platform hash, which raises
+The one exception is a failing platform hash: that raises
 ``cll.checkpoint.errors.HashFailureError`` (cause kept), because a proof that
-could not be hashed is not an invalid proof, and caller errors: an unknown
-``algo`` (``InvalidArgumentError``) and a verify call that names no leaf format
-(``MissingLeafFormatError``).
+could not be hashed is not an invalid proof.
 """
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -126,23 +125,11 @@ __all__ = [
     "RangeProof",
     "range_proof",
     "verify_range",
-    "MissingLeafFormatError",
 ]
 
 
 class InvalidArgumentError(ValueError):
     """A caller-supplied argument (size, leaf_index, digest shape) is invalid."""
-
-
-class MissingLeafFormatError(TypeError):
-    """A verify call named no leaf format. It is a caller error, never a failed
-    proof."""
-
-    def __init__(self) -> None:
-        super().__init__(
-            "no leaf_format named: pass the format the log was written with, "
-            f"{LEAF_FORMAT_MMR01!r} or {LEAF_FORMAT_CLL02!r}"
-        )
 
 
 class IntegrityError(RuntimeError):
@@ -611,6 +598,25 @@ def inclusion_proof(reader: NodeReader, leaf_index: int, size: int) -> Inclusion
     return InclusionProof(1, "inclusion", size, leaf_index, witness, peaks_left, peaks_right)
 
 
+def unnamed_verify_leaf_format(algo: str = "sha256") -> str:
+    """The leaf format a verifier checks under when its caller names none.
+    Under SHA-256 it is ``cll-02`` whatever :data:`DEFAULT_LEAF_FORMAT`
+    writers use."""
+    return LEAF_FORMAT_CLL02 if algo == "sha256" else LEAF_FORMAT_MMR01
+
+
+def warn_unnamed_leaf_format(function: str, algo: str) -> None:
+    """Warn the caller of ``function``, a verify function, that it named no
+    ``leaf_format``. The warning is attributed to that caller's line."""
+    warnings.warn(
+        f"{function} was called without leaf_format and checked "
+        f"{unnamed_verify_leaf_format(algo)!r}. Pass the format the log was written with, "
+        f"{LEAF_FORMAT_MMR01!r} or {LEAF_FORMAT_CLL02!r}; a later release requires the argument.",
+        DeprecationWarning,
+        stacklevel=3,
+    )
+
+
 def verify_inclusion(
     root: bytes,
     size: int,
@@ -622,18 +628,20 @@ def verify_inclusion(
     leaf_format: str | None = None,
 ) -> bool:
     """Pure, total-order-stable inclusion verification. No reader; raises only
-    HashFailureError, MissingLeafFormatError for a call that names no
-    ``leaf_format``, and InvalidArgumentError for an unknown ``algo``.
+    HashFailureError, and InvalidArgumentError for an unknown ``algo``.
 
     ``algo="sha384"`` verifies an MMR_SHA384 log: ``root`` and every proof
     node are 48 bytes and ``body_digest`` is the 48-byte entry digest.
-    ``leaf_format`` is the format of the log the proof is from, and has no
-    default: ``LEAF_FORMAT_MMR01`` (the default for a new log in this
-    package's stores) or ``LEAF_FORMAT_CLL02``. A ``sha384`` log has the -01
-    leaf only, so name ``LEAF_FORMAT_MMR01`` for one."""
-    if leaf_format is None or leaf_format == "":
-        raise MissingLeafFormatError()
+    ``leaf_format`` is the format of the log the proof is from: pass it. Naming
+    none is deprecated (``DeprecationWarning``; a later release requires the
+    argument) and checks the ``cll-02`` leaf under SHA-256; a proof from a log written with
+    the -01 leaf, the default for a new log in this package's stores, needs
+    ``leaf_format=LEAF_FORMAT_MMR01``. A ``sha384`` log has the -01 leaf
+    only, which is what naming none checks there."""
     _, n = _hash(algo)
+    if leaf_format is None:
+        warn_unnamed_leaf_format("verify_inclusion", algo)
+        leaf_format = unnamed_verify_leaf_format(algo)
     try:
         _assert_digest(root, "root", n)
         _assert_digest(body_digest, "body_digest", n)
@@ -954,8 +962,7 @@ def verify_range(
     leaf_format: str | None = None,
 ) -> bool:
     """Pure range verification. No reader; raises only
-    ``HashFailureError`` when the platform hash fails,
-    ``MissingLeafFormatError`` for a call that names no ``leaf_format``, and
+    ``HashFailureError`` when the platform hash fails, and
     ``InvalidArgumentError`` for an unknown ``algo`` (``"sha384"``: an
     MMR_SHA384 log, 48-byte nodes and entry digests). Rebuilds every peak
     the range touches from `body_digests` (one per leaf, `body_digests[i]`
@@ -963,11 +970,15 @@ def verify_range(
     an altered, deleted, or replaced interior leaf changes the peak it falls
     under and is caught here, unlike a two-boundary inclusion check that
     never looks at any leaf strictly between the two endpoints.
-    ``leaf_format`` is the format of the log the proof is from, and has no
-    default."""
-    if leaf_format is None or leaf_format == "":
-        raise MissingLeafFormatError()
+    ``leaf_format`` is the format of the log the proof is from: pass it. Naming
+    none is deprecated (``DeprecationWarning``; a later release requires the
+    argument) and checks the ``cll-02`` leaf under SHA-256, so it returns False
+    for a log in ``mmr-profile-01``, the default for a new log in this
+    package's stores."""
     _, n = _hash(algo)
+    if leaf_format is None:
+        warn_unnamed_leaf_format("verify_range", algo)
+        leaf_format = unnamed_verify_leaf_format(algo)
     try:
         _assert_digest(root, "root", n)
         if proof is None or proof.v != 1 or proof.kind != "range":

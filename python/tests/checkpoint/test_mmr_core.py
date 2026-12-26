@@ -242,7 +242,7 @@ def test_inclusion_proof_verifies_for_every_leaf_at_every_size_1_to_256():
 
         for leaf_index in range(size):
             proof = core.inclusion_proof(store, leaf_index, mmr_size)
-            assert core.verify_inclusion(root, mmr_size, leaf_index, digests[leaf_index], proof, leaf_format="cll-02")
+            assert core.verify_inclusion(root, mmr_size, leaf_index, digests[leaf_index], proof)
 
 
 def test_inclusion_proof_spot_checks_at_4096_leaves():
@@ -259,7 +259,7 @@ def test_inclusion_proof_spot_checks_at_4096_leaves():
     spot_indices = {0, 1, 2, n - 1, n - 2, n // 2, n // 2 - 1, n // 2 + 1, 1023, 1024, 1025, 2047, 2048, 3000}
     for leaf_index in spot_indices:
         proof = core.inclusion_proof(store, leaf_index, mmr_size)
-        assert core.verify_inclusion(root, mmr_size, leaf_index, digests[leaf_index], proof, leaf_format="cll-02")
+        assert core.verify_inclusion(root, mmr_size, leaf_index, digests[leaf_index], proof)
 
 
 def test_inclusion_adversarial_flipping_every_byte_causes_rejection():
@@ -271,7 +271,7 @@ def test_inclusion_adversarial_flipping_every_byte_causes_rejection():
     leaf_index = 123
     proof = core.inclusion_proof(store, leaf_index, mmr_size)
     assert len(proof.witness) + len(proof.peaks_left) + len(proof.peaks_right) > 0
-    assert core.verify_inclusion(root, mmr_size, leaf_index, digests[leaf_index], proof, leaf_format="cll-02")
+    assert core.verify_inclusion(root, mmr_size, leaf_index, digests[leaf_index], proof)
 
     for field in ("witness", "peaks_left", "peaks_right"):
         arr = getattr(proof, field)
@@ -280,7 +280,7 @@ def test_inclusion_adversarial_flipping_every_byte_causes_rejection():
                 tampered_list = list(arr)
                 tampered_list[entry_idx] = _flip_hex_byte(arr[entry_idx], byte_idx)
                 tampered = _replace(proof, **{field: tuple(tampered_list)})
-                assert not core.verify_inclusion(root, mmr_size, leaf_index, digests[leaf_index], tampered, leaf_format="cll-02")
+                assert not core.verify_inclusion(root, mmr_size, leaf_index, digests[leaf_index], tampered)
 
 
 def _replace(proof, **kwargs):
@@ -296,28 +296,28 @@ def test_inclusion_adversarial_perturb_root_digest_leafindex_size():
     root = _root_at(store, mmr_size)
     leaf_index = 5
     proof = core.inclusion_proof(store, leaf_index, mmr_size)
-    assert core.verify_inclusion(root, mmr_size, leaf_index, digests[leaf_index], proof, leaf_format="cll-02")
+    assert core.verify_inclusion(root, mmr_size, leaf_index, digests[leaf_index], proof)
 
     for i in range(core.DIGEST_LEN):
         bad_root = bytearray(root)
         bad_root[i] ^= 0xFF
-        assert not core.verify_inclusion(bytes(bad_root), mmr_size, leaf_index, digests[leaf_index], proof, leaf_format="cll-02")
+        assert not core.verify_inclusion(bytes(bad_root), mmr_size, leaf_index, digests[leaf_index], proof)
 
     for i in range(core.DIGEST_LEN):
         bad_digest = bytearray(digests[leaf_index])
         bad_digest[i] ^= 0xFF
-        assert not core.verify_inclusion(root, mmr_size, leaf_index, bytes(bad_digest), proof, leaf_format="cll-02")
+        assert not core.verify_inclusion(root, mmr_size, leaf_index, bytes(bad_digest), proof)
 
-    assert not core.verify_inclusion(root, mmr_size, leaf_index + 1, digests[leaf_index], proof, leaf_format="cll-02")
-    assert not core.verify_inclusion(root, mmr_size, leaf_index - 1, digests[leaf_index], proof, leaf_format="cll-02")
-    assert not core.verify_inclusion(root, mmr_size + 1, leaf_index, digests[leaf_index], proof, leaf_format="cll-02")
-    assert not core.verify_inclusion(root, mmr_size - 1, leaf_index, digests[leaf_index], proof, leaf_format="cll-02")
+    assert not core.verify_inclusion(root, mmr_size, leaf_index + 1, digests[leaf_index], proof)
+    assert not core.verify_inclusion(root, mmr_size, leaf_index - 1, digests[leaf_index], proof)
+    assert not core.verify_inclusion(root, mmr_size + 1, leaf_index, digests[leaf_index], proof)
+    assert not core.verify_inclusion(root, mmr_size - 1, leaf_index, digests[leaf_index], proof)
 
     assert not core.verify_inclusion(
-        root, mmr_size, leaf_index, digests[leaf_index], _replace(proof, size=mmr_size + 1), leaf_format="cll-02"
+        root, mmr_size, leaf_index, digests[leaf_index], _replace(proof, size=mmr_size + 1)
     )
     assert not core.verify_inclusion(
-        root, mmr_size, leaf_index, digests[leaf_index], _replace(proof, leaf_index=leaf_index + 1), leaf_format="cll-02"
+        root, mmr_size, leaf_index, digests[leaf_index], _replace(proof, leaf_index=leaf_index + 1)
     )
 
 
@@ -338,37 +338,37 @@ def test_inclusion_adversarial_rejects_wrong_length_witness_and_peaks():
     assert proof is not None
     bd = digests[leaf_index]
 
-    assert not core.verify_inclusion(root, mmr_size, leaf_index, bd, _replace(proof, witness=()), leaf_format="cll-02")
+    assert not core.verify_inclusion(root, mmr_size, leaf_index, bd, _replace(proof, witness=()))
     assert not core.verify_inclusion(
-        root, mmr_size, leaf_index, bd, _replace(proof, witness=proof.witness[:-1]), leaf_format="cll-02"
+        root, mmr_size, leaf_index, bd, _replace(proof, witness=proof.witness[:-1])
     )
     assert not core.verify_inclusion(
-        root, mmr_size, leaf_index, bd, _replace(proof, witness=proof.witness + (proof.witness[-1],)), leaf_format="cll-02"
+        root, mmr_size, leaf_index, bd, _replace(proof, witness=proof.witness + (proof.witness[-1],))
     )
     assert not core.verify_inclusion(
-        root, mmr_size, leaf_index, bd, _replace(proof, peaks_left=proof.peaks_left + ("00" * 32,)), leaf_format="cll-02"
+        root, mmr_size, leaf_index, bd, _replace(proof, peaks_left=proof.peaks_left + ("00" * 32,))
     )
     if proof.peaks_right:
         assert not core.verify_inclusion(
-            root, mmr_size, leaf_index, bd, _replace(proof, peaks_right=proof.peaks_right[:-1]), leaf_format="cll-02"
+            root, mmr_size, leaf_index, bd, _replace(proof, peaks_right=proof.peaks_right[:-1])
         )
     else:
         assert not core.verify_inclusion(
-            root, mmr_size, leaf_index, bd, _replace(proof, peaks_right=("00" * 32,)), leaf_format="cll-02"
+            root, mmr_size, leaf_index, bd, _replace(proof, peaks_right=("00" * 32,))
         )
 
     # Malformed hex must be rejected, never raise.
     bad_witness = ("not-hex",) + proof.witness[1:] if proof.witness else proof.witness
-    assert core.verify_inclusion(root, mmr_size, leaf_index, bd, _replace(proof, witness=bad_witness), leaf_format="cll-02") is False
+    assert core.verify_inclusion(root, mmr_size, leaf_index, bd, _replace(proof, witness=bad_witness)) is False
 
-    assert core.verify_inclusion(root, mmr_size, leaf_index, bd, _replace(proof, kind="consistency"), leaf_format="cll-02") is False
-    assert core.verify_inclusion(root, mmr_size, leaf_index, bd, _replace(proof, v=2), leaf_format="cll-02") is False
+    assert core.verify_inclusion(root, mmr_size, leaf_index, bd, _replace(proof, kind="consistency")) is False
+    assert core.verify_inclusion(root, mmr_size, leaf_index, bd, _replace(proof, v=2)) is False
 
 
 def test_inclusion_empty_mmr_has_no_leaves_to_prove():
     zero_root = core.root_from_peaks([])
     fake_proof = core.InclusionProof(1, "inclusion", 0, 0, (), (), ())
-    assert not core.verify_inclusion(zero_root, 0, 0, _body_digest(1), fake_proof, leaf_format="cll-02")
+    assert not core.verify_inclusion(zero_root, 0, 0, _body_digest(1), fake_proof)
 
 
 # -- consistency proofs (the "range proof" mechanism) ------------------------

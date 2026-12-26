@@ -7,18 +7,19 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
-**Breaking:** a verify call that computes a leaf from an entry has no default
-leaf format (checkpointed-local-log#417). Name the one the log was written
+**Breaking** (TypeScript, Go, Rust): a verify call that computes a leaf from an
+entry has no default leaf format (checkpointed-local-log#417). Name the one the log was written
 with: `mmr-profile-01`, the default for a new log, or `cll-02` for an older
 one. Before, a call that named none checked `cll-02` on a SHA-256 log. A
 SHA-384 log has the `mmr-profile-01` leaf only, so its callers name that.
 Bundle verifiers, which read the format from the bundle, and writers do not
 change.
 
-- Python: `core.verify_inclusion(..., proof)` becomes
-  `core.verify_inclusion(..., proof, leaf_format="cll-02")`; the same for
-  `core.verify_range` and `index.verify_range`. A call that names none raises
-  `MissingLeafFormatError`, a `TypeError`.
+- Python does not break yet: `core.verify_inclusion`, `core.verify_range` and
+  `index.verify_range` still take a call that names no `leaf_format`, with the
+  same verdict, and now raise a `DeprecationWarning`. The argument becomes
+  required in a later release (checkpointed-local-log#421). Pass `leaf_format="cll-02"` or
+  `"mmr-profile-01"`.
 - TypeScript: `verifyRange(..., proof)` becomes `verifyRange(..., proof, "cll-02")`;
   the same for `verifyInclusionValue` and `verifyHexInclusion`. A call that
   names none rejects with `MissingLeafFormatError`, a `TypeError`.

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+import warnings
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 
@@ -102,7 +103,7 @@ def test_inclusion_verifies_only_under_the_log_leaf_format(leaf_format):
         assert core.verify_inclusion(root, size, i, entry, proof, leaf_format=leaf_format)
         assert not core.verify_inclusion(root, size, i, entry, proof, leaf_format=other)
     assert core.verify_inclusion(
-        root, size, 0, entries[0], core.inclusion_proof(nodes, 0, size), leaf_format="cll-02"
+        root, size, 0, entries[0], core.inclusion_proof(nodes, 0, size)
     ) == (leaf_format == core.LEAF_FORMAT_CLL02)
     assert not core.verify_inclusion(root, size, 0, entries[0], core.inclusion_proof(nodes, 0, size), leaf_format="x")
 
@@ -115,7 +116,7 @@ def test_range_verifies_only_under_the_log_leaf_format(leaf_format):
     proof = core.range_proof(nodes, 2, 8, size)
     assert core.verify_range(root, size, 2, 8, entries[2:9], proof, leaf_format=leaf_format)
     assert not core.verify_range(root, size, 2, 8, entries[2:9], proof, leaf_format=other)
-    assert core.verify_range(root, size, 2, 8, entries[2:9], proof, leaf_format="cll-02") == (leaf_format == core.LEAF_FORMAT_CLL02)
+    assert core.verify_range(root, size, 2, 8, entries[2:9], proof) == (leaf_format == core.LEAF_FORMAT_CLL02)
 
 
 # -- MmrLedger -------------------------------------------------------------------
@@ -391,18 +392,37 @@ def test_an_ambiguous_stored_size_is_corrupt(stored):
         sql.load_state(Cursor(), "log")
 
 
-@pytest.mark.parametrize("named", [{}, {"leaf_format": None}, {"leaf_format": ""}], ids=["omitted", "None", "empty"])
-@pytest.mark.parametrize("algo", ["sha256", "sha384", "no-such-hash"])
-def test_a_verify_call_naming_no_leaf_format_is_an_error(named, algo):
-    """Before anything about the proof is checked, so a malformed proof raises
-    too and is never reported as a failed one."""
+@pytest.mark.parametrize("leaf_format", core.LEAF_FORMATS)
+def test_a_verify_call_naming_no_leaf_format_warns_and_keeps_its_verdict(leaf_format):
+    nodes, entries, root = _tree(leaf_format)
+    size = nodes.size()
+    inclusion = core.inclusion_proof(nodes, 2, size)
+    span = core.range_proof(nodes, 1, 3, size)
     calls = (
-        lambda: core.verify_inclusion(b"short", -1, 0, b"", None, algo, **named),
-        lambda: core.verify_range(b"short", -1, 1, 0, [], None, algo, **named),
-        lambda: verify_range(b"short", 0, 0, [], None, algo, **named),
+        ("verify_inclusion", lambda **kw: core.verify_inclusion(root, size, 2, entries[2], inclusion, **kw)),
+        ("verify_range", lambda **kw: core.verify_range(root, size, 1, 3, entries[1:4], span, **kw)),
     )
-    for call in calls:
-        with pytest.raises(core.MissingLeafFormatError) as raised:
-            call()
-        assert isinstance(raised.value, TypeError)
-        assert "'mmr-profile-01'" in str(raised.value) and "'cll-02'" in str(raised.value)
+    for name, call in calls:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            expected = call(leaf_format=core.LEAF_FORMAT_CLL02)
+        assert expected is (leaf_format == core.LEAF_FORMAT_CLL02)
+        with pytest.warns(DeprecationWarning) as seen:
+            assert call() is expected
+        assert len(seen) == 1
+        message = str(seen[0].message)
+        assert message.startswith(name)
+        assert core.LEAF_FORMAT_CLL02 in message and core.LEAF_FORMAT_MMR01 in message
+        assert "requires the argument" in message
+        assert seen[0].filename == __file__
+
+
+def test_the_index_range_verifier_warns_once_at_its_caller():
+    index = MmrLedger(_Ledger(), leaf_format=core.LEAF_FORMAT_CLL02)
+    for n in range(5):
+        index.append({"id": _entry(n).hex()})
+    proof = index.range_proof(2, 5)
+    root, digests = index.root_at(proof.size), [_entry(n) for n in range(1, 5)]
+    with pytest.warns(DeprecationWarning) as seen:
+        assert verify_range(root, 2, 5, digests, proof) is True
+    assert len(seen) == 1 and seen[0].filename == __file__
