@@ -35,7 +35,7 @@ There are no dependencies beyond Lean itself.
 To list the axioms a theorem rests on:
 
 ```sh
-printf 'import CLL\n#print axioms CLL.Extends.trans\n#print axioms CLL.consistency_sound\n#print axioms CLL.Target.result_unique\n#print axioms CLL.Service.Reachable.one_assertion_per_digest\n#print axioms CLL.Counts.is_assertion_for\n#print axioms CLL.collusion_bound\n' \
+printf 'import CLL\n#print axioms CLL.Extends.trans\n#print axioms CLL.consistency_sound\n#print axioms CLL.Target.result_unique\n#print axioms CLL.Service.Reachable.one_assertion_per_digest\n#print axioms CLL.Counts.is_assertion_for\n#print axioms CLL.collusion_bound\n#print axioms CLL.Signed.Chain.not_of_fork\n' \
   | lake env lean --stdin
 ```
 
@@ -59,9 +59,9 @@ Receipts (`CLL/Receipt.lean`, `CLL/Counting.lean`):
 
 | Theorem | Statement |
 |---|---|
-| `Service.Step.total` | The registration table leaves no case out: every submission has an outcome. |
+| `Service.Step.total` | Every submission has an outcome. The draft's table covers checkpoints that pass the checks; `failsChecks`, the model's completion, covers one that fails them. |
 | `Service.Step.registered_iat` | A Receipt for a new registration carries the service's clock at that registration. |
-| `Service.Step.earlier_unchanged` | A resubmission changes nothing; its Receipt has the earlier registration's `iat` and `cll-continuity` or lack of one. |
+| `Service.Step.earlier_unchanged` | A resubmission that gets a Receipt changes nothing; the Receipt has the earlier registration's `iat` and `cll-continuity` or lack of one. A resubmission refused as a duplicate gets no Receipt and is not covered. |
 | `Service.Step.assertion_is_state` | A Receipt carrying `cll-continuity` names the checkpoint registered, and that checkpoint became the service's state for its log identity. |
 | `Service.Step.status_zero`, `status_one`, `status_range` | Status 0 only for `prev_size` 0 with no state held; status 1 only when `prev_size` and `prev_commitment` equal the state; no other status. |
 | `Service.Step.first_asserts`, `continuity_asserts` | The other direction: a registration in the first-checkpoint case carries status 0, and one in the continuity-checked case carries status 1. |
@@ -78,10 +78,11 @@ The bound on colluding services (`CLL/Collusion.lean`):
 | Theorem | Statement |
 |---|---|
 | `Signed.Chain.size_le` | A chain is not free: if the checks give `prev_size ≤ log_size`, sizes never fall along a chain. That property of the checks is a hypothesis, since `PassesChecks` is opaque. |
+| `Signed.Chain.commitment_eq`, `Signed.Chain.not_of_fork` | Histories that are not compatible exist: if the checks give `prev_size ≤ log_size` (check 3) and equal `commitment` and `prev_commitment` when the sizes are equal (check 7), two checkpoints of one size with different commitments are on no chain in either direction. Both checks are hypotheses. |
 | `Service.Reachable.one_history` | "holds one state per log identity": any two checkpoints of one log identity that a service asserted continuity for are on one chain of `prev_size` and `prev_commitment` links, each to a checkpoint that passes the checks. |
 | `Meets.overlap` | "The services whose Receipts they count overlap in at least 2q - n." |
-| `KeepsState.compatible` | A service that keeps its state is not counted, by two verifiers that count services alike, for two checkpoints of one log identity unless one is reached from the other. |
-| `collusion_bound` | If two verifiers with the same `n` services, counting them alike, each have counted Receipts from `q` distinct services, for two checkpoints of one log identity neither reached from the other, at least `2q - n` of the services did not keep their state. |
+| `KeepsState.compatible` | A service that keeps its state, as far as the Receipts presented to two verifiers that count services alike show, is not counted for two checkpoints of one log identity unless one is reached from the other. |
+| `collusion_bound` | If two verifiers with the same `n` services, counting them alike, each have counted Receipts from `q` distinct services, for two checkpoints of one log identity neither reached from the other, then at least `2q - n` of those `n` services have a Receipt counted by both verifiers and did not keep their state, as far as the Receipts presented show. |
 
 `Target` (in `CLL/Interval.lean`) is the statement for Phase 2. It is a
 definition; nothing in this directory proves it for any log. It asks only for
@@ -165,7 +166,7 @@ re-read for this model.
 | `CountedFor`, `Meets pol now st rs q` | `Counting.lean` | CLL "Counting Receipts": counted Receipts from `q` distinct services, at most one per service |
 | `Signed.Follows`, `Signed.Chain` | `Collusion.lean` | CLL Security Considerations, "Counted Receipts": compatible histories. `b` follows `a` when its `prev_size` and `prev_commitment` are `a`'s `log_size` and `commitment`; a chain is such links, each to a checkpoint that passes the checks under some signature |
 | `Asserted`, `Service.Linear` | `Collusion.lean` | A registration whose Receipt carries `cll-continuity`; the invariant behind `one_history` |
-| `KeepsState countsAs v` | `Collusion.lean` | CLL Security Considerations: a service that "applies its policy and keeps its state" |
+| `KeepsState countsAs rs v` | `Collusion.lean` | CLL Security Considerations: a service that "applies its policy and keeps its state", as far as the Receipts `rs` show |
 
 ## Where the model differs from the text
 
@@ -203,24 +204,34 @@ re-read for this model.
   issues; `Receipt` is what a verifier is handed. The model has no signature
   on a Receipt, and verifying as proof of inclusion is the opaque
   `VerifiesInclusion`, so nothing in it makes a `Receipt` come from a
-  `Service`. `KeepsState` is that link, as an assumption about one service:
-  each assertion in a Receipt of it that verifies is one a reachable
-  `Service` made. `collusion_bound` counts the services for which it fails.
+  `Service`. `KeepsState` is that link, as an assumption about one service
+  and a list of Receipts: every checkpoint that a Receipt of the service in
+  the list verifies for and names in `cll-continuity` is one a reachable
+  `Service` asserted continuity for. It matches the digest only, not
+  `status` or `iat`. `collusion_bound` counts the services for which it
+  fails.
+- **`KeepsState` is about the Receipts presented.** A `Service` holds a
+  finite list of registrations, so "every Receipt the service ever issues"
+  would describe a finite run and fail for a service that goes on
+  registering. `KeepsState` takes the Receipts under consideration instead,
+  those presented to the two verifiers, and a running service satisfies it
+  at any point of its run.
 - **Compatible histories are chains of `prev` links.** `Signed.Chain` follows
   `prev_size` and `prev_commitment`, and each link goes to a checkpoint that
   passes the checks under some signature. Without that condition any two
   checkpoints of one log identity are linked through an invented one, and the
   bound says nothing. That a link is an extension of the log is check 8 of
   "Checking a Checkpoint", inside the opaque `PassesChecks`, so
-  `collusion_bound` does not conclude `Extends`, and the model does not prove
-  that any two checkpoints are off one chain. `Signed.Chain.size_le` shows a
-  chain is constrained once the checks are known to give `prev_size ≤
-  log_size`.
+  `collusion_bound` does not conclude `Extends`, and without assumptions on
+  the checks the model does not prove that any two checkpoints are off one
+  chain. `Signed.Chain.not_of_fork` does, taking checks 3 and 7 as
+  hypotheses: two checkpoints of one size with different commitments are on
+  no chain.
 - **Services counted as one must share one state.** `KeepsState` is stated
   for a service as the verifier counts it. When a verifier counts an
   operator's services as one, it asks for one `Service` behind all of them.
   Two services of one operator that each apply the policy with their own
-  state do not satisfy it, and the bound does not hold for them: a producer
+  state need not satisfy it, and the bound does not hold for them: a producer
   can give each a different history with no operator colluding.
 - **The checks are one opaque predicate.** `PassesChecks` is the same for the
   service and for every verifier, and `VerifiesInclusion` does not depend on
