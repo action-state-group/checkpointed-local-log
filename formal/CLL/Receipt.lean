@@ -9,7 +9,9 @@ draft-mih-scitt-checkpointed-local-log-04, "Receipt Requirements", with the
 resubmission rule of "Checkpoint Registration".
 
 The service is a relation `Service.Step`, one constructor per outcome of the
-draft's table. Nothing here is a Receipt's bytes: a Receipt is the two things
+draft's table (two for a resubmission, and `declined` for "may be
+registered"), and `failsChecks` for a checkpoint that fails the checks, which
+the table leaves out. Nothing here is a Receipt's bytes: a Receipt is the two things
 its protected header carries for this purpose, `iat` and `cll-continuity`.
 -/
 
@@ -406,13 +408,14 @@ theorem Service.Reachable.invariant {s : Service} (h : s.Reachable) : s.Invarian
   | step _ hstep ih => exact hstep.invariant ih
 
 /-- "One digest therefore never has two registrations that assert
-continuity." -/
+continuity". -/
 theorem Service.Reachable.one_assertion_per_digest {s : Service} (h : s.Reachable) :
     (assertedDigests s.registered).Nodup :=
   h.invariant.nodup
 
-/-- Signing a checkpoint again never yields an assertion: a checkpoint whose
-digest the service has registered gets none. -/
+/-- Signing a checkpoint again never yields an assertion: a new registration
+of a checkpoint whose digest the service has already registered carries none.
+A resubmission is not a new registration and gets the earlier Receipt. -/
 theorem Service.Step.signed_again_no_assertion {now : Nat} {s s' : Service}
     {st : Statement} {h : Header}
     (hs : Service.Step now s st (.registered h) s') (hd : s.HasDigest st)

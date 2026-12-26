@@ -102,7 +102,11 @@ one Receipt counts per service. -/
 def Meets (pol : Policy) (now : Int) (st : Statement) (rs : List Receipt) (q : Nat) : Prop :=
   ∃ vs : List ServiceId, vs.Nodup ∧ vs.length = q ∧ ∀ v, v ∈ vs → CountedFor pol now st rs v
 
-/-! ## "A Receipt that fails any of these MUST NOT be counted" -/
+/-! ## Receipts that are not counted
+
+"A Receipt that fails any of these MUST NOT be counted", with the checkpoint
+that fails the checks, the service not configured, and the malformed
+`cadence`, which the draft states in other sentences. -/
 
 /-- Receipts are counted only for a checkpoint that passes the checks. -/
 theorem not_counted_failing_checkpoint {pol : Policy} {now : Int} {st : Statement}
@@ -210,9 +214,9 @@ theorem Policy.cadenceFor_le_max {pol : Policy} {claim : CadenceClaim} {c : Nat}
   | seconds n => simp only [Policy.cadenceFor, cappedCadence, Option.some.injEq] at h; omega
   | malformed => cases h
 
-/-- "Freshness means that only a recent checkpoint can have counted
-Receipts": a counted Receipt's `iat` is within the maximum cadence plus the
-allowance of now. -/
+/-- The part of "Freshness means that only a recent checkpoint can have
+counted Receipts" that the model has: a counted Receipt's `iat` is no older
+than the maximum cadence plus the allowance. -/
 theorem Counts.recent {pol : Policy} {now : Int} {st : Statement} {r : Receipt}
     (h : Counts pol now st r) :
     ∃ t, r.iat = .int t ∧ now ≤ t + (pol.maxCadence : Int) + (pol.allowance : Int) := by
@@ -234,9 +238,8 @@ theorem Meets.mono {pol : Policy} {now : Int} {st : Statement} {rs rs' : List Re
   exact ⟨r, hsub r hr, hv', hc⟩
 
 /-- A counted Receipt whose `cll-continuity` names the digest of a
-registration is an assertion for the very checkpoint presented, whatever
-entry the inclusion proof is for: the registered checkpoint and the presented
-one sign the same content. -/
+registration names one whose checkpoint signs the same content as the
+checkpoint presented. The signature may differ. -/
 theorem Counts.is_assertion_for {pol : Policy} {now : Int} {st : Statement}
     {r : Receipt} {reg : Registration} {status : Nat} {d : Digest}
     (h : Counts pol now st r)
