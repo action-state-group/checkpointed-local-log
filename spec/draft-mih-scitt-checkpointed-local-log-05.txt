@@ -1723,13 +1723,13 @@ Internet-Draft                     CLL                     December 2026
    = 3 and one operator running two of the services, one colluding
    operator is enough.  A verifier that wants a bound in operators
    treats the services of one operator as one service (Section 4.9).
-   The bound is zero unless 2q is greater than n, and it says nothing
-   about verifiers that rely on different sets of services.  It does not
-   protect a verifier that sees a log for the first time from being
-   shown a fork, unless verifiers compare the (log_size, commitment)
-   pairs they accepted; this document does not specify that exchange.
-
-
+   That bound holds only if the services counted as one keep one state
+   per log identity between them.  Otherwise the grouping only stops one
+   operator from supplying several of the counted Receipts, and gives no
+   bound in operators.  This document gives a verifier no way to check
+   that services share that state.  The bound is zero unless 2q is
+   greater than n, and it says nothing about verifiers that rely on
+   different sets of services.  It does not protect a verifier that sees
 
 
 
@@ -1737,6 +1737,10 @@ Mih                       Expires 18 June 2027                 [Page 31]
 
 Internet-Draft                     CLL                     December 2026
 
+
+   a log for the first time from being shown a fork, unless verifiers
+   compare the (log_size, commitment) pairs they accepted; this document
+   does not specify that exchange.
 
    *Log identity.* Continuity is enforced per (iss, sub).  A producer
    that changes sub between checkpoints, or registers a checkpoint under
@@ -1780,12 +1784,8 @@ Internet-Draft                     CLL                     December 2026
    authenticate producers authorizes their keys by other means, such as
    its configuration.
 
-   *Signature algorithm.* A checkpoint signed with Ed25519 can be forged
-   by an attacker able to compute discrete logarithms, which a
-   cryptographically relevant quantum computer could do; one signed with
-   ML-DSA is not exposed to that attack.  A verifier that still accepts
-   Ed25519 for a log accepts checkpoints such an attacker could forge,
-   so a verifier SHOULD stop accepting Ed25519 for a log once its
+
+
 
 
 
@@ -1794,6 +1794,12 @@ Mih                       Expires 18 June 2027                 [Page 32]
 Internet-Draft                     CLL                     December 2026
 
 
+   *Signature algorithm.* A checkpoint signed with Ed25519 can be forged
+   by an attacker able to compute discrete logarithms, which a
+   cryptographically relevant quantum computer could do; one signed with
+   ML-DSA is not exposed to that attack.  A verifier that still accepts
+   Ed25519 for a log accepts checkpoints such an attacker could forge,
+   so a verifier SHOULD stop accepting Ed25519 for a log once its
    producer has moved the log to ML-DSA (Section 4.1).  Registered
    checkpoints keep their registration-time evidence only to the extent
    the Transparency Service's own Receipt algorithm holds, which re-
@@ -1837,18 +1843,18 @@ Internet-Draft                     CLL                     December 2026
    IANA is requested to register the following in the "COSE Header
    Parameters" registry [RFC9052]:
 
-   Name:  cll-continuity
-
-   Label:  TBD1
-
-   Value Type:  array
-
 
 
 Mih                       Expires 18 June 2027                 [Page 33]
 
 Internet-Draft                     CLL                     December 2026
 
+
+   Name:  cll-continuity
+
+   Label:  TBD1
+
+   Value Type:  array
 
    Value Registry:  none
 
@@ -1892,12 +1898,6 @@ Internet-Draft                     CLL                     December 2026
       log_size, which [I-D.ietf-scitt-receipts-mmr-profile] names the
       detached payload of a Receipt of consistency.
 
-   Hash function and representation:  SHA-256; 64-character lowercase
-      hexadecimal, as the as-transmitted registration fixes, for an
-      MMR_SHA256 and an MMR_SHA384 log alike.  The selected bytes are
-      the commitment of either size (Section 4.2); the digest names them
-      for payload binding and is not a value of the log.
-
 
 
 
@@ -1905,6 +1905,12 @@ Mih                       Expires 18 June 2027                 [Page 34]
 
 Internet-Draft                     CLL                     December 2026
 
+
+   Hash function and representation:  SHA-256; 64-character lowercase
+      hexadecimal, as the as-transmitted registration fixes, for an
+      MMR_SHA256 and an MMR_SHA384 log alike.  The selected bytes are
+      the commitment of either size (Section 4.2); the digest names them
+      for payload binding and is not a value of the log.
 
    Composite:  no.  The commitment embeds no other artifact type's
       payload bytes; prev_commitment refers to the previous log state by
@@ -1946,6 +1952,16 @@ Internet-Draft                     CLL                     December 2026
               Encodings", RFC 4648, DOI 10.17487/RFC4648, October 2006,
               <https://www.rfc-editor.org/rfc/rfc4648>.
 
+
+
+
+
+
+Mih                       Expires 18 June 2027                 [Page 35]
+
+Internet-Draft                     CLL                     December 2026
+
+
    [RFC5234]  Crocker, D., Ed. and P. Overell, "Augmented BNF for Syntax
               Specifications: ABNF", STD 68, RFC 5234,
               DOI 10.17487/RFC5234, January 2008,
@@ -1954,13 +1970,6 @@ Internet-Draft                     CLL                     December 2026
    [RFC8174]  Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC
               2119 Key Words", BCP 14, RFC 8174, DOI 10.17487/RFC8174,
               May 2017, <https://www.rfc-editor.org/rfc/rfc8174>.
-
-
-
-Mih                       Expires 18 June 2027                 [Page 35]
-
-Internet-Draft                     CLL                     December 2026
-
 
    [RFC8392]  Jones, M., Wahlstroem, E., Erdtman, S., and H. Tschofenig,
               "CBOR Web Token (CWT)", RFC 8392, DOI 10.17487/RFC8392,
@@ -2000,6 +2009,15 @@ Internet-Draft                     CLL                     December 2026
               DOI 10.17487/RFC9864, October 2025,
               <https://www.rfc-editor.org/rfc/rfc9864>.
 
+
+
+
+
+Mih                       Expires 18 June 2027                 [Page 36]
+
+Internet-Draft                     CLL                     December 2026
+
+
    [RFC9942]  Steele, O., Birkholz, H., Delignat-Lavaud, A., and C.
               Fournet, "CBOR Object Signing and Encryption (COSE)
               Receipts", RFC 9942, DOI 10.17487/RFC9942, June 2026,
@@ -2010,13 +2028,6 @@ Internet-Draft                     CLL                     December 2026
               Transparent Digital Supply Chains", RFC 9943,
               DOI 10.17487/RFC9943, June 2026,
               <https://www.rfc-editor.org/rfc/rfc9943>.
-
-
-
-Mih                       Expires 18 June 2027                 [Page 36]
-
-Internet-Draft                     CLL                     December 2026
-
 
    [RFC9964]  Prorock, M. and O. Steele, "ML-DSA for JSON Object Signing
               and Encryption (JOSE) and CBOR Object Signing and
@@ -2055,17 +2066,6 @@ Internet-Draft                     CLL                     December 2026
               <https://datatracker.ietf.org/doc/html/draft-mih-scitt-
               agent-action-capsule-06>.
 
-   [I-D.mih-sokolov-scitt-payload-binding]
-              Mih, S. and A. Sokolov, "Canonicalization Declaration for
-              SCITT Signed Statements", Work in Progress, Internet-
-              Draft, draft-mih-sokolov-scitt-payload-binding-05, 12
-              September 2026, <https://datatracker.ietf.org/doc/html/
-              draft-mih-sokolov-scitt-payload-binding-05>.
-
-
-
-
-
 
 
 
@@ -2073,6 +2073,13 @@ Mih                       Expires 18 June 2027                 [Page 37]
 
 Internet-Draft                     CLL                     December 2026
 
+
+   [I-D.mih-sokolov-scitt-payload-binding]
+              Mih, S. and A. Sokolov, "Canonicalization Declaration for
+              SCITT Signed Statements", Work in Progress, Internet-
+              Draft, draft-mih-sokolov-scitt-payload-binding-05, 12
+              September 2026, <https://datatracker.ietf.org/doc/html/
+              draft-mih-sokolov-scitt-payload-binding-05>.
 
    [MMR01-VECTORS]
               "draft-ietf-scitt-receipts-mmr-profile-01 leaf and root
@@ -2093,6 +2100,12 @@ Appendix A.  Changes since -04
 
    This section is to be removed before publishing as an RFC.
 
+   *  Section 9, "Counted Receipts": the bound in operators that a
+      verifier gets by treating one operator's services as one service
+      now holds only if those services keep one state per log identity
+      between them, and the document says that a verifier has no way to
+      check this. -04 stated the bound without the condition.
+
    *  Section 4.7 defines the Checkpoint-Key HTTP request header field,
       with which a producer registering an ML-DSA checkpoint over HTTP
       sends its public key, and how a Transparency Service checks it:
@@ -2109,6 +2122,14 @@ Appendix A.  Changes since -04
       the protected and unprotected header maps, the CWT_Claims map, the
       payload and any map nested within them, an ignored claim's value
       included, have only integer or text-string keys and repeat none;
+
+
+
+Mih                       Expires 18 June 2027                 [Page 38]
+
+Internet-Draft                     CLL                     December 2026
+
+
       the payload's own keys are text strings; check 2 of Section 4.4
       includes the rule. -04 said only that the payload has text-string
       keys.
@@ -2122,14 +2143,6 @@ Appendix A.  Changes since -04
       MMR_SHA256 checkpoint outside the CNSA 2.0 profile is unchanged.
       The -04 statement that it defines checkpoints for MMR_SHA256 logs
       only, and that under the CNSA 2.0 profile the log's node values
-
-
-
-Mih                       Expires 18 June 2027                 [Page 38]
-
-Internet-Draft                     CLL                     December 2026
-
-
       and commitment are SHA-256 values, is replaced: the CNSA 2.0
       profile fixes SHA-384 as the log's hash, and every other log stays
       SHA-256.  A CNSA 2.0 checkpoint over an MMR_SHA256 log, which -04
@@ -2165,6 +2178,14 @@ Appendix B.  Changes since -03
       Registration Policy MUST put a registration time (iat) in the
       protected header of the Receipt, and a cll-continuity assertion
       naming the checkpoint when it checked continuity or registered a
+
+
+
+Mih                       Expires 18 June 2027                 [Page 39]
+
+Internet-Draft                     CLL                     December 2026
+
+
       first checkpoint. -03 said a Receipt proves the time of
       registration only if it carries a signed time claim, and left
       continuity to knowledge of the service's policy.
@@ -2174,17 +2195,6 @@ Appendix B.  Changes since -03
       with an assertion for the checkpoint presented and a registration
       time that is fresh against a capped cadence.  New security
       consideration on counted Receipts.
-
-
-
-
-
-
-
-Mih                       Expires 18 June 2027                 [Page 39]
-
-Internet-Draft                     CLL                     December 2026
-
 
    *  Section 4.8: the Receipt returned for a resubmission keeps its
       registration time and assertion.  A checkpoint already registered
@@ -2224,6 +2234,14 @@ Appendix C.  Changes since -02
       256(0x00 || entry), 33 bytes, which the profile then left to the
       application.  Every leaf value, and every node value above it,
       changes; tree sizes, the accumulator encoding, the consistency
+
+
+
+Mih                       Expires 18 June 2027                 [Page 40]
+
+Internet-Draft                     CLL                     December 2026
+
+
       proof, the checkpoint claims and the checkpoint checks do not.  A
       log begun under -02 cannot be continued under -03 with leaves that
       verify under one rule.
@@ -2234,14 +2252,6 @@ Appendix C.  Changes since -02
       signature length follows alg; kid is the raw key for OKP and the
       SHA-256 COSE Key Thumbprint for AKP; and a CNSA 2.0 profile uses
       ML-DSA-87 with a SHA-384 thumbprint. -02 defined no signature
-
-
-
-Mih                       Expires 18 June 2027                 [Page 40]
-
-Internet-Draft                     CLL                     December 2026
-
-
       algorithm.  A checkpoint signed with Ed25519 and a raw-key kid
       verifies as before; a verifier that supports Ed25519 only rejects
       an ML-DSA checkpoint.
@@ -2280,16 +2290,6 @@ Appendix D.  Changes since -01
 
    Wire changes (each is a break from -01 for producers and verifiers):
 
-   *  commitment and prev_commitment are the accumulator's node values
-      concatenated in descending height order, the encoding the MMR
-      profile's editors' copy specifies for the payload of a Receipt of
-      consistency. -01 said "canonical-CBOR-encoded exactly as the
-      commitment object" of the profile, which no published revision of
-      the profile defines.  A verifier reading -01 checkpoints sees a
-      CBOR array of byte strings.
-
-
-
 
 
 
@@ -2297,6 +2297,14 @@ Mih                       Expires 18 June 2027                 [Page 41]
 
 Internet-Draft                     CLL                     December 2026
 
+
+   *  commitment and prev_commitment are the accumulator's node values
+      concatenated in descending height order, the encoding the MMR
+      profile's editors' copy specifies for the payload of a Receipt of
+      consistency. -01 said "canonical-CBOR-encoded exactly as the
+      commitment object" of the profile, which no published revision of
+      the profile defines.  A verifier reading -01 checkpoints sees a
+      CBOR array of byte strings.
 
    *  log_size and prev_size are stated to be MMR tree sizes (node
       counts), matching the profile's tree size and what every known
@@ -2339,20 +2347,17 @@ Internet-Draft                     CLL                     December 2026
       with more than one Transparency Service (Section 6.3 of
       [RFC9943]).
 
-   *  Removed the direct checkpoint countersignature form (RFC 9338),
-      the "Stub Countersignatures — Future Work" section, and the IANA
-      sentence forecasting a COSE header parameter for stub
-      countersignatures.
-
-
-
-
 
 
 Mih                       Expires 18 June 2027                 [Page 42]
 
 Internet-Draft                     CLL                     December 2026
 
+
+   *  Removed the direct checkpoint countersignature form (RFC 9338),
+      the "Stub Countersignatures — Future Work" section, and the IANA
+      sentence forecasting a COSE header parameter for stub
+      countersignatures.
 
    *  Removed the SHOULD that each checkpoint holder retain every
       checkpoint: a Transparency Service's append-only log already
@@ -2394,11 +2399,6 @@ Author's Address
    Steven Mih
    Action State Group
    Email: steven@actionstate.ai
-
-
-
-
-
 
 
 
