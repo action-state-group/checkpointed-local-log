@@ -58,6 +58,48 @@ theorem Signed.Chain.size_le {a b : Signed}
     simp only at h1 h2
     omega
 
+/-- With check 7 as well (`prev_size` equal to `log_size` means `commitment`
+equals `prev_commitment`), two checkpoints of one size on one chain have one
+commitment. -/
+theorem Signed.Chain.commitment_eq {a b : Signed}
+    (h3 : ∀ st : Statement, PassesChecks st →
+      st.signed.prevSize ≤ st.signed.checkpoint.size)
+    (h7 : ∀ st : Statement, PassesChecks st →
+      st.signed.prevSize = st.signed.checkpoint.size →
+      st.signed.checkpoint.accumulator = st.signed.prevCommitment)
+    (h : Signed.Chain a b) :
+    a.checkpoint.size = b.checkpoint.size →
+    a.checkpoint.accumulator = b.checkpoint.accumulator := by
+  induction h with
+  | refl => exact fun _ => rfl
+  | tail hab hf hp ih =>
+    intro hsize
+    obtain ⟨sig, hp⟩ := hp
+    have hle := hab.size_le h3
+    have h1 := h3 _ hp
+    have h2 : _ = _ := congrArg Prod.fst hf.2
+    have h2' : _ = _ := congrArg Prod.snd hf.2
+    simp only at h1 h2 h2'
+    have h7' := h7 _ hp
+    simp only at h7'
+    rw [ih (by omega), h7' (by omega), h2']
+
+/-- Histories that are not compatible exist once the checks are known to
+include checks 3 and 7: two checkpoints of one size with different
+commitments, a fork, are on no chain in either direction. `PassesChecks` is
+opaque, so those two checks are hypotheses here. -/
+theorem Signed.Chain.not_of_fork {a b : Signed}
+    (h3 : ∀ st : Statement, PassesChecks st →
+      st.signed.prevSize ≤ st.signed.checkpoint.size)
+    (h7 : ∀ st : Statement, PassesChecks st →
+      st.signed.prevSize = st.signed.checkpoint.size →
+      st.signed.checkpoint.accumulator = st.signed.prevCommitment)
+    (hsize : a.checkpoint.size = b.checkpoint.size)
+    (hne : a.checkpoint.accumulator ≠ b.checkpoint.accumulator) :
+    ¬ Signed.Chain a b ∧ ¬ Signed.Chain b a :=
+  ⟨fun h => hne (h.commitment_eq h3 h7 hsize),
+   fun h => hne (h.commitment_eq h3 h7 hsize.symm).symm⟩
+
 /-- The registration's Receipt carries `cll-continuity`. -/
 abbrev Asserted (r : Registration) : Prop := r.header.continuity ≠ none
 
