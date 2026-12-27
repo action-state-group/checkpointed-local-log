@@ -49,13 +49,17 @@ wrapping a CBOR array of peaks with a map-shaped proof. The sets here are:
 
 - `cose-vectors.json`: `cose_hex` and `claims_hex` are the -05 form;
   `pre02_cose_hex` is the -01 form.
-- `outcome-vectors.json`, `ed25519-vectors.json` and the checkpoint under
-  `receipt-vectors.json`: the -01 form (except the zero-length commitment of
-  the empty-log cases). A verifier of the -05 form only refuses their grown and
-  non-empty statements under check 4; use `cose-vectors.json` and
+- `receipt-vectors.json`: its checkpoint statement is the -05 form (the
+  `cose_hex` of `checkpoint-first-2-leaves`).
+- `outcome-vectors.json` and `ed25519-vectors.json`: the -01 form, except the
+  zero-length commitment of the empty-log cases and the "header out of
+  deterministic order" statement built from `cose-vectors.json`'s `cose_hex`.
+  A verifier of the -05 form only refuses their grown and non-empty -01
+  statements under check 4; use `cose-vectors.json` and
   `../cll-03-signature-vectors/` for it.
 
-In the -01 form, `consistency_proof` is a map: `size_a` and `size_b` are
+In the -05 form, `consistency_proof` is a byte string holding the MMR
+profile's CBOR array. In the -01 form it is a map: `size_a` and `size_b` are
 `prev_size` and `log_size`; `old_peaks` and `new_peaks` are the accumulators at
 those sizes, tallest first; `witness` has one path for each old peak, the
 sibling values that the MMR profile's `included_root` carries from that peak to
@@ -208,7 +212,7 @@ text. It is this repository's witness interface; draft -05 defines no witness.
   | A member of `consistency_proof` besides `size_a`, `size_b`, `old_peaks`, `witness` and `new_peaks` | Ignored |
   | `prev_commitment` | Required, a byte string, empty for the first checkpoint: zero bytes, not an encoded empty array |
   | `consistency_proof` sizes and paths | `size_a` equals `prev_size` and `size_b` equals `log_size`; each path is an array, empty or not, never `null` |
-  | `iss`, `sub`, content type | Text strings; `iss`, `sub` and the content type do not start with U+FEFF |
+  | `iss`, `sub`, content type | Text strings. A content type that starts with U+FEFF is refused. The `iss` and `sub` U+FEFF cases change one of the two, so their `sub` is not the log id; when both start with U+FEFF, Go and TypeScript refuse the statement (the `iss` characters) and Python and Rust verify it, which no case pins (#305) |
   | COSE_Sign1 and commitment encoding | The tag, the array, each of its four items and the array a commitment holds have shortest-form heads |
   | `log_size`, `prev_size` | Below 2^50, the limit of these libraries' MMR code |
   | Protected header encoding, with or without a key list | Shortest integers, lengths and floats, definite lengths, no repeated label. A restriction of these libraries |
