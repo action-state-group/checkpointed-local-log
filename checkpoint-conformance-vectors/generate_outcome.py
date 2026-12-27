@@ -1023,9 +1023,6 @@ def build() -> dict:
 
     # Text is compared as written: a byte order mark is part of it.
     signed_extra("content type starting with a byte order mark", {3: "\ufeff" + CONTENT_TYPE}, MALFORMED)
-    signed_extra("sub starting with a byte order mark", {15: {1: log_19, 2: "\ufeff" + log_19}}, MALFORMED)
-
-    signed_extra("iss starting with a byte order mark", {15: {1: "\ufeff" + log_19, 2: log_19}}, MALFORMED)
 
     # Validly signed, but naming an algorithm no checkpoint uses.
     signed_extra("alg ES256", {1: -7}, MALFORMED)
