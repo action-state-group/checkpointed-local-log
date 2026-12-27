@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.18.0 — not released
+
+**This release follows draft -06.**
+
 - **Breaking: a checkpoint in the draft -01 claims form is no longer reported
   verified ([#456](https://github.com/action-state-group/checkpointed-local-log/issues/456)).**
   The default verify functions refuse it with the reason `earlier-form`,
@@ -12,8 +16,10 @@
 - **A checkpoint whose unprotected header nests 15 or 16 levels is now read;
   every earlier release calls it malformed, so update readers first.** Draft -06
   requires 16 ([#456](https://github.com/action-state-group/checkpointed-local-log/issues/456)).
-- `wire02::verify_wire02_checkpoint` refuses an `issued_at` that is not an
-  RFC 3339 date-time, as `checkpoint_outcome` already did.
+- `wire02::verify_wire02_checkpoint` refuses an `issued_at` that
+  `checkpoint_outcome` already refused: it must be an RFC 3339 date-time with
+  upper-case `T` and `Z`, a real calendar date, no leap second and an offset of
+  at most 23:59.
 - MySQL: log IDs and witness IDs are compared with case. New tables give the ID
   columns `utf8mb4_bin`; on tables made earlier, opening a log ID that differs
   from the stored one only in case is refused and a witness ID matches only its
