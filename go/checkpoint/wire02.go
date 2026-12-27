@@ -133,6 +133,11 @@ func VerifyWire02(statement, producer []byte) (Wire02, error) {
 	if err != nil {
 		return out, err
 	}
+	for name := range claims {
+		if _, ok := name.(string); !ok {
+			return out, fmt.Errorf("checkpoint payload claim name is not text")
+		}
+	}
 	// An unknown claim holding a tag or a simple value is kept as its encoded
 	// item: it is signed, and its tag is not interpreted.
 	for name, value := range opaque {
@@ -399,19 +404,19 @@ var wire02ClaimSet = map[string]bool{
 // A payload that is not a well-formed map is returned as it is, for wire02Map
 // to refuse.
 func wire02KnownClaims(payload []byte) ([]byte, map[any][]byte, error) {
-	if len(payload) == 0 || payload[0]>>5 != 5 || payload[0]&31 >= 23 {
+	head := strictReader{data: payload}
+	major, count, err := head.head()
+	if err != nil || major != 5 || count > wire02MaxItems {
 		return payload, nil, nil
 	}
-	count := int(payload[0] & 31)
-	rest := payload[1:]
-	left := uint64(wire02MaxItems) - uint64(count)
+	rest := head.data
+	left := wire02MaxItems - count
 	var kept []byte
-	n := 0
+	n := uint64(0)
 	opaque := map[any][]byte{}
 	seen := map[string]bool{}
 	for range count {
 		keyStart := rest
-		var err error
 		if len(rest) == 0 || rest[0]>>5 > 3 || rest[0]>>5 == 2 {
 			return payload, nil, nil
 		}
@@ -455,7 +460,18 @@ func wire02KnownClaims(payload []byte) ([]byte, map[any][]byte, error) {
 	if len(rest) != 0 {
 		return payload, nil, nil
 	}
-	return append([]byte{0xa0 + byte(n)}, kept...), opaque, nil
+	return append(mapHead(n), kept...), opaque, nil
+}
+
+// mapHead is the shortest head of a map of n entries, n at most wire02MaxItems.
+func mapHead(n uint64) []byte {
+	switch {
+	case n < 24:
+		return []byte{0xa0 | byte(n)}
+	case n < 1<<8:
+		return []byte{0xb8, byte(n)}
+	}
+	return []byte{0xb9, byte(n >> 8), byte(n)}
 }
 
 // wire02OpaqueKeys checks the map keys inside one item wire02Item has passed:

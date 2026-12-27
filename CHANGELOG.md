@@ -7,6 +7,15 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+- **The wire-form verifiers refuse a claim name that is not text (#470)**, in all
+  four libraries, as draft -06 requires; integer keys in nested maps stay.
+- **Two valid checkpoints are no longer refused by the wire-form verifiers
+  (#468).** An integer below -2^63 in a claim the verifier does not read is
+  accepted (all four libraries; the ML-DSA fixture's case changes from refuse to
+  accept), and Go reads a claims map of 23 or more entries as the others do.
+  Draft -06 says a verifier MUST accept an otherwise valid checkpoint and ignore
+  claims it does not understand.
+
 - **A checkpoint in another encoding is refused (all four libraries, #467).**
   The wire-form verifiers refuse a float that is not in its shortest form;
   every reader refuses a bignum that an integer can carry or that has a leading

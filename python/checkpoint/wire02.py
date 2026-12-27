@@ -112,6 +112,8 @@ def verify_wire02_checkpoint(statement: bytes, producer_key: bytes, profile: str
     claims = _decode(payload, known=_CLAIMS_READ)
     if not isinstance(claims, Mapping):
         raise Wire02Error("payload is not a map")
+    if not all(type(name) is str for name in claims):
+        raise Wire02Error("payload claim name is not text")
     return _check_claims(claims, iss, sub, hashlib.sha256(sig_structure).digest(), profile)
 
 
@@ -229,7 +231,7 @@ def _check_encoding(data: bytes, spans: Sequence[tuple[int, int]] = ()) -> bytes
     allowed). ``check_structure`` has already passed ``data``: definite
     lengths, depth and element limits. Inside ``spans``, the opaque values of
     claims this verifier does not read, any simple value but an extended one
-    below 32 is allowed. Returns ``data`` with the heads of the tags in those
+    below 32 is allowed, as is an integer below -2^63. Returns ``data`` with the heads of the tags in those
     spans dropped, so a tag's number is never acted on when it is decoded."""
     out = bytearray()
     i = 0
@@ -255,7 +257,7 @@ def _check_encoding(data: bytes, spans: Sequence[tuple[int, int]] = ()) -> bytes
         else:
             if width and arg < (24, 1 << 8, 1 << 16, 1 << 32)[info - 24]:
                 raise ValueError("a CBOR argument is not in its shortest form")
-            if major == 1 and arg >= 1 << 63:
+            if major == 1 and arg >= 1 << 63 and not opaque:
                 raise ValueError("a CBOR integer is below -2^63")
             if major in (2, 3):
                 i += arg

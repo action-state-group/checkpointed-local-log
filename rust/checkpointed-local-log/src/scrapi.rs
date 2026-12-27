@@ -667,8 +667,8 @@ impl ReceiptReader<'_> {
         let (major, arg) = self.head()?;
         Some(match major {
             0 => ReceiptItem::Int(i128::from(arg)),
-            // The rule admits no integer below -2^63.
-            1 if arg <= i64::MAX as u64 => ReceiptItem::Int(-1 - i128::from(arg)),
+            // The rule admits no integer below -2^63 where it is read.
+            1 if self.opaque || arg <= i64::MAX as u64 => ReceiptItem::Int(-1 - i128::from(arg)),
             2 => ReceiptItem::Bytes(self.take(arg)?.to_vec()),
             3 => ReceiptItem::Text(String::from_utf8(self.take(arg)?.to_vec()).ok()?),
             4 => {

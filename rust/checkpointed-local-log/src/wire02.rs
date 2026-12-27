@@ -262,6 +262,10 @@ pub fn verify_wire02_checkpoint_with_profile(
     let Some(claims @ Item::Map(_)) = checkpoint_claims_item(payload) else {
         return fail("payload is not a map");
     };
+    if matches!(&claims, Item::Map(entries) if entries.iter().any(|(k, _)| !matches!(k, Item::Text(_))))
+    {
+        return fail("payload claim name is not text");
+    }
     if claims.get(&text("kind")) != Some(&text("cll-checkpoint")) {
         return fail("kind");
     }

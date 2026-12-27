@@ -16,7 +16,8 @@ const (
 )
 
 // wire02Check refuses data unless it is one CBOR item with definite lengths,
-// every integer, tag and length in its shortest form, integers from -2^63, no
+// every integer, tag and length in its shortest form, integers from -2^63 (any
+// CBOR integer in a claim the verifier does not read), no
 // simple value but false, true and null (floats are allowed), at most
 // wire02MaxDepth levels and wire02MaxItems elements, and no tag but an outer
 // 18 when tagged.
@@ -87,7 +88,7 @@ func wire02Item(data []byte, depth int, tagged, opaque bool, left *uint64) ([]by
 	}
 	switch major {
 	case 1:
-		if arg > math.MaxInt64 {
+		if arg > math.MaxInt64 && !opaque {
 			return nil, fmt.Errorf("CBOR integer is below -2^63")
 		}
 	case 2, 3:

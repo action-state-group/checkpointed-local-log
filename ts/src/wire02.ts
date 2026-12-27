@@ -164,6 +164,8 @@ export async function verifyWire02Checkpoint(
     decode(payload, false, (key) => !READ_CLAIMS.has(key)),
     "payload",
   );
+  if (claims.entries.some(([name]) => typeof name !== "string"))
+    fail("payload claim name is not text");
   if (claims.get("kind") !== "cll-checkpoint") fail("kind");
   const logSize = uint(claims.get("log_size"), "log_size");
   const previousSize = uint(claims.get("prev_size"), "prev_size");

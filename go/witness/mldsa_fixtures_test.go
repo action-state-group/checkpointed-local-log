@@ -161,7 +161,7 @@ func mldsaEncodings(t *testing.T, payload []byte) (string, []mldsaEncoding) {
 	claims["consistency_proof"] = append([]byte{0x84, 0x18}, proof[1:]...)
 	add("a non-shortest integer in the consistency proof", false, protected, canonical(t, claims), nil)
 	add("the undefined simple value in an unknown claim", true, protected, claim([]byte{0xf7}), nil)
-	add("an integer below -2^63", false, protected, claim([]byte{0x3b, 0x80, 0, 0, 0, 0, 0, 0, 0}), nil)
+	add("an integer below -2^63", true, protected, claim([]byte{0x3b, 0x80, 0, 0, 0, 0, 0, 0, 0}), nil)
 	add("an indefinite-length array", false, protected, claim([]byte{0x9f, 0xff}), nil)
 	add("a tag in an unknown claim", true, protected, claim([]byte{0xc1, 0x01}), nil)
 	add("a tag holding a non-shortest integer", false, protected, claim([]byte{0xc1, 0x18, 0x01}), nil)

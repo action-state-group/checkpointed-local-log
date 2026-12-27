@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **`verify_wire02_checkpoint` accepts an integer below -2^63 in a claim it does
+  not read (#468)**, as draft -06 requires.
+
 - **A checkpoint in another encoding is refused (#467).**
   `verify_wire02_checkpoint` refuses a float that is not in its shortest form,
   and every checkpoint reader refuses a bignum that an integer can carry or
