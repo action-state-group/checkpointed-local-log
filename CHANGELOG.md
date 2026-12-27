@@ -20,10 +20,11 @@ capsulectl's legacy signer
 If accepting a log that holds both forms needs a change in this library, that is
 a later release, not this one.
 
-**`agent-action-capsule[bundle]` for Python:** 0.27.0 and earlier put no upper
-bound on this package and report a saved Evidence Bundle with a -01 checkpoint
-as INVALID on this release. Use 0.27.1, whose `bundle` extra requires a version
-below 0.23.
+**`agent-action-capsule` users:** verify with the version that carries
+[agent-action-capsule#1203](https://github.com/action-state-group/agent-action-capsule/pull/1203)
+(Python 0.28.0), or stay on `checkpointed-local-log` 0.21 (TypeScript 0.15, Rust crate 0.16, Go 0.16): earlier
+versions can report a saved Evidence Bundle with a -01 checkpoint as INVALID on
+this release.
 
 - **Breaking: a checkpoint in the draft -01 claims form is no longer reported
   verified

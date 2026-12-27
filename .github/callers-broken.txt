@@ -4,3 +4,4 @@
 # check says the unit builds again.
 actionstate/go https://github.com/action-state-group/capsule-evidence/issues/1167
 actionstate/ts https://github.com/action-state-group/capsule-evidence/issues/1167
+capsule-evidence/python https://github.com/action-state-group/capsule-evidence/pull/1375
