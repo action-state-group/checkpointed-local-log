@@ -336,7 +336,7 @@ python_test() {
       # Four workers, except for the database suites: they share one server, and
       # some compare the whole database before and after, so they run alone.
       PYTEST_ADDOPTS='-n 4 --ignore=tests/log --ignore=tests/postgres' python -m pytest -q &&
-      python -m pytest -q tests/log tests/postgres &&
+      python -m pytest -q -n 0 tests/log tests/postgres &&
       python -c "import sys, cll, cll.log; loaded = [m for m in ('sqlite3', 'pymysql', 'psycopg') if m in sys.modules]; assert not loaded, loaded" &&
       python -m pytest -q ../.github/test_leak_lint.py &&
       python -m pytest -q ../.github/test_gate_workflows.py &&
