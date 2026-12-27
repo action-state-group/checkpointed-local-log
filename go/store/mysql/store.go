@@ -4,13 +4,11 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
-	"database/sql/driver"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/action-state-group/checkpointed-local-log/go/cll"
@@ -67,12 +65,9 @@ func schemaFor(ref sqlstore.LogRef) []string {
 
 // Store is a MySQL 8 implementation of cll.Backend.
 type Store struct {
-	lifecycle sync.RWMutex
-	db        *sql.DB
-	ref       sqlstore.LogRef
-	closed    bool
-	// inTx is guarded by lifecycle.
-	inTx bool
+	gate sqlstore.Gate
+	db   *sql.DB
+	ref  sqlstore.LogRef
 }
 
 // Hash is the log hash of the store.
@@ -436,9 +431,9 @@ func entryFromRow(ref sqlstore.LogRef, seq uint64, value []byte, timestamp strin
 }
 
 func (s *Store) write(ctx context.Context, operation func(*sql.Tx) error) (err error) {
-	s.lifecycle.RLock()
-	defer s.lifecycle.RUnlock()
-	if err := s.usable(); err != nil {
+	s.gate.RLock()
+	defer s.gate.RUnlock()
+	if err := s.gate.Usable(); err != nil {
 		return err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -461,105 +456,41 @@ func (s *Store) write(ctx context.Context, operation func(*sql.Tx) error) (err e
 	return nil
 }
 
-func (s *Store) readState(ctx context.Context, operation func(cll.State) error) (err error) {
-	s.lifecycle.RLock()
-	defer s.lifecycle.RUnlock()
-	if err := s.usable(); err != nil {
-		return err
-	}
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
-	if err != nil {
-		return classify(err)
-	}
-	committed := false
-	defer func() {
-		if !committed {
-			err = errors.Join(err, tx.Rollback())
-		}
-	}()
-	state, err := loadState(ctx, tx, s.ref, false)
-	if err != nil {
-		return classify(err)
-	}
-	if err := operation(state); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return classify(err)
-	}
-	committed = true
-	return nil
+func (s *Store) readState(ctx context.Context, operation func(cll.State) error) error {
+	return s.gate.ReadState(ctx, s.db, classify, func(ctx context.Context, q queryer) (cll.State, error) {
+		return loadState(ctx, q, s.ref, false)
+	}, operation)
 }
 
 func (s *Store) read(ctx context.Context, operation func(queryer) error) error {
-	s.lifecycle.RLock()
-	defer s.lifecycle.RUnlock()
-	if err := s.usable(); err != nil {
-		return err
-	}
-	return classify(operation(s.db))
-}
-
-// usable reports why the store cannot run an operation; lifecycle is held.
-func (s *Store) usable() error {
-	if s.closed {
-		return cll.ErrClosed
-	}
-	if s.inTx {
-		return fmt.Errorf("%w: a transaction is open on this store", cll.ErrInvalid)
-	}
-	return nil
-}
-
-func (s *Store) reserve() error {
-	s.lifecycle.Lock()
-	defer s.lifecycle.Unlock()
-	if err := s.usable(); err != nil {
-		return err
-	}
-	s.inTx = true
-	return nil
-}
-
-func (s *Store) release() {
-	s.lifecycle.Lock()
-	defer s.lifecycle.Unlock()
-	s.inTx = false
+	return s.gate.Read(s.db, classify, operation)
 }
 
 // Begin implements cll.TransactionalStore: a READ COMMITTED transaction that
 // locks the log's cll_meta row before any read.
 func (s *Store) Begin(ctx context.Context) (cll.Transaction, error) {
-	if err := s.reserve(); err != nil {
-		return nil, err
-	}
-	transaction, err := s.begin(ctx)
-	if err != nil {
-		s.release()
-		return nil, err
-	}
-	return transaction, nil
+	return s.gate.Begin(ctx, s.begin)
 }
 
 // begin runs the transaction's statements on one connection, not through
 // sql.Tx, which would end the transaction when Begin's context does.
-func (s *Store) begin(ctx context.Context) (cll.Transaction, error) {
+func (s *Store) begin(ctx context.Context) (sqltx.Dialect, error) {
 	var random [8]byte
 	if _, err := rand.Read(random[:]); err != nil {
-		return nil, err
+		return sqltx.Dialect{}, err
 	}
 	// Unique, so the probe never replaces a savepoint of the application's.
 	savepoint := fmt.Sprintf("cll_probe_%x", random)
 	conn, err := s.db.Conn(ctx)
 	if err != nil {
-		return nil, classify(err)
+		return sqltx.Dialect{}, classify(err)
 	}
 	if err := lockLog(ctx, conn, s.ref); err != nil {
 		// A cancelled statement closes the connection, so rollback may too.
-		_ = rollbackConn(conn)
-		return nil, classify(err)
+		_ = sqlstore.RollbackConn(conn)
+		return sqltx.Dialect{}, classify(err)
 	}
-	return sqltx.New(sqltx.Dialect{
+	return sqltx.Dialect{
 		Handle: conn,
 		Alive:  func(ctx context.Context) error { return alive(ctx, conn, savepoint) },
 		Append: func(ctx context.Context, input cll.AppendInput) (cll.AppendResult, error) {
@@ -568,16 +499,10 @@ func (s *Store) begin(ctx context.Context) (cll.Transaction, error) {
 		CommitCLL: func(ctx context.Context, size uint64, checkpoint []byte, next cll.State) error {
 			return commitState(ctx, conn, s.ref, size, checkpoint, next)
 		},
-		Commit: func() error {
-			if _, err := conn.ExecContext(context.Background(), "COMMIT"); err != nil {
-				return errors.Join(err, rollbackConn(conn))
-			}
-			return conn.Close()
-		},
-		Rollback: func() error { return rollbackConn(conn) },
+		Commit:   sqlstore.CommitConn(conn, sqlstore.RollbackConn),
+		Rollback: func() error { return sqlstore.RollbackConn(conn) },
 		Classify: classify,
-		Done:     s.release,
-	}), nil
+	}, nil
 }
 
 // lockLog starts a READ COMMITTED transaction and locks the log's row.
@@ -589,17 +514,6 @@ func lockLog(ctx context.Context, conn *sql.Conn, ref sqlstore.LogRef) error {
 		}
 	}
 	return requireMetadata(ctx, conn, ref.SQL("SELECT 1 FROM cll_meta WHERE log_id=? FOR UPDATE"), ref)
-}
-
-// rollbackConn rolls back and returns conn to the pool. A connection whose
-// rollback cannot be confirmed is discarded instead.
-func rollbackConn(conn *sql.Conn) error {
-	_, err := conn.ExecContext(context.Background(), "ROLLBACK")
-	if err == nil {
-		return conn.Close()
-	}
-	_ = conn.Raw(func(any) error { return driver.ErrBadConn }) // closes it
-	return err
 }
 
 // alive reports whether conn is still a transaction on the server: outside one,
@@ -934,16 +848,7 @@ func (s *Store) CommitWitness(ctx context.Context, expectedAttempts uint32, next
 
 // Close is idempotent and waits for operations on this handle.
 func (s *Store) Close() error {
-	s.lifecycle.Lock()
-	defer s.lifecycle.Unlock()
-	if s.closed {
-		return nil
-	}
-	if s.inTx {
-		return fmt.Errorf("%w: a transaction is open on this store", cll.ErrInvalid)
-	}
-	s.closed = true
-	return s.db.Close()
+	return s.gate.Close(s.db.Close, nil)
 }
 
 func classify(err error) error {

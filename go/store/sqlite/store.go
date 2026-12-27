@@ -75,14 +75,11 @@ var sharedLocks = struct {
 
 // Store is a transactional SQLite implementation of cll.Backend.
 type Store struct {
-	lifecycle sync.RWMutex
-	db        *sql.DB
-	ref       sqlstore.LogRef
-	lockKey   string
-	shared    *sharedLock
-	closed    bool
-	// inTx is guarded by lifecycle.
-	inTx bool
+	gate    sqlstore.Gate
+	db      *sql.DB
+	ref     sqlstore.LogRef
+	lockKey string
+	shared  *sharedLock
 }
 
 // Open validates an existing logical log without schema or metadata writes.
@@ -276,9 +273,9 @@ func (s *Store) withWrite(ctx context.Context, operation func(*sql.Conn) error) 
 }
 
 func (s *Store) withTransaction(ctx context.Context, begin string, operation func(*sql.Conn) error) error {
-	s.lifecycle.RLock()
-	defer s.lifecycle.RUnlock()
-	if err := s.usable(); err != nil {
+	s.gate.RLock()
+	defer s.gate.RUnlock()
+	if err := s.gate.Usable(); err != nil {
 		return err
 	}
 	// Only writers queue: a writer waiting for the database's write lock must
@@ -290,63 +287,28 @@ func (s *Store) withTransaction(ctx context.Context, begin string, operation fun
 	return runTransaction(ctx, s.db, begin, operation)
 }
 
-// usable reports why the store cannot run an operation; lifecycle is held.
-func (s *Store) usable() error {
-	if s.closed {
-		return cll.ErrClosed
-	}
-	if s.inTx {
-		return fmt.Errorf("%w: a transaction is open on this store", cll.ErrInvalid)
-	}
-	return nil
-}
-
-func (s *Store) reserve() error {
-	s.lifecycle.Lock()
-	defer s.lifecycle.Unlock()
-	if err := s.usable(); err != nil {
-		return err
-	}
-	s.inTx = true
-	return nil
-}
-
-func (s *Store) release() {
-	s.lifecycle.Lock()
-	defer s.lifecycle.Unlock()
-	s.inTx = false
-}
-
 // Begin implements cll.TransactionalStore with BEGIN IMMEDIATE, which takes the
 // database's write lock before any read.
 func (s *Store) Begin(ctx context.Context) (cll.Transaction, error) {
-	if err := s.reserve(); err != nil {
-		return nil, err
-	}
-	conn, err := s.beginImmediate(ctx)
-	if err != nil {
-		s.release()
-		return nil, err
-	}
-	return sqltx.New(sqltx.Dialect{
-		Handle: conn,
-		Alive:  func(ctx context.Context) error { return alive(ctx, conn) },
-		Append: func(ctx context.Context, input cll.AppendInput) (cll.AppendResult, error) {
-			return appendEntry(ctx, conn, s.ref, input)
-		},
-		CommitCLL: func(ctx context.Context, size uint64, checkpoint []byte, next cll.State) error {
-			return commitState(ctx, conn, s.ref, size, checkpoint, next)
-		},
-		Commit: func() error {
-			if _, err := conn.ExecContext(context.Background(), "COMMIT"); err != nil {
-				return errors.Join(err, rollbackConn(conn))
-			}
-			return conn.Close()
-		},
-		Rollback: func() error { return rollbackConn(conn) },
-		Classify: classify,
-		Done:     s.release,
-	}), nil
+	return s.gate.Begin(ctx, func(ctx context.Context) (sqltx.Dialect, error) {
+		conn, err := s.beginImmediate(ctx)
+		if err != nil {
+			return sqltx.Dialect{}, err
+		}
+		return sqltx.Dialect{
+			Handle: conn,
+			Alive:  func(ctx context.Context) error { return alive(ctx, conn) },
+			Append: func(ctx context.Context, input cll.AppendInput) (cll.AppendResult, error) {
+				return appendEntry(ctx, conn, s.ref, input)
+			},
+			CommitCLL: func(ctx context.Context, size uint64, checkpoint []byte, next cll.State) error {
+				return commitState(ctx, conn, s.ref, size, checkpoint, next)
+			},
+			Commit:   sqlstore.CommitConn(conn, rollbackConn),
+			Rollback: func() error { return rollbackConn(conn) },
+			Classify: classify,
+		}, nil
+	})
 }
 
 func (s *Store) beginImmediate(ctx context.Context) (*sql.Conn, error) {
@@ -907,18 +869,7 @@ func (s *Store) CommitWitness(ctx context.Context, expectedAttempts uint32, next
 
 // Close is idempotent and waits for in-process operations on this handle.
 func (s *Store) Close() error {
-	s.lifecycle.Lock()
-	defer s.lifecycle.Unlock()
-	if s.closed {
-		return nil
-	}
-	if s.inTx {
-		return fmt.Errorf("%w: a transaction is open on this store", cll.ErrInvalid)
-	}
-	err := s.db.Close()
-	s.closed = true
-	releaseShared(s.lockKey)
-	return err
+	return s.gate.Close(s.db.Close, func() { releaseShared(s.lockKey) })
 }
 
 func classify(err error) error {
