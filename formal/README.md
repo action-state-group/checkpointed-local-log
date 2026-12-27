@@ -62,7 +62,7 @@ Receipts (`CLL/Receipt.lean`, `CLL/Counting.lean`):
 | `Service.Step.total` | Every submission has an outcome. The draft's table covers checkpoints that pass the checks; `failsChecks`, the model's completion, covers one that fails them. |
 | `Service.Step.registered_iat` | A Receipt for a new registration carries the service's clock at that registration. |
 | `Service.Step.earlier_unchanged` | A resubmission that gets a Receipt changes nothing; the Receipt has the earlier registration's `iat` and `cll-continuity` or lack of one. A resubmission refused as a duplicate gets no Receipt and is not covered. |
-| `Service.Step.assertion_is_state` | A Receipt carrying `cll-continuity` names the checkpoint registered, and that checkpoint became the service's state for its log identity. |
+| `Service.Step.assertion_is_state` | A Receipt for a new registration carrying `cll-continuity` names the checkpoint registered, and that checkpoint became the service's state for its log identity. A resubmission answered with the earlier Receipt is not covered: that checkpoint may no longer be the state. |
 | `Service.Step.status_zero`, `status_one`, `status_range` | Status 0 only for `prev_size` 0 with no state held; status 1 only when `prev_size` and `prev_commitment` equal the state; no other status. |
 | `Service.Step.first_asserts`, `continuity_asserts` | The other direction: a registration in the first-checkpoint case carries status 0, and one in the continuity-checked case carries status 1. |
 | `Service.Reachable.one_assertion_per_digest` | "One digest therefore never has two registrations that assert continuity". |
@@ -219,8 +219,10 @@ re-read for this model.
   finite list of registrations, so "every Receipt the service ever issues"
   would describe a finite run and fail for a service that goes on
   registering. `KeepsState` takes the Receipts under consideration instead,
-  those presented to the two verifiers, and a running service satisfies it
-  at any point of its run.
+  those presented to the two verifiers. A running service satisfies it at
+  any point of its run, provided every Receipt of it that verifies was
+  issued by it; nothing in the model gives that, since no Receipt signature
+  is verified.
 - **Compatible histories are chains of `prev` links.** `Signed.Chain` follows
   `prev_size` and `prev_commitment`, and each link goes to a checkpoint that
   passes the checks under some signature. Without that condition any two

@@ -226,8 +226,9 @@ theorem Service.Step.earlier_unchanged {now : Nat} {s s' : Service} {st : Statem
   cases hs with
   | resubmission hr => exact ⟨rfl, _, hr, rfl, rfl⟩
 
-/-- A Receipt carrying `cll-continuity` names the checkpoint registered, and
-that checkpoint became the service's state for its log identity. -/
+/-- A Receipt for a new registration carrying `cll-continuity` names the
+checkpoint registered, and that checkpoint became the service's state for its
+log identity. -/
 theorem Service.Step.assertion_is_state {now : Nat} {s s' : Service} {st : Statement}
     {h : Header} {c : Continuity}
     (hs : Service.Step now s st (.registered h) s') (hc : h.continuity = some c) :
