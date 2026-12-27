@@ -317,8 +317,9 @@ therefore takes at least max(0, 2q - n) colluding services": if each of two
 verifiers, configured with the `n` services of `us` and counting them alike,
 has counted Receipts from `q` distinct services, for two checkpoints of one
 log identity neither of which is reached from the other, then at least
-`2q - n` of those `n` services, each with a Receipt counted by both
-verifiers, did not keep their state as far as the Receipts presented show. -/
+`2q - n` of those `n` services, each of which each verifier counted a
+Receipt from, did not keep their state as far as the Receipts presented
+show. -/
 theorem collusion_bound {pol1 pol2 : Policy} {now1 now2 : Int} {st1 st2 : Statement}
     {rs1 rs2 : List Receipt} {q : Nat} (us : List ServiceId)
     (hu : ∀ x, x ∈ pol1.services → pol1.countsAs x ∈ us)
