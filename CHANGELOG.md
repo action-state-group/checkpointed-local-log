@@ -7,6 +7,10 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+- The checkpoint vectors' README says that the signing body's `kind` is not the
+  signed claims' `kind`, and where the bagged root's fold is described; both
+  reported by [@ogasurfproject-jpg](https://github.com/ogasurfproject-jpg)
+  ([#368](https://github.com/action-state-group/checkpointed-local-log/issues/368)).
 - Python requires `scitt-cose>=0.7.0`, which itself refuses an Ed25519 receipt
   with a small-order or non-canonical key or signature;
   `cll.ed25519.verify_receipt` no longer repeats the check
