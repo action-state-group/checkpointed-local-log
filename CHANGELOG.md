@@ -9,10 +9,23 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Python 0.23.0, TypeScript 0.17.0, Rust crate 0.18.0 and Go module 0.17.0 — not released
 
-**This release follows draft -06.**
+**The -01 form is read here as section 4.4 of the draft in this repository at
+`37731ca717ce19beebd615c44f06c4f0495df788` says; that text is not yet posted to the
+Datatracker.**
+
+**Our own older writers still write the earlier form**, so their checkpoints
+read `earlier-form` here: capsule-evidence's Python and Rust writers and
+capsulectl's legacy signer
+([capsule-evidence#1356](https://github.com/action-state-group/capsule-evidence/issues/1356)).
+If accepting a log that holds both forms needs a change in this library, that is
+a later release, not this one.
+
+**`agent-action-capsule` for Python:** 0.27.0 and earlier put no upper bound on
+this package and report a saved Evidence Bundle with a -01 checkpoint as
+INVALID on this release; 0.27.1 requires a version below 0.23.
 
 - **Breaking: a checkpoint in the draft -01 claims form is no longer reported
-  verified, as draft -06 section 4.4 says
+  verified
   ([#456](https://github.com/action-state-group/checkpointed-local-log/issues/456)).**
   One whose signature, claims and consistency proof check out has the new
   outcome `earlier-form`, with one sentence a reader can be shown; the default
