@@ -11,7 +11,7 @@ from cll.checkpoint import cose_wire
 from cll.checkpoint.cose_wire import (
     _consistency_proof_from_cbor,
     checkpoint_to_cose,
-    verify_checkpoint_cose_offline,
+    verify_earlier_form_checkpoint_cose,
 )
 from cll.checkpoint.store import MemoryNodeStore
 from tests.checkpoint.test_cose_wire import _checkpoint, _grow, _peak_hashes, _root_hex
@@ -89,7 +89,7 @@ def test_a_signed_statement_with_an_integer_node_is_refused(cose_signer, node: i
     signature = cose_signer._private_key.sign(cbor2.dumps(["Signature1", protected, b"", payload]))
     bad = cbor2.dumps(cbor2.CBORTag(18, [protected, unprotected, payload, signature]), canonical=True)
 
-    result = verify_checkpoint_cose_offline(bad)
+    result = verify_earlier_form_checkpoint_cose(bad)
 
     assert not result.ok
     assert any("not a 32-byte string" in e for e in result.errors), result.errors
@@ -114,13 +114,13 @@ def _signed(signer, *, claims_edit=None, unprotected: bytes = b"\xa0", payload: 
 
 
 def _refused(statement: bytes, why: str) -> None:
-    result = verify_checkpoint_cose_offline(statement)
+    result = verify_earlier_form_checkpoint_cose(statement)
     assert not result.ok
     assert any(why in e for e in result.errors), result.errors
 
 
 def test_the_resigned_baseline_verifies(cose_signer) -> None:
-    result = verify_checkpoint_cose_offline(_signed(cose_signer))
+    result = verify_earlier_form_checkpoint_cose(_signed(cose_signer))
     assert result.ok, result.errors
 
 
@@ -135,7 +135,7 @@ def test_an_unsigned_statement_with_a_wrong_element_is_refused_cheaply(position:
     elements[position] = element
     if position == 1 and element == SHARED:
         return  # an unsigned header's tags are opaque; see the test above
-    result = verify_checkpoint_cose_offline(b"\xd2\x84" + b"".join(elements))
+    result = verify_earlier_form_checkpoint_cose(b"\xd2\x84" + b"".join(elements))
     assert not result.ok
     assert any("not allowed" in e or "not a COSE_Sign1" in e for e in result.errors), result.errors
 
@@ -147,7 +147,7 @@ def test_a_shared_value_in_the_protected_header_is_refused() -> None:
 def test_a_shared_value_in_the_unprotected_header_is_opaque(cose_signer) -> None:
     # The unprotected header is not signed and is read as an unknown claim's
     # value is: its tags are accepted and never acted on, so nothing expands.
-    result = verify_checkpoint_cose_offline(_signed(cose_signer, unprotected=b"\xa1\x18\x63" + SHARED))
+    result = verify_earlier_form_checkpoint_cose(_signed(cose_signer, unprotected=b"\xa1\x18\x63" + SHARED))
     assert result.ok, result.errors
 
 
@@ -167,7 +167,7 @@ def test_a_shared_value_in_an_unknown_claim_is_opaque(cose_signer) -> None:
     assert b"\x61x" + SHARED in payload
     signature = cose_signer._private_key.sign(cbor2.dumps(["Signature1", protected, b"", payload]))
     statement = b"\xd2\x84" + cbor2.dumps(protected) + b"\xa0" + cbor2.dumps(payload) + cbor2.dumps(signature)
-    result = verify_checkpoint_cose_offline(statement)
+    result = verify_earlier_form_checkpoint_cose(statement)
     assert result.ok, result.errors
 
 
@@ -194,7 +194,7 @@ def test_a_proof_size_that_is_not_an_mmr_size_is_refused(cose_signer, name: str,
 
 
 def test_a_wrong_kind_is_not_echoed(cose_signer) -> None:
-    result = verify_checkpoint_cose_offline(
+    result = verify_earlier_form_checkpoint_cose(
         _signed(cose_signer, claims_edit=lambda c: c.update({"kind": "z" * 1000}))
     )
     assert not result.ok
@@ -227,7 +227,7 @@ def test_a_prev_commitment_that_is_not_a_byte_string_is_refused(cose_signer, val
 
 
 def test_a_bytearray_statement_still_verifies(cose_signer) -> None:
-    assert verify_checkpoint_cose_offline(bytearray(_signed(cose_signer))).ok
+    assert verify_earlier_form_checkpoint_cose(bytearray(_signed(cose_signer))).ok
 
 
 def test_a_statement_with_too_many_elements_is_refused_before_decoding(monkeypatch) -> None:
@@ -246,4 +246,4 @@ def test_an_oversized_or_released_buffer_is_refused() -> None:
     _refused(bytearray(10 * 1024 * 1024 + 1), "at most")
     released = memoryview(b"x")
     released.release()
-    assert not verify_checkpoint_cose_offline(released).ok
+    assert not verify_earlier_form_checkpoint_cose(released).ok

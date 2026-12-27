@@ -30,7 +30,8 @@ from cll.checkpoint.cose_wire import (
     checkpoint_key_header,
     checkpoint_outcome,
     checkpoint_outcome_detail,
-    verify_checkpoint_cose_offline,
+    EARLIER_FORM_SENTENCE,
+    verify_earlier_form_checkpoint_cose,
 )
 from cll.checkpoint.emit import CheckpointRecord, verify_checkpoint_signature_offline
 from cll.checkpoint.runner import CheckpointRunner
@@ -300,7 +301,7 @@ def signer() -> Signer:
 
 
 def _verify(statement, signer, profile="cnsa2"):
-    return verify_checkpoint_cose_offline(statement, trusted_keys=[signer.key], profile=profile)
+    return verify_earlier_form_checkpoint_cose(statement, trusted_keys=[signer.key], profile=profile)
 
 
 def test_first_checkpoint_growth_and_heartbeat_verify(signer):
@@ -310,7 +311,7 @@ def test_first_checkpoint_growth_and_heartbeat_verify(signer):
         assert result.decoded.root == _root(size).hex() and len(result.decoded.root) == 96
         assert result.decoded.prev_root == (_root(prev).hex() if prev else "")
         assert result.decoded.key_id == signer.kid.hex() and len(signer.kid) == 48
-        assert checkpoint_outcome(signer.statement(_claims(size, prev)), trusted_keys=[signer.key], profile="cnsa2") == "verified"
+        assert checkpoint_outcome(signer.statement(_claims(size, prev)), trusted_keys=[signer.key], profile="cnsa2") == "earlier-form"
 
 
 def test_a_cnsa2_statement_does_not_verify_under_the_default_profile(signer):
@@ -333,7 +334,7 @@ def test_a_sha256_tree_is_refused_under_cnsa2(signer):
     assert checkpoint_outcome(statement, trusted_keys=[signer.key], profile="cnsa2") == "malformed"
     # The same statement is a sound default-profile checkpoint once its kid is SHA-256.
     default = Signer(profile="default")
-    assert verify_checkpoint_cose_offline(
+    assert verify_earlier_form_checkpoint_cose(
         default.statement(claims), trusted_keys=[default.key]
     ).ok
 
@@ -387,10 +388,10 @@ def test_only_ml_dsa_87_with_a_48_byte_kid_verifies_under_cnsa2(signer):
     assert checkpoint_outcome(statement, trusted_keys=[], profile="cnsa2") == "no-covering-key"
     elsewhere = TrustedKey("other-log", -50, signer.public_key)
     assert checkpoint_outcome(statement, trusted_keys=[elsewhere], profile="cnsa2") == "no-covering-key"
-    unkeyed = verify_checkpoint_cose_offline(statement, profile="cnsa2")
+    unkeyed = verify_earlier_form_checkpoint_cose(statement, profile="cnsa2")
     assert not unkeyed.ok and unkeyed.unverifiable and "needs trusted_keys" in unkeyed.errors[0]
     assert checkpoint_outcome(statement, profile="cnsa2") == "no-covering-key"
-    assert checkpoint_outcome_detail(statement, trusted_keys=[signer.key], profile="cnsa2").outcome == "verified"
+    assert checkpoint_outcome_detail(statement, trusted_keys=[signer.key], profile="cnsa2").outcome == "earlier-form"
     flipped = statement[:-1] + bytes([statement[-1] ^ 1])
     assert checkpoint_outcome(flipped, trusted_keys=[signer.key], profile="cnsa2") == "signature-invalid"
 
@@ -483,10 +484,15 @@ def _bundle(signer: Signer, leaf: int = 5, *, log_id: str = LOG) -> Bundle:
 
 def test_a_bundle_over_an_mmr_sha384_log_verifies_under_cnsa2(signer):
     bundle = _bundle(signer)
-    ok, errors, notices = verify_bundle_log_integrity_detailed(bundle, checkpoint_keys=[signer.key], profile="cnsa2")
+    ok, errors, notices = verify_bundle_log_integrity_detailed(bundle, checkpoint_keys=[signer.key], profile="cnsa2", accept_earlier_form=True)
     assert ok and errors == [], errors
     assert any("history intact" in n for n in notices) and any("COSE-wire" in n for n in notices)
-    assert verify_bundle_log_integrity(bundle, checkpoint_keys=[signer.key], profile="cnsa2")[0]
+    assert verify_bundle_log_integrity(bundle, checkpoint_keys=[signer.key], profile="cnsa2", accept_earlier_form=True)[0]
+    # Without the named option the -01 checkpoint is neither ok nor an error.
+    ok_default, errors_default, notices_default = verify_bundle_log_integrity_detailed(
+        bundle, checkpoint_keys=[signer.key], profile="cnsa2"
+    )
+    assert (ok_default, errors_default) == (False, []) and EARLIER_FORM_SENTENCE in notices_default
     # The default profile reads the same bundle as a SHA-256 one, and keyless it trusts nothing under cnsa2.
     assert not verify_bundle_log_integrity(bundle, checkpoint_keys=[signer.key])[0]
     assert not verify_bundle_log_integrity(bundle, profile="cnsa2")[0]
@@ -529,12 +535,12 @@ def test_a_sha256_bundle_is_refused_for_its_tree_alone(signer):
     # Under the default profile (a SHA-256 kid) the same construction is a sound bundle...
     default = Signer(profile="default")
     ok, errors, _ = verify_bundle_log_integrity_detailed(
-        _bundle256(default), checkpoint_keys=[default.key], profile="default"
+        _bundle256(default), checkpoint_keys=[default.key], profile="default", accept_earlier_form=True
     )
     assert ok, errors
     # ...and with a correct SHA-384 kid and ML-DSA-87 key, only its 32-byte tree is wrong under cnsa2.
     bundle = _bundle256(signer)
-    ok, errors, _ = verify_bundle_log_integrity_detailed(bundle, checkpoint_keys=[signer.key], profile="cnsa2")
+    ok, errors, _ = verify_bundle_log_integrity_detailed(bundle, checkpoint_keys=[signer.key], profile="cnsa2", accept_earlier_form=True)
     assert not ok
     assert any("inclusion proof does not verify" in e for e in errors)
     assert any("covering checkpoint signature does not verify" in e for e in errors)
@@ -797,10 +803,10 @@ def _bad_profile_calls(signer: Signer) -> dict:
     bundle = _bundle(signer)
     key = signer.key
     return {
-        "cose-keyless": lambda p: verify_checkpoint_cose_offline(statement, profile=p),
-        "cose-empty-keys": lambda p: verify_checkpoint_cose_offline(statement, trusted_keys=[], profile=p),
-        "cose-keys": lambda p: verify_checkpoint_cose_offline(statement, trusted_keys=[key], profile=p),
-        "cose-malformed": lambda p: verify_checkpoint_cose_offline(b"", trusted_keys=[], profile=p),
+        "cose-keyless": lambda p: verify_earlier_form_checkpoint_cose(statement, profile=p),
+        "cose-empty-keys": lambda p: verify_earlier_form_checkpoint_cose(statement, trusted_keys=[], profile=p),
+        "cose-keys": lambda p: verify_earlier_form_checkpoint_cose(statement, trusted_keys=[key], profile=p),
+        "cose-malformed": lambda p: verify_earlier_form_checkpoint_cose(b"", trusted_keys=[], profile=p),
         "outcome-keyless": lambda p: checkpoint_outcome(statement, profile=p),
         "outcome-empty-keys": lambda p: checkpoint_outcome(b"", trusted_keys=[], profile=p),
         "outcome-keys": lambda p: checkpoint_outcome(statement, trusted_keys=[key], profile=p),
@@ -879,7 +885,7 @@ def test_a_failing_sha384_is_a_hash_failure_not_a_negative(signer, monkeypatch):
     proof = core.inclusion_proof(_Reader(), 5, SIZE_B)
     root, record = _root(SIZE_B), _record(signer, SIZE_A)
     verifiers = {
-        "cose": lambda: verify_checkpoint_cose_offline(statement, trusted_keys=[signer.key], profile="cnsa2").ok,
+        "cose": lambda: verify_earlier_form_checkpoint_cose(statement, trusted_keys=[signer.key], profile="cnsa2").ok,
         "inclusion": lambda: core.verify_inclusion(root, SIZE_B, 5, ENTRY_DIGESTS[5], proof, "sha384"),
         "record": lambda: verify_checkpoint_signature_offline(record, trusted_keys=[signer.key], profile="cnsa2"),
     }
