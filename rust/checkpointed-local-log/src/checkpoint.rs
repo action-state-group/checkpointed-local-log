@@ -1957,15 +1957,16 @@ fn acceptable_labels(headers: &Item) -> bool {
 /// COSE decoder joins an indefinite-length string and keeps the first of two
 /// equal CWT claims, so this reads the bytes themselves.
 fn is_well_formed(data: &[u8]) -> bool {
-    walk_well_formed(data, &mut 0, 0).is_some()
+    walk_well_formed(data, &mut 0, 0, true).is_some()
 }
 
 /// Walk the item at `offset`, returning its major type, argument and, for a
-/// string, its content.
+/// string, its content. `statement` marks the outer tag and the array under it.
 fn walk_well_formed<'a>(
     data: &'a [u8],
     offset: &mut usize,
     depth: usize,
+    statement: bool,
 ) -> Option<(u8, u64, &'a [u8])> {
     let initial = *data.get(*offset)?;
     *offset += 1;
@@ -1994,18 +1995,15 @@ fn walk_well_formed<'a>(
             for index in 0..argument {
                 // The unprotected header of a COSE_Sign1 counts its own
                 // nesting, as the protected header and the payload do.
-                let inner = if depth == 1 && index == 1 {
-                    0
-                } else {
-                    depth + 1
-                };
-                walk_well_formed(data, offset, inner)?;
+                let unprotected = statement && depth == 1 && index == 1;
+                let inner = if unprotected { 0 } else { depth + 1 };
+                walk_well_formed(data, offset, inner, false)?;
             }
         }
         5 => {
             let mut seen = BTreeSet::new();
             for _ in 0..argument {
-                let (kind, number, text) = walk_well_formed(data, offset, depth + 1)?;
+                let (kind, number, text) = walk_well_formed(data, offset, depth + 1, false)?;
                 if !matches!(kind, 0 | 1 | 3) {
                     return None;
                 }
@@ -2014,11 +2012,11 @@ fn walk_well_formed<'a>(
                 if !seen.insert(key) {
                     return None;
                 }
-                walk_well_formed(data, offset, depth + 1)?;
+                walk_well_formed(data, offset, depth + 1, false)?;
             }
         }
         6 => {
-            walk_well_formed(data, offset, depth + 1)?;
+            walk_well_formed(data, offset, depth + 1, statement && depth == 0)?;
         }
         _ => {}
     }

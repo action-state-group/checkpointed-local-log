@@ -550,3 +550,15 @@ fn wire02_refuses_an_issued_at_that_is_not_a_date() {
         assert!(error.to_string().contains("issued_at"), "{text}: {error}");
     }
 }
+
+#[test]
+fn nesting_in_the_second_place_of_every_array_is_refused_without_overflowing() {
+    // The unprotected header's own count starts once, at the statement's array.
+    let mut statement = vec![0xd2, 0x84, 0x40];
+    statement.extend([0x82, 0x00].repeat(32_000));
+    statement.push(0x00);
+    assert_eq!(
+        cll::checkpoint::checkpoint_outcome(&statement, None),
+        cll::checkpoint::CheckpointOutcome::Malformed
+    );
+}

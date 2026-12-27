@@ -198,8 +198,9 @@ text. It is this repository's witness interface; draft -05 defines no witness.
   receipts label (394) and a countersignature (11, draft -01 Witnessing). Still
   refused: a map key that is not an integer or text or repeats, an argument,
   key or float not in its shortest form, an indefinite length, text that is not
-  UTF-8, and nesting past 16 levels counted from the tag (the map is at depth
-  2, so 13 arrays around a value verify and 14 are `malformed`). The draft -04
+  UTF-8, and nesting past 16 arrays, maps and tags, the header map counted (as in
+  the protected header and the payload: 15 arrays in the map around a value
+  verify and 16 are `malformed`). The draft -04
   form reads its unprotected header by -04's own rule, which this does not
   change.
 
