@@ -200,7 +200,9 @@ text. It is this repository's witness interface; draft -05 defines no witness.
   key or float not in its shortest form, an indefinite length, text that is not
   UTF-8, and nesting past 16 arrays, maps and tags, the header map counted (as in
   the protected header and the payload: 15 arrays in the map around a value
-  verify and 16 are `malformed`). The draft -04
+  verify and 16 are `malformed`). The libraries count a level when something is
+  in it, so an empty array or map as a 17th level is accepted, which -06 allows
+  (a verifier MAY reject a larger checkpoint). The draft -04
   form reads its unprotected header by -04's own rule, which this does not
   change.
 
