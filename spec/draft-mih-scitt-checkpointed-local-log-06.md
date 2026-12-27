@@ -501,6 +501,9 @@ modification. It does not establish that `prev_commitment` is the commitment
 of a checkpoint anyone else has seen; that is the role of Registration
 ({{registration}}).
 
+A verifier that also reads the form of -01 does so outside this document, and
+MUST NOT report such a checkpoint as verified under it.
+
 ## Required Constraints — Elected Once, Then Binding {#constraints}
 
 Publishing checkpoints is OPTIONAL. **Once a producer elects to publish, the
@@ -1170,9 +1173,6 @@ none runs the vectors' `service` cases. The vectors' generator checks every
 case against expectations written by hand, using its own reference
 Transparency Service and reference verifier, which are written from an earlier
 text of those two sections and use none of the four implementations.
-
-A verifier that also reads the form of -01 does so outside this document, and
-MUST NOT report such a checkpoint as verified under it.
 
 # Security Considerations {#security}
 
