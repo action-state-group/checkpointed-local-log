@@ -450,12 +450,13 @@ Mih                       Expires 29 June 2027                  [Page 8]
 Internet-Draft                     CLL                     December 2026
 
 
-   A producer MUST encode the outer tag, the COSE_Sign1 array, the
-   lengths of its byte strings and both header maps, with everything
-   nested in them, with definite lengths and with every integer, tag
-   number and length in its shortest form (Section 4.1 of [RFC8949]).  A
-   verifier MAY reject a checkpoint that does not as malformed.  The
-   order of the keys in a header map is not restricted.
+   A producer, and anyone who adds to the unprotected header, MUST
+   encode the outer tag, the COSE_Sign1 array, the lengths of its byte
+   strings and both header maps, with everything nested in them, with
+   definite lengths and with every integer, tag number and length in its
+   shortest form (Section 4.1 of [RFC8949]).  A verifier MAY reject a
+   checkpoint that does not as malformed.  The order of the keys in a
+   header map is not restricted.
 
    Every CBOR map in a checkpoint MUST have only integer or text-string
    keys, and MUST NOT repeat a key.  This applies to the protected and
@@ -481,7 +482,6 @@ Internet-Draft                     CLL                     December 2026
    The alg header parameter takes its value from the IANA "COSE
    Algorithms" registry.  A verifier MUST support verifying checkpoints
    signed with each algorithm of Table 2.
-
 
 
 
@@ -698,8 +698,8 @@ Internet-Draft                     CLL                     December 2026
 
    2.  kind is "cll-checkpoint", and log_size, prev_size, commitment,
        prev_commitment and issued_at are present with the types of
-       Table 1, and every map in the checkpoint obeys the map key rule
-       of Section 4.
+       Table 1, issued_at has the form Section 4 requires, and every map
+       in the checkpoint obeys the map key rule of Section 4.
 
    3.  log_size and prev_size are complete MMR sizes, and prev_size is
        not greater than log_size.
@@ -2169,14 +2169,14 @@ Appendix A.  Changes since -05
       accepts and a producer keeps within.
 
    *  Section 4 restricts issued_at to upper-case T and Z with no leap
-      second, and requires a producer to encode the COSE envelope and
-      the header maps with definite lengths and shortest integers, tags
-      and lengths, which a verifier may enforce.
+      second, and requires a producer, and anyone who adds to the
+      unprotected header, to encode the COSE envelope and the header
+      maps with definite lengths and shortest integers, tags and
+      lengths, which a verifier may enforce.
 
 Appendix B.  Changes since -04
 
    This section is to be removed before publishing as an RFC.
-
 
 
 

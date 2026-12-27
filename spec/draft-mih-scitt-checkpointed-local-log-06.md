@@ -314,9 +314,9 @@ upper-case `T` and, where it is used, an upper-case `Z`, a `time-second` of
 00 to 59 (no leap second), and a year from 0000 to 9999 once converted to UTC.
 A verifier MUST reject a checkpoint with any other value as malformed.
 
-A producer MUST encode the outer tag, the COSE_Sign1 array, the lengths of its
-byte strings and both header maps, with everything nested in them, with definite
-lengths and with every integer, tag number and length in its shortest form
+A producer, and anyone who adds to the unprotected header, MUST encode the
+outer tag, the COSE_Sign1 array, the lengths of its byte strings and both
+header maps, with everything nested in them, with definite lengths and with every integer, tag number and length in its shortest form
 ({{Section 4.1 of RFC8949}}). A verifier MAY reject a checkpoint that
 does not as malformed. The order of the keys in a header map is not restricted.
 
@@ -480,7 +480,8 @@ identity MUST reject the checkpoint unless all of the following hold:
    CWT_Claims with text-string `iss` and `sub` ({{registration}}).
 2. `kind` is `"cll-checkpoint"`, and `log_size`, `prev_size`, `commitment`,
    `prev_commitment` and `issued_at` are present with the types of
-   {{claims-table}}, and every map in the checkpoint obeys the map key rule of {{checkpoint}}.
+   {{claims-table}}, `issued_at` has the form {{checkpoint}} requires, and every
+   map in the checkpoint obeys the map key rule of {{checkpoint}}.
 3. `log_size` and `prev_size` are complete MMR sizes, and `prev_size` is not
    greater than `log_size`.
 4. The length of `commitment` is N times the number of peaks of `log_size`,
@@ -1421,7 +1422,8 @@ the MMR_SHA384 log.
   and a producer keeps within.
 
 * {{checkpoint}} restricts `issued_at` to upper-case `T` and `Z` with no leap
-  second, and requires a producer to encode the COSE envelope and the header
+  second, and requires a producer, and anyone who adds to the unprotected
+  header, to encode the COSE envelope and the header
   maps with definite lengths and shortest integers, tags and lengths, which a
   verifier may enforce.
 
