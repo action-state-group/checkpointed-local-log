@@ -1130,7 +1130,7 @@ generated with the Go standard library's ML-DSA without using any of the
 implementations, reproduce the key
 identifiers of {{RFC9964}} Appendix A, and cover ML-DSA-65 and ML-DSA-87,
 Ed25519 under -19 and -8, the CNSA 2.0 profile, and a negative case for each
-rejection rule. Under the CNSA 2.0 profile those vectors sign checkpoints
+signature rejection rule of -03. Under the CNSA 2.0 profile those vectors sign checkpoints
 of an MMR_SHA384 log, and they include checkpoints that mix the two hashes;
 the Go, Python and Rust implementations apply check 4 of {{checkpoint-checks}}
 with the profile's node value size to them. The MMR_SHA384 log, its inclusion and
