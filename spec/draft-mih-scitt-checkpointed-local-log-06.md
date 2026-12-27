@@ -484,7 +484,7 @@ A verifier holding a checkpoint and the public key of the log's signing
 identity MUST reject the checkpoint unless all of the following hold:
 
 1. The COSE_Sign1 signature verifies under {{signature}}, and the protected header carries
-   CWT_Claims with text-string `iss` and `sub` ({{registration}}).
+   CWT_Claims with non-empty text-string `iss` and `sub` ({{registration}}).
 2. `kind` is `"cll-checkpoint"`, and `log_size`, `prev_size`, `commitment`,
    `prev_commitment` and `issued_at` are present with the types of
    {{claims-table}}, `issued_at` has the form and the checkpoint the encoding

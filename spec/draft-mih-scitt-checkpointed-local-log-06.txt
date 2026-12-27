@@ -693,8 +693,8 @@ Internet-Draft                     CLL                     December 2026
    following hold:
 
    1.  The COSE_Sign1 signature verifies under Section 4.1, and the
-       protected header carries CWT_Claims with text-string iss and sub
-       (Section 4.6).
+       protected header carries CWT_Claims with non-empty text-string
+       iss and sub (Section 4.6).
 
    2.  kind is "cll-checkpoint", and log_size, prev_size, commitment,
        prev_commitment and issued_at are present with the types of
@@ -2133,9 +2133,9 @@ Internet-Draft                     CLL                     December 2026
    [I-D.mih-sokolov-scitt-payload-binding]
               Mih, S. and A. Sokolov, "Canonicalization Declaration for
               SCITT Signed Statements", Work in Progress, Internet-
-              Draft, draft-mih-sokolov-scitt-payload-binding-07, 26
-              December 2026, <https://datatracker.ietf.org/doc/html/
-              draft-mih-sokolov-scitt-payload-binding-07>.
+              Draft, draft-mih-sokolov-scitt-payload-binding-06, 25
+              October 2026, <https://datatracker.ietf.org/doc/html/
+              draft-mih-sokolov-scitt-payload-binding-06>.
 
    [MMR01-VECTORS]
               "draft-ietf-scitt-receipts-mmr-profile-01 leaf and root
