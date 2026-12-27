@@ -7,9 +7,11 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
-- Not yet as draft -06 says: the outcome functions and verifiers still answer
-  `verified` for a checkpoint in the -01 form, which its section 4.4 does not
-  allow. That changes in a later, breaking release.
+## Python 0.22.1, TypeScript 0.16.1, Rust crate 0.17.1 and Go module 0.16.1 — 2026-12-27
+
+**This release does not yet follow draft -06 section 4.4:** a checkpoint in the
+-01 form is still answered `verified`. That changes in a later, breaking release.
+
 - **A checkpoint with names or nesting that only the new release accepts is
   called malformed by every earlier release, so update readers first.** No
   writer here uses the new room in this release

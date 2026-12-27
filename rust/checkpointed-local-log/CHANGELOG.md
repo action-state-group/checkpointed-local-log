@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.17.1 — 2026-12-27
+
 - Not yet as draft -06 says: the outcome functions and verifiers still answer
   `verified` for a checkpoint in the -01 form, which its section 4.4 does not
   allow. That changes in a later, breaking release.
