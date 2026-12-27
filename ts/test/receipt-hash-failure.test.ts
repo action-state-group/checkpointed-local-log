@@ -41,6 +41,20 @@ const receipt: Required<WitnessReceipt> = {
   treeSize: 582,
 };
 
+// The fixture above is in the draft -01 form, which the public entry hash does
+// not take.
+const current = Buffer.from(
+  (
+    JSON.parse(
+      readFileSync(
+        resolve("../checkpoint-conformance-vectors/cose-vectors.json"),
+        "utf8",
+      ),
+    ) as { cases: { cose_hex: string }[] }
+  ).cases[0]!.cose_hex,
+  "hex",
+);
+
 afterEach(() => {
   hashState.calls = 0;
   hashState.failAt = 0;
@@ -71,9 +85,14 @@ describe("receipt verification and a failing platform hash", () => {
 
   it("rejects the entry hash with HashFailureError", async () => {
     hashState.failAt = hashState.calls + 1;
-    await expect(checkpointEntryHash(checkpoint)).rejects.toBeInstanceOf(
+    await expect(checkpointEntryHash(current)).rejects.toBeInstanceOf(
       HashFailureError,
     );
+  });
+
+  it("gives no entry hash for the earlier form", async () => {
+    expect(await checkpointEntryHash(checkpoint)).toBeUndefined();
+    expect(await checkpointEntryHash(current)).toHaveLength(32);
   });
 
   it("still reads an invalid receipt as false", async () => {

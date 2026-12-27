@@ -17,7 +17,8 @@ TypeScript) and its drafts are documented here. The format follows
   read (Python `verify_earlier_form_checkpoint_cose` and
   `accept_earlier_form=True`; Go `Record.VerifyEarlierFormSignature[With]`;
   Rust `verify_earlier_form_checkpoint_cose`; TypeScript
-  `verifyEarlierFormCheckpoint`, `earlierFormCheckpointMetadata`). Move
+  `verifyEarlierFormCheckpoint`, `earlierFormCheckpointMetadata`; TypeScript
+  `checkpointEntryHash` now returns `undefined` for a -01 checkpoint). Move
   callers to it in the same step as they take this release. A log's runner,
   witness delivery and witness Receipt checks read both forms as before. The
   `legacy` writers are unchanged, so what they write needs the named read.
