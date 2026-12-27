@@ -6,7 +6,8 @@ import CLL.MMR
 What a checkpoint of draft-mih-scitt-checkpointed-local-log-04 commits to
 ("The Checkpoint", "Commitment Encoding", "Checkpoint Registration"): the
 log identity, the log size and the accumulator. The signature, `issued_at`,
-`cadence` and the `prev_*` claims are not modelled.
+`cadence` and the `prev_*` claims are not part of `Checkpoint`;
+`CLL/Receipt.lean` adds the ones the Receipt rules read.
 -/
 
 namespace CLL
