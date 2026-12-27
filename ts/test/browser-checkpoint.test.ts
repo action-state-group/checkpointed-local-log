@@ -126,9 +126,13 @@ describe("browser entry checkpoint verifier", () => {
 
         it(`still accepts the pre-02 per-checkpoint sub of ${vector.name}`, async () => {
           const check = setUp();
-          expect(await browser.verifyCheckpoint(vector.pre02)).toBe(true);
+          expect(await browser.verifyEarlierFormCheckpoint(vector.pre02)).toBe(
+            true,
+          );
           check();
-          expect(await node.verifyCheckpoint(vector.pre02)).toBe(true);
+          expect(await node.verifyEarlierFormCheckpoint(vector.pre02)).toBe(
+            true,
+          );
         });
 
         it(

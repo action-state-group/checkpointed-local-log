@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // The trusted-key configuration the witness client, runner and receipt
 // verifier share.
-import { checkpointOutcome } from "./checkpoint.js";
+import {
+  checkpointOutcome,
+  checkpointMetadata,
+  earlierFormCheckpointMetadata,
+  type CheckpointMetadata,
+} from "./checkpoint.js";
 import { copyTrustedKeys, type TrustedKey } from "./signature.js";
 import { CllError } from "./types.js";
 
@@ -31,3 +36,14 @@ export async function requireCoveringKey(
   if ((await checkpointOutcome(checkpoint, trustedKeys)) === "no-covering-key")
     throw new UntrustedCheckpointError();
 }
+
+/**
+ * The metadata of a stored checkpoint in either claims form: a log, its
+ * witness queue and its receipts hold history written before draft -06.
+ */
+export const storedCheckpointMetadata = async (
+  cose: Uint8Array,
+  trustedKeys?: readonly TrustedKey[],
+): Promise<CheckpointMetadata | undefined> =>
+  (await checkpointMetadata(cose, trustedKeys)) ??
+  (await earlierFormCheckpointMetadata(cose, trustedKeys));

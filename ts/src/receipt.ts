@@ -7,11 +7,15 @@ import {
   decodeReceiptItem,
 } from "./cbor-strict.js";
 import { entryStatement } from "./checkpoint-verify.js";
-import { checkpointEntryHash, checkpointMetadata } from "./checkpoint.js";
+import { checkpointEntryHash } from "./checkpoint.js";
 import { readContinuity, type ReceiptContinuity } from "./continuity.js";
 import { HashFailureError } from "./errors.js";
 import type { TrustedKey } from "./signature.js";
-import { copyTrustedKeys, requireCoveringKey } from "./trusted.js";
+import {
+  copyTrustedKeys,
+  requireCoveringKey,
+  storedCheckpointMetadata,
+} from "./trusted.js";
 import { verifyEd25519 } from "./ed25519.js";
 import { limits } from "./types.js";
 import type { WitnessReceipt } from "./witness.js";
@@ -264,7 +268,10 @@ export class ReceiptVerifier {
     const verified = await this.verified(checkpoint, receipt);
     if (verified === undefined) return undefined;
     const { statement, headers } = verified;
-    const metadata = await checkpointMetadata(statement, this.trustedKeys);
+    const metadata = await storedCheckpointMetadata(
+      statement,
+      this.trustedKeys,
+    );
     if (metadata === undefined) return undefined;
     return readContinuity(
       headers,

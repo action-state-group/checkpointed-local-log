@@ -8,6 +8,8 @@ import { canonicalJson } from "./canonical-json.js";
 import { guardHash } from "./errors.js";
 import {
   checkpointMetadataWith,
+  earlierFormCheckpointMetadataWith,
+  verifyEarlierFormCheckpointWith,
   checkpointOutcomeDetailWith,
   checkpointOutcomeWith,
   encodeCanonical,
@@ -33,6 +35,7 @@ import {
 
 export {
   CHECKPOINT_CONTENT_TYPE,
+  EARLIER_FORM_SENTENCE,
   type CheckpointMetadata,
   type CheckpointOutcome,
   type CheckpointOutcomeDetail,
@@ -369,12 +372,29 @@ export const checkpointMetadata = (
 ): Promise<CheckpointMetadata | undefined> =>
   checkpointMetadataWith(nodeCrypto, cose, trustedKeys);
 
+/** The named read of a stored draft -01 checkpoint, outside draft -06. */
+export const verifyEarlierFormCheckpoint = (
+  cose: Uint8Array,
+  trustedKeys?: readonly TrustedKey[],
+): Promise<boolean> =>
+  verifyEarlierFormCheckpointWith(nodeCrypto, cose, trustedKeys);
+
+/** `checkpointMetadata` as the named read of the draft -01 form. */
+export const earlierFormCheckpointMetadata = (
+  cose: Uint8Array,
+  trustedKeys?: readonly TrustedKey[],
+): Promise<CheckpointMetadata | undefined> =>
+  earlierFormCheckpointMetadataWith(nodeCrypto, cose, trustedKeys);
+
 /** Return the RFC 9162 checkpoint entry hash after full checkpoint validation. */
 export async function checkpointEntryHash(
   cose: Uint8Array,
   trustedKeys?: readonly TrustedKey[],
 ): Promise<Uint8Array | undefined> {
-  const metadata = await checkpointMetadata(cose, trustedKeys);
+  // A digest of stored history, so either claims form.
+  const metadata =
+    (await checkpointMetadata(cose, trustedKeys)) ??
+    (await earlierFormCheckpointMetadata(cose, trustedKeys));
   if (metadata === undefined) return undefined;
   const projection = await checkpointProjection({
     logId: metadata.logId,
