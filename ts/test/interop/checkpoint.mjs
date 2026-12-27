@@ -5,6 +5,7 @@ import {
   MmrTree,
   signCheckpoint,
   verifyCheckpoint,
+  verifyEarlierFormCheckpoint,
 } from "../../dist/index.js";
 
 // A write mode is a shape (first, heartbeat, grown) and a form: the -04 claims,
@@ -17,9 +18,10 @@ const writes = {
   "write-grown-legacy": ["grown", true],
 };
 const [mode, path] = process.argv.slice(2);
-if ((!(mode in writes) && mode !== "verify") || path === undefined) {
+const verifies = ["verify", "verify-legacy"];
+if ((!(mode in writes) && !verifies.includes(mode)) || path === undefined) {
   throw new Error(
-    `usage: checkpoint.mjs <${Object.keys(writes).join("|")}|verify> <checkpoint.cose>`,
+    `usage: checkpoint.mjs <${Object.keys(writes).join("|")}|verify|verify-legacy> <checkpoint.cose>`,
   );
 }
 
@@ -73,6 +75,15 @@ if (mode in writes) {
     ...(legacy ? { legacy } : {}),
   });
   await writeFile(path, checkpoint.cose, { mode: 0o600 });
+} else if (mode === "verify-legacy") {
+  // The default read must refuse the earlier form; the named one accepts it.
+  const statement = await readFile(path);
+  if (
+    (await verifyCheckpoint(statement)) ||
+    !(await verifyEarlierFormCheckpoint(statement))
+  ) {
+    throw new Error("TypeScript did not read the earlier-form checkpoint");
+  }
 } else if (!(await verifyCheckpoint(await readFile(path)))) {
   throw new Error("TypeScript rejected checkpoint");
 }

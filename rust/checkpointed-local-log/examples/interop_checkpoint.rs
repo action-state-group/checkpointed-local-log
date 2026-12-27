@@ -27,8 +27,8 @@
 use cll::checkpoint::{
     checkpoint_to_cose, checkpoint_to_cose_legacy, checkpoint_to_cose_peaks,
     verify_checkpoint_cose_offline, verify_checkpoint_cose_with_keys,
-    verify_checkpoint_cose_with_profile, CheckpointRecord, CheckpointSigner, MlDsaAlgorithm,
-    MlDsaSigner, SignatureProfile,
+    verify_checkpoint_cose_with_profile, verify_earlier_form_checkpoint_cose, CheckpointRecord,
+    CheckpointSigner, MlDsaAlgorithm, MlDsaSigner, SignatureProfile, EARLIER_FORM,
 };
 use cll::mmr::{
     add_leaf, consistency_proof, leaf_hash, peaks, root_from_peaks, MemoryNodeStore, NodeReader,
@@ -134,6 +134,23 @@ fn write(
     )
     .map_err(|e| e.to_string())?;
     std::fs::write(path, statement).map_err(|e| format!("write {path}: {e}"))
+}
+
+/// The default read must refuse the earlier form; the named one accepts it.
+fn verify_legacy(path: &str) -> Result<(), String> {
+    let statement = std::fs::read(path).map_err(|e| format!("read {path}: {e}"))?;
+    let default = verify_checkpoint_cose_offline(&statement);
+    if default.ok || default.reason != Some(EARLIER_FORM) {
+        return Err(format!(
+            "Rust did not name the earlier form: {:?}",
+            default.errors
+        ));
+    }
+    let named = verify_earlier_form_checkpoint_cose(&statement, None, SignatureProfile::Default);
+    if !named.ok {
+        return Err(format!("Rust rejected checkpoint: {:?}", named.errors));
+    }
+    Ok(())
 }
 
 fn verify(path: &str, key: Option<MlDsaAlgorithm>) -> Result<(), String> {
@@ -275,6 +292,7 @@ fn main() -> ExitCode {
         }
         [mode, path] if mode == "write-grown-legacy" => write(path, Shape::Grown, true, &ed25519),
         [mode, path] if mode == "verify" => verify(path, None),
+        [mode, path] if mode == "verify-legacy" => verify_legacy(path),
         [mode, path] if mode == "write-mldsa65" => ml_dsa(MlDsaAlgorithm::MlDsa65)
             .and_then(|signer| write(path, Shape::Grown, false, &signer)),
         [mode, path] if mode == "write-mldsa87" => ml_dsa(MlDsaAlgorithm::MlDsa87)
