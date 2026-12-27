@@ -35,13 +35,26 @@ type StateDialect struct {
 	DecodeMeta func([]byte) (backend.WireState, error)
 	// MarshalNewerLeaf encodes a SHA-256 mmr-profile-01 state; nil uses backend.MarshalGuardedMetadata.
 	MarshalNewerLeaf func(context.Context, Queryer, cll.State) ([]byte, error)
-	// ScanWitnessRow decodes (witness_id, checkpoint_size, attempts, witness); nil uses standard types.
-	ScanWitnessRow func(RowScanner) (string, string, uint32, []byte, error)
-	// ScanGetWitness decodes GetWitness's row into (witness_id, attempts, witness); nil scans (attempts, witness).
-	ScanGetWitness func(RowScanner) (string, uint32, []byte, error)
+	// ScanWitnessRows and ScanWitnessRow decode (witness_id, checkpoint_size, attempts, witness)
+	// from concrete *sql.Rows / *sql.Row; nil uses standard types.
+	ScanWitnessRows func(*sql.Rows) (string, string, uint32, []byte, error)
+	ScanWitnessRow  func(*sql.Row) (string, string, uint32, []byte, error)
+	// ScanGetWitness decodes GetWitness's row into (witness_id, attempts, witness); nil scans standard types.
+	ScanGetWitness func(*sql.Row) (string, uint32, []byte, error)
 }
 
-func (d *StateDialect) scanWitnessRow(row RowScanner) (string, string, uint32, []byte, error) {
+func (d *StateDialect) scanWitnessRows(rows *sql.Rows) (string, string, uint32, []byte, error) {
+	if d.ScanWitnessRows != nil {
+		return d.ScanWitnessRows(rows)
+	}
+	var id, size string
+	var attempts uint32
+	var encoded []byte
+	err := rows.Scan(&id, &size, &attempts, &encoded)
+	return id, size, attempts, encoded, err
+}
+
+func (d *StateDialect) scanWitnessRow(row *sql.Row) (string, string, uint32, []byte, error) {
 	if d.ScanWitnessRow != nil {
 		return d.ScanWitnessRow(row)
 	}
@@ -125,7 +138,7 @@ func (d *StateDialect) loadWireWitnesses(ctx context.Context, q Queryer, ref Log
 	}
 	witnesses := []backend.WireWitness{}
 	for rows.Next() {
-		id, size, attempts, encoded, err := d.scanWitnessRow(rows)
+		id, size, attempts, encoded, err := d.scanWitnessRows(rows)
 		if err != nil {
 			return nil, closeRows(rows, err)
 		}

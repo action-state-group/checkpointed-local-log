@@ -12,11 +12,6 @@ import (
 	"github.com/action-state-group/checkpointed-local-log/go/internal/portable"
 )
 
-// RowScanner is implemented by *sql.Row and *sql.Rows.
-type RowScanner interface {
-	Scan(dest ...any) error
-}
-
 // EntryDialect supplies the SQL queries and optional dialect hooks for entry operations.
 type EntryDialect struct {
 	SelectByValue string
@@ -27,8 +22,10 @@ type EntryDialect struct {
 	LastSeq func(context.Context, Queryer, LogRef) (uint64, error)
 	// BeforeLookup runs before selecting an entry by value when non-nil (e.g. SQLite TEXT check).
 	BeforeLookup func(context.Context, Queryer, LogRef, []byte) error
-	// ScanEntry decodes (seq, value, appended_at) from a row; nil uses standard types.
-	ScanEntry func(RowScanner) (uint64, []byte, string, error)
+	// ScanEntryRow and ScanEntryRows decode (seq, value, appended_at) from concrete
+	// *sql.Row / *sql.Rows (avoiding interface boxing of Scan arguments); nil uses standard types.
+	ScanEntryRow  func(*sql.Row) (uint64, []byte, string, error)
+	ScanEntryRows func(*sql.Rows) (uint64, []byte, string, error)
 }
 
 // EntryCount returns the highest stored sequence (or zero for an empty log).
@@ -55,14 +52,25 @@ func ValidateAppend(ref LogRef, input cll.AppendInput) error {
 	return nil
 }
 
-func (d *EntryDialect) scanEntry(row RowScanner) (uint64, []byte, string, error) {
-	if d.ScanEntry != nil {
-		return d.ScanEntry(row)
+func (d *EntryDialect) scanEntryRow(row *sql.Row) (uint64, []byte, string, error) {
+	if d.ScanEntryRow != nil {
+		return d.ScanEntryRow(row)
 	}
 	var seq uint64
 	var value []byte
 	var timestamp string
 	err := row.Scan(&seq, &value, &timestamp)
+	return seq, value, timestamp, err
+}
+
+func (d *EntryDialect) scanEntryRows(rows *sql.Rows) (uint64, []byte, string, error) {
+	if d.ScanEntryRows != nil {
+		return d.ScanEntryRows(rows)
+	}
+	var seq uint64
+	var value []byte
+	var timestamp string
+	err := rows.Scan(&seq, &value, &timestamp)
 	return seq, value, timestamp, err
 }
 
@@ -74,7 +82,7 @@ func (d *EntryDialect) AppendEntry(ctx context.Context, tx Queryer, ref LogRef, 
 			return none, err
 		}
 	}
-	seq, value, timestamp, err := d.scanEntry(tx.QueryRowContext(ctx, ref.SQL(d.SelectByValue), ref.ID, input.Value))
+	seq, value, timestamp, err := d.scanEntryRow(tx.QueryRowContext(ctx, ref.SQL(d.SelectByValue), ref.ID, input.Value))
 	if err == nil {
 		entry, err := entryFromRow(ref, seq, value, timestamp)
 		if err != nil {
@@ -113,7 +121,7 @@ func (d *EntryDialect) GetEntry(ctx context.Context, q Queryer, ref LogRef, iden
 			return cll.Entry{}, err
 		}
 	}
-	seq, value, timestamp, err := d.scanEntry(q.QueryRowContext(ctx, ref.SQL(d.SelectByValue), ref.ID, identity))
+	seq, value, timestamp, err := d.scanEntryRow(q.QueryRowContext(ctx, ref.SQL(d.SelectByValue), ref.ID, identity))
 	if errors.Is(err, sql.ErrNoRows) {
 		return cll.Entry{}, cll.ErrNotFound
 	}
@@ -134,7 +142,7 @@ func (d *EntryDialect) ScanEntries(ctx context.Context, q Queryer, ref LogRef, a
 	}
 	defer func() { scanErr = errors.Join(scanErr, rows.Close()) }()
 	for rows.Next() {
-		seq, value, timestamp, err := d.scanEntry(rows)
+		seq, value, timestamp, err := d.scanEntryRows(rows)
 		if err != nil {
 			return result, err
 		}

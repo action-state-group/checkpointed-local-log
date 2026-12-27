@@ -453,14 +453,21 @@ var stateDialect = sqlstore.StateDialect{
 		}
 		return backend.MarshalMetadataWithLeaf(state, mmr.LeafFormatMMR01)
 	},
-	ScanWitnessRow: func(row sqlstore.RowScanner) (string, string, uint32, []byte, error) {
+	ScanWitnessRows: func(rows *sql.Rows) (string, string, uint32, []byte, error) {
+		var id, size string
+		var attempts attemptsColumn
+		var encoded []byte
+		err := rows.Scan(&id, &size, &attempts, &encoded)
+		return id, size, uint32(attempts), encoded, err
+	},
+	ScanWitnessRow: func(row *sql.Row) (string, string, uint32, []byte, error) {
 		var id, size string
 		var attempts attemptsColumn
 		var encoded []byte
 		err := row.Scan(&id, &size, &attempts, &encoded)
 		return id, size, uint32(attempts), encoded, err
 	},
-	ScanGetWitness: func(row sqlstore.RowScanner) (string, uint32, []byte, error) {
+	ScanGetWitness: func(row *sql.Row) (string, uint32, []byte, error) {
 		var attempts attemptsColumn
 		var encoded []byte
 		err := row.Scan(&attempts, &encoded)
@@ -474,11 +481,18 @@ var entryDialect = sqlstore.EntryDialect{
 	SelectRange:   "SELECT seq,value,appended_at FROM cll_entries WHERE log_id=? AND seq>? ORDER BY seq LIMIT ?",
 	LastSeq:       lastSeq,
 	BeforeLookup:  refuseTextValue,
-	ScanEntry: func(row sqlstore.RowScanner) (uint64, []byte, string, error) {
+	ScanEntryRow: func(row *sql.Row) (uint64, []byte, string, error) {
 		var seq seqColumn
 		var value valueColumn
 		var timestamp string
 		err := row.Scan(&seq, &value, &timestamp)
+		return uint64(seq), value, timestamp, err
+	},
+	ScanEntryRows: func(rows *sql.Rows) (uint64, []byte, string, error) {
+		var seq seqColumn
+		var value valueColumn
+		var timestamp string
+		err := rows.Scan(&seq, &value, &timestamp)
 		return uint64(seq), value, timestamp, err
 	},
 }
