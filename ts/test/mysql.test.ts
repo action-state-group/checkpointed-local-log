@@ -504,6 +504,14 @@ describe("MySQL backend", () => {
             await expect(
               MysqlStore.open(pool, "DEMO", { validate: false }),
             ).rejects.toMatchObject({ code: "invalid" });
+          // The other spelling is refused before its damaged log is read.
+          await root.query(
+            "INSERT INTO cll_entries(log_id,seq,value,appended_at) VALUES('demo',7,REPEAT('0',32),'bad')",
+          );
+          await expect(MysqlStore.open(uri, "DEMO")).rejects.toMatchObject({
+            code: "invalid",
+          });
+          await root.query("DELETE FROM cll_entries");
         } else await (await MysqlStore.open(uri, "DEMO")).close();
         const store = await MysqlStore.open(uri, "demo");
         open.push(store);
@@ -523,7 +531,7 @@ describe("MySQL backend", () => {
             nextAttemptAt: new Date(),
             permanent: false,
           }),
-        ).rejects.toThrow();
+        ).rejects.toMatchObject({ code: "contention" });
       } finally {
         await root.end();
       }

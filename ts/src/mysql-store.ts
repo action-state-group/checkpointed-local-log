@@ -107,12 +107,14 @@ export class MysqlStore
       await MysqlStore.refuseOtherHash(pool, logId);
       if (openOptions.validate === false) {
         await MysqlStore.checkSchema(pool, true);
+        await backend.checkSpelling();
         await backend.requireLog();
       } else {
         await MysqlStore.provision(pool, logId);
+        // Before the validation, which would read the other spelling's rows.
+        await backend.checkSpelling();
         await backend.validateSnapshot();
       }
-      await backend.checkSpelling();
       return backend;
     } catch (error) {
       await pool.end();

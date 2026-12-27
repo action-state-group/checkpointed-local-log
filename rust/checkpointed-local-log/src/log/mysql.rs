@@ -1016,6 +1016,19 @@ mod tests {
             .unwrap();
         let store = MysqlStore::open_unvalidated(&scratch, "demo").unwrap();
         assert!(store.get_witness("PRIMARY", 1).unwrap().is_none());
+        let next = WitnessState {
+            witness_id: "PRIMARY".into(),
+            checkpoint_size: 1,
+            checkpoint: vec![1],
+            attempts: 1,
+            next_attempt_at: crate::log::Timestamp::now(),
+            receipt: None,
+            permanent: false,
+            last_error: None,
+            marks: Default::default(),
+        };
+        let error = store.commit_witness(0, &next).unwrap_err();
+        assert_eq!(error.code(), ErrorCode::Contention);
     }
 
     struct DropDatabase(::mysql::PooledConn, String);

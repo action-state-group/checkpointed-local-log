@@ -128,15 +128,17 @@ func InitWithHash(ctx context.Context, dsn, logID string, h cll.Hash) (err error
 	if err := checkSchema(ctx, db, ref, true); err != nil {
 		return err
 	}
-	if err := checkSpelling(ctx, db, ref); err != nil {
-		return err
-	}
 	empty, err := backend.MarshalMetadata(cll.State{})
 	if err != nil {
 		return err
 	}
 	if _, err := db.ExecContext(ctx, ref.sql("INSERT IGNORE INTO cll_meta(log_id,state) VALUES(?,?)"), logID, empty); err != nil {
 		return classify(err)
+	}
+	// After the insert, so that two concurrent calls that differ only in case
+	// cannot both succeed.
+	if err := checkSpelling(ctx, db, ref); err != nil {
+		return err
 	}
 	if err := validateEntries(ctx, db, ref); err != nil {
 		return err

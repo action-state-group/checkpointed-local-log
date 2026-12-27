@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from cll.log import CorruptError, InvalidError, WitnessState
+from cll.log import ContentionError, CorruptError, InvalidError, WitnessState
 from tests.log.conftest import mysql_url, unique_log_id
 
 
@@ -145,5 +145,5 @@ def test_ids_are_compared_with_case(database, case_blind):
     with closing(mysql.open(database.url, "demo", validate=False)) as store:
         assert store.get_witness("PRIMARY", 1) is None
         assert store.pending_witnesses_for("PRIMARY", now, 10) == []
-        with pytest.raises(Exception):
+        with pytest.raises(ContentionError):
             store.commit_witness(0, WitnessState("PRIMARY", 1, b"\x01", 1, now))

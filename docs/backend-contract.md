@@ -671,9 +671,14 @@ differs only in case from a stored one is `invalid`, a witness ID in another
 case is not found, and two witness IDs that differ only in case cannot both be
 stored at one checkpoint size (the write fails as `contention`). Changing the
 columns removes the last limit; run it with writers stopped, and the same for
-the `cll384_*` tables:
+the `cll384_*` tables. An earlier release let a log be opened under another
+case of its ID and stored that spelling on the rows it wrote, which the exact
+columns would hide, so first give every row its log's stored spelling:
 
 ```sql
+UPDATE cll_entries t JOIN cll_meta m ON t.log_id = m.log_id SET t.log_id = m.log_id;
+UPDATE cll_nodes t JOIN cll_meta m ON t.log_id = m.log_id SET t.log_id = m.log_id;
+UPDATE cll_witnesses t JOIN cll_meta m ON t.log_id = m.log_id SET t.log_id = m.log_id;
 ALTER TABLE cll_meta MODIFY log_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL;
 ALTER TABLE cll_entries MODIFY log_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL;
 ALTER TABLE cll_nodes MODIFY log_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL;

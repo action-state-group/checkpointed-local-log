@@ -5,6 +5,8 @@ package mysql
 import (
 	"context"
 	"database/sql"
+	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -119,7 +121,7 @@ func TestIDsAreComparedWithCase(t *testing.T) {
 		require.NoError(t, err)
 		require.Empty(t, pending)
 		err = store.CommitWitness(t.Context(), 0, cll.WitnessState{WitnessID: "PRIMARY", CheckpointSize: 1, Checkpoint: []byte{1}, Attempts: 1, NextAttemptAt: time.Now()})
-		require.Error(t, err)
+		require.ErrorIs(t, err, cll.ErrContention)
 	}
 
 	// An earlier release's tables.
@@ -137,6 +139,37 @@ func TestIDsAreComparedWithCase(t *testing.T) {
 	witness()
 	absent(store)
 	require.NoError(t, store.Close())
+
+	// Two concurrent calls that differ only in case do not both succeed.
+	for i := range 10 {
+		id := fmt.Sprintf("race%d", i)
+		results := make(chan error, 2)
+		for _, spelling := range []string{id, strings.ToUpper(id)} {
+			go func() { results <- Init(t.Context(), dsn, spelling) }()
+		}
+		first, second := <-results, <-results
+		require.False(t, first == nil && second == nil, "both spellings of %s were initialized", id)
+	}
+
+	// The migration of docs/backend-contract.md keeps the rows an earlier
+	// release wrote under another case.
+	exec("INSERT INTO cll_nodes(log_id,position,node) VALUES('DEMO',0,REPEAT('0',32))")
+	contract, err := os.ReadFile("../../../docs/backend-contract.md")
+	require.NoError(t, err)
+	_, after, found := strings.Cut(string(contract), "so first give every row its log's stored spelling:")
+	require.True(t, found)
+	_, after, found = strings.Cut(after, "```sql\n")
+	require.True(t, found)
+	migration, _, found := strings.Cut(after, "```")
+	require.True(t, found)
+	for statement := range strings.SplitSeq(migration, ";") {
+		if statement = strings.TrimSpace(statement); statement != "" {
+			exec(statement)
+		}
+	}
+	var kept int
+	require.NoError(t, db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM cll_nodes WHERE log_id='demo'").Scan(&kept))
+	require.Equal(t, 1, kept)
 
 	// New tables hold both spellings apart.
 	for _, table := range []string{"cll_meta", "cll_entries", "cll_nodes", "cll_witnesses"} {
