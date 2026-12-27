@@ -506,6 +506,15 @@ func alive(ctx context.Context, conn *sql.Conn, savepoint string) error {
 	return classify(err)
 }
 
+var entryDialect = sqlstore.EntryDialect{
+	SelectByValue: "SELECT seq,value,appended_at FROM cll_entries WHERE log_id=? AND value=?",
+	InsertEntry:   "INSERT INTO cll_entries(log_id,seq,value,appended_at) VALUES(?,?,?,?)",
+	SelectRange:   "SELECT seq,value,appended_at FROM cll_entries WHERE log_id=? AND seq>? ORDER BY seq LIMIT ?",
+	LastSeq: func(ctx context.Context, q queryer, ref sqlstore.LogRef) (uint64, error) {
+		return sqlstore.LastSeq(ctx, q, ref.SQL("SELECT MAX(seq) FROM cll_entries WHERE log_id=?"), ref)
+	},
+}
+
 func lockMetadata(ctx context.Context, tx queryer, ref sqlstore.LogRef) error {
 	var ignored []byte
 	return tx.QueryRowContext(ctx, ref.SQL("SELECT state FROM cll_meta WHERE log_id=? FOR UPDATE"), ref.ID).Scan(&ignored)
@@ -522,92 +531,29 @@ func (s *Store) Append(ctx context.Context, input cll.AppendInput) (result cll.A
 // appendEntry appends inside the caller's write transaction. lock first takes
 // the log's cll_meta row lock, after validating input.
 func appendEntry(ctx context.Context, tx queryer, ref sqlstore.LogRef, input cll.AppendInput, lock bool) (cll.AppendResult, error) {
-	var none cll.AppendResult
-	if len(input.Value) != ref.Hash.Width() || portable.ValidateTime(input.AppendedAt) != nil {
-		return none, fmt.Errorf("%w: invalid append input", cll.ErrInvalid)
+	if err := sqlstore.ValidateAppend(ref, input); err != nil {
+		return cll.AppendResult{}, err
 	}
 	if lock {
 		if err := lockMetadata(ctx, tx, ref); err != nil {
-			return none, err
+			return cll.AppendResult{}, err
 		}
 	}
-	var seq uint64
-	var value []byte
-	var timestamp string
-	err := tx.QueryRowContext(ctx, ref.SQL("SELECT seq,value,appended_at FROM cll_entries WHERE log_id=? AND value=?"), ref.ID, input.Value).Scan(&seq, &value, &timestamp)
-	if err == nil {
-		entry, err := sqlstore.EntryFromRow(ref, seq, value, timestamp)
-		if err != nil {
-			return none, err
-		}
-		return cll.AppendResult{Entry: entry, Outcome: cll.AppendIdempotent}, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return none, err
-	}
-	count, err := sqlstore.LastSeq(ctx, tx, ref.SQL("SELECT MAX(seq) FROM cll_entries WHERE log_id=?"), ref)
-	if err != nil {
-		return none, err
-	}
-	seq = count + 1
-	if seq > cll.MaxPortableInteger {
-		return none, fmt.Errorf("%w: entry sequence exceeds portable range", cll.ErrInvalid)
-	}
-	timestamp, err = portable.FormatTime(input.AppendedAt)
-	if err != nil {
-		return none, fmt.Errorf("%w: invalid append time", cll.ErrInvalid)
-	}
-	if _, err := tx.ExecContext(ctx, ref.SQL("INSERT INTO cll_entries(log_id,seq,value,appended_at) VALUES(?,?,?,?)"), ref.ID, seq, input.Value, timestamp); err != nil {
-		return none, err
-	}
-	return cll.AppendResult{Entry: cll.Entry{Seq: seq, Value: append([]byte(nil), input.Value...), AppendedAt: portable.NormalizeTime(input.AppendedAt)}, Outcome: cll.AppendInserted}, nil
+	return entryDialect.AppendEntry(ctx, tx, ref, input)
 }
 
 func (s *Store) GetEntry(ctx context.Context, identity []byte) (result cll.Entry, err error) {
 	err = s.read(ctx, func(q queryer) error {
-		if len(identity) != s.ref.Hash.Width() {
-			return fmt.Errorf("%w: entry value has wrong width", cll.ErrInvalid)
-		}
-		var seq uint64
-		var value []byte
-		var timestamp string
-		err := q.QueryRowContext(ctx, s.ref.SQL("SELECT seq,value,appended_at FROM cll_entries WHERE log_id=? AND value=?"), s.ref.ID, identity).Scan(&seq, &value, &timestamp)
-		if errors.Is(err, sql.ErrNoRows) {
-			return cll.ErrNotFound
-		}
-		if err != nil {
-			return err
-		}
-		result, err = sqlstore.EntryFromRow(s.ref, seq, value, timestamp)
+		result, err = entryDialect.GetEntry(ctx, q, s.ref, identity)
 		return err
 	})
 	return result, err
 }
 
 func (s *Store) ScanEntries(ctx context.Context, afterSeq uint64, limit int) (result []cll.Entry, err error) {
-	err = s.read(ctx, func(q queryer) (scanErr error) {
-		if afterSeq > cll.MaxPortableInteger || limit < 1 || limit > cll.MaxScanLimit {
-			return fmt.Errorf("%w: invalid entry scan", cll.ErrInvalid)
-		}
-		rows, err := q.QueryContext(ctx, s.ref.SQL("SELECT seq,value,appended_at FROM cll_entries WHERE log_id=? AND seq>? ORDER BY seq LIMIT ?"), s.ref.ID, afterSeq, limit)
-		if err != nil {
-			return err
-		}
-		defer func() { scanErr = errors.Join(scanErr, rows.Close()) }()
-		for rows.Next() {
-			var seq uint64
-			var value []byte
-			var timestamp string
-			if err := rows.Scan(&seq, &value, &timestamp); err != nil {
-				return err
-			}
-			entry, err := sqlstore.EntryFromRow(s.ref, seq, value, timestamp)
-			if err != nil {
-				return err
-			}
-			result = append(result, entry)
-		}
-		return rows.Err()
+	err = s.read(ctx, func(q queryer) error {
+		result, err = entryDialect.ScanEntries(ctx, q, s.ref, afterSeq, limit)
+		return err
 	})
 	return result, err
 }
@@ -616,7 +562,7 @@ func (s *Store) ScanEntries(ctx context.Context, afterSeq uint64, limit int) (re
 // one is the count, and the primary key answers it without a scan.
 func (s *Store) EntryCount(ctx context.Context) (count uint64, err error) {
 	err = s.read(ctx, func(q queryer) error {
-		count, err = sqlstore.LastSeq(ctx, q, s.ref.SQL("SELECT MAX(seq) FROM cll_entries WHERE log_id=?"), s.ref)
+		count, err = entryDialect.LastSeq(ctx, q, s.ref)
 		return err
 	})
 	return count, err
