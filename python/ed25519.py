@@ -77,36 +77,11 @@ def cose_sign1_signature(cose_bytes: bytes) -> bytes | None:
     return None
 
 
-def _raw_ed25519_key(pem: bytes | str) -> bytes | None:
-    """The raw key of an Ed25519 PEM public key, or None for any other key."""
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat, load_pem_public_key
-
-    key = load_pem_public_key(pem.encode() if isinstance(pem, str) else pem)
-    if not isinstance(key, Ed25519PublicKey):
-        return None
-    return key.public_bytes(Encoding.Raw, PublicFormat.Raw)
-
-
 def verify_receipt(receipt: bytes, *, leaf_entry_hex: str, log_public_key_pem: bytes | str):
-    """``scitt_cose.verify_receipt``, refusing an Ed25519 receipt whose key
-    or signature fails :func:`acceptable_signature`. A receipt under another
-    key type (a CCF ES384 log) is left to ``scitt_cose``."""
+    """``scitt_cose.verify_receipt``, which from scitt-cose 0.7.0 refuses an
+    Ed25519 receipt whose key or signature fails these same checks."""
     from scitt_cose import verify_receipt as scitt_verify_receipt
 
-    result = scitt_verify_receipt(
+    return scitt_verify_receipt(
         receipt, leaf_entry_hex=leaf_entry_hex, log_public_key_pem=log_public_key_pem
     )
-    if not result.ok:
-        return result
-    try:
-        public_key = _raw_ed25519_key(log_public_key_pem)
-    except Exception:
-        public_key = b""
-    if public_key is not None and not acceptable_signature(public_key, cose_sign1_signature(receipt)):
-        result.ok = False
-        result.failed_at = "signature"
-        result.errors.append(
-            "receipt signature is refused: the key or R is not canonical or is of small order, or S >= L"
-        )
-    return result

@@ -7,6 +7,10 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+- Python requires `scitt-cose>=0.7.0`, which itself refuses an Ed25519 receipt
+  with a small-order or non-canonical key or signature;
+  `cll.ed25519.verify_receipt` no longer repeats the check
+  ([#373](https://github.com/action-state-group/checkpointed-local-log/issues/373)).
 - MySQL: log IDs and witness IDs are compared with case. New tables give the ID
   columns `utf8mb4_bin`; on tables made earlier, opening a log ID that differs
   from the stored one only in case is refused and a witness ID matches only its

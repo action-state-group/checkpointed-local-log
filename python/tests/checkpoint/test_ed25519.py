@@ -186,26 +186,3 @@ def test_receipt_under_a_non_ed25519_key_is_left_to_scitt_cose():
     )
     assert verify_receipt_offline(witness, ts_pubkey_pem=pem) == (True, [])
     assert ledger_verify_receipt_offline(witness, ts_pubkey_pem=pem)[0]
-
-
-def test_receipt_is_refused_when_the_key_cannot_be_read(monkeypatch):
-    """If scitt-cose accepted but the key cannot be read back, fail closed."""
-    import cll.ed25519 as strict
-
-    entry = "ab" * 32
-    key = Ed25519PrivateKey.generate()
-    from scitt_cose import build_receipt
-
-    receipt = build_receipt(
-        leaf_entry_hex=entry, leaf_index=0, tree_entries_hex=[entry], alg="EdDSA",
-        log_private_key_pem=key.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()),
-    )
-    pem = key.public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)
-    assert strict.verify_receipt(receipt, leaf_entry_hex=entry, log_public_key_pem=pem).ok
-
-    def unreadable(_pem):
-        raise ValueError("unreadable key")
-
-    monkeypatch.setattr(strict, "_raw_ed25519_key", unreadable)
-    result = strict.verify_receipt(receipt, leaf_entry_hex=entry, log_public_key_pem=pem)
-    assert not result.ok and result.failed_at == "signature"

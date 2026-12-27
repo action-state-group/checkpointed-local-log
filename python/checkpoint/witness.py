@@ -246,9 +246,8 @@ class ReceiptVerifier:
     (the raw 32-byte public key), as agent-action-capsule's
     ``VerifyCOSEReceipt`` does: ``_check_receipt_rules`` (the receipt
     encoding rule, ``vds``'s type and ``crit``), then
-    ``cll.ed25519.verify_receipt``, which is ``scitt_cose.verify_receipt``
-    plus the small-order and canonical-encoding checks. It therefore refuses
-    some receipts scitt-cose alone accepts.
+    ``scitt_cose.verify_receipt``, which refuses a small-order or non-canonical
+    Ed25519 key or signature from scitt-cose 0.7.0.
 
     ``checkpoint_keys`` (default ``None``) are the
     :class:`~cll.checkpoint.sigprofile.TrustedKey` values the checkpoint the
