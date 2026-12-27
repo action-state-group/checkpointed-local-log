@@ -278,7 +278,7 @@ Receipt of theirs in `rs` verifies for and names in `cll-continuity` is one
 that a single service, reached by submissions, asserted continuity for. Only
 the digest is matched, not `status` or `iat`. The Receipts are a given finite
 list, so a service that goes on registering satisfies this at any point of
-its run. For a verifier that counts each service as itself this is one
+its run, provided every Receipt of it that verifies was issued by it. For a verifier that counts each service as itself this is one
 service keeping its state. For one that counts an operator's services as one
 it also says those services share their state. -/
 def KeepsState (countsAs : ServiceId → ServiceId) (rs : List Receipt) (v : ServiceId) :
