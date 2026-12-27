@@ -19,8 +19,9 @@ TypeScript) and its drafts are documented here. The format follows
   Rust `verify_earlier_form_checkpoint_cose`; TypeScript
   `verifyEarlierFormCheckpoint`, `earlierFormCheckpointMetadata`; TypeScript
   `checkpointEntryHash` now returns `undefined` for a -01 checkpoint). Move
-  callers to it in the same step as they take this release. A log's runner,
-  witness delivery and witness Receipt checks read both forms as before. The
+  callers to it in the same step as they take this release. Exactly three
+  things still accept a -01 checkpoint without being asked, as stored history:
+  the log runner, witness delivery and the witness Receipt checks. The
   `legacy` writers are unchanged, so what they write needs the named read.
 - **A checkpoint with names or nesting that only the new release accepts is
   called malformed by every earlier release, so update readers first.** No
