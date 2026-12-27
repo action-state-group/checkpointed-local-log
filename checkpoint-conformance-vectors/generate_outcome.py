@@ -1041,6 +1041,23 @@ def build() -> dict:
         expected=MALFORMED,
     )
 
+    # A verifier rejects no iss or sub for its characters and compares them byte
+    # for byte, without normalization (draft -06, "The Checkpoint"). A writer's
+    # narrower identifiers are not a rule for a reader.
+    for label, text in (
+        ("with a space and punctuation", "not an id!"),
+        ("starting with a byte order mark", "\ufefflog"),
+        ("with a decomposed accent", "cafe\u0301"),
+        ("of 200 characters", "a" * 200),
+    ):
+        covering = f"ed25519 log {label}"
+        keys[covering] = {"log_id": text, "alg": -8, "public_key_hex": raw_public(seed_19).hex()}
+        statement = sign_minus_19(seed_19, text, parts(statement_19)[2])
+        three(f"ed25519 iss and sub {label}", statement, covering, self_keyed=True)
+    composed = "ed25519 log with a composed accent"
+    keys[composed] = {"log_id": "caf\u00e9", "alg": -8, "public_key_hex": raw_public(seed_19).hex()}
+    case("ed25519 iss and sub with a decomposed accent", "a key for the composed spelling", [composed], UNCOVERED)
+
     # What each library's reader returns for a verified statement, with no key
     # list: -19 reads exactly as -8 does.
     claims_19 = cbor2.loads(parts(statement_19)[2])

@@ -18,7 +18,7 @@ import {
   verifySignature,
   type TrustedKey,
 } from "./signature.js";
-import { CllError, limits, validateIdentifier } from "./types.js";
+import { CllError, limits } from "./types.js";
 
 export const CHECKPOINT_CONTENT_TYPE = "application/cll-checkpoint+cbor";
 
@@ -596,7 +596,8 @@ function decodeCheckpointStatement(
   if (typeof cwt.get(1) !== "string" || typeof cwt.get(2) !== "string")
     return undefined;
   const [logId, subject] = cwtIdentity(items[0]);
-  validateIdentifier(logId);
+  // No iss is refused for its characters (draft -06); it has to name something.
+  if (logId === "") return undefined;
 
   const decoded = decodeClaims(items[2], ordered);
   if (decoded?.claims.get("kind") !== "cll-checkpoint") return undefined;

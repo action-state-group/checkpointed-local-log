@@ -7,6 +7,18 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+- **A checkpoint with names or nesting that only the new release accepts is
+  called malformed by every earlier release, so update readers first.** No
+  writer here uses the new room in this release
+  ([#456](https://github.com/action-state-group/checkpointed-local-log/issues/456)):
+  - the unprotected header nests 16 arrays, maps and tags, as the protected
+    header and the payload do, where every release stopped at 14;
+  - Go and TypeScript read any non-empty `iss` and `sub`, compared byte for
+    byte, where they refused characters outside `A-Z a-z 0-9 . _ : / -` and
+    more than 191 bytes. `NewTrustedSigner` takes such a log ID too.
+- The wire-form verifiers (`VerifyWire02`, `verify_wire02_checkpoint`,
+  `verifyWire02Checkpoint`) refuse an `issued_at` that is not an RFC 3339
+  date-time, as the outcome functions already did.
 - The checkpoint vectors' README says that the signing body's `kind` is not the
   signed claims' `kind`, and where the bagged root's fold is described; both
   reported by [@ogasurfproject-jpg](https://github.com/ogasurfproject-jpg)

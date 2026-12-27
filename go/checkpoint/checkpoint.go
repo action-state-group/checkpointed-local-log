@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"math/bits"
 	"time"
+	"unicode/utf8"
 
 	"github.com/action-state-group/checkpointed-local-log/go/cll"
 	"github.com/action-state-group/checkpointed-local-log/go/internal/ed25519strict"
@@ -118,6 +119,17 @@ type canonicalProjection struct {
 	Version   uint64 `json:"v"`
 }
 
+// validLogID is the rule for a payload's log ID. One read from the wire is the
+// signed iss: a verifier rejects no checkpoint for its characters (draft -06),
+// so any non-empty text is read. One this package signs stays within
+// cll.ValidateIdentifier.
+func validLogID(id string, read bool) bool {
+	if read {
+		return id != "" && utf8.ValidString(id)
+	}
+	return cll.ValidateIdentifier(id) == nil
+}
+
 // canonicalFields validates the payload and returns its signing projection.
 // allowEmpty admits the empty log (MMRSize 0), which only a statement read
 // from the wire can describe: signing a payload keeps refusing it, so Go
@@ -125,7 +137,7 @@ type canonicalProjection struct {
 func (p Payload) canonicalFields(allowEmpty bool) (canonicalProjection, error) {
 	h := p.hashOrDefault()
 	key, keyErr := hex.DecodeString(p.KeyID)
-	if cll.ValidateIdentifier(p.LogID) != nil || keyErr != nil || (len(key) != sha256.Size && len(key) != sha512.Size384) || hex.EncodeToString(key) != p.KeyID || (p.MMRSize == 0 && !allowEmpty) || p.MMRSize > cll.MaxPortableInteger || p.PrevSize > cll.MaxPortableInteger || len(p.Root) != 2*h.Size() {
+	if !validLogID(p.LogID, allowEmpty) || keyErr != nil || (len(key) != sha256.Size && len(key) != sha512.Size384) || hex.EncodeToString(key) != p.KeyID || (p.MMRSize == 0 && !allowEmpty) || p.MMRSize > cll.MaxPortableInteger || p.PrevSize > cll.MaxPortableInteger || len(p.Root) != 2*h.Size() {
 		return canonicalProjection{}, fmt.Errorf("invalid checkpoint payload")
 	}
 	// CLL -02 check 7: a checkpoint whose log did not grow (prev_size ==
