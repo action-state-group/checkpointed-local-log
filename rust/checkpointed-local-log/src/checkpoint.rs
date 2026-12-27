@@ -693,7 +693,8 @@ pub fn cut_checkpoint_legacy(
 }
 
 /// Draft -06: `iss` and `sub` are non-empty, and both are the log id.
-const EMPTY_LOG_ID: &str = "the checkpoint log_id is empty: set a non-empty log_id (iss and sub are non-empty)";
+const EMPTY_LOG_ID: &str =
+    "the checkpoint log_id is empty: set a non-empty log_id (iss and sub are non-empty)";
 
 fn cut(
     nodes: &(impl LogNodeReader + ?Sized),
