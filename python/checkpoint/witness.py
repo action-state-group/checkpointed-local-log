@@ -253,7 +253,10 @@ class ReceiptVerifier:
     :class:`~cll.checkpoint.sigprofile.TrustedKey` values the checkpoint the
     receipt covers must verify under, and ``profile`` the signature profile,
     as for ``HttpWitnessClient``. The receipt itself is an RFC 9162 (SHA-256)
-    receipt under every profile."""
+    receipt under every profile.
+
+    A pass is about the receipt, in either form; it is not the checkpoint's
+    verdict."""
 
     def __init__(self, public_key: bytes, *, checkpoint_keys=None, profile: str = "default") -> None:
         self._profile = check_profile(profile)

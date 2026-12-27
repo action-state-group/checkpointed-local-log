@@ -231,7 +231,11 @@ function signedDigest(statement: Uint8Array): Uint8Array {
   );
 }
 
-/** Offline RFC 9162 receipt verifier under a pinned Ed25519 authority key. */
+/**
+ * Offline RFC 9162 receipt verifier under a pinned Ed25519 authority key.
+ * A pass is about the receipt, in either form; it is not the checkpoint's
+ * verdict.
+ */
 export class ReceiptVerifier {
   private readonly publicKey: Uint8Array;
   private readonly trustedKeys: readonly TrustedKey[] | undefined;

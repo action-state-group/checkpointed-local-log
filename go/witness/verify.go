@@ -79,6 +79,8 @@ func mustDecMode(options cbor.DecOptions) cbor.DecMode {
 }
 
 // ReceiptVerifier verifies RFC 9162 COSE receipts under a pinned authority key.
+// A pass is about the receipt, in either form; it is not the checkpoint's
+// verdict.
 type ReceiptVerifier struct {
 	public  ed25519.PublicKey
 	trusted []checkpoint.TrustedSigner
