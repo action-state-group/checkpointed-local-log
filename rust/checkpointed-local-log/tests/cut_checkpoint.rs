@@ -2,8 +2,8 @@
 //! node store.
 
 use cll::checkpoint::{
-    checkpoint_to_cose, cut_checkpoint, try_sign_checkpoint_digest, verify_checkpoint_cose_offline,
-    CheckpointRecord,
+    checkpoint_to_cose, checkpoint_to_cose_legacy, cut_checkpoint, try_sign_checkpoint_digest,
+    verify_checkpoint_cose_offline, CheckpointRecord,
 };
 use cll::mmr::{
     add_leaf, consistency_proof, leaf_hash, node_count, peaks, root_from_peaks, Hash,
@@ -113,4 +113,20 @@ fn the_cut_refuses_sizes_it_cannot_prove() {
     let result = verify_checkpoint_cose_offline(&same.statement.unwrap());
     assert!(result.ok, "{:?}", result.errors);
     assert!(result.decoded.unwrap().consistency_proof.is_none());
+}
+
+/// Draft -06: `iss` and `sub` are non-empty, so no empty-named cut is signed.
+#[test]
+fn an_empty_log_id_is_not_cut() {
+    let key = SigningKey::from_bytes(&[7; 32]);
+    let nodes = store(1);
+    assert!(cut_checkpoint(&nodes, node_count(1), 0, "", "2026-11-25T00:00:00Z", &key).is_err());
+    let spaces =
+        cut_checkpoint(&nodes, node_count(1), 0, " ", "2026-11-25T00:00:00Z", &key).unwrap();
+    assert!(spaces.statement.is_ok());
+    let mut empty = spaces.record.clone();
+    empty.log_id.clear();
+    let peaks = peak_hashes(&nodes, node_count(1));
+    assert!(checkpoint_to_cose(&empty, &key, &peaks, None, None, None).is_err());
+    assert!(checkpoint_to_cose_legacy(&empty, &key, &peaks, None, None, None).is_err());
 }

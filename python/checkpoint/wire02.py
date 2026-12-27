@@ -106,8 +106,8 @@ def verify_wire02_checkpoint(statement: bytes, producer_key: bytes, profile: str
     if not isinstance(cwt, Mapping):
         raise Wire02Error("CWT_Claims is missing")
     iss, sub = cwt.get(_CWT_ISS), cwt.get(_CWT_SUB)
-    if not isinstance(iss, str) or not isinstance(sub, str):
-        raise Wire02Error("CWT_Claims lacks a text iss and sub")
+    if not isinstance(iss, str) or not isinstance(sub, str) or not iss or not sub:
+        raise Wire02Error("CWT_Claims lacks a non-empty text iss and sub")
 
     claims = _decode(payload, known=_CLAIMS_READ)
     if not isinstance(claims, Mapping):

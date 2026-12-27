@@ -7,6 +7,19 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+- **An empty `iss` or `sub` is refused (#461)**: the wire-form verifiers reject
+  such a checkpoint as the outcome functions already did, and the Python and Rust
+  writers no longer sign such a COSE statement. Draft -06 says both are non-empty
+  text; a name of spaces stays allowed.
+  Give a new log a non-empty `log_id`. For an existing `capsule-emit` log with
+  an empty name, once that crate takes this version: a file ledger keeps signing
+  JSON checkpoints but writes no COSE statement, so none can be witnessed, until
+  it is loaded with a non-empty `log_id`. That starts a new log identity (`iss`
+  and `sub` together name a log): there is no continuity from the empty-named
+  checkpoints to the named ones, and the old ones stay malformed. Its records are
+  untouched. A store-backed
+  or SQL ledger already cannot continue such a log past its first checkpoint,
+  and renaming it does not help: keep the old history and start a new log.
 - **The wire-form verifiers refuse a claim name that is not text (#470)**, in all
   four libraries, as draft -06 requires; integer keys in nested maps stay.
 - **Two valid checkpoints are no longer refused by the wire-form verifiers

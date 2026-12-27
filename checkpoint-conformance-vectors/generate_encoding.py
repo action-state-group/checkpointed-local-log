@@ -167,7 +167,13 @@ def build() -> dict:
         cases[f"{kept} claims beside one holding a tag"] = with_entries(kept + 1, large)
     # A claim name is text (nested maps may still be keyed by integers).
     cases["claim holding an integer-keyed map"] = extra_claim({1: 0})
+    # iss and sub are non-empty; any characters, spaces only included, pass.
+    def named(iss: str, sub: str) -> str:
+        return statement(protected=enc({**header, 15: {1: iss, 2: sub}}))
+
+    cases["iss and sub of spaces"] = named(" ", " ")
     controls = list(cases)
+    cases |= {"empty iss and sub": named("", ""), "empty iss": named("", "log"), "empty sub": named("log", "")}
     cases["integer claim name"] = statement(payload=enc(ordered({**claims, 1: 0})))
     cases |= {
         "wide tag head": statement(tag=b"\xd8\x12"),

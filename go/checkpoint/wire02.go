@@ -122,8 +122,8 @@ func VerifyWire02(statement, producer []byte) (Wire02, error) {
 	}
 	issuer, issuerOK := cwt[uint64(1)].(string)
 	subject, subjectOK := cwt[uint64(2)].(string)
-	if !issuerOK || !subjectOK {
-		return out, fmt.Errorf("checkpoint CWT claims lack a text iss and sub")
+	if !issuerOK || !subjectOK || issuer == "" || subject == "" {
+		return out, fmt.Errorf("checkpoint CWT claims lack a non-empty text iss and sub")
 	}
 	known, opaque, err := wire02KnownClaims(payload)
 	if err != nil {
