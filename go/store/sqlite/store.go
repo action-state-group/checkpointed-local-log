@@ -18,6 +18,7 @@ import (
 	"github.com/action-state-group/checkpointed-local-log/go/cll"
 	"github.com/action-state-group/checkpointed-local-log/go/internal/backend"
 	"github.com/action-state-group/checkpointed-local-log/go/internal/portable"
+	"github.com/action-state-group/checkpointed-local-log/go/internal/sqlstore"
 	"github.com/action-state-group/checkpointed-local-log/go/internal/sqltx"
 	"github.com/action-state-group/checkpointed-local-log/go/mmr"
 	modernsqlite "modernc.org/sqlite"
@@ -76,37 +77,12 @@ var sharedLocks = struct {
 type Store struct {
 	lifecycle sync.RWMutex
 	db        *sql.DB
-	ref       logRef
+	ref       sqlstore.LogRef
 	lockKey   string
 	shared    *sharedLock
 	closed    bool
 	// inTx is guarded by lifecycle.
 	inTx bool
-}
-
-// logRef names a log and carries its hash, which picks the tables it lives in:
-// a SHA-256 log uses cll_*, a SHA-384 log cll384_* with 48-byte values.
-type logRef struct {
-	id   string
-	hash cll.Hash
-}
-
-var sha384Tables = strings.NewReplacer("cll_meta", "cll384_meta", "cll_entries", "cll384_entries", "cll_nodes", "cll384_nodes", "cll_witnesses", "cll384_witnesses")
-
-// sql rewrites a query over the cll_* tables to the log's own. A SHA-256 log's
-// queries are used as written, so its database is what it always was.
-func (r logRef) sql(query string) string {
-	if r.hash.Normalize() == cll.HashSHA256 {
-		return query
-	}
-	return sha384Tables.Replace(query)
-}
-
-func (r logRef) schema() string {
-	if r.hash.Normalize() == cll.HashSHA256 {
-		return schema
-	}
-	return sha384Tables.Replace(schema)
 }
 
 // Open validates an existing logical log without schema or metadata writes.
@@ -154,7 +130,7 @@ func InitWithHash(path, logID string, h cll.Hash) error {
 }
 
 // Hash is the log hash of the store.
-func (s *Store) Hash() cll.Hash { return s.ref.hash.Normalize() }
+func (s *Store) Hash() cll.Hash { return s.ref.Hash.Normalize() }
 
 func open(path, logID string, want cll.Hash, initialize, validate bool) (*Store, error) {
 	if path == "" || cll.ValidateIdentifier(logID) != nil {
@@ -185,7 +161,9 @@ func open(path, logID string, want cll.Hash, initialize, validate bool) (*Store,
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	ref, err := resolveLog(context.Background(), db, logID, want, initialize)
+	ref, err := sqlstore.ResolveLog(context.Background(), logID, want, initialize, func(ctx context.Context, r sqlstore.LogRef) (bool, error) {
+		return hasLog(ctx, db, r)
+	})
 	if err != nil {
 		return nil, closeOpenFailure(db, key, err)
 	}
@@ -194,14 +172,14 @@ func open(path, logID string, want cll.Hash, initialize, validate bool) (*Store,
 		if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
 			return nil, closeOpenFailure(db, key, classify(err))
 		}
-		if _, err := db.Exec(ref.schema()); err != nil {
+		if _, err := db.Exec(ref.SQL(schema)); err != nil {
 			return nil, closeOpenFailure(db, key, classify(err))
 		}
 		empty, err := backend.MarshalMetadata(cll.State{})
 		if err != nil {
 			return nil, closeOpenFailure(db, key, err)
 		}
-		if _, err := db.Exec(ref.sql("INSERT OR IGNORE INTO cll_meta(log_id,state) VALUES(?,?)"), logID, empty); err != nil {
+		if _, err := db.Exec(ref.SQL("INSERT OR IGNORE INTO cll_meta(log_id,state) VALUES(?,?)"), logID, empty); err != nil {
 			return nil, closeOpenFailure(db, key, classify(err))
 		}
 	}
@@ -215,62 +193,21 @@ func open(path, logID string, want cll.Hash, initialize, validate bool) (*Store,
 	return store, nil
 }
 
-// resolveLog decides which hash's tables hold the log. Creating (initialize)
-// uses want, SHA-256 when empty, and refuses an ID the other hash already
-// uses. Opening with want reads only that hash's tables; without it the hash is
-// the one found, and an ID found under both is refused.
-func resolveLog(ctx context.Context, db *sql.DB, logID string, want cll.Hash, initialize bool) (logRef, error) {
-	found := map[cll.Hash]bool{}
-	for _, h := range []cll.Hash{cll.HashSHA256, cll.HashSHA384} {
-		exists, err := hasLog(ctx, db, logRef{id: logID, hash: h})
-		if err != nil {
-			return logRef{}, classify(err)
-		}
-		found[h] = exists
-	}
-	other := func(h cll.Hash) cll.Hash {
-		if h == cll.HashSHA384 {
-			return cll.HashSHA256
-		}
-		return cll.HashSHA384
-	}
-	if initialize || want != "" {
-		if want == "" {
-			want = cll.HashSHA256
-		}
-		if found[other(want)] && !found[want] {
-			return logRef{}, cll.UnsupportedHash(other(want), fmt.Sprintf("log %q is a %s log, not %s", logID, other(want), want))
-		}
-		return logRef{id: logID, hash: want}, nil
-	}
-	switch {
-	case found[cll.HashSHA256] && found[cll.HashSHA384]:
-		return logRef{}, cll.UnsupportedHash(cll.HashSHA384, fmt.Sprintf("log %q exists as both a sha256 and a sha384 log; open one with OpenWithHash", logID))
-	case found[cll.HashSHA384]:
-		return logRef{id: logID, hash: cll.HashSHA384}, nil
-	}
-	return logRef{id: logID, hash: cll.HashSHA256}, nil
-}
-
 // hasLog reports whether the hash's metadata table exists and holds the log.
-func hasLog(ctx context.Context, db *sql.DB, ref logRef) (bool, error) {
+func hasLog(ctx context.Context, db *sql.DB, ref sqlstore.LogRef) (bool, error) {
 	var name string
-	err := db.QueryRowContext(ctx, "SELECT name FROM sqlite_master WHERE type='table' AND name=?", ref.sql("cll_meta")).Scan(&name)
+	err := db.QueryRowContext(ctx, "SELECT name FROM sqlite_master WHERE type='table' AND name=?", ref.SQL("cll_meta")).Scan(&name)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
-		return false, err
+		return false, classify(err)
 	}
-	var one int
-	err = db.QueryRowContext(ctx, ref.sql("SELECT 1 FROM cll_meta WHERE log_id=?"), ref.id).Scan(&one)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	return err == nil, err
+	ok, err := sqlstore.HasLogRow(ctx, db, ref.SQL("SELECT 1 FROM cll_meta WHERE log_id=?"), ref.ID)
+	return ok, classify(err)
 }
 
-func validateOpenState(ctx context.Context, db *sql.DB, ref logRef) error {
+func validateOpenState(ctx context.Context, db *sql.DB, ref sqlstore.LogRef) error {
 	return runTransaction(ctx, db, "BEGIN", func(conn *sql.Conn) error {
 		if err := validateEntries(ctx, conn, ref); err != nil {
 			return err
@@ -280,15 +217,15 @@ func validateOpenState(ctx context.Context, db *sql.DB, ref logRef) error {
 	})
 }
 
-func requireLog(ctx context.Context, db *sql.DB, ref logRef) error {
+func requireLog(ctx context.Context, db *sql.DB, ref sqlstore.LogRef) error {
 	return runTransaction(ctx, db, "BEGIN", func(conn *sql.Conn) error {
 		return requireMetadata(ctx, conn, ref)
 	})
 }
 
-func requireMetadata(ctx context.Context, q queryer, ref logRef) error {
+func requireMetadata(ctx context.Context, q queryer, ref sqlstore.LogRef) error {
 	var found int
-	err := q.QueryRowContext(ctx, ref.sql("SELECT 1 FROM cll_meta WHERE log_id=?"), ref.id).Scan(&found)
+	err := q.QueryRowContext(ctx, ref.SQL("SELECT 1 FROM cll_meta WHERE log_id=?"), ref.ID).Scan(&found)
 	if errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("%w: missing CLL metadata", cll.ErrCorrupt)
 	}
@@ -326,11 +263,7 @@ func releaseShared(key string) {
 	}
 }
 
-type queryer interface {
-	ExecContext(context.Context, string, ...any) (sql.Result, error)
-	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}
+type queryer = sqlstore.Queryer
 
 func (s *Store) withRead(ctx context.Context, operation func(queryer) error) error {
 	return s.withTransaction(ctx, "BEGIN", func(conn *sql.Conn) error {
@@ -529,9 +462,9 @@ func (c *attemptsColumn) Scan(source any) error {
 // refuseTextValue reports a row holding identity's bytes as TEXT. A lookup by
 // BLOB does not match it, so an append would store the identity a second time.
 // The unique index serves the query.
-func refuseTextValue(ctx context.Context, q queryer, ref logRef, identity []byte) error {
+func refuseTextValue(ctx context.Context, q queryer, ref sqlstore.LogRef, identity []byte) error {
 	var found int
-	err := q.QueryRowContext(ctx, ref.sql("SELECT 1 FROM cll_entries WHERE log_id=? AND value=CAST(? AS TEXT)"), ref.id, identity).Scan(&found)
+	err := q.QueryRowContext(ctx, ref.SQL("SELECT 1 FROM cll_entries WHERE log_id=? AND value=CAST(? AS TEXT)"), ref.ID, identity).Scan(&found)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -541,8 +474,8 @@ func refuseTextValue(ctx context.Context, q queryer, ref logRef, identity []byte
 	return fmt.Errorf("%w: stored entry value is not binary", cll.ErrCorrupt)
 }
 
-func validateEntries(ctx context.Context, q queryer, ref logRef) (resultErr error) {
-	rows, err := q.QueryContext(ctx, ref.sql("SELECT seq,CASE typeof(value) WHEN 'blob' THEN length(value) ELSE -1 END,appended_at FROM cll_entries WHERE log_id=? ORDER BY seq"), ref.id)
+func validateEntries(ctx context.Context, q queryer, ref sqlstore.LogRef) (resultErr error) {
+	rows, err := q.QueryContext(ctx, ref.SQL("SELECT seq,CASE typeof(value) WHEN 'blob' THEN length(value) ELSE -1 END,appended_at FROM cll_entries WHERE log_id=? ORDER BY seq"), ref.ID)
 	if err != nil {
 		return classify(err)
 	}
@@ -555,7 +488,7 @@ func validateEntries(ctx context.Context, q queryer, ref logRef) (resultErr erro
 		if err := rows.Scan(&seq, &width, &timestamp); err != nil {
 			return err
 		}
-		if uint64(seq) != expected || width != ref.hash.Width() {
+		if uint64(seq) != expected || width != ref.Hash.Width() {
 			return fmt.Errorf("%w: stored entries are not dense and valid", cll.ErrCorrupt)
 		}
 		if _, err := portable.ParseTime(timestamp); err != nil {
@@ -566,9 +499,9 @@ func validateEntries(ctx context.Context, q queryer, ref logRef) (resultErr erro
 	return rows.Err()
 }
 
-func loadState(ctx context.Context, q queryer, ref logRef) (cll.State, error) {
+func loadState(ctx context.Context, q queryer, ref sqlstore.LogRef) (cll.State, error) {
 	var raw []byte
-	if err := q.QueryRowContext(ctx, ref.sql("SELECT state FROM cll_meta WHERE log_id=?"), ref.id).Scan(&raw); err != nil {
+	if err := q.QueryRowContext(ctx, ref.SQL("SELECT state FROM cll_meta WHERE log_id=?"), ref.ID).Scan(&raw); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return cll.State{}, fmt.Errorf("%w: missing CLL metadata", cll.ErrCorrupt)
 		}
@@ -579,7 +512,7 @@ func loadState(ctx context.Context, q queryer, ref logRef) (cll.State, error) {
 		return cll.State{}, fmt.Errorf("%w: decode CLL metadata: %v", cll.ErrCorrupt, err)
 	}
 	wire.Nodes = []string{}
-	rows, err := q.QueryContext(ctx, ref.sql("SELECT position,node FROM cll_nodes WHERE log_id=? ORDER BY position"), ref.id)
+	rows, err := q.QueryContext(ctx, ref.SQL("SELECT position,node FROM cll_nodes WHERE log_id=? ORDER BY position"), ref.ID)
 	if err != nil {
 		return cll.State{}, err
 	}
@@ -606,15 +539,15 @@ func loadState(ctx context.Context, q queryer, ref logRef) (cll.State, error) {
 	if err != nil {
 		return cll.State{}, err
 	}
-	return backend.StateFromWire(ref.hash, wire)
+	return backend.StateFromWire(ref.Hash, wire)
 }
 
 // loadWireWitnesses reads the log's witness rows, or only witnessID's when it
 // is not empty (the primary key serves that prefix).
-func loadWireWitnesses(ctx context.Context, q queryer, ref logRef, witnessID string) ([]backend.WireWitness, error) {
-	query, args := ref.sql("SELECT witness_id,checkpoint_size,attempts,witness FROM cll_witnesses WHERE log_id=? ORDER BY checkpoint_size,witness_id"), []any{ref.id}
+func loadWireWitnesses(ctx context.Context, q queryer, ref sqlstore.LogRef, witnessID string) ([]backend.WireWitness, error) {
+	query, args := ref.SQL("SELECT witness_id,checkpoint_size,attempts,witness FROM cll_witnesses WHERE log_id=? ORDER BY checkpoint_size,witness_id"), []any{ref.ID}
 	if witnessID != "" {
-		query, args = ref.sql("SELECT witness_id,checkpoint_size,attempts,witness FROM cll_witnesses WHERE log_id=? AND witness_id=? ORDER BY checkpoint_size"), []any{ref.id, witnessID}
+		query, args = ref.SQL("SELECT witness_id,checkpoint_size,attempts,witness FROM cll_witnesses WHERE log_id=? AND witness_id=? ORDER BY checkpoint_size"), []any{ref.ID, witnessID}
 	}
 	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -659,9 +592,9 @@ func (s *Store) Append(ctx context.Context, input cll.AppendInput) (result cll.A
 }
 
 // appendEntry appends inside the caller's write transaction.
-func appendEntry(ctx context.Context, conn queryer, ref logRef, input cll.AppendInput) (cll.AppendResult, error) {
+func appendEntry(ctx context.Context, conn queryer, ref sqlstore.LogRef, input cll.AppendInput) (cll.AppendResult, error) {
 	var none cll.AppendResult
-	if len(input.Value) != ref.hash.Width() || portable.ValidateTime(input.AppendedAt) != nil {
+	if len(input.Value) != ref.Hash.Width() || portable.ValidateTime(input.AppendedAt) != nil {
 		return none, fmt.Errorf("%w: invalid append input", cll.ErrInvalid)
 	}
 	if err := refuseTextValue(ctx, conn, ref, input.Value); err != nil {
@@ -670,7 +603,7 @@ func appendEntry(ctx context.Context, conn queryer, ref logRef, input cll.Append
 	var found seqColumn
 	var value valueColumn
 	var timestamp string
-	err := conn.QueryRowContext(ctx, ref.sql("SELECT seq,value,appended_at FROM cll_entries WHERE log_id=? AND value=?"), ref.id, input.Value).Scan(&found, &value, &timestamp)
+	err := conn.QueryRowContext(ctx, ref.SQL("SELECT seq,value,appended_at FROM cll_entries WHERE log_id=? AND value=?"), ref.ID, input.Value).Scan(&found, &value, &timestamp)
 	if err == nil {
 		entry, err := entryFromRow(ref, uint64(found), value, timestamp)
 		if err != nil {
@@ -693,24 +626,24 @@ func appendEntry(ctx context.Context, conn queryer, ref logRef, input cll.Append
 	if err != nil {
 		return none, fmt.Errorf("%w: invalid append time", cll.ErrInvalid)
 	}
-	if _, err := conn.ExecContext(ctx, ref.sql("INSERT INTO cll_entries(log_id,seq,value,appended_at) VALUES(?,?,?,?)"), ref.id, seq, input.Value, timestamp); err != nil {
+	if _, err := conn.ExecContext(ctx, ref.SQL("INSERT INTO cll_entries(log_id,seq,value,appended_at) VALUES(?,?,?,?)"), ref.ID, seq, input.Value, timestamp); err != nil {
 		return none, err
 	}
 	return cll.AppendResult{Entry: cll.Entry{Seq: seq, Value: append([]byte(nil), input.Value...), AppendedAt: portable.NormalizeTime(input.AppendedAt)}, Outcome: cll.AppendInserted}, nil
 }
 
 // lastSeq is the highest stored sequence, or zero for an empty log.
-func lastSeq(ctx context.Context, q queryer, ref logRef) (uint64, error) {
+func lastSeq(ctx context.Context, q queryer, ref sqlstore.LogRef) (uint64, error) {
 	var last seqColumn
-	err := q.QueryRowContext(ctx, ref.sql("SELECT seq FROM cll_entries WHERE log_id=? ORDER BY seq DESC LIMIT 1"), ref.id).Scan(&last)
+	err := q.QueryRowContext(ctx, ref.SQL("SELECT seq FROM cll_entries WHERE log_id=? ORDER BY seq DESC LIMIT 1"), ref.ID).Scan(&last)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	}
 	return uint64(last), err
 }
 
-func entryFromRow(ref logRef, seq uint64, value []byte, timestamp string) (cll.Entry, error) {
-	if seq == 0 || seq > cll.MaxPortableInteger || len(value) != ref.hash.Width() {
+func entryFromRow(ref sqlstore.LogRef, seq uint64, value []byte, timestamp string) (cll.Entry, error) {
+	if seq == 0 || seq > cll.MaxPortableInteger || len(value) != ref.Hash.Width() {
 		return cll.Entry{}, fmt.Errorf("%w: stored entry is invalid", cll.ErrCorrupt)
 	}
 	appendedAt, err := portable.ParseTime(timestamp)
@@ -722,7 +655,7 @@ func entryFromRow(ref logRef, seq uint64, value []byte, timestamp string) (cll.E
 
 func (s *Store) GetEntry(ctx context.Context, identity []byte) (result cll.Entry, err error) {
 	err = s.withRead(ctx, func(q queryer) error {
-		if len(identity) != s.ref.hash.Width() {
+		if len(identity) != s.ref.Hash.Width() {
 			return fmt.Errorf("%w: entry value has wrong width", cll.ErrInvalid)
 		}
 		if err := refuseTextValue(ctx, q, s.ref, identity); err != nil {
@@ -731,7 +664,7 @@ func (s *Store) GetEntry(ctx context.Context, identity []byte) (result cll.Entry
 		var seq seqColumn
 		var value valueColumn
 		var timestamp string
-		err := q.QueryRowContext(ctx, s.ref.sql("SELECT seq,value,appended_at FROM cll_entries WHERE log_id=? AND value=?"), s.ref.id, identity).Scan(&seq, &value, &timestamp)
+		err := q.QueryRowContext(ctx, s.ref.SQL("SELECT seq,value,appended_at FROM cll_entries WHERE log_id=? AND value=?"), s.ref.ID, identity).Scan(&seq, &value, &timestamp)
 		if errors.Is(err, sql.ErrNoRows) {
 			return cll.ErrNotFound
 		}
@@ -749,7 +682,7 @@ func (s *Store) ScanEntries(ctx context.Context, afterSeq uint64, limit int) (re
 		if afterSeq > cll.MaxPortableInteger || limit < 1 || limit > cll.MaxScanLimit {
 			return fmt.Errorf("%w: invalid entry scan", cll.ErrInvalid)
 		}
-		rows, err := q.QueryContext(ctx, s.ref.sql("SELECT seq,value,appended_at FROM cll_entries WHERE log_id=? AND seq>? ORDER BY seq LIMIT ?"), s.ref.id, afterSeq, limit)
+		rows, err := q.QueryContext(ctx, s.ref.SQL("SELECT seq,value,appended_at FROM cll_entries WHERE log_id=? AND seq>? ORDER BY seq LIMIT ?"), s.ref.ID, afterSeq, limit)
 		if err != nil {
 			return err
 		}
@@ -797,7 +730,7 @@ func (s *Store) CommitCLL(ctx context.Context, expectedSize uint64, expectedChec
 }
 
 // commitState is CommitCLL inside the caller's write transaction.
-func commitState(ctx context.Context, conn queryer, ref logRef, expectedSize uint64, expectedCheckpoint []byte, next cll.State) error {
+func commitState(ctx context.Context, conn queryer, ref sqlstore.LogRef, expectedSize uint64, expectedCheckpoint []byte, next cll.State) error {
 	current, err := loadState(ctx, conn, ref)
 	if err != nil {
 		return err
@@ -810,11 +743,11 @@ func commitState(ctx context.Context, conn queryer, ref logRef, expectedSize uin
 	if err != nil {
 		return err
 	}
-	if _, err := conn.ExecContext(ctx, ref.sql("UPDATE cll_meta SET state=? WHERE log_id=?"), metadata, ref.id); err != nil {
+	if _, err := conn.ExecContext(ctx, ref.SQL("UPDATE cll_meta SET state=? WHERE log_id=?"), metadata, ref.ID); err != nil {
 		return err
 	}
 	for position := len(current.Nodes); position < len(updated.Nodes); position++ {
-		if _, err := conn.ExecContext(ctx, ref.sql("INSERT INTO cll_nodes(log_id,position,node) VALUES(?,?,?)"), ref.id, position, updated.Nodes[position]); err != nil {
+		if _, err := conn.ExecContext(ctx, ref.SQL("INSERT INTO cll_nodes(log_id,position,node) VALUES(?,?,?)"), ref.ID, position, updated.Nodes[position]); err != nil {
 			return err
 		}
 	}
@@ -830,7 +763,7 @@ func commitState(ctx context.Context, conn queryer, ref logRef, expectedSize uin
 		if err != nil {
 			return err
 		}
-		if _, err := conn.ExecContext(ctx, ref.sql("INSERT INTO cll_witnesses(log_id,witness_id,checkpoint_size,attempts,witness) VALUES(?,?,?,?,?)"), ref.id, witness.WitnessID, fmt.Sprintf("%d", witness.CheckpointSize), witness.Attempts, encoded); err != nil {
+		if _, err := conn.ExecContext(ctx, ref.SQL("INSERT INTO cll_witnesses(log_id,witness_id,checkpoint_size,attempts,witness) VALUES(?,?,?,?,?)"), ref.ID, witness.WitnessID, fmt.Sprintf("%d", witness.CheckpointSize), witness.Attempts, encoded); err != nil {
 			return err
 		}
 	}
@@ -839,12 +772,12 @@ func commitState(ctx context.Context, conn queryer, ref logRef, expectedSize uin
 
 // stateMetadata is the stored state of the log, which names the leaf format of
 // a log in the newer one, once the trigger that guards such a log exists.
-func stateMetadata(ctx context.Context, conn queryer, ref logRef, state cll.State) ([]byte, error) {
-	if ref.hash.Normalize() != cll.HashSHA256 || len(state.Nodes) == 0 {
+func stateMetadata(ctx context.Context, conn queryer, ref sqlstore.LogRef, state cll.State) ([]byte, error) {
+	if ref.Hash.Normalize() != cll.HashSHA256 || len(state.Nodes) == 0 {
 		return backend.MarshalMetadata(state)
 	}
 	var first []byte
-	if err := conn.QueryRowContext(ctx, "SELECT value FROM cll_entries WHERE log_id=? AND seq=1", ref.id).Scan(&first); err != nil && !errors.Is(err, sql.ErrNoRows) {
+	if err := conn.QueryRowContext(ctx, "SELECT value FROM cll_entries WHERE log_id=? AND seq=1", ref.ID).Scan(&first); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
 	if !backend.InNewerLeafFormat(state.Nodes, first) {
@@ -866,7 +799,7 @@ func (s *Store) PendingWitnesses(ctx context.Context, now time.Time, limit int) 
 		if err != nil {
 			return err
 		}
-		state, err := backend.StateFromWire(s.ref.hash, backend.WireState{Size: "0", IndexedSeq: "0", Nodes: []string{}, Witnesses: witnesses})
+		state, err := backend.StateFromWire(s.ref.Hash, backend.WireState{Size: "0", IndexedSeq: "0", Nodes: []string{}, Witnesses: witnesses})
 		if err != nil {
 			return err
 		}
@@ -890,7 +823,7 @@ func (s *Store) PendingWitnessesFor(ctx context.Context, witnessID string, now t
 		if err != nil {
 			return err
 		}
-		state, err := backend.StateFromWire(s.ref.hash, backend.WireState{Size: "0", IndexedSeq: "0", Nodes: []string{}, Witnesses: witnesses})
+		state, err := backend.StateFromWire(s.ref.Hash, backend.WireState{Size: "0", IndexedSeq: "0", Nodes: []string{}, Witnesses: witnesses})
 		if err != nil {
 			return err
 		}
@@ -911,14 +844,14 @@ func (s *Store) GetWitness(ctx context.Context, witnessID string, checkpointSize
 		}
 		var attempts attemptsColumn
 		var encoded []byte
-		err := q.QueryRowContext(ctx, s.ref.sql("SELECT attempts,witness FROM cll_witnesses WHERE log_id=? AND witness_id=? AND checkpoint_size=?"), s.ref.id, witnessID, fmt.Sprintf("%d", checkpointSize)).Scan(&attempts, &encoded)
+		err := q.QueryRowContext(ctx, s.ref.SQL("SELECT attempts,witness FROM cll_witnesses WHERE log_id=? AND witness_id=? AND checkpoint_size=?"), s.ref.ID, witnessID, fmt.Sprintf("%d", checkpointSize)).Scan(&attempts, &encoded)
 		if errors.Is(err, sql.ErrNoRows) {
 			return cll.ErrNotFound
 		}
 		if err != nil {
 			return err
 		}
-		result, err = backend.UnmarshalWitness(s.ref.hash, encoded)
+		result, err = backend.UnmarshalWitness(s.ref.Hash, encoded)
 		if err == nil && (result.Attempts != uint32(attempts) || result.WitnessID != witnessID || result.CheckpointSize != checkpointSize) {
 			return fmt.Errorf("%w: witness index disagrees with JSON", cll.ErrCorrupt)
 		}
@@ -929,27 +862,27 @@ func (s *Store) GetWitness(ctx context.Context, witnessID string, checkpointSize
 
 func (s *Store) CommitWitness(ctx context.Context, expectedAttempts uint32, next cll.WitnessState) error {
 	return s.withWrite(ctx, func(conn *sql.Conn) error {
-		if err := backend.ValidateWitness(s.ref.hash, backend.StampWitness(next)); err != nil {
+		if err := backend.ValidateWitness(s.ref.Hash, backend.StampWitness(next)); err != nil {
 			return err
 		}
 		var id, size string
 		var attempts attemptsColumn
 		var encodedCurrent []byte
-		err := conn.QueryRowContext(ctx, s.ref.sql("SELECT witness_id,checkpoint_size,attempts,witness FROM cll_witnesses WHERE log_id=? AND witness_id=? AND checkpoint_size=?"), s.ref.id, next.WitnessID, fmt.Sprintf("%d", next.CheckpointSize)).Scan(&id, &size, &attempts, &encodedCurrent)
+		err := conn.QueryRowContext(ctx, s.ref.SQL("SELECT witness_id,checkpoint_size,attempts,witness FROM cll_witnesses WHERE log_id=? AND witness_id=? AND checkpoint_size=?"), s.ref.ID, next.WitnessID, fmt.Sprintf("%d", next.CheckpointSize)).Scan(&id, &size, &attempts, &encodedCurrent)
 		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("%w: witness state changed", cll.ErrContention)
 		}
 		if err != nil {
 			return err
 		}
-		current, err := backend.UnmarshalWitness(s.ref.hash, encodedCurrent)
+		current, err := backend.UnmarshalWitness(s.ref.Hash, encodedCurrent)
 		if err != nil {
 			return err
 		}
 		if current.Attempts != uint32(attempts) || current.WitnessID != id || fmt.Sprintf("%d", current.CheckpointSize) != size {
 			return fmt.Errorf("%w: witness index disagrees with JSON", cll.ErrCorrupt)
 		}
-		updated, err := backend.ApplyWitness(cll.State{Hash: s.ref.hash, Witnesses: []cll.WitnessState{current}}, expectedAttempts, next)
+		updated, err := backend.ApplyWitness(cll.State{Hash: s.ref.Hash, Witnesses: []cll.WitnessState{current}}, expectedAttempts, next)
 		if err != nil {
 			return err
 		}
@@ -957,7 +890,7 @@ func (s *Store) CommitWitness(ctx context.Context, expectedAttempts uint32, next
 		if err != nil {
 			return err
 		}
-		result, err := conn.ExecContext(ctx, s.ref.sql("UPDATE cll_witnesses SET attempts=?,witness=? WHERE log_id=? AND witness_id=? AND checkpoint_size=? AND attempts=?"), next.Attempts, encoded, s.ref.id, next.WitnessID, fmt.Sprintf("%d", next.CheckpointSize), expectedAttempts)
+		result, err := conn.ExecContext(ctx, s.ref.SQL("UPDATE cll_witnesses SET attempts=?,witness=? WHERE log_id=? AND witness_id=? AND checkpoint_size=? AND attempts=?"), next.Attempts, encoded, s.ref.ID, next.WitnessID, fmt.Sprintf("%d", next.CheckpointSize), expectedAttempts)
 		if err != nil {
 			return err
 		}
