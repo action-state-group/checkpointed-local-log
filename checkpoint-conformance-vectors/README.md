@@ -177,6 +177,15 @@ text. It is this repository's witness interface; draft -05 defines no witness.
   `go/witness/testdata/checkpoint_key.json`, `cose-vectors.json` and
   `mldsa-unordered-header.json`; `--check` fails when the file is out of date.
 
+  Two groups of claims forms. The statements are in the current form (each
+  commitment its peaks concatenated, the consistency proof a byte string), and
+  every rule that does not depend on the form is pinned on them. The cases
+  about the draft -01 form (an array of peaks, a map-shaped proof) hold the
+  rules of that form alone: the proof map's members, its empty and null paths
+  and negative sizes, the shortest heads of a commitment array, and the empty
+  log's empty array. They are built from `earlier-form-statements.json`, frozen
+  statements no writer makes any more.
+
   The `empty log` cases are statements of size 0: every library verifies the
   zero-length commitment (draft -04, "Commitment Encoding") and the -01 form's
   `h'80'`, and refuses a null commitment, a peak in the commitment, a non-empty
