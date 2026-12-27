@@ -26,6 +26,15 @@ import (
 // signer whose key identifier it names.
 var ErrSignerNotTrusted = errors.New("checkpoint signer is not trusted")
 
+// eitherForm passes a checkpoint in either claims form. A witness handles
+// stored history; checkpoint.ErrEarlierForm comes only after every check passed.
+func eitherForm(err error) error {
+	if errors.Is(err, checkpoint.ErrEarlierForm) {
+		return nil
+	}
+	return err
+}
+
 // verifyCheckpointSignature is the signature step after ParseRecord, which does
 // not verify; statement is the bytes record was parsed from. With a list of
 // trusted signers, the record must be signed by one trusted for its log whose
@@ -35,11 +44,11 @@ var ErrSignerNotTrusted = errors.New("checkpoint signer is not trusted")
 func verifyCheckpointSignature(statement []byte, record checkpoint.Record, trusted []checkpoint.TrustedSigner) error {
 	for _, signer := range trusted {
 		if id, err := signer.KeyID(); err == nil && id == record.KeyID && signer.LogID() == record.LogID {
-			return record.VerifySignatureWith(signer)
+			return eitherForm(record.VerifySignatureWith(signer))
 		}
 	}
 	if trusted == nil && (record.Alg == checkpoint.AlgEdDSA || record.Alg == checkpoint.AlgEd25519) {
-		return record.VerifySignature()
+		return eitherForm(record.VerifySignature())
 	}
 	// No key would make a malformed statement verify, so it does not wait for one.
 	if checkpoint.StatementOutcome(statement, []checkpoint.TrustedSigner{}) == checkpoint.OutcomeMalformed {

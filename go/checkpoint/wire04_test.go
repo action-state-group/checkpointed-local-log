@@ -147,8 +147,9 @@ func TestWire01StatementsStillParseAndVerify(t *testing.T) {
 	for _, statement := range [][]byte{f.sign01(t, prevSize, 0, ""), f.sign01(t, f.tree.Size(), prevSize, prev.Root)} {
 		record, err := ParseRecord(statement)
 		require.NoError(t, err)
-		require.NoError(t, record.VerifySignature())
-		require.Equal(t, OutcomeVerified, StatementOutcome(statement, nil))
+		require.ErrorIs(t, record.VerifySignature(), ErrEarlierForm)
+		require.NoError(t, record.VerifyEarlierFormSignature())
+		require.Equal(t, OutcomeEarlierForm, StatementOutcome(statement, nil))
 	}
 	// The two forms describe the same checkpoint.
 	first, second := f.sign04(t, prevSize, f.tree.Size())
@@ -412,4 +413,13 @@ func TestWire01LeafCountIsChecked(t *testing.T) {
 			require.ErrorContains(t, err, "leaf_count")
 		}
 	}
+}
+
+func TestTheNamedReadTakesTheEarlierFormAlone(t *testing.T) {
+	f := newWire04Fixture(t)
+	_, current := f.sign04(t, 1, f.tree.Size())
+	record, err := ParseRecord(current)
+	require.NoError(t, err)
+	require.NoError(t, record.VerifySignature())
+	require.Error(t, record.VerifyEarlierFormSignature())
 }

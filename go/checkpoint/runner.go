@@ -365,7 +365,7 @@ func (r *Runner) verifySignature(record Record, payload, statement []byte) error
 	}
 	for _, prior := range r.config.PriorSigners {
 		if id, err := prior.KeyID(); err == nil && id == record.KeyID {
-			return record.VerifySignatureWith(prior)
+			return record.verifySignatureWith(prior)
 		}
 	}
 	return fmt.Errorf("checkpoint key %s is not trusted for this log", record.KeyID)

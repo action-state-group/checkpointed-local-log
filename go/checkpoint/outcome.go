@@ -29,6 +29,9 @@ const (
 	// the only thing wrong with it. Without a covering key, or with a bad
 	// signature, such a statement is OutcomeMalformed.
 	OutcomeClaimsNotDeterministic Outcome = "claims-not-deterministic"
+	// OutcomeEarlierForm: it would verify, but its claims are in the draft -01
+	// form (ErrEarlierForm).
+	OutcomeEarlierForm Outcome = "earlier-form"
 )
 
 // StatementOutcome says why a checkpoint statement does or does not verify.
@@ -72,10 +75,10 @@ func statementOutcome(statement []byte, trusted []TrustedSigner) (outcome Outcom
 	// statement even when the caller gave none.
 	if trusted == nil && isEd25519(record.Alg) {
 		// Checked under the key its kid carries.
-		if record.VerifySignature() != nil {
+		if record.verifySignature() != nil {
 			return OutcomeSignatureInvalid, orderOnly
 		}
-		return OutcomeVerified, orderOnly
+		return record.verified(orderOnly), orderOnly
 	}
 	// A key list also requires the deterministic protected header. With no key
 	// at all, VerifySignatureProfile gets as far as the key only for a
@@ -88,12 +91,21 @@ func statementOutcome(statement []byte, trusted []TrustedSigner) (outcome Outcom
 		if !signer.covers(record) {
 			continue
 		}
-		if record.VerifySignatureWith(signer) == nil {
-			return OutcomeVerified, orderOnly
+		if record.verifySignatureWith(signer) == nil {
+			return record.verified(orderOnly), orderOnly
 		}
 		outcome = OutcomeSignatureInvalid
 	}
 	return outcome, orderOnly
+}
+
+// verified names a statement whose checks all pass. One also out of key order
+// is named for that by StatementOutcome.
+func (r Record) verified(orderOnly bool) Outcome {
+	if r.earlierForm && !orderOnly {
+		return OutcomeEarlierForm
+	}
+	return OutcomeVerified
 }
 
 func (t TrustedSigner) covers(record Record) bool {
