@@ -82,7 +82,7 @@ The bound on colluding services (`CLL/Collusion.lean`):
 | `Service.Reachable.one_history` | "holds one state per log identity": any two checkpoints of one log identity that a service asserted continuity for are on one chain of `prev_size` and `prev_commitment` links, each to a checkpoint that passes the checks. |
 | `Meets.overlap` | "The services whose Receipts they count overlap in at least 2q - n." |
 | `KeepsState.compatible` | A service that keeps its state, as far as the Receipts presented to two verifiers that count services alike show, is not counted for two checkpoints of one log identity unless one is reached from the other. |
-| `collusion_bound` | If two verifiers with the same `n` services, counting them alike, each have counted Receipts from `q` distinct services, for two checkpoints of one log identity neither reached from the other, then at least `2q - n` of those `n` services have a Receipt counted by both verifiers and did not keep their state, as far as the Receipts presented show. |
+| `collusion_bound` | If two verifiers with the same `n` services, counting them alike, each have counted Receipts from `q` distinct services, for two checkpoints of one log identity neither reached from the other, then for at least `2q - n` of those `n` services each verifier counted a Receipt from it, and it did not keep its state, as far as the Receipts presented show. |
 
 `Target` (in `CLL/Interval.lean`) is the statement for Phase 2. It is a
 definition; nothing in this directory proves it for any log. It asks only for
