@@ -439,7 +439,7 @@ def checkpoint_to_cose(
     size limit.
     """
     if not isinstance(cp.log_id, str) or not cp.log_id:
-        raise ValueError("checkpoint log_id is empty: iss and sub are non-empty")
+        raise ValueError("checkpoint log_id is empty: set a non-empty log_id (iss and sub are non-empty)")
     if not isinstance(cp.timestamp, str) or not _is_issued_at(cp.timestamp):
         raise ValueError("checkpoint timestamp is not an RFC 3339 date-time")
     if 0 < cp.prev_size < cp.mmr_size and consistency_proof is None:
