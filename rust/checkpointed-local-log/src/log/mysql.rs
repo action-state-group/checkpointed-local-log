@@ -45,11 +45,11 @@ use std::sync::{RwLock, RwLockWriteGuard};
 /// statement per element.
 pub const SCHEMA: [&str; 4] = [
     "CREATE TABLE IF NOT EXISTS cll_meta (
-  log_id VARCHAR(191) PRIMARY KEY,
+  log_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin PRIMARY KEY,
   state LONGBLOB NOT NULL
 ) ENGINE=InnoDB",
     "CREATE TABLE IF NOT EXISTS cll_entries (
-  log_id VARCHAR(191) NOT NULL,
+  log_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   seq BIGINT UNSIGNED NOT NULL,
   value BINARY(32) NOT NULL,
   appended_at VARCHAR(32) NOT NULL,
@@ -57,14 +57,14 @@ pub const SCHEMA: [&str; 4] = [
   UNIQUE KEY uq_cll_entry(log_id, value)
 ) ENGINE=InnoDB",
     "CREATE TABLE IF NOT EXISTS cll_nodes (
-  log_id VARCHAR(191) NOT NULL,
+  log_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   position BIGINT UNSIGNED NOT NULL,
   node BINARY(32) NOT NULL,
   PRIMARY KEY(log_id, position)
 ) ENGINE=InnoDB",
     "CREATE TABLE IF NOT EXISTS cll_witnesses (
-  log_id VARCHAR(191) NOT NULL,
-  witness_id VARCHAR(191) NOT NULL,
+  log_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+  witness_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   checkpoint_size VARCHAR(32) NOT NULL,
   attempts INT UNSIGNED NOT NULL,
   witness LONGBLOB NOT NULL,
@@ -188,6 +188,7 @@ impl MysqlStore {
             hash,
         };
         store.read(|conn, log| check_schema(conn, log.hash, true))?;
+        store.read(check_spelling)?;
         if validate {
             store.read(validate_entries)?;
             store.load_cll()?;
@@ -332,6 +333,25 @@ fn resolve(
     sql::resolve_log(log_id, sha256, sha384, want, initialize)
 }
 
+/// Refuses a log ID whose stored row differs from it: tables made before their
+/// ID columns took `utf8mb4_bin` compare IDs without case, so `DEMO` would
+/// read and write the log `demo`.
+fn check_spelling(conn: &mut impl Queryable, log: Log<'_>) -> Result<()> {
+    let stored: Option<String> = first(
+        conn,
+        log.sql("SELECT log_id FROM cll_meta WHERE log_id=?")
+            .as_str(),
+        (log.id,),
+    )?;
+    match stored {
+        Some(stored) if stored != log.id => Err(Error::invalid(format!(
+            "log ID {:?} matches the stored log {stored:?} only without case",
+            log.id
+        ))),
+        _ => Ok(()),
+    }
+}
+
 /// Creates the missing tables and the log's metadata row. A table of another
 /// engine is refused before any is created.
 fn provision(conn: &mut impl Queryable, log: Log<'_>, schema: &[String]) -> Result<()> {
@@ -391,7 +411,10 @@ fn witness_rows_for(
         log.sql("SELECT witness_id,checkpoint_size,attempts,witness FROM cll_witnesses WHERE log_id=? AND witness_id=? ORDER BY checkpoint_size,witness_id").as_str(),
         (log.id, witness_id),
     )?;
-    Ok(witness_row_values(rows))
+    // A column that compares without case also matches other spellings.
+    let mut rows = witness_row_values(rows);
+    rows.retain(|row| row.witness_id == witness_id);
+    Ok(rows)
 }
 
 fn witness_row_values(rows: Vec<(String, String, i64, Vec<u8>)>) -> Vec<WitnessRow> {
@@ -447,12 +470,13 @@ fn find_witness(
     checkpoint_size: u64,
 ) -> Result<Option<WitnessState>> {
     let size = checkpoint_size.to_string();
-    first::<(i64, Vec<u8>)>(
+    first::<(String, i64, Vec<u8>)>(
         conn,
-        log.sql("SELECT attempts,witness FROM cll_witnesses WHERE log_id=? AND witness_id=? AND checkpoint_size=?").as_str(),
+        log.sql("SELECT witness_id,attempts,witness FROM cll_witnesses WHERE log_id=? AND witness_id=? AND checkpoint_size=?").as_str(),
         (log.id, witness_id, &size),
     )?
-    .map(|(attempts, json)| {
+    .filter(|(stored, _, _)| stored == witness_id)
+    .map(|(_, attempts, json)| {
         sql::witness_from_row(&WitnessRow {
             witness_id: witness_id.to_owned(),
             checkpoint_size: size.clone(),

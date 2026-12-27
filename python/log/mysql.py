@@ -53,11 +53,11 @@ __all__ = ["SCHEMA_STATEMENTS", "MysqlStore", "database_identity", "init", "open
 
 SCHEMA_STATEMENTS = (
     """CREATE TABLE IF NOT EXISTS cll_meta (
-  log_id VARCHAR(191) PRIMARY KEY,
+  log_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin PRIMARY KEY,
   state LONGBLOB NOT NULL
 ) ENGINE=InnoDB""",
     """CREATE TABLE IF NOT EXISTS cll_entries (
-  log_id VARCHAR(191) NOT NULL,
+  log_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   seq BIGINT UNSIGNED NOT NULL,
   value BINARY(32) NOT NULL,
   appended_at VARCHAR(32) NOT NULL,
@@ -65,14 +65,14 @@ SCHEMA_STATEMENTS = (
   UNIQUE KEY uq_cll_entry(log_id, value)
 ) ENGINE=InnoDB""",
     """CREATE TABLE IF NOT EXISTS cll_nodes (
-  log_id VARCHAR(191) NOT NULL,
+  log_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   position BIGINT UNSIGNED NOT NULL,
   node BINARY(32) NOT NULL,
   PRIMARY KEY(log_id, position)
 ) ENGINE=InnoDB""",
     """CREATE TABLE IF NOT EXISTS cll_witnesses (
-  log_id VARCHAR(191) NOT NULL,
-  witness_id VARCHAR(191) NOT NULL,
+  log_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+  witness_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   checkpoint_size VARCHAR(32) NOT NULL,
   attempts INT UNSIGNED NOT NULL,
   witness LONGBLOB NOT NULL,
@@ -145,6 +145,16 @@ def _refuse_sha384(cursor: Any, log_id: str) -> None:
         return cursor.fetchone() is not None
 
     sql.refuse_sha384_log(cursor, log_id, exists)
+
+
+def _check_spelling(cursor: Any, log_id: str) -> None:
+    """Refuse a log ID whose stored row differs from it: tables made before
+    their ID columns took ``utf8mb4_bin`` compare IDs without case, so
+    ``"DEMO"`` would read and write the log ``"demo"``."""
+    cursor.execute("SELECT log_id FROM cll_meta WHERE log_id=?", (log_id,))
+    row = cursor.fetchone()
+    if row is not None and row[0] != log_id:
+        raise InvalidError(f"log ID {log_id!r} matches the stored log {row[0]!r} only without case")
 
 
 def _check_schema(cursor: Any, *, require_all: bool) -> None:
@@ -259,6 +269,7 @@ class MysqlStore:
             with store._transaction("START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY") as cursor:
                 _refuse_sha384(cursor, log_id)
                 _check_schema(cursor, require_all=True)
+                _check_spelling(cursor, log_id)
                 if validate:
                     sql.validate_entries(cursor, log_id, "OCTET_LENGTH")
                     sql.load_state(cursor, log_id)

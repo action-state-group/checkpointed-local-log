@@ -167,7 +167,8 @@ def load_witnesses(cursor: Any, log_id: str, witness_id: str | None = None) -> t
             "ORDER BY checkpoint_size,witness_id",
             (log_id, witness_id),
         )
-    rows = tuple(witness_from_row(*row) for row in cursor.fetchall())
+    # A MySQL column that compares without case also matches other spellings.
+    rows = tuple(witness_from_row(*row) for row in cursor.fetchall() if witness_id is None or row[0] == witness_id)
     keys = {witness_key(row.witness_id, row.checkpoint_size) for row in rows}
     if len(keys) != len(rows):
         raise CorruptError("duplicate witness key")
@@ -322,7 +323,7 @@ def get_witness(cursor: Any, log_id: str, witness_id: str, checkpoint_size: int)
         (log_id, witness_id, str(checkpoint_size)),
     )
     row = cursor.fetchone()
-    return None if row is None else witness_from_row(*row)
+    return None if row is None or row[0] != witness_id else witness_from_row(*row)
 
 
 def commit_witness(cursor: Any, log_id: str, expected_attempts: int, next: WitnessState) -> None:
