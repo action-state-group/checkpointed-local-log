@@ -98,6 +98,17 @@ class Attempt(unittest.TestCase):
         with self.assertRaises(cc.SetupError):
             cc.run(self.fail(conflict), diagnostic=cc.PIP)
 
+    def test_python_resolves_the_checkout_with_both_capsule_evidence_packages(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(cc, "checkout", return_value=Path("/ce")), \
+                mock.patch.object(cc, "run") as run:
+            cc.resolve_python("capsule-evidence/python", Path(tmp))
+        pip = run.call_args_list[-1]
+        argv = [str(a) for a in pip.args[0]]
+        self.assertEqual(argv[1:6], ["-m", "pip", "install", "--dry-run", "--ignore-installed"])
+        self.assertEqual(argv[6:], [str(cc.ROOT / "python"), "/ce/python", "/ce/python-store"])
+        self.assertEqual(pip.kwargs, {"diagnostic": cc.PIP})
+
     def test_a_failure_without_one_is_a_setup_failure(self):
         cache = "go: failed to initialize build cache: operation not permitted"
         with self.assertRaises(cc.SetupError):
