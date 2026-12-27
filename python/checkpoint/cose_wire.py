@@ -1135,8 +1135,6 @@ def checkpoint_outcome(
     - ``"signature-invalid"``: a covering key's signature does not verify;
     - ``"malformed"``: it fails a check that needs no key (the COSE shape, the
       protected header, the claims), whatever keys are given;
-    - ``"earlier-form"``: it would verify, but its claims are in the draft -01
-      form (:data:`EARLIER_FORM_SENTENCE`);
     - ``"claims-not-deterministic"``: the signature holds under a covering key
       (the statement's own ``kid`` for Ed25519 with no key list), but the
       claims map is not in the key order RFC 8949 Section 4.2.1 requires, and

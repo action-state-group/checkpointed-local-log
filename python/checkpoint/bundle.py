@@ -447,7 +447,8 @@ def verify_bundle_log_integrity_detailed(
     over a SHA-256 tree fails. Witness stamps stay SHA-256 receipts.
 
     Returns ``(ok, errors, notices)``: ``errors`` holds the FATAL problems,
-    and ``ok`` is true iff there is none; ``notices`` holds everything else, so
+    ``ok`` is the verdict, and is what a caller checks: it is false when there
+    is one, and for a draft -01 checkpoint with none (below). ``notices`` holds everything else, so
     it is not empty on plenty of fully-passing bundles, not just the
     mixed-witness case.
 
