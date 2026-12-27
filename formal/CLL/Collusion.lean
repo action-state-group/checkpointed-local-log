@@ -294,17 +294,18 @@ two verifiers show, is not counted for two checkpoints of one log identity
 unless one is reached from the other. -/
 theorem KeepsState.compatible {pol1 pol2 : Policy} {now1 now2 : Int} {st1 st2 : Statement}
     {rs1 rs2 : List Receipt} {v : ServiceId}
-    (hsame : pol2.countsAs = pol1.countsAs) (hid : st1.logId = st2.logId)
+    (hsame : ∀ x, x ∈ pol2.services → pol2.countsAs x = pol1.countsAs x)
+    (hid : st1.logId = st2.logId)
     (hk : KeepsState pol1.countsAs (rs1 ++ rs2) v)
     (c1 : CountedFor pol1 now1 st1 rs1 v) (c2 : CountedFor pol2 now2 st2 rs2 v) :
     Signed.Chain st1.signed st2.signed ∨ Signed.Chain st2.signed st1.signed := by
   obtain ⟨s, hreach, hk⟩ := hk
   obtain ⟨r1, hr1, hv1, _, _, hinc1, ⟨status1, hcont1, _⟩, _⟩ := c1
-  obtain ⟨r2, hr2, hv2, _, _, hinc2, ⟨status2, hcont2, _⟩, _⟩ := c2
+  obtain ⟨r2, hr2, hv2, _, hcfg2, hinc2, ⟨status2, hcont2, _⟩, _⟩ := c2
   obtain ⟨reg1, hm1, a1, hd1⟩ :=
     hk r1 st1 status1 (List.mem_append_left _ hr1) hv1 hinc1 hcont1
   obtain ⟨reg2, hm2, a2, hd2⟩ :=
-    hk r2 st2 status2 (List.mem_append_right _ hr2) (hsame ▸ hv2) hinc2 hcont2
+    hk r2 st2 status2 (List.mem_append_right _ hr2) ((hsame _ hcfg2).symm.trans hv2) hinc2 hcont2
   have e1 : reg1.statement.signed = st1.signed := sigDigest_inj hd1
   have e2 : reg2.statement.signed = st2.signed := sigDigest_inj hd2
   have hid' : reg1.statement.logId = reg2.statement.logId := by
@@ -325,7 +326,7 @@ theorem collusion_bound {pol1 pol2 : Policy} {now1 now2 : Int} {st1 st2 : Statem
     {rs1 rs2 : List Receipt} {q : Nat} (us : List ServiceId)
     (hu1 : ∀ x, x ∈ pol1.services → pol1.countsAs x ∈ us)
     (hu2 : ∀ x, x ∈ pol2.services → pol2.countsAs x ∈ us)
-    (hsame : pol2.countsAs = pol1.countsAs)
+    (hsame : ∀ x, x ∈ pol2.services → pol2.countsAs x = pol1.countsAs x)
     (m1 : Meets pol1 now1 st1 rs1 q) (m2 : Meets pol2 now2 st2 rs2 q)
     (hid : st1.logId = st2.logId)
     (hfork1 : ¬ Signed.Chain st1.signed st2.signed)
