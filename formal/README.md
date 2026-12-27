@@ -114,6 +114,10 @@ The hash functions are axioms, as the issue asks:
   Sig_structure, idealised as injective.
 - `PassesChecks`: the checkpoint passes "Checking a Checkpoint". An opaque
   predicate; the checks are not modelled for Receipts.
+- `ReceiptRest`: the inclusion proof and the signature of a presented
+  Receipt. An opaque type, so that two Receipts with the same service, `iat`
+  and `cll-continuity` can differ and `VerifiesInclusion` can tell them
+  apart.
 - `ServiceId` and `VerifiesInclusion`: a Transparency Service as a verifier
   names it, and condition 1 of "Counting Receipts": the Receipt verifies,
   under a key the verifier has configured for that service, as proof of
@@ -158,7 +162,7 @@ re-read for this model.
 | `Service` (`state`, `registered`) | `Receipt.lean` | CLL "Checkpoint Registration": per log identity, the `log_size` and `commitment` of the last checkpoint the service registered |
 | `Service.Step` | `Receipt.lean` | CLL "Receipt Requirements", the table "Registration outcomes under a Consistency Registration Policy", one constructor per outcome, in the table's order: two for a resubmission, `declined` for "may be registered", and `failsChecks` for a checkpoint that fails the checks, which the table leaves out |
 | `Outcome.earlier`, `Outcome.duplicate` | `Receipt.lean` | CLL "Checkpoint Registration": a resubmission gets the Receipt of the earlier registration, or is refused as a duplicate |
-| `IatField`, `ContinuityField`, `Receipt` | `Counting.lean` | A Receipt as presented to a verifier: either field can be missing or of the wrong type |
+| `IatField`, `ContinuityField`, `Receipt` | `Counting.lean` | A Receipt as presented to a verifier: either field can be missing or of the wrong type; `rest` is its inclusion proof and signature, opaque |
 | `Policy` | `Counting.lean` | CLL "Counting Receipts": the configured services, the allowance, the configured and the maximum cadence; `countsAs` is "MAY treat services run by one operator as one service" |
 | `cappedCadence`, `Policy.cadenceFor` | `Counting.lean` | CLL "Counting Receipts": the `cadence` claim or the configured value, the lower of that and the maximum; nothing when the claim is malformed |
 | `FreshWithin`, `Policy.Fresh` | `Counting.lean` | CLL "Counting Receipts", condition 4; its limits are checked against `../receipt-continuity-vectors/` |
@@ -201,8 +205,9 @@ re-read for this model.
   before the service applied the policy, which the draft says does not count
   as registered for a resubmission, has no place in the model.
 - **A Receipt is two header fields.** `Header` is what an honest service
-  issues; `Receipt` is what a verifier is handed. The model has no signature
-  on a Receipt, and verifying as proof of inclusion is the opaque
+  issues; `Receipt` is what a verifier is handed, with its inclusion proof
+  and signature as the opaque `rest`. The model verifies no signature on a
+  Receipt, and verifying as proof of inclusion is the opaque
   `VerifiesInclusion`, so nothing in it makes a `Receipt` come from a
   `Service`. `KeepsState` is that link, as an assumption about one service
   and a list of Receipts: every checkpoint that a Receipt of the service in

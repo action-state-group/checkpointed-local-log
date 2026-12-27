@@ -31,11 +31,18 @@ inductive ContinuityField where
   /-- Present and not that array. -/
   | other
 
-/-- A Receipt as presented to a verifier. -/
+/-- Everything else in a presented Receipt: its inclusion proof and its
+signature. Nothing about it is modelled. -/
+axiom ReceiptRest : Type
+
+/-- A Receipt as presented to a verifier. Two Receipts with the same service,
+`iat` and `cll-continuity` can differ in `rest`, so one can verify and the
+other not. -/
 structure Receipt where
   service : ServiceId
   iat : IatField
   continuity : ContinuityField
+  rest : ReceiptRest
 
 /-- Condition 1: the Receipt verifies, under a key the verifier has
 configured for its Transparency Service, as proof of inclusion of the
