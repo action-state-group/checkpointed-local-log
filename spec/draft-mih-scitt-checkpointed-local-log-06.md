@@ -315,8 +315,8 @@ upper-case `T` and, where it is used, an upper-case `Z`, a `time-second` of
 A verifier MUST reject a checkpoint with any other value as malformed.
 
 A producer MUST encode the outer tag, the COSE_Sign1 array, the lengths of its
-byte strings and both header maps with definite lengths and the shortest form of
-each head ({{Section 4.1 of RFC8949}}). A verifier MAY reject a checkpoint that
+byte strings and both header maps, with everything nested in them, with definite
+lengths and the shortest form of each head ({{Section 4.1 of RFC8949}}). A verifier MAY reject a checkpoint that
 does not as malformed. The order of the keys in a header map is not restricted.
 
 Every CBOR map in a checkpoint MUST have only integer or text-string keys,
