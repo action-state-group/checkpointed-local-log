@@ -898,6 +898,8 @@ def build() -> dict:
     # a big integer not in its shortest form is refused.
     for label, value in (
         ("a tagged big integer no integer holds", bytes.fromhex("c249" "01" + "00" * 8)),
+        ("the integer 1", bytes.fromhex("01")),
+        ("the integer -2", bytes.fromhex("21")),
         ("undefined", bytes.fromhex("f7")),
         ("an unsigned integer past int64", bytes.fromhex("1bffffffffffffffff")),
         ("a negative integer past int64", bytes.fromhex("3bffffffffffffffff")),

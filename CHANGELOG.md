@@ -11,11 +11,18 @@ TypeScript) and its drafts are documented here. The format follows
   The wire-form verifiers refuse a float that is not in its shortest form;
   every reader refuses a bignum that an integer can carry or that has a leading
   zero; Python refuses a `consistency_proof` that is not in its shortest form.
-  Four verdicts flip from accepted to refused: the `outcome-vectors.json`
-  cases with a tagged big integer and a negative big integer of value 1 and -2
-  in the unprotected header, and the ML-DSA fixture's claims holding an empty
-  bignum and a float written as a double that a half holds. Draft -06 now requires it: a verifier MUST reject a checkpoint that
-  is not in the shortest encoding (#455). No writer of ours emits such a number.
+  Four cases change from accept to refuse, each beside a control holding the
+  same number in its shortest form, which still passes:
+  - `outcome-vectors.json`, an unprotected header holding the bignum 1
+    (`c24101`); control: the integer 1.
+  - `outcome-vectors.json`, an unprotected header holding the bignum -2
+    (`c34101`); control: the integer -2.
+  - the ML-DSA fixture, "a bignum tag holding nothing" (`c240`, zero); control:
+    the integer 0.
+  - the ML-DSA fixture, "an unknown float claim" (1.5 as a double); control:
+    1.5 as a half.
+  Draft -06 requires it: a verifier MUST reject a checkpoint that is not in the
+  shortest encoding (#455). No writer of ours emits such a number.
 
 ## Python 0.23.0, TypeScript 0.17.0, Rust crate 0.18.0 and Go module 0.17.0 — 2026-12-27
 
