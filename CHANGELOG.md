@@ -7,8 +7,27 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+## Python 0.23.0, TypeScript 0.17.0, Rust crate 0.18.0 and Go module 0.17.0 — 2026-12-27
+
+**The -01 form is read here as section 4.4 of the draft in this repository at
+`37731ca717ce19beebd615c44f06c4f0495df788` says; that text is not yet posted to the
+Datatracker.**
+
+**Our own older writers still write the earlier form**, so their checkpoints
+read `earlier-form` here: capsule-evidence's Python and Rust writers and
+capsulectl's legacy signer
+([capsule-evidence#1356](https://github.com/action-state-group/capsule-evidence/issues/1356)).
+If accepting a log that holds both forms needs a change in this library, that is
+a later release, not this one.
+
+**`agent-action-capsule` users:** verify with the version that carries
+[agent-action-capsule#1203](https://github.com/action-state-group/agent-action-capsule/pull/1203)
+(Python 0.28.0), or stay on `checkpointed-local-log` 0.21 (TypeScript 0.15, Rust crate 0.16, Go 0.16): earlier
+versions can report a saved Evidence Bundle with a -01 checkpoint as INVALID on
+this release.
+
 - **Breaking: a checkpoint in the draft -01 claims form is no longer reported
-  verified, as draft -06 section 4.4 says
+  verified
   ([#456](https://github.com/action-state-group/checkpointed-local-log/issues/456)).**
   One whose signature, claims and consistency proof check out has the new
   outcome `earlier-form`, with one sentence a reader can be shown; the default
@@ -23,9 +42,10 @@ TypeScript) and its drafts are documented here. The format follows
   things still accept a -01 checkpoint without being asked, as stored history:
   the log runner, witness delivery and the witness Receipt checks. The
   `legacy` writers are unchanged, so what they write needs the named read.
-- **A checkpoint with names or nesting that only the new release accepts is
-  called malformed by every earlier release, so update readers first.** No
-  writer here uses the new room in this release
+- **Earlier releases call some checkpoints malformed that this one accepts, so
+  update readers first:** every earlier release for the deeper nesting, and
+  earlier Go and TypeScript releases for the wider names. No writer here uses
+  the new room in this release
   ([#456](https://github.com/action-state-group/checkpointed-local-log/issues/456)):
   - the unprotected header nests 16 arrays, maps and tags, as the protected
     header and the payload do, where every release stopped at 14;
@@ -33,8 +53,13 @@ TypeScript) and its drafts are documented here. The format follows
     byte, where they refused characters outside `A-Z a-z 0-9 . _ : / -` and
     more than 191 bytes. `NewTrustedSigner` takes such a log ID too.
 - The wire-form verifiers (`VerifyWire02`, `verify_wire02_checkpoint`,
-  `verifyWire02Checkpoint`) refuse an `issued_at` that is not an RFC 3339
-  date-time, as the outcome functions already did.
+  `verifyWire02Checkpoint`) refuse an `issued_at` that the outcome functions
+  already refused: it must be an RFC 3339 date-time with upper-case `T` and
+  `Z`, a real calendar date, no leap second and an offset of at most 23:59.
+- The CNSA 2.0 log vectors (`cnsa2-log-vectors/`) are regenerated in the draft
+  -05 form: commitments are the peaks concatenated, and the second record's
+  consistency proof is the -05 array. Do not keep the old files as a baseline
+  for the current form.
 - The checkpoint vectors' README says that the signing body's `kind` is not the
   signed claims' `kind`, and where the bagged root's fold is described; both
   reported by [@ogasurfproject-jpg](https://github.com/ogasurfproject-jpg)

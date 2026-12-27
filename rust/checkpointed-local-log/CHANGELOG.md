@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+## 0.18.0 — 2026-12-27
+
+**The -01 form is read here as section 4.4 of the draft in this repository at
+`37731ca717ce19beebd615c44f06c4f0495df788` says; that text is not yet posted to the
+Datatracker.**
+
+**Our own older writers still write the earlier form**, so their checkpoints
+read `earlier-form` here: capsule-evidence's Python and Rust writers and
+capsulectl's legacy signer
+([capsule-evidence#1356](https://github.com/action-state-group/capsule-evidence/issues/1356)).
+If accepting a log that holds both forms needs a change in this library, that is
+a later release, not this one.
+
+**`agent-action-capsule` users:** verify with the version that carries
+[agent-action-capsule#1203](https://github.com/action-state-group/agent-action-capsule/pull/1203)
+(Python 0.28.0), or stay on crate 0.16: earlier
+versions can report a saved Evidence Bundle with a -01 checkpoint as INVALID on
+this release.
+
 - **Breaking: a checkpoint in the draft -01 claims form is no longer reported
   verified ([#456](https://github.com/action-state-group/checkpointed-local-log/issues/456)).**
   The default verify functions refuse it with the reason `earlier-form`,
@@ -10,10 +29,12 @@
   with `verify_earlier_form_checkpoint_cose`, in the same step as taking this
   release. The runner, witness delivery and Receipt checks read both forms.
 - **A checkpoint whose unprotected header nests 15 or 16 levels is now read;
-  every earlier release calls it malformed, so update readers first.** Draft -06
-  requires 16 ([#456](https://github.com/action-state-group/checkpointed-local-log/issues/456)).
-- `wire02::verify_wire02_checkpoint` refuses an `issued_at` that is not an
-  RFC 3339 date-time, as `checkpoint_outcome` already did.
+  every earlier release calls it malformed, so update readers first.** The draft
+  in this repository requires 16 ([#456](https://github.com/action-state-group/checkpointed-local-log/issues/456)).
+- `wire02::verify_wire02_checkpoint` refuses an `issued_at` that
+  `checkpoint_outcome` already refused: it must be an RFC 3339 date-time with
+  upper-case `T` and `Z`, a real calendar date, no leap second and an offset of
+  at most 23:59.
 - MySQL: log IDs and witness IDs are compared with case. New tables give the ID
   columns `utf8mb4_bin`; on tables made earlier, opening a log ID that differs
   from the stored one only in case is refused and a witness ID matches only its
