@@ -78,7 +78,7 @@ The bound on colluding services (`CLL/Collusion.lean`):
 | Theorem | Statement |
 |---|---|
 | `Signed.Chain.size_le` | A chain is not free: if the checks give `prev_size ≤ log_size`, sizes never fall along a chain. That property of the checks is a hypothesis, since `PassesChecks` is opaque. |
-| `Signed.Chain.commitment_eq`, `Signed.Chain.not_of_fork` | Histories that are not compatible exist: if the checks give `prev_size ≤ log_size` (check 3) and equal `commitment` and `prev_commitment` when the sizes are equal (check 7), two checkpoints of one size with different commitments are on no chain in either direction. Both checks are hypotheses. |
+| `Signed.Chain.commitment_eq`, `Signed.Chain.not_of_fork` | Two checkpoints of one size with different commitments are on no chain, in either direction, once the checks are known to include checks 3 and 7: `prev_size ≤ log_size`, and equal `commitment` and `prev_commitment` when the sizes are equal. Both checks are hypotheses. This does not show that such checkpoints exist. |
 | `Service.Reachable.one_history` | "holds one state per log identity": any two checkpoints of one log identity that a service asserted continuity for are on one chain of `prev_size` and `prev_commitment` links, each to a checkpoint that passes the checks. |
 | `Meets.overlap` | "The services whose Receipts they count overlap in at least 2q - n." |
 | `KeepsState.compatible` | A service that keeps its state, as far as the Receipts presented to two verifiers that count services alike show, is not counted for two checkpoints of one log identity unless one is reached from the other. |
@@ -224,9 +224,9 @@ re-read for this model.
   "Checking a Checkpoint", inside the opaque `PassesChecks`, so
   `collusion_bound` does not conclude `Extends`, and without assumptions on
   the checks the model does not prove that any two checkpoints are off one
-  chain. `Signed.Chain.not_of_fork` does, taking checks 3 and 7 as
-  hypotheses: two checkpoints of one size with different commitments are on
-  no chain.
+  chain. `Signed.Chain.not_of_fork` says which would be, taking checks 3 and
+  7 as hypotheses: two checkpoints of one size with different commitments
+  are on no chain. It does not show that two such checkpoints exist.
 - **Services counted as one must share one state.** `KeepsState` is stated
   for a service as the verifier counts it. When a verifier counts an
   operator's services as one, it asks for one `Service` behind all of them.

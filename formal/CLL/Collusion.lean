@@ -84,10 +84,10 @@ theorem Signed.Chain.commitment_eq {a b : Signed}
     simp only at h7'
     rw [ih (by omega), h7' (by omega), h2']
 
-/-- Histories that are not compatible exist once the checks are known to
-include checks 3 and 7: two checkpoints of one size with different
-commitments, a fork, are on no chain in either direction. `PassesChecks` is
-opaque, so those two checks are hypotheses here. -/
+/-- Two checkpoints of one size with different commitments are on no chain,
+in either direction, once the checks are known to include checks 3 and 7.
+`PassesChecks` is opaque, so those two checks are hypotheses here. This does
+not show that such checkpoints exist. -/
 theorem Signed.Chain.not_of_fork {a b : Signed}
     (h3 : ∀ st : Statement, PassesChecks st →
       st.signed.prevSize ≤ st.signed.checkpoint.size)
