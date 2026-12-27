@@ -56,10 +56,10 @@ func (r LogRef) Statements(base []string) []string {
 // uses want, defaulting to SHA-256 when empty, and refuses an ID the other
 // hash already uses. Opening with want reads only that hash's tables; without
 // it the hash is the one found, and an ID found under both is refused.
-func ResolveLog(ctx context.Context, logID string, want cll.Hash, initialize bool, hasLog func(context.Context, LogRef) (bool, error)) (LogRef, error) {
+func ResolveLog(ctx context.Context, q Queryer, logID string, want cll.Hash, initialize bool, hasLog func(context.Context, Queryer, LogRef) (bool, error)) (LogRef, error) {
 	found := map[cll.Hash]bool{}
 	for _, h := range []cll.Hash{cll.HashSHA256, cll.HashSHA384} {
-		exists, err := hasLog(ctx, LogRef{ID: logID, Hash: h})
+		exists, err := hasLog(ctx, q, LogRef{ID: logID, Hash: h})
 		if err != nil {
 			return LogRef{}, err
 		}
@@ -87,6 +87,21 @@ func ResolveLog(ctx context.Context, logID string, want cll.Hash, initialize boo
 		return LogRef{ID: logID, Hash: cll.HashSHA384}, nil
 	}
 	return LogRef{ID: logID, Hash: cll.HashSHA256}, nil
+}
+
+// HasLogTable reports whether tableQuery finds ref's metadata table and
+// rowQuery finds ref.ID in it, classifying errors via classify.
+func HasLogTable(ctx context.Context, q Queryer, tableQuery, rowQuery string, ref LogRef, classify func(error) error) (bool, error) {
+	var name string
+	err := q.QueryRowContext(ctx, tableQuery, ref.SQL("cll_meta")).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, classify(err)
+	}
+	ok, err := HasLogRow(ctx, q, ref.SQL(rowQuery), ref.ID)
+	return ok, classify(err)
 }
 
 // HasLogRow reports whether query finds a row for logID.

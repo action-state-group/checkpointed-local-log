@@ -38,8 +38,7 @@ func (g *Gate) Usable() error {
 	return nil
 }
 
-// Reserve marks an exclusive transaction open on the store.
-func (g *Gate) Reserve() error {
+func (g *Gate) reserve() error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if err := g.Usable(); err != nil {
@@ -49,8 +48,7 @@ func (g *Gate) Reserve() error {
 	return nil
 }
 
-// Release clears the open-transaction marker.
-func (g *Gate) Release() {
+func (g *Gate) release() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.inTx = false
@@ -115,29 +113,44 @@ func (g *Gate) ReadState(ctx context.Context, db *sql.DB, classify func(error) e
 	return nil
 }
 
-// Begin reserves the handle, starts a dialect transaction, and wires Done.
-func (g *Gate) Begin(ctx context.Context, start func(context.Context) (sqltx.Dialect, error)) (cll.Transaction, error) {
-	if err := g.Reserve(); err != nil {
+// BeginConn reserves the handle, starts a connection-bound transaction via
+// start, and wires the shared sqltx.Dialect callbacks.
+func (g *Gate) BeginConn(
+	ctx context.Context,
+	ref LogRef,
+	entries *EntryDialect,
+	state *StateDialect,
+	classify func(error) error,
+	rollback func(*sql.Conn) error,
+	start func(context.Context) (*sql.Conn, func(context.Context) error, error),
+) (cll.Transaction, error) {
+	if err := g.reserve(); err != nil {
 		return nil, err
 	}
-	dialect, err := start(ctx)
+	conn, alive, err := start(ctx)
 	if err != nil {
-		g.Release()
+		g.release()
 		return nil, err
 	}
-	dialect.Done = g.Release
-	return sqltx.New(dialect), nil
-}
-
-// CommitConn returns a sqltx Commit callback that executes COMMIT and closes conn,
-// falling back to rollback when COMMIT fails.
-func CommitConn(conn *sql.Conn, rollback func(*sql.Conn) error) func() error {
-	return func() error {
-		if _, err := conn.ExecContext(context.Background(), "COMMIT"); err != nil {
-			return errors.Join(err, rollback(conn))
-		}
-		return conn.Close()
-	}
+	return sqltx.New(sqltx.Dialect{
+		Handle: conn,
+		Alive:  alive,
+		Append: func(ctx context.Context, input cll.AppendInput) (cll.AppendResult, error) {
+			return entries.Append(ctx, conn, ref, input)
+		},
+		CommitCLL: func(ctx context.Context, size uint64, checkpoint []byte, next cll.State) error {
+			return state.CommitState(ctx, conn, ref, state.SelectMetaForUpdate != "", size, checkpoint, next)
+		},
+		Commit: func() error {
+			if _, err := conn.ExecContext(context.Background(), "COMMIT"); err != nil {
+				return errors.Join(err, rollback(conn))
+			}
+			return conn.Close()
+		},
+		Rollback: func() error { return rollback(conn) },
+		Classify: classify,
+		Done:     g.release,
+	}), nil
 }
 
 // RollbackConn rolls back and returns conn to the pool. A connection whose

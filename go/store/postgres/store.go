@@ -12,7 +12,6 @@ import (
 	"github.com/action-state-group/checkpointed-local-log/go/internal/backend"
 	"github.com/action-state-group/checkpointed-local-log/go/internal/portable"
 	"github.com/action-state-group/checkpointed-local-log/go/internal/sqlstore"
-	"github.com/action-state-group/checkpointed-local-log/go/internal/sqltx"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -115,9 +114,7 @@ func provision(ctx context.Context, db *sql.DB, ref sqlstore.LogRef) (err error)
 	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1)", schemaLock); err != nil {
 		return err
 	}
-	if _, err := sqlstore.ResolveLog(ctx, ref.ID, ref.Hash, true, func(ctx context.Context, r sqlstore.LogRef) (bool, error) {
-		return hasLog(ctx, tx, r)
-	}); err != nil {
+	if _, err := sqlstore.ResolveLog(ctx, tx, ref.ID, ref.Hash, true, hasLog); err != nil {
 		return err
 	}
 	found, err := checkSchema(ctx, tx, ref)
@@ -196,9 +193,7 @@ func open(ctx context.Context, dsn, logID string, want cll.Hash) (*Store, error)
 	if err != nil {
 		return nil, err
 	}
-	ref, err := sqlstore.ResolveLog(ctx, logID, want, false, func(ctx context.Context, r sqlstore.LogRef) (bool, error) {
-		return hasLog(ctx, db, r)
-	})
+	ref, err := sqlstore.ResolveLog(ctx, db, logID, want, false, hasLog)
 	if err != nil {
 		return nil, errors.Join(classify(err), db.Close())
 	}
@@ -370,15 +365,15 @@ func (s *Store) read(ctx context.Context, operation func(queryer) error) error {
 // Begin implements cll.TransactionalStore: a READ COMMITTED transaction that
 // locks the log's cll_meta row before any read.
 func (s *Store) Begin(ctx context.Context) (cll.Transaction, error) {
-	return s.gate.Begin(ctx, s.begin)
+	return s.gate.BeginConn(ctx, s.ref, &entryDialect, &stateDialect, classify, sqlstore.RollbackConn, s.begin)
 }
 
 // begin runs the transaction's statements on one connection, not through
 // sql.Tx, which would end the transaction when Begin's context does.
-func (s *Store) begin(ctx context.Context) (sqltx.Dialect, error) {
+func (s *Store) begin(ctx context.Context) (*sql.Conn, func(context.Context) error, error) {
 	conn, err := s.db.Conn(ctx)
 	if err != nil {
-		return sqltx.Dialect{}, classify(err)
+		return nil, nil, classify(err)
 	}
 	_, err = conn.ExecContext(ctx, "BEGIN ISOLATION LEVEL READ COMMITTED")
 	if err == nil {
@@ -387,24 +382,9 @@ func (s *Store) begin(ctx context.Context) (sqltx.Dialect, error) {
 	if err != nil {
 		// A cancelled statement closes the connection, so rollback may too.
 		_ = sqlstore.RollbackConn(conn)
-		return sqltx.Dialect{}, classify(err)
+		return nil, nil, classify(err)
 	}
-	return sqltx.Dialect{
-		Handle: conn,
-		Alive:  func(context.Context) error { return alive(conn) },
-		Append: func(ctx context.Context, input cll.AppendInput) (cll.AppendResult, error) {
-			if err := sqlstore.ValidateAppend(s.ref, input); err != nil {
-				return cll.AppendResult{}, err
-			}
-			return entryDialect.AppendEntry(ctx, conn, s.ref, input)
-		},
-		CommitCLL: func(ctx context.Context, size uint64, checkpoint []byte, next cll.State) error {
-			return stateDialect.CommitState(ctx, conn, s.ref, false, size, checkpoint, next)
-		},
-		Commit:   sqlstore.CommitConn(conn, sqlstore.RollbackConn),
-		Rollback: func() error { return sqlstore.RollbackConn(conn) },
-		Classify: classify,
-	}, nil
+	return conn, func(context.Context) error { return alive(conn) }, nil
 }
 
 // alive reports whether conn is still inside a usable transaction. PostgreSQL
@@ -428,9 +408,7 @@ var entryDialect = sqlstore.EntryDialect{
 	SelectByValue: "SELECT seq,value,appended_at FROM cll_entries WHERE log_id=$1 AND value=$2",
 	InsertEntry:   "INSERT INTO cll_entries(log_id,seq,value,appended_at) VALUES($1,$2,$3,$4)",
 	SelectRange:   "SELECT seq,value,appended_at FROM cll_entries WHERE log_id=$1 AND seq>$2 ORDER BY seq LIMIT $3",
-	LastSeq: func(ctx context.Context, q queryer, ref sqlstore.LogRef) (uint64, error) {
-		return sqlstore.LastSeq(ctx, q, ref.SQL("SELECT MAX(seq) FROM cll_entries WHERE log_id=$1"), ref)
-	},
+	SelectMaxSeq:  "SELECT MAX(seq) FROM cll_entries WHERE log_id=$1",
 }
 
 func (s *Store) Append(ctx context.Context, input cll.AppendInput) (result cll.AppendResult, err error) {
@@ -461,7 +439,7 @@ func (s *Store) ScanEntries(ctx context.Context, afterSeq uint64, limit int) (re
 // one is the count, and the primary key answers it without a scan.
 func (s *Store) EntryCount(ctx context.Context) (count uint64, err error) {
 	err = s.read(ctx, func(q queryer) error {
-		count, err = entryDialect.LastSeq(ctx, q, s.ref)
+		count, err = entryDialect.EntryCount(ctx, q, s.ref)
 		return err
 	})
 	return count, err

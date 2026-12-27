@@ -18,7 +18,6 @@ import (
 	"github.com/action-state-group/checkpointed-local-log/go/internal/backend"
 	"github.com/action-state-group/checkpointed-local-log/go/internal/portable"
 	"github.com/action-state-group/checkpointed-local-log/go/internal/sqlstore"
-	"github.com/action-state-group/checkpointed-local-log/go/internal/sqltx"
 	"github.com/action-state-group/checkpointed-local-log/go/mmr"
 	modernsqlite "modernc.org/sqlite"
 )
@@ -157,9 +156,7 @@ func open(path, logID string, want cll.Hash, initialize, validate bool) (*Store,
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	ref, err := sqlstore.ResolveLog(context.Background(), logID, want, initialize, func(ctx context.Context, r sqlstore.LogRef) (bool, error) {
-		return hasLog(ctx, db, r)
-	})
+	ref, err := sqlstore.ResolveLog(context.Background(), db, logID, want, initialize, hasLog)
 	if err != nil {
 		return nil, closeOpenFailure(db, key, err)
 	}
@@ -190,17 +187,8 @@ func open(path, logID string, want cll.Hash, initialize, validate bool) (*Store,
 }
 
 // hasLog reports whether the hash's metadata table exists and holds the log.
-func hasLog(ctx context.Context, db *sql.DB, ref sqlstore.LogRef) (bool, error) {
-	var name string
-	err := db.QueryRowContext(ctx, "SELECT name FROM sqlite_master WHERE type='table' AND name=?", ref.SQL("cll_meta")).Scan(&name)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, classify(err)
-	}
-	ok, err := sqlstore.HasLogRow(ctx, db, ref.SQL("SELECT 1 FROM cll_meta WHERE log_id=?"), ref.ID)
-	return ok, classify(err)
+func hasLog(ctx context.Context, q queryer, ref sqlstore.LogRef) (bool, error) {
+	return sqlstore.HasLogTable(ctx, q, "SELECT name FROM sqlite_master WHERE type='table' AND name=?", "SELECT 1 FROM cll_meta WHERE log_id=?", ref, classify)
 }
 
 func validateOpenState(ctx context.Context, db *sql.DB, ref sqlstore.LogRef) error {
@@ -280,24 +268,12 @@ func (s *Store) withTransaction(ctx context.Context, begin string, operation fun
 // Begin implements cll.TransactionalStore with BEGIN IMMEDIATE, which takes the
 // database's write lock before any read.
 func (s *Store) Begin(ctx context.Context) (cll.Transaction, error) {
-	return s.gate.Begin(ctx, func(ctx context.Context) (sqltx.Dialect, error) {
+	return s.gate.BeginConn(ctx, s.ref, &entryDialect, &stateDialect, classify, rollbackConn, func(ctx context.Context) (*sql.Conn, func(context.Context) error, error) {
 		conn, err := s.beginImmediate(ctx)
 		if err != nil {
-			return sqltx.Dialect{}, err
+			return nil, nil, err
 		}
-		return sqltx.Dialect{
-			Handle: conn,
-			Alive:  func(ctx context.Context) error { return alive(ctx, conn) },
-			Append: func(ctx context.Context, input cll.AppendInput) (cll.AppendResult, error) {
-				return appendEntry(ctx, conn, s.ref, input)
-			},
-			CommitCLL: func(ctx context.Context, size uint64, checkpoint []byte, next cll.State) error {
-				return stateDialect.CommitState(ctx, conn, s.ref, false, size, checkpoint, next)
-			},
-			Commit:   sqlstore.CommitConn(conn, rollbackConn),
-			Rollback: func() error { return rollbackConn(conn) },
-			Classify: classify,
-		}, nil
+		return conn, func(ctx context.Context) error { return alive(ctx, conn) }, nil
 	})
 }
 
@@ -508,18 +484,10 @@ var entryDialect = sqlstore.EntryDialect{
 
 func (s *Store) Append(ctx context.Context, input cll.AppendInput) (result cll.AppendResult, err error) {
 	err = s.withWrite(ctx, func(conn *sql.Conn) error {
-		result, err = appendEntry(ctx, conn, s.ref, input)
+		result, err = entryDialect.Append(ctx, conn, s.ref, input)
 		return err
 	})
 	return result, err
-}
-
-// appendEntry appends inside the caller's write transaction.
-func appendEntry(ctx context.Context, conn queryer, ref sqlstore.LogRef, input cll.AppendInput) (cll.AppendResult, error) {
-	if err := sqlstore.ValidateAppend(ref, input); err != nil {
-		return cll.AppendResult{}, err
-	}
-	return entryDialect.AppendEntry(ctx, conn, ref, input)
 }
 
 // lastSeq is the highest stored sequence, or zero for an empty log.

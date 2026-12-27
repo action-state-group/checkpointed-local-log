@@ -22,12 +22,29 @@ type EntryDialect struct {
 	SelectByValue string
 	InsertEntry   string
 	SelectRange   string
-	// LastSeq returns the highest stored sequence, or zero for an empty log.
+	SelectMaxSeq  string
+	// LastSeq returns the highest stored sequence; nil uses LastSeq with SelectMaxSeq.
 	LastSeq func(context.Context, Queryer, LogRef) (uint64, error)
 	// BeforeLookup runs before selecting an entry by value when non-nil (e.g. SQLite TEXT check).
 	BeforeLookup func(context.Context, Queryer, LogRef, []byte) error
 	// ScanEntry decodes (seq, value, appended_at) from a row; nil uses standard types.
 	ScanEntry func(RowScanner) (uint64, []byte, string, error)
+}
+
+// EntryCount returns the highest stored sequence (or zero for an empty log).
+func (d *EntryDialect) EntryCount(ctx context.Context, q Queryer, ref LogRef) (uint64, error) {
+	if d.LastSeq != nil {
+		return d.LastSeq(ctx, q, ref)
+	}
+	return LastSeq(ctx, q, ref.SQL(d.SelectMaxSeq), ref)
+}
+
+// Append validates input and appends inside the caller's write transaction.
+func (d *EntryDialect) Append(ctx context.Context, tx Queryer, ref LogRef, input cll.AppendInput) (cll.AppendResult, error) {
+	if err := ValidateAppend(ref, input); err != nil {
+		return cll.AppendResult{}, err
+	}
+	return d.AppendEntry(ctx, tx, ref, input)
 }
 
 // ValidateAppend validates an AppendInput against ref's hash width and portable time range.
@@ -68,7 +85,7 @@ func (d *EntryDialect) AppendEntry(ctx context.Context, tx Queryer, ref LogRef, 
 	if !errors.Is(err, sql.ErrNoRows) {
 		return none, err
 	}
-	count, err := d.LastSeq(ctx, tx, ref)
+	count, err := d.EntryCount(ctx, tx, ref)
 	if err != nil {
 		return none, err
 	}
