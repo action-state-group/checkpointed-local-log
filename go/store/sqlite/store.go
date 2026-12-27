@@ -216,17 +216,8 @@ func validateOpenState(ctx context.Context, db *sql.DB, ref sqlstore.LogRef) err
 
 func requireLog(ctx context.Context, db *sql.DB, ref sqlstore.LogRef) error {
 	return runTransaction(ctx, db, "BEGIN", func(conn *sql.Conn) error {
-		return requireMetadata(ctx, conn, ref)
+		return sqlstore.RequireMetadata(ctx, conn, ref.SQL("SELECT 1 FROM cll_meta WHERE log_id=?"), ref)
 	})
-}
-
-func requireMetadata(ctx context.Context, q queryer, ref sqlstore.LogRef) error {
-	var found int
-	err := q.QueryRowContext(ctx, ref.SQL("SELECT 1 FROM cll_meta WHERE log_id=?"), ref.ID).Scan(&found)
-	if errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("%w: missing CLL metadata", cll.ErrCorrupt)
-	}
-	return err
 }
 
 func closeOpenFailure(db *sql.DB, key string, cause error) error {
@@ -322,7 +313,7 @@ func (s *Store) beginImmediate(ctx context.Context) (*sql.Conn, error) {
 		// A cancellation can arrive after SQLite took the lock.
 		return nil, errors.Join(classify(err), rollbackConn(conn))
 	}
-	if err := requireMetadata(ctx, conn, s.ref); err != nil {
+	if err := sqlstore.RequireMetadata(ctx, conn, s.ref.SQL("SELECT 1 FROM cll_meta WHERE log_id=?"), s.ref); err != nil {
 		return nil, errors.Join(classify(err), rollbackConn(conn))
 	}
 	return conn, nil
@@ -483,16 +474,16 @@ func loadState(ctx context.Context, q queryer, ref sqlstore.LogRef) (cll.State, 
 		var storedPosition uint64
 		var node []byte
 		if err := rows.Scan(&storedPosition, &node); err != nil {
-			return cll.State{}, closeRows(rows, err)
+			return cll.State{}, sqlstore.CloseRows(rows, err)
 		}
 		if storedPosition != position {
-			return cll.State{}, closeRows(rows, fmt.Errorf("%w: stored node positions are not dense", cll.ErrCorrupt))
+			return cll.State{}, sqlstore.CloseRows(rows, fmt.Errorf("%w: stored node positions are not dense", cll.ErrCorrupt))
 		}
 		wire.Nodes = append(wire.Nodes, base64.StdEncoding.EncodeToString(node))
 		position++
 	}
 	if err := rows.Err(); err != nil {
-		return cll.State{}, closeRows(rows, err)
+		return cll.State{}, sqlstore.CloseRows(rows, err)
 	}
 	if err := rows.Close(); err != nil {
 		return cll.State{}, err
@@ -521,28 +512,24 @@ func loadWireWitnesses(ctx context.Context, q queryer, ref sqlstore.LogRef, witn
 		var attempts attemptsColumn
 		var encoded []byte
 		if err := rows.Scan(&id, &size, &attempts, &encoded); err != nil {
-			return nil, closeRows(rows, err)
+			return nil, sqlstore.CloseRows(rows, err)
 		}
 		var witness backend.WireWitness
 		if err := json.Unmarshal(encoded, &witness); err != nil {
-			return nil, closeRows(rows, fmt.Errorf("%w: decode witness row: %v", cll.ErrCorrupt, err))
+			return nil, sqlstore.CloseRows(rows, fmt.Errorf("%w: decode witness row: %v", cll.ErrCorrupt, err))
 		}
 		if witness.WitnessID != id || witness.CheckpointSize != size || witness.Attempts != uint32(attempts) {
-			return nil, closeRows(rows, fmt.Errorf("%w: witness index disagrees with JSON", cll.ErrCorrupt))
+			return nil, sqlstore.CloseRows(rows, fmt.Errorf("%w: witness index disagrees with JSON", cll.ErrCorrupt))
 		}
 		witnesses = append(witnesses, witness)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, closeRows(rows, err)
+		return nil, sqlstore.CloseRows(rows, err)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
 	}
 	return witnesses, nil
-}
-
-func closeRows(rows *sql.Rows, cause error) error {
-	return errors.Join(cause, rows.Close())
 }
 
 func (s *Store) Append(ctx context.Context, input cll.AppendInput) (result cll.AppendResult, err error) {
@@ -567,7 +554,7 @@ func appendEntry(ctx context.Context, conn queryer, ref sqlstore.LogRef, input c
 	var timestamp string
 	err := conn.QueryRowContext(ctx, ref.SQL("SELECT seq,value,appended_at FROM cll_entries WHERE log_id=? AND value=?"), ref.ID, input.Value).Scan(&found, &value, &timestamp)
 	if err == nil {
-		entry, err := entryFromRow(ref, uint64(found), value, timestamp)
+		entry, err := sqlstore.EntryFromRow(ref, uint64(found), value, timestamp)
 		if err != nil {
 			return none, err
 		}
@@ -604,17 +591,6 @@ func lastSeq(ctx context.Context, q queryer, ref sqlstore.LogRef) (uint64, error
 	return uint64(last), err
 }
 
-func entryFromRow(ref sqlstore.LogRef, seq uint64, value []byte, timestamp string) (cll.Entry, error) {
-	if seq == 0 || seq > cll.MaxPortableInteger || len(value) != ref.Hash.Width() {
-		return cll.Entry{}, fmt.Errorf("%w: stored entry is invalid", cll.ErrCorrupt)
-	}
-	appendedAt, err := portable.ParseTime(timestamp)
-	if err != nil {
-		return cll.Entry{}, fmt.Errorf("%w: stored entry time is invalid", cll.ErrCorrupt)
-	}
-	return cll.Entry{Seq: seq, Value: append([]byte(nil), value...), AppendedAt: appendedAt}, nil
-}
-
 func (s *Store) GetEntry(ctx context.Context, identity []byte) (result cll.Entry, err error) {
 	err = s.withRead(ctx, func(q queryer) error {
 		if len(identity) != s.ref.Hash.Width() {
@@ -633,7 +609,7 @@ func (s *Store) GetEntry(ctx context.Context, identity []byte) (result cll.Entry
 		if err != nil {
 			return err
 		}
-		result, err = entryFromRow(s.ref, uint64(seq), value, timestamp)
+		result, err = sqlstore.EntryFromRow(s.ref, uint64(seq), value, timestamp)
 		return err
 	})
 	return result, err
@@ -656,7 +632,7 @@ func (s *Store) ScanEntries(ctx context.Context, afterSeq uint64, limit int) (re
 			if err := rows.Scan(&seq, &value, &timestamp); err != nil {
 				return err
 			}
-			entry, err := entryFromRow(s.ref, uint64(seq), value, timestamp)
+			entry, err := sqlstore.EntryFromRow(s.ref, uint64(seq), value, timestamp)
 			if err != nil {
 				return err
 			}
@@ -883,12 +859,7 @@ func classify(err error) error {
 			return fmt.Errorf("%w: %v", cll.ErrContention, err)
 		}
 	}
-	// A stored value of the wrong type, which only the full validation would
-	// otherwise reach first.
-	if strings.HasPrefix(err.Error(), "sql: Scan error") {
-		return fmt.Errorf("%w: %v", cll.ErrCorrupt, err)
-	}
-	return err
+	return sqlstore.ClassifyScanError(err)
 }
 
 var (
