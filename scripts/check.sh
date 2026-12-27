@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 # Local check before a push.
 #
-#   scripts/check.sh          light: the checks for the trees this branch
-#                             changes (against the merge base with
-#                             origin/main, uncommitted and untracked files
-#                             included). A changed tree runs its whole lint
+#   scripts/check.sh          light: the checks for the trees changed since
+#                             ASG_CHECK_BASE (default: the merge base with
+#                             origin/main), uncommitted and untracked files
+#                             included. A changed tree runs its whole lint
 #                             and unit suite. Everything else runs on the pull
 #                             request; .asg-local-check names the jobs.
 #   scripts/check.sh --full   everything: Go, TypeScript (Node.js 22 and 24),
@@ -575,15 +575,25 @@ summarize() {
 
 # --- Light selection ---------------------------------------------------------
 sel_go=false sel_ts=false sel_python=false sel_rust=false sel_vectors=false sel_tooling=false
-# Sets the sel_* flags from every path that differs from the merge base. A rename
-# counts at both ends (--no-renames). Any git failure ends the run: an unread
-# diff must not pass as an empty one.
+# Sets the sel_* flags from every path that differs from ASG_CHECK_BASE
+# (asg-local-check sets it to this branch's last commit that passed), or from the
+# merge base with origin/main when it is unset or empty. A rename counts at both
+# ends (--no-renames). Any git failure ends the run: an unread diff must not pass
+# as an empty one.
 select_changed() {
   local mb path
-  mb=$(git merge-base HEAD origin/main) && [[ -n $mb ]] || {
-    echo "no merge base with origin/main; fetch it (git fetch origin main, or git fetch --unshallow)" >&2
-    exit 1
-  }
+  if [[ -n ${ASG_CHECK_BASE:-} ]]; then
+    mb=$(git rev-parse --verify -q "$ASG_CHECK_BASE^{commit}") &&
+      git merge-base --is-ancestor "$mb" HEAD || {
+      echo "ASG_CHECK_BASE=$ASG_CHECK_BASE is not a commit HEAD descends from" >&2
+      exit 1
+    }
+  else
+    mb=$(git merge-base HEAD origin/main) && [[ -n $mb ]] || {
+      echo "no merge base with origin/main; fetch it (git fetch origin main, or git fetch --unshallow)" >&2
+      exit 1
+    }
+  fi
   git diff -z --name-only --no-renames "$mb" -- > "$work/changed" &&
     git ls-files -z --others --exclude-standard >> "$work/changed" || {
     echo "cannot list the changed files" >&2

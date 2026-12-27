@@ -75,6 +75,9 @@ case "$name $1 $2" in
   "python -m venv"|"python3 -m venv"|"python3.12 -m venv")
     mkdir -p "$3/bin" && ln -sf "$FAKE_BIN/fake" "$3/bin/python" ;;
   "node -v "*) echo "v24.0.0" ;;
+  # What the dependency check compares with, on one log line.
+  "python .github/neutrality_scan.py --deps")
+    [[ $call != *--base-allowlist* ]] || echo "$$ base allowlist: $(cat "${@: -1}")" >> "$FAKE_LOG" ;;
   "git ls-remote "*) printf '%040d\trefs/heads/main\n' 1 ;;
   "git merge-base "*) echo "0000000000000000000000000000000000000001" ;;
   "git diff -z") [[ -z ${FAKE_CHANGED:-} ]] || printf '%s\0' $FAKE_CHANGED ;;
@@ -630,7 +633,8 @@ def test_light_refuses_an_unread_diff(tree, fail):
     assert "=== summary" not in proc.stdout
 
 
-def test_light_reads_moves_deletions_and_untracked_files_from_git(tree):
+def real_git(tree: dict):
+    """Puts real git in the tree and returns a function that runs it there."""
     root = tree["root"]
     # Real git, except the ls-remote that resolves agent-action-capsule's main
     # over the network.
@@ -642,14 +646,19 @@ def test_light_reads_moves_deletions_and_untracked_files_from_git(tree):
         f'exec "{shutil.which("git")}" "$@"\n'
     )
     fake_git.chmod(0o755)
-    git_env = {**tree["env"], "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    tree["env"].update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 
-    def git(*args: str) -> None:
-        subprocess.run(
+    def git(*args: str) -> str:
+        return subprocess.run(
             ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
-            cwd=root, env=git_env, check=True, capture_output=True,
-        )
+            cwd=root, env=tree["env"], check=True, capture_output=True, text=True,
+        ).stdout.strip()
 
+    return git
+
+
+def test_light_reads_moves_deletions_and_untracked_files_from_git(tree):
+    root, git = tree["root"], real_git(tree)
     (root / "go" / "moved.txt").write_text("x\n" * 20)
     (root / "rust" / "gone.rs").write_text("y\n")
     (root / "rust" / "kept.rs").write_text("k\n")
@@ -661,9 +670,69 @@ def test_light_reads_moves_deletions_and_untracked_files_from_git(tree):
     git("rm", "-q", "rust/gone.rs")
     git("commit", "-qm", "change")
     (root / "python" / "new file.py").write_text("z\n")
-    proc = light(tree, **{k: git_env[k] for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM")})
+    proc = light(tree)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert summary(proc.stdout) == {name: "ok" for name in GO + TS + PYTHON + RUST + LIGHT}
+
+
+@pytest.fixture
+def two_commits(tree):
+    """A branch of two commits over origin/main: a TypeScript change, then a Rust one."""
+    git = real_git(tree)
+
+    def commit(path: str) -> str:
+        file = tree["root"] / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(path)
+        git("add", "-A")
+        git("commit", "-qm", path)
+        return git("rev-parse", "HEAD")
+
+    git("init", "-q")
+    main = commit("README.md")
+    git("update-ref", "refs/remotes/origin/main", main)
+    return git, commit, commit("ts/a.ts"), commit("rust/a.rs")
+
+
+def test_light_with_a_base_runs_only_what_changed_since_it(tree, two_commits):
+    _, _, first, _ = two_commits
+    for base, steps in ((None, TS + RUST), ("", TS + RUST), (first, RUST)):
+        proc = light(tree, **({} if base is None else {"ASG_CHECK_BASE": base}))
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert summary(proc.stdout) == {name: "ok" for name in steps + LIGHT}
+
+
+def test_light_refuses_a_base_head_does_not_descend_from(tree, two_commits):
+    git, commit, first, _ = two_commits
+    git("checkout", "-q", "-b", "side", first)
+    side = commit("side.txt")
+    git("checkout", "-q", "-")
+    for base in (side, "0" * 40, "no-such-ref"):
+        proc = light(tree, ASG_CHECK_BASE=base)
+        assert proc.returncode == 1, proc.stdout + proc.stderr
+        assert "is not a commit HEAD descends from" in proc.stderr
+        assert "=== summary" not in proc.stdout
+
+
+def test_the_allowlist_check_keeps_the_merge_base_when_a_base_is_set(tree):
+    git, allowlist = real_git(tree), tree["root"] / ".github" / "neutrality-dependencies.json"
+    git("init", "-q")
+    for content in ("main's", "the branch's"):
+        allowlist.write_text(content)
+        git("add", "-A")
+        git("commit", "-qm", content)
+        if content == "main's":
+            git("update-ref", "refs/remotes/origin/main", "HEAD")
+    proc = light(tree, ASG_CHECK_BASE="HEAD")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "base allowlist: main's\n" in tree["log"].read_text()
+
+
+def test_full_ignores_the_base(tree):
+    # A run that read the base would stop at git's failure.
+    proc = run(tree, ASG_CHECK_BASE="no-such-ref", FAKE_FAIL="^git rev-parse --verify")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "storage interlock: postgres" in summary(proc.stdout)
 
 
 @pytest.mark.parametrize("host", ["", "unix:///mine.sock"])
