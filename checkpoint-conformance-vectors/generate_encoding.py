@@ -172,6 +172,8 @@ def build() -> dict:
         "unprotected bignum 1 inside a tag": statement(unprotected=under(Raw(b"\xd9\x03\xe8\xc2\x41\x01"))),
         "unprotected bignum with an indefinite string": statement(unprotected=under(Raw(b"\xc2\x5f\x41\x01\xff"))),
         "payload large bignum with a leading zero": extra_claim(padded),
+        "unprotected bignum with a truncated length": statement(unprotected=under(Raw(b"\xc2\x58"))),
+        "unprotected bignum with truncated content": statement(unprotected=under(Raw(b"\xc2\x49\x01"))),
         "wide payload map head": statement(payload=enc(Wide(claims))),
         "indefinite payload map": statement(payload=enc(Indefinite(claims))),
         "wide log_size": statement(payload=enc({**claims, "log_size": Wide(claims["log_size"])})),
