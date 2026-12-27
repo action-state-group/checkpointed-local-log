@@ -165,7 +165,10 @@ def build() -> dict:
     # one byte wider at 24 and again at 256.
     for kept in (24, 255, 256):
         cases[f"{kept} claims beside one holding a tag"] = with_entries(kept + 1, large)
+    # A claim name is text (nested maps may still be keyed by integers).
+    cases["claim holding an integer-keyed map"] = extra_claim({1: 0})
     controls = list(cases)
+    cases["integer claim name"] = statement(payload=enc(ordered({**claims, 1: 0})))
     cases |= {
         "wide tag head": statement(tag=b"\xd8\x12"),
         "wide array head": statement(array=lambda items: b"\x98\x04" + items),

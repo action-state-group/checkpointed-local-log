@@ -7,6 +7,8 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+- **The wire-form verifiers refuse a claim name that is not text (#470)**, in all
+  four libraries, as draft -06 requires; integer keys in nested maps stay.
 - **Two valid checkpoints are no longer refused by the wire-form verifiers
   (#468).** An integer below -2^63 in a claim the verifier does not read is
   accepted (all four libraries; the ML-DSA fixture's case changes from refuse to

@@ -133,6 +133,11 @@ func VerifyWire02(statement, producer []byte) (Wire02, error) {
 	if err != nil {
 		return out, err
 	}
+	for name := range claims {
+		if _, ok := name.(string); !ok {
+			return out, fmt.Errorf("checkpoint payload claim name is not text")
+		}
+	}
 	// An unknown claim holding a tag or a simple value is kept as its encoded
 	// item: it is signed, and its tag is not interpreted.
 	for name, value := range opaque {

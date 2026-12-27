@@ -112,6 +112,8 @@ def verify_wire02_checkpoint(statement: bytes, producer_key: bytes, profile: str
     claims = _decode(payload, known=_CLAIMS_READ)
     if not isinstance(claims, Mapping):
         raise Wire02Error("payload is not a map")
+    if not all(type(name) is str for name in claims):
+        raise Wire02Error("payload claim name is not text")
     return _check_claims(claims, iss, sub, hashlib.sha256(sig_structure).digest(), profile)
 
 
