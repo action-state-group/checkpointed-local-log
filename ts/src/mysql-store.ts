@@ -108,7 +108,6 @@ export class MysqlStore
       if (openOptions.validate === false) {
         await MysqlStore.checkSchema(pool, true);
         await backend.checkSpelling();
-        await backend.requireLog();
       } else {
         await MysqlStore.provision(pool, logId);
         // Before the validation, which would read the other spelling's rows.
@@ -228,17 +227,9 @@ export class MysqlStore
       throw new CllError("corrupt", `missing table ${missing}`);
   }
 
-  private async requireLog(): Promise<void> {
-    const [rows] = await this.pool.execute(
-      "SELECT 1 FROM cll_meta WHERE log_id=?",
-      [this.logId],
-    );
-    if ((rows as unknown[]).length === 0)
-      throw new CllError("corrupt", "missing CLL metadata");
-  }
-
   // Tables made before their ID columns took utf8mb4_bin compare IDs without
-  // case, so "DEMO" would read and write the log "demo".
+  // case, so "DEMO" would read and write the log "demo". One read also requires
+  // the row: one found later could be another spelling, created since.
   private async checkSpelling(): Promise<void> {
     // A plain string, whatever the caller's pool options ask for.
     const [rows] = await this.pool.execute({
@@ -249,7 +240,9 @@ export class MysqlStore
       typeCast: (_field, next) => next(),
     });
     const stored = (rows as unknown as [string][])[0]?.[0];
-    if (stored !== undefined && stored !== this.logId)
+    if (stored === undefined)
+      throw new CllError("corrupt", "missing CLL metadata");
+    if (stored !== this.logId)
       throw new CllError(
         "invalid",
         `log ID "${this.logId}" matches the stored log "${stored}" only without case`,

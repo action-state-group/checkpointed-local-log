@@ -343,12 +343,15 @@ fn check_spelling(conn: &mut impl Queryable, log: Log<'_>) -> Result<()> {
             .as_str(),
         (log.id,),
     )?;
+    // One read answers both questions: a row found later could be another
+    // spelling, created since.
     match stored {
         Some(stored) if stored != log.id => Err(Error::invalid(format!(
             "log ID {:?} matches the stored log {stored:?} only without case",
             log.id
         ))),
-        _ => Ok(()),
+        Some(_) => Ok(()),
+        None => Err(Error::corrupt("missing CLL metadata; call init")),
     }
 }
 

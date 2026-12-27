@@ -191,9 +191,6 @@ func open(ctx context.Context, dsn, logID string, want cll.Hash, validate bool) 
 		return nil, errors.Join(err, db.Close())
 	}
 	if !validate {
-		if err := requireMetadata(ctx, db, ref.sql("SELECT 1 FROM cll_meta WHERE log_id=?"), ref); err != nil {
-			return nil, errors.Join(classify(err), db.Close())
-		}
 		return store, nil
 	}
 	if err := validateEntries(ctx, db, ref); err != nil {
@@ -303,8 +300,10 @@ func checkSchema(ctx context.Context, q queryer, ref logRef, requireAll bool) (r
 func checkSpelling(ctx context.Context, q queryer, ref logRef) error {
 	var stored string
 	err := q.QueryRowContext(ctx, ref.sql("SELECT log_id FROM cll_meta WHERE log_id=?"), ref.id).Scan(&stored)
+	// One read answers both questions: a row found later could be another
+	// spelling, created since.
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil
+		return fmt.Errorf("%w: missing CLL metadata", cll.ErrCorrupt)
 	}
 	if err != nil {
 		return classify(err)
