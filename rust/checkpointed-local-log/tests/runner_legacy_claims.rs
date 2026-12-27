@@ -3,15 +3,27 @@
 //! in the draft -01 claim form, continues over them, and a runner without it
 //! keeps the current form.
 
-use cll::checkpoint::{
-    encode_checkpoint_claims, encode_checkpoint_claims_v01, verify_checkpoint_cose_offline,
-};
+use cll::checkpoint::{encode_checkpoint_claims, encode_checkpoint_claims_v01};
 use cll::log::memory::MemoryStore;
 use cll::log::{AppendInput, CheckpointStateStore, EntryStore, Timestamp};
 use cll::runner::{CheckpointRunner, RunnerConfig};
 use coset::{CoseSign1, TaggedCborSerializable};
 use ed25519_dalek::SigningKey;
 use std::sync::Arc;
+
+/// The statement as whichever read takes it: the default one, or for the -01
+/// form the named one.
+fn read(statement: &[u8]) -> cll::checkpoint::CoseCheckpointVerification {
+    let result = cll::checkpoint::verify_checkpoint_cose_offline(statement);
+    if result.reason != Some(cll::checkpoint::EARLIER_FORM) {
+        return result;
+    }
+    cll::checkpoint::verify_earlier_form_checkpoint_cose(
+        statement,
+        None,
+        cll::checkpoint::SignatureProfile::Default,
+    )
+}
 
 fn time(text: &str) -> Timestamp {
     Timestamp::parse(text).unwrap()
@@ -44,7 +56,7 @@ fn runner(store: &Arc<MemoryStore>, legacy: bool) -> CheckpointRunner<MemoryStor
 /// equal the -01 encoding of what it verifies to, else the current one.
 fn stored(store: &MemoryStore) -> (Vec<u8>, bool) {
     let bytes = store.load_cll().unwrap().checkpoint.unwrap().bytes;
-    let result = verify_checkpoint_cose_offline(&bytes);
+    let result = read(&bytes);
     assert!(result.ok, "{:?}", result.errors);
     let decoded = result.decoded.unwrap();
     let record = decoded.to_checkpoint_record();
@@ -88,19 +100,13 @@ fn a_legacy_runner_signs_01_claims_and_the_default_does_not() {
         assert!(!current_v01, "entry {bytes}");
         assert_ne!(legacy_bytes, current_bytes);
         let (l, c) = (
-            verify_checkpoint_cose_offline(&legacy_bytes)
-                .decoded
-                .unwrap(),
-            verify_checkpoint_cose_offline(&current_bytes)
-                .decoded
-                .unwrap(),
+            read(&legacy_bytes).decoded.unwrap(),
+            read(&current_bytes).decoded.unwrap(),
         );
         assert_eq!(l.to_checkpoint_record(), c.to_checkpoint_record());
         assert_eq!(l.consistency_proof, c.consistency_proof);
     }
-    let decoded = verify_checkpoint_cose_offline(&stored(&legacy).0)
-        .decoded
-        .unwrap();
+    let decoded = read(&stored(&legacy).0).decoded.unwrap();
     assert!(decoded.prev_size > 0 && decoded.consistency_proof.is_some());
 }
 
@@ -120,7 +126,7 @@ fn runners_continue_over_01_checkpoints() {
     assert!(reopened.run_once(time("2026-12-21T12:00:03.000Z")).unwrap());
     let (bytes, v01) = stored(&store);
     assert!(v01);
-    let decoded = verify_checkpoint_cose_offline(&bytes).decoded.unwrap();
+    let decoded = read(&bytes).decoded.unwrap();
     assert_eq!((decoded.prev_size, decoded.mmr_size), (1, 3));
 
     append(&store, 3, "2026-12-21T12:00:04.000Z");
@@ -128,6 +134,6 @@ fn runners_continue_over_01_checkpoints() {
     assert!(default.run_once(time("2026-12-21T12:00:05.000Z")).unwrap());
     let (bytes, v01) = stored(&store);
     assert!(!v01);
-    let decoded = verify_checkpoint_cose_offline(&bytes).decoded.unwrap();
+    let decoded = read(&bytes).decoded.unwrap();
     assert_eq!((decoded.prev_size, decoded.mmr_size), (3, 4));
 }

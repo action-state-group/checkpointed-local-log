@@ -1450,6 +1450,8 @@ pub struct DecodedCheckpointCose {
     /// 2^53-1. The checkpoint still verifies; a verifier counting Receipts
     /// counts none for it.
     pub cadence_invalid: bool,
+    /// The claims are in the draft -01 form, not the current one.
+    pub earlier_form: bool,
 }
 
 impl DecodedCheckpointCose {
@@ -1489,6 +1491,62 @@ pub struct CoseCheckpointVerification {
 /// claims map is not in the key order RFC 8949 Section 4.2.1 requires (the only
 /// thing wrong with it).
 pub const CLAIMS_NOT_DETERMINISTIC: &str = "claims-not-deterministic";
+
+/// The outcome of a statement in the draft -01 claims form whose signature,
+/// claims and proof check out: draft -06 does not define that form, so it is
+/// not reported verified. [`verify_earlier_form_checkpoint_cose`] reads it.
+pub const EARLIER_FORM: &str = "earlier-form";
+/// The sentence a reader is shown for [`EARLIER_FORM`].
+pub const EARLIER_FORM_SENTENCE: &str = "This checkpoint is in the earlier form of draft -01. Its signature, its claims and any consistency proof it carries are valid, but it is not verified under the current checkpoint format.";
+
+/// What a default verifier reports for `result`: a statement in the -01 form
+/// is not `ok` and returns no claims.
+fn current_form_only(result: CoseCheckpointVerification) -> CoseCheckpointVerification {
+    match &result.decoded {
+        Some(decoded) if result.ok && decoded.earlier_form => CoseCheckpointVerification {
+            errors: vec![EARLIER_FORM_SENTENCE.to_string()],
+            reason: Some(EARLIER_FORM),
+            ..Default::default()
+        },
+        _ => result,
+    }
+}
+
+/// The named read of a stored checkpoint in the draft -01 form, outside draft
+/// -06: every check [`verify_checkpoint_cose_offline`] (`keys` is `None`) or
+/// [`verify_checkpoint_cose_with_profile`] makes. An `ok` result has `reason`
+/// [`EARLIER_FORM`]; a statement in the current form is not `ok` here. Without
+/// `keys`, `profile` must be the default.
+pub fn verify_earlier_form_checkpoint_cose(
+    cose_bytes: &[u8],
+    keys: Option<&[TrustedKey]>,
+    profile: SignatureProfile,
+) -> CoseCheckpointVerification {
+    let mut result = match keys {
+        None if profile == SignatureProfile::Default => verify_cose(cose_bytes, None).result,
+        keys => {
+            let (mut uncovered, mut ml_dsa_key) = (false, None);
+            verify_claims(
+                cose_bytes,
+                Some(keys.unwrap_or_default()),
+                &mut uncovered,
+                &mut ml_dsa_key,
+                profile,
+            )
+        }
+    };
+    match &result.decoded {
+        Some(decoded) if result.ok && decoded.earlier_form => {
+            result.reason = Some(EARLIER_FORM);
+            result
+        }
+        _ if result.ok => CoseCheckpointVerification {
+            errors: vec!["the checkpoint is not in the draft -01 form".to_string()],
+            ..Default::default()
+        },
+        _ => result,
+    }
+}
 
 /// The statement with its unprotected header cut out and an empty one put in
 /// its place, or `None` when the header is not one. The header is not signed,
@@ -1584,7 +1642,7 @@ fn shortest_map_head(data: &[u8]) -> bool {
 /// checkpoint that did not grow (`prev_size == log_size`) must carry no
 /// proof and commit to the same peaks as `prev_commitment`.
 pub fn verify_checkpoint_cose_offline(cose_bytes: &[u8]) -> CoseCheckpointVerification {
-    verify_cose(cose_bytes, None).result
+    current_form_only(verify_cose(cose_bytes, None).result)
 }
 
 /// [`verify_checkpoint_cose_offline`] under public keys the caller already
@@ -1598,7 +1656,7 @@ pub fn verify_checkpoint_cose_with_keys(
     cose_bytes: &[u8],
     keys: &[TrustedKey],
 ) -> CoseCheckpointVerification {
-    verify_cose(cose_bytes, Some(keys)).result
+    current_form_only(verify_cose(cose_bytes, Some(keys)).result)
 }
 
 /// [`verify_checkpoint_cose_with_keys`] under `profile`. Under CNSA 2.0
@@ -1612,8 +1670,17 @@ pub fn verify_checkpoint_cose_with_profile(
     keys: &[TrustedKey],
     profile: SignatureProfile,
 ) -> CoseCheckpointVerification {
-    let mut uncovered = false;
-    let mut ml_dsa_key = None;
+    current_form_only(verify_either_form(cose_bytes, keys, profile))
+}
+
+/// [] for either claims form: the read of
+/// a log's own stored history.
+pub(crate) fn verify_either_form(
+    cose_bytes: &[u8],
+    keys: &[TrustedKey],
+    profile: SignatureProfile,
+) -> CoseCheckpointVerification {
+    let (mut uncovered, mut ml_dsa_key) = (false, None);
     verify_claims(
         cose_bytes,
         Some(keys),
@@ -1628,6 +1695,9 @@ pub fn verify_checkpoint_cose_with_profile(
 pub enum CheckpointOutcome {
     /// It verifies.
     Verified,
+    /// It would verify, but its claims are in the draft -01 form. Its code is
+    /// [`EARLIER_FORM`].
+    EarlierForm,
     /// It reads as a checkpoint, but no key given covers it, so its signature
     /// was not checked.
     NoCoveringKey,
@@ -1656,7 +1726,7 @@ pub enum CheckpointOutcome {
 /// itself.
 pub fn checkpoint_outcome(cose_bytes: &[u8], keys: Option<&[TrustedKey]>) -> CheckpointOutcome {
     use CheckpointOutcome::{
-        ClaimsNotDeterministic, Malformed, NoCoveringKey, SignatureInvalid, Verified,
+        ClaimsNotDeterministic, EarlierForm, Malformed, NoCoveringKey, SignatureInvalid, Verified,
     };
     if cose_bytes.len() > MAX_STATEMENT_BYTES || !is_well_formed(cose_bytes) {
         return Malformed;
@@ -1679,7 +1749,9 @@ pub fn checkpoint_outcome(cose_bytes: &[u8], keys: Option<&[TrustedKey]>) -> Che
     }
     // Out of key order, only a statement whose signature holds is named for it;
     // every other outcome is what any statement refused on its claims is.
+    let earlier_form = claims.decoded.as_ref().is_some_and(|d| d.earlier_form);
     let named = |outcome| match (order_only, outcome) {
+        (false, Verified) if earlier_form => EarlierForm,
         (false, outcome) => outcome,
         (true, Verified) => ClaimsNotDeterministic,
         (true, _) => Malformed,
@@ -1690,7 +1762,7 @@ pub fn checkpoint_outcome(cose_bytes: &[u8], keys: Option<&[TrustedKey]>) -> Che
         Some(keys) => keys,
         None if matches!(alg, -49 | -50) => &[],
         None => {
-            let offline = verify_checkpoint_cose_offline(cose_bytes);
+            let offline = verify_cose(cose_bytes, None).result;
             return named(if offline.ok || offline.reason.is_some() {
                 Verified
             } else {
@@ -2792,6 +2864,7 @@ fn check_claims_with(
         cadence_seconds,
         consistency_proof,
         cadence_invalid,
+        earlier_form: legacy,
     };
 
     // -02 checks 3 and 4: complete sizes, in order, and each commitment

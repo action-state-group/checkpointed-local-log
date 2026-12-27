@@ -89,7 +89,7 @@ text. It is this repository's witness interface; draft -05 defines no witness.
   every verifier MUST accept it. The protected header is not pinned across
   producers (its map order is each COSE library's own), so a producer's own
   statement is checked by verifying it and comparing its payload with
-  `claims_hex`. `pre02_cose_hex` is the same checkpoint in the -01 claims form (a CBOR array of peaks, a map-shaped consistency proof) with the pre-02 per-checkpoint `sub` `<log>#<size>`; every verifier MUST still accept it and no producer emits it. `reference_verifier.py` regenerates both byte-for-byte;
+  `claims_hex`. `pre02_cose_hex` is the same checkpoint in the -01 claims form (a CBOR array of peaks, a map-shaped consistency proof) with the pre-02 per-checkpoint `sub` `<log>#<size>`; each library's named read of the earlier form accepts it, its default verifier answers `earlier-form`, and no producer emits it. `reference_verifier.py` regenerates both byte-for-byte;
   `rust/checkpointed-local-log/tests/checkpoint_cose_vectors.rs` checks the Rust crate.
 
 - `vectors.json` contains 2 cases: `checkpoint-first-2-leaves` (a log's
@@ -144,7 +144,9 @@ text. It is this repository's witness interface; draft -05 defines no witness.
   (Python `checkpoint_outcome`, TypeScript `checkpointOutcome`, Rust
   `checkpoint_outcome`, Go `checkpoint.StatementOutcome`) says about a
   statement under a key list: `verified`, `no-covering-key`,
-  `signature-invalid`, `malformed` or `claims-not-deterministic` (the signature
+  `signature-invalid`, `malformed`, `earlier-form` (it would verify, but its
+  claims are in the draft -01 form, which draft -06 does not define) or
+  `claims-not-deterministic` (the signature
   holds under a covering key, but the claims map is out of key order and that is
   the only fault; without a covering key, or with a bad signature, it is
   `malformed`). A case's `keys` is `null` when no key

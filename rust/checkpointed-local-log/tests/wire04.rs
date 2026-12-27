@@ -85,8 +85,22 @@ fn claim(statement: &[u8], name: &str) -> CborValue {
         .unwrap()
 }
 
+/// The statement as whichever read takes it: the default one, or for the -01
+/// form the named one.
+fn read(statement: &[u8]) -> cll::checkpoint::CoseCheckpointVerification {
+    let result = cll::checkpoint::verify_checkpoint_cose_offline(statement);
+    if result.reason != Some(cll::checkpoint::EARLIER_FORM) {
+        return result;
+    }
+    cll::checkpoint::verify_earlier_form_checkpoint_cose(
+        statement,
+        None,
+        cll::checkpoint::SignatureProfile::Default,
+    )
+}
+
 fn ok(statement: &[u8]) -> CoseCheckpointVerification {
-    let result = verify_checkpoint_cose_offline(statement);
+    let result = read(statement);
     assert!(result.ok, "{:?}", result.errors);
     result
 }
@@ -561,4 +575,30 @@ fn nesting_in_the_second_place_of_every_array_is_refused_without_overflowing() {
         cll::checkpoint::checkpoint_outcome(&statement, None),
         cll::checkpoint::CheckpointOutcome::Malformed
     );
+}
+
+#[test]
+fn a_01_statement_is_reported_as_the_earlier_form_and_not_verified() {
+    let nodes = store(3);
+    let (record, current) = cut(&nodes, 4, 0);
+    let old = as_v01(&record, &current);
+    let result = verify_checkpoint_cose_offline(&old);
+    assert_eq!(
+        (result.ok, result.reason, result.decoded.is_none()),
+        (false, Some(cll::checkpoint::EARLIER_FORM), true)
+    );
+    assert_eq!(result.errors, [cll::checkpoint::EARLIER_FORM_SENTENCE]);
+    assert_eq!(
+        cll::checkpoint::checkpoint_outcome(&old, None),
+        cll::checkpoint::CheckpointOutcome::EarlierForm
+    );
+    // The named read is for that form alone.
+    let named = |statement: &[u8]| {
+        cll::checkpoint::verify_earlier_form_checkpoint_cose(
+            statement,
+            None,
+            cll::checkpoint::SignatureProfile::Default,
+        )
+    };
+    assert!(named(&old).ok && !named(&current).ok);
 }

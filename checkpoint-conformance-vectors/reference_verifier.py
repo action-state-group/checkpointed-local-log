@@ -138,7 +138,11 @@ def check_cose_vectors(doc: VectorsDoc, sk: Ed25519PrivateKey, failures: list[st
 
     import cbor2
     from cll.checkpoint import ConsistencyProof, MemoryNodeStore, add_leaf, leaf_hash, peaks
-    from cll.checkpoint.cose_wire import checkpoint_to_cose, verify_checkpoint_cose_offline
+    from cll.checkpoint.cose_wire import (
+        checkpoint_to_cose,
+        verify_checkpoint_cose_offline,
+        verify_earlier_form_checkpoint_cose,
+    )
 
     pinned = json.loads((pathlib.Path(__file__).parent / "cose-vectors.json").read_text())
     store = MemoryNodeStore()
@@ -176,7 +180,7 @@ def check_cose_vectors(doc: VectorsDoc, sk: Ed25519PrivateKey, failures: list[st
         if cose.hex() != vector["cose_hex"]:
             failures.append(f"{name}: COSE statement differs from the pinned bytes")
         if "pre02_cose_hex" in vector:
-            old = verify_checkpoint_cose_offline(bytes.fromhex(vector["pre02_cose_hex"]))
+            old = verify_earlier_form_checkpoint_cose(bytes.fromhex(vector["pre02_cose_hex"]))
             if not old.ok:
                 failures.append(f"{name}: pinned pre-02 COSE statement does not verify: {old.errors}")
         result = verify_checkpoint_cose_offline(bytes.fromhex(vector["cose_hex"]))

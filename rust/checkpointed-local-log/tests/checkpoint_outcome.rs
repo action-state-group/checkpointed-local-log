@@ -45,6 +45,7 @@ fn every_vector_gives_its_outcome() {
         });
         let expected = match case["expected"].as_str().unwrap() {
             "verified" => CheckpointOutcome::Verified,
+            "earlier-form" => CheckpointOutcome::EarlierForm,
             "no-covering-key" => CheckpointOutcome::NoCoveringKey,
             "signature-invalid" => CheckpointOutcome::SignatureInvalid,
             "malformed" => CheckpointOutcome::Malformed,

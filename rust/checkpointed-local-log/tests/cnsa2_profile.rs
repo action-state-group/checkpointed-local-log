@@ -187,11 +187,19 @@ fn rust_signs_cnsa2_checkpoints() {
             assert_eq!(made.record.root.len(), 96);
             assert_eq!(made.record.key_id, signer.key_id());
             let statement = made.statement.unwrap();
-            let verified = verify_checkpoint_cose_with_profile(
-                &statement,
-                std::slice::from_ref(&key),
-                SignatureProfile::Cnsa2,
-            );
+            let verified = if legacy {
+                cll::checkpoint::verify_earlier_form_checkpoint_cose(
+                    &statement,
+                    Some(std::slice::from_ref(&key)),
+                    SignatureProfile::Cnsa2,
+                )
+            } else {
+                verify_checkpoint_cose_with_profile(
+                    &statement,
+                    std::slice::from_ref(&key),
+                    SignatureProfile::Cnsa2,
+                )
+            };
             assert!(verified.ok, "{legacy} {size}: {:?}", verified.errors);
             assert_eq!(
                 verified.decoded.unwrap().peaks,
