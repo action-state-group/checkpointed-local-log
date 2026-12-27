@@ -7,7 +7,7 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
-## Python 0.23.0, TypeScript 0.17.0, Rust crate 0.18.0 and Go module 0.17.0 — not released
+## Python 0.23.0, TypeScript 0.17.0, Rust crate 0.18.0 and Go module 0.17.0 — 2026-12-27
 
 **The -01 form is read here as section 4.4 of the draft in this repository at
 `37731ca717ce19beebd615c44f06c4f0495df788` says; that text is not yet posted to the

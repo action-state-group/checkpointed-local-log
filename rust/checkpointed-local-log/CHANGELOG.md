@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## 0.18.0 — not released
+## 0.18.0 — 2026-12-27
 
 **The -01 form is read here as section 4.4 of the draft in this repository at
 `37731ca717ce19beebd615c44f06c4f0495df788` says; that text is not yet posted to the
