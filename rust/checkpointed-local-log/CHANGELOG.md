@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Not yet as draft -06 says: the outcome functions and verifiers still answer
+  `verified` for a checkpoint in the -01 form, which its section 4.4 does not
+  allow. That changes in a later, breaking release.
 - **A checkpoint whose unprotected header nests 15 or 16 levels is now read;
   every earlier release calls it malformed, so update readers first.** Draft -06
   requires 16 ([#456](https://github.com/action-state-group/checkpointed-local-log/issues/456)).
