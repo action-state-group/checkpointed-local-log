@@ -316,9 +316,9 @@ within them, including in a claim the verifier does not understand. The
 payload's own keys, the claim names, MUST be text strings. A verifier MUST
 reject a checkpoint that breaks this rule as malformed.
 
-A verifier MUST accept a checkpoint of at most 65,536 bytes in which the
-protected header and the payload each nest at most 16 arrays and maps, and the
-unprotected header at most 14, each of the three holding at most 10,000 array
+A verifier MUST accept an otherwise valid checkpoint of at most 65,536 bytes
+in which the protected header and the payload each nest at most 16 arrays,
+maps and tags, and the unprotected header at most 14, each of the three holding at most 10,000 array
 elements and map entries in all. It MAY reject a larger one as malformed, and
 a producer MUST NOT write one.
 

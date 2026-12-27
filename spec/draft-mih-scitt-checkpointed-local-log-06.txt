@@ -450,11 +450,12 @@ Mih                       Expires 29 June 2027                  [Page 8]
 Internet-Draft                     CLL                     December 2026
 
 
-   A verifier MUST accept a checkpoint of at most 65,536 bytes in which
-   the protected header and the payload each nest at most 16 arrays and
-   maps, and the unprotected header at most 14, each of the three
-   holding at most 10,000 array elements and map entries in all.  It MAY
-   reject a larger one as malformed, and a producer MUST NOT write one.
+   A verifier MUST accept an otherwise valid checkpoint of at most
+   65,536 bytes in which the protected header and the payload each nest
+   at most 16 arrays, maps and tags, and the unprotected header at most
+   14, each of the three holding at most 10,000 array elements and map
+   entries in all.  It MAY reject a larger one as malformed, and a
+   producer MUST NOT write one.
 
    log_size and prev_size are tree sizes in the sense of the MMR
    profile.  They count nodes, not entries.  A producer that wants to
@@ -495,7 +496,6 @@ Internet-Draft                     CLL                     December 2026
 
    1.  alg is not in Table 2 (or, under the CNSA 2.0 profile below, is
        not -50);
-
 
 
 
