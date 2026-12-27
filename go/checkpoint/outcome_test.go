@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -98,6 +99,21 @@ func accepts(statement []byte, signers []checkpoint.TrustedSigner) bool {
 	return false
 }
 
+// namedReadAccepts is the named read of the -01 form, with a key list or
+// without one.
+func namedReadAccepts(statement []byte, signers []checkpoint.TrustedSigner) bool {
+	record, err := checkpoint.ParseRecord(statement)
+	if err != nil {
+		return false
+	}
+	if signers == nil {
+		return record.VerifyEarlierFormSignature() == nil
+	}
+	return slices.ContainsFunc(signers, func(signer checkpoint.TrustedSigner) bool {
+		return record.VerifyEarlierFormSignatureWith(signer) == nil
+	})
+}
+
 func TestStatementOutcomeVectors(t *testing.T) {
 	vectors := readOutcomeVectors(t)
 	for _, c := range vectors.Cases {
@@ -106,8 +122,14 @@ func TestStatementOutcomeVectors(t *testing.T) {
 			require.NoError(t, err)
 			signers := vectors.signers(t, c.Keys)
 			assert.Equal(t, c.Expected, checkpoint.StatementOutcome(statement, signers))
+			assert.Equal(t, c.Expected == checkpoint.OutcomeEarlierForm, namedReadAccepts(statement, signers))
 			detail := checkpoint.StatementOutcomeDetail(statement, signers)
 			assert.Equal(t, c.Expected, detail.Outcome)
+			if detail.Claims != nil {
+				// A record read with the order ignored verifies nowhere.
+				assert.Error(t, detail.Claims.VerifySignature())
+				assert.Error(t, detail.Claims.VerifyEarlierFormSignature())
+			}
 			assert.Equal(t, c.Rust020, detail.Rust020Order)
 			// An order-only statement returns its claims as signed; no other
 			// outcome returns any.

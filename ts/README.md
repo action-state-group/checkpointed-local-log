@@ -185,7 +185,9 @@ checkpoints.
 
 `checkpointOutcome(statement, trustedKeys?)`, in both entries, says why a
 checkpoint does or does not verify: `verified`, `no-covering-key` (its signature
-was not checked), `signature-invalid`, `malformed` or `claims-not-deterministic`
+was not checked), `signature-invalid`, `malformed`, `earlier-form` (it checks
+out but is in the draft -01 form, so it is not verified; read it with
+`verifyEarlierFormCheckpoint`) or `claims-not-deterministic`
 (its signature holds under a covering key, but its claims are not in
 deterministic CBOR key order and nothing else is wrong; it is still refused).
 

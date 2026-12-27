@@ -557,13 +557,12 @@ def verify_bundle_log_integrity_detailed(
                     if decoded.earlier_form:
                         earlier_form = True
                         notices.append(EARLIER_FORM_SENTENCE)
-                    notices.append(
-                        "checkpoint COSE-wire statement independently checked (signature + "
-                        if decoded.earlier_form
-                        else "checkpoint COSE-wire statement independently verified (signature + "
-                        "CWT identity + consistency proof, if any) -- checkable by a generic "
-                        "COSE/SCITT verifier with no cll-specific code"
-                    )
+                    else:
+                        notices.append(
+                            "checkpoint COSE-wire statement independently verified (signature + "
+                            "CWT identity + consistency proof, if any) -- checkable by a generic "
+                            "COSE/SCITT verifier with no cll-specific code"
+                        )
 
         if b.checkpoint.witnesses:
             stamp_checks = [

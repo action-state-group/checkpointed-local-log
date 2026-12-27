@@ -95,7 +95,10 @@ ok, errors = verify_bundle_log_integrity(bundle, checkpoint_keys=[key])
 
 That list holds non-fatal notices beside the errors.
 `verify_bundle_log_integrity_detailed` takes the same arguments and returns them
-apart, as `(ok, errors, notices)`; `ok` is true exactly when `errors` is empty.
+apart, as `(ok, errors, notices)`. Check `ok`, not the error list: a bundle whose
+`checkpoint_cose` is in the draft -01 form and otherwise passes has no errors
+and is not `ok`, unless the call passes `accept_earlier_form=True`, the read of
+stored history. Its notices hold the earlier-form sentence either way.
 
 `checkpoint_keys` verifies the covering and the previous checkpoint's JSON
 signatures and the attached COSE statement, each under a key trusted for that

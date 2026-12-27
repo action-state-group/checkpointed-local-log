@@ -229,6 +229,9 @@ type Record struct {
 	signedLog string
 	// earlierForm says the signed claims are in the draft -01 form.
 	earlierForm bool
+	// unordered says the record was read with the claims' key order ignored,
+	// for OutcomeDetail: no verifier method accepts it.
+	unordered bool
 }
 
 // ErrEarlierForm is what a default verifier returns for a checkpoint in the
@@ -242,8 +245,13 @@ var ErrEarlierForm = errors.New("This checkpoint is in the earlier form of draft
 // draft -01 claims form.
 func (r Record) EarlierForm() bool { return r.earlierForm }
 
+var errUnordered = errors.New("checkpoint claims are not in deterministic key order")
+
 // defaultForm is a verification result as a default verifier reports it.
 func (r Record) defaultForm(err error) error {
+	if err == nil && r.unordered {
+		return errUnordered
+	}
 	if err == nil && r.earlierForm {
 		return ErrEarlierForm
 	}
@@ -252,6 +260,9 @@ func (r Record) defaultForm(err error) error {
 
 // namedForm is a verification result as the read of the -01 form reports it.
 func (r Record) namedForm(err error) error {
+	if err == nil && r.unordered {
+		return errUnordered
+	}
 	if err == nil && !r.earlierForm {
 		return fmt.Errorf("the checkpoint is not in the draft -01 form")
 	}
@@ -411,7 +422,7 @@ func parseRecord(h mmr.Hash, data []byte, ordered bool) (Record, error) {
 		PrevRoot: hex.EncodeToString(rootFromPeaks(h, prevPeaks)), KeyID: hex.EncodeToString(kid), Alg: int64(algorithm),
 		Timestamp: timestamp, issuedAt: wire.IssuedAt, NewPeaks: clonePeaks(newPeaks), PrevPeaks: clonePeaks(prevPeaks),
 		statement: append([]byte(nil), data...), signedLog: issuer, hash: h,
-		earlierForm: !isForm04(h, message.Payload),
+		earlierForm: !isForm04(h, message.Payload), unordered: !ordered,
 	}
 	record.Cadence, record.CadenceInvalid = wire.Cadence, wire.cadenceInvalid
 	record.ConsistencyProof = proof
@@ -720,7 +731,8 @@ func signCheckpointCOSEForm(ctx context.Context, verifier Signer, payload []byte
 	if err != nil {
 		return nil, fmt.Errorf("encode checkpoint COSE: %w", err)
 	}
-	if err := verifier.VerifyCheckpoint(payload, encoded); err != nil {
+	// The legacy writer signs the -01 form, which checks out as ErrEarlierForm.
+	if err := verifier.VerifyCheckpoint(payload, encoded); err != nil && !errors.Is(err, ErrEarlierForm) {
 		return nil, fmt.Errorf("verify newly signed checkpoint: %w", err)
 	}
 	return encoded, nil
@@ -740,8 +752,7 @@ func (s *Ed25519Signer) VerifyCheckpoint(payload, statement []byte) error {
 	if record.KeyID != s.KeyID() {
 		return fmt.Errorf("checkpoint payload mismatch")
 	}
-	// A signer reloads what it wrote, in either form.
-	return record.verifySignature()
+	return record.defaultForm(record.verifySignature())
 }
 
 // wireClaims is a checkpoint's claims as read from either wire form; the

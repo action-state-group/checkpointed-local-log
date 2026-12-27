@@ -234,7 +234,8 @@ export const earlierFormCheckpointMetadata = (
   );
 /**
  * Why a checkpoint does or does not verify: `verified`, `no-covering-key`,
- * `signature-invalid`, `malformed` or `claims-not-deterministic`, as in the
+ * `signature-invalid`, `malformed`, `earlier-form` or
+ * `claims-not-deterministic`, as in the
  * Node entry. Without
  * `trustedKeys` a readable ML-DSA statement is `no-covering-key`.
  */

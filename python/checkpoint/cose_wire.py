@@ -560,7 +560,9 @@ class CoseCheckpointVerification:
     #: verify its algorithm. A configuration failure, not a bad signature.
     unverifiable: bool = False
     #: ``CLAIMS_NOT_DETERMINISTIC`` when the statement was refused for that
-    #: alone and its signature holds under a key that covers it; else ``None``.
+    #: alone and its signature holds under a key that covers it.
+    #: ``EARLIER_FORM`` when a default verifier refused a statement only for its
+    #: -01 form, and on an ``ok`` named read of that form. Else ``None``.
     reason: str | None = None
 
 
@@ -1133,6 +1135,8 @@ def checkpoint_outcome(
     - ``"signature-invalid"``: a covering key's signature does not verify;
     - ``"malformed"``: it fails a check that needs no key (the COSE shape, the
       protected header, the claims), whatever keys are given;
+    - ``"earlier-form"``: it would verify, but its claims are in the draft -01
+      form (:data:`EARLIER_FORM_SENTENCE`);
     - ``"claims-not-deterministic"``: the signature holds under a covering key
       (the statement's own ``kid`` for Ed25519 with no key list), but the
       claims map is not in the key order RFC 8949 Section 4.2.1 requires, and

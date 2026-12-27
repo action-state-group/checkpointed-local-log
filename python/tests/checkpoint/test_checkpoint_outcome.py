@@ -11,6 +11,7 @@ from cryptography.hazmat.primitives.asymmetric import mldsa
 
 from cll.checkpoint import cose_wire
 from cll.checkpoint import TrustedKey, checkpoint_outcome, checkpoint_outcome_detail, verify_checkpoint_cose_offline
+from cll.checkpoint.cose_wire import verify_earlier_form_checkpoint_cose
 from cll.checkpoint.witness import _checkpoint_entry_hash
 
 VECTORS = json.loads(
@@ -54,6 +55,8 @@ def test_outcome_vectors(case):
     # The outcome only names the reason: it is "verified" exactly when the verifier accepts.
     result = verify_checkpoint_cose_offline(statement, trusted_keys=keys)
     assert result.ok == (case["expected"] == "verified")
+    # The named read takes exactly the earlier form.
+    assert verify_earlier_form_checkpoint_cose(statement, trusted_keys=keys).ok == (case["expected"] == "earlier-form")
     # Delivery retries a statement only when a key could still make it verify.
     assert result.unverifiable == (case["expected"] == "no-covering-key")
 

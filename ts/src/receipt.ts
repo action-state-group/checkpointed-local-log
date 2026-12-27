@@ -7,7 +7,6 @@ import {
   decodeReceiptItem,
 } from "./cbor-strict.js";
 import { entryStatement } from "./checkpoint-verify.js";
-import { checkpointEntryHash } from "./checkpoint.js";
 import { readContinuity, type ReceiptContinuity } from "./continuity.js";
 import { HashFailureError } from "./errors.js";
 import type { TrustedKey } from "./signature.js";
@@ -15,6 +14,7 @@ import {
   copyTrustedKeys,
   requireCoveringKey,
   storedCheckpointMetadata,
+  storedCheckpointEntryHash,
 } from "./trusted.js";
 import { verifyEd25519 } from "./ed25519.js";
 import { limits } from "./types.js";
@@ -303,7 +303,10 @@ export class ReceiptVerifier {
         !Number.isSafeInteger(receipt.leafIndex)
       )
         return undefined;
-      const entry = await checkpointEntryHash(statement, this.trustedKeys);
+      const entry = await storedCheckpointEntryHash(
+        statement,
+        this.trustedKeys,
+      );
       if (
         entry === undefined ||
         Buffer.from(entry).toString("hex") !== receipt.entryHash

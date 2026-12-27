@@ -1483,7 +1483,9 @@ pub struct CoseCheckpointVerification {
     pub decoded: Option<DecodedCheckpointCose>,
     pub errors: Vec<String>,
     /// [`CLAIMS_NOT_DETERMINISTIC`] when the statement was refused for that
-    /// alone and its signature holds under a key that covers it; else `None`.
+    /// alone and its signature holds under a key that covers it.
+    /// [`EARLIER_FORM`] when a default verifier refused a statement only for its
+    /// -01 form, and on an `ok` named read of that form. Else `None`.
     pub reason: Option<&'static str>,
 }
 

@@ -11,6 +11,7 @@ import {
   verifyEarlierFormCheckpoint,
   earlierFormCheckpointMetadata,
   checkpointOutcome,
+  checkpointEntryHash,
 } from "../src/index.js";
 import * as node from "../src/mmr-node.js";
 
@@ -170,6 +171,7 @@ describe("draft -04 checkpoint claims", () => {
     expect(await verifyCheckpoint(first)).toBe(false);
     expect(await checkpointMetadata(first)).toBeUndefined();
     expect(await checkpointOutcome(first)).toBe("earlier-form");
+    expect(await checkpointEntryHash(first)).toBeUndefined();
     expect(await verifyEarlierFormCheckpoint(first)).toBe(true);
     expect(await verifyEarlierFormCheckpoint(grown)).toBe(true);
     // The next checkpoint, in -04, carries on from the -01 one's size.

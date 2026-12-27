@@ -340,6 +340,14 @@ def build() -> dict:
             case(label, "empty key list", [], unheld)
             case(label, "covering key", [covering], covered)
 
+    # A broken proof under a signature that holds: no read accepts it.
+    grown_claims = dict(cbor2.loads(parts(bytes.fromhex(earlier[-8]["statements_hex"][1]))[2]))
+    grown_claims["consistency_proof"] = flip_path(grown_claims["consistency_proof"])
+    label = "ed25519 -19 -01 form grown, signed broken proof"
+    statements[label] = sign_minus_19(seed_19, log_19, canonical(grown_claims)).hex()
+    case(label, "no key list", None, MALFORMED)
+    case(label, "covering key", ["ed25519"], MALFORMED)
+
     # A grown log's checkpoint carries a consistency proof, which is checked
     # before any key.
     for name, log, log_id, alg, public, self_keyed in (

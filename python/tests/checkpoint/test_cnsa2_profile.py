@@ -486,7 +486,8 @@ def test_a_bundle_over_an_mmr_sha384_log_verifies_under_cnsa2(signer):
     bundle = _bundle(signer)
     ok, errors, notices = verify_bundle_log_integrity_detailed(bundle, checkpoint_keys=[signer.key], profile="cnsa2", accept_earlier_form=True)
     assert ok and errors == [], errors
-    assert any("history intact" in n for n in notices) and any("COSE-wire" in n for n in notices)
+    assert any("history intact" in n for n in notices) and EARLIER_FORM_SENTENCE in notices
+    assert not any(n.endswith("(signature + ") for n in notices)
     assert verify_bundle_log_integrity(bundle, checkpoint_keys=[signer.key], profile="cnsa2", accept_earlier_form=True)[0]
     # Without the named option the -01 checkpoint is neither ok nor an error.
     ok_default, errors_default, notices_default = verify_bundle_log_integrity_detailed(

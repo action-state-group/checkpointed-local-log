@@ -57,6 +57,17 @@ fn every_vector_gives_its_outcome() {
             expected,
             "{name}"
         );
+        // The named read takes exactly the earlier form.
+        assert_eq!(
+            cll::checkpoint::verify_earlier_form_checkpoint_cose(
+                &statement,
+                keys.as_deref(),
+                cll::checkpoint::SignatureProfile::Default,
+            )
+            .ok,
+            expected == CheckpointOutcome::EarlierForm,
+            "{name}"
+        );
         let detail = checkpoint_outcome_detail(&statement, keys.as_deref());
         assert_eq!(detail.outcome, expected, "{name}");
         assert_eq!(

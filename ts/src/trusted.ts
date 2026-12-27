@@ -6,6 +6,7 @@ import {
   checkpointMetadata,
   earlierFormCheckpointMetadata,
   type CheckpointMetadata,
+  entryHashOfMetadata,
 } from "./checkpoint.js";
 import { copyTrustedKeys, type TrustedKey } from "./signature.js";
 import { CllError } from "./types.js";
@@ -47,3 +48,12 @@ export const storedCheckpointMetadata = async (
 ): Promise<CheckpointMetadata | undefined> =>
   (await checkpointMetadata(cose, trustedKeys)) ??
   (await earlierFormCheckpointMetadata(cose, trustedKeys));
+
+/** `checkpointEntryHash` of stored history, in either claims form. */
+export const storedCheckpointEntryHash = async (
+  cose: Uint8Array,
+  trustedKeys?: readonly TrustedKey[],
+): Promise<Uint8Array | undefined> => {
+  const metadata = await storedCheckpointMetadata(cose, trustedKeys);
+  return metadata && entryHashOfMetadata(metadata);
+};

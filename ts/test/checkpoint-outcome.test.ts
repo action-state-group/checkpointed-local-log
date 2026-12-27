@@ -12,6 +12,7 @@ import {
   limits,
   ReceiptVerifier,
   verifyCheckpoint,
+  verifyEarlierFormCheckpoint,
   UntrustedCheckpointError,
 } from "../src/index.js";
 import { requireCoveringKey } from "../src/trusted.js";
@@ -29,6 +30,10 @@ describe("checkpointOutcome", () => {
   } of outcomeCases(vectors)) {
     it(`${name}: ${expected}`, async () => {
       expect(await checkpointOutcome(cose, keys)).toBe(expected);
+      // The named read takes exactly the earlier form.
+      expect(await verifyEarlierFormCheckpoint(cose, keys)).toBe(
+        expected === "earlier-form",
+      );
       const detail = await checkpointOutcomeDetail(cose, keys);
       expect(detail).toMatchObject({ outcome: expected, rust020Order });
       // An order-only statement returns its claims as signed; no other

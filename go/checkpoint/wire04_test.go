@@ -423,3 +423,12 @@ func TestTheNamedReadTakesTheEarlierFormAlone(t *testing.T) {
 	require.NoError(t, record.VerifySignature())
 	require.Error(t, record.VerifyEarlierFormSignature())
 }
+
+// The signer's public VerifyCheckpoint is a default verifier.
+func TestVerifyCheckpointDoesNotPassTheEarlierForm(t *testing.T) {
+	f := newWire04Fixture(t)
+	size := f.tree.Size()
+	body, err := f.payload(t, size, 0, "").CanonicalJSON()
+	require.NoError(t, err)
+	require.ErrorIs(t, f.signer.VerifyCheckpoint(body, f.sign01(t, size, 0, "")), ErrEarlierForm)
+}
