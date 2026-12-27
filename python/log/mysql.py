@@ -153,7 +153,11 @@ def _check_spelling(cursor: Any, log_id: str) -> None:
     ``"DEMO"`` would read and write the log ``"demo"``."""
     cursor.execute("SELECT log_id FROM cll_meta WHERE log_id=?", (log_id,))
     row = cursor.fetchone()
-    if row is not None and row[0] != log_id:
+    # One read answers both questions: under READ COMMITTED a row found later
+    # could be another spelling, created since.
+    if row is None:
+        raise CorruptError("missing CLL metadata")
+    if row[0] != log_id:
         raise InvalidError(f"log ID {log_id!r} matches the stored log {row[0]!r} only without case")
 
 
@@ -273,10 +277,6 @@ class MysqlStore:
                 if validate:
                     sql.validate_entries(cursor, log_id, "OCTET_LENGTH")
                     sql.load_state(cursor, log_id)
-                else:
-                    cursor.execute("SELECT 1 FROM cll_meta WHERE log_id=?", (log_id,))
-                    if cursor.fetchone() is None:
-                        raise CorruptError("missing CLL metadata")
         except BaseException:
             connection.close()
             raise
