@@ -321,7 +321,9 @@ everything nested in it, with definite lengths and in preferred serialization
 ({{Section 4.1 of RFC8949}}): every integer, tag number, length and
 floating-point value in its shortest form. An integer that major type 0 or 1
 can carry is not written as a bignum, and a bignum has no leading zero byte
-({{Section 3.4.3 of RFC8949}}). A verifier MUST reject a checkpoint that is not
+({{Section 3.4.3 of RFC8949}}). The rule does not reach inside any other byte
+string, such as a Receipt carried in the unprotected header, whose contents
+follow their own specification. A verifier MUST reject a checkpoint that is not
 so encoded as malformed, even when its signature holds. The order of the keys
 in a header map is not restricted.
 
