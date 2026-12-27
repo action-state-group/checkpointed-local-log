@@ -11,7 +11,7 @@ The crate is published as `checkpointed-local-log`; the library is named
 
 ```toml
 [dependencies]
-checkpointed-local-log = "0.16"
+checkpointed-local-log = "0.17"
 ```
 
 New in 0.14: the CNSA 2.0 profile and named leaf formats. **Breaking in 0.15:** a
@@ -19,6 +19,8 @@ new SHA-256 log in the memory, JSONL or SQLite store gets the `mmr-profile-01`
 leaf when its writer names none; name `cll-02` to keep the old leaf.
 **Breaking in 0.16:** so does a new SHA-256 log in the MySQL or PostgreSQL store,
 and no earlier release can checkpoint such a log (see the [changelog](CHANGELOG.md)).
+**Breaking in 0.17:** `verify_inclusion`, `verify_inclusion_with` and `verify_range`
+take the leaf format the log was written with.
 
 Check a proof with `mmr::verify_inclusion` or `range_proof::verify_range`,
 naming the leaf format the log was written with: `LeafFormat::Mmr01`, the
@@ -121,7 +123,7 @@ the working draft -05 (not yet posted; -04 is the latest posted), section "The C
 whether the key should be trusted: that is the witness's decision.
 
 ```toml
-checkpointed-local-log = { version = "0.16", features = ["sqlite"] }
+checkpointed-local-log = { version = "0.17", features = ["sqlite"] }
 ```
 
 ```rust
