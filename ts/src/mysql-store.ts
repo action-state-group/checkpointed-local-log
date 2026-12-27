@@ -238,11 +238,15 @@ export class MysqlStore
   // Tables made before their ID columns took utf8mb4_bin compare IDs without
   // case, so "DEMO" would read and write the log "demo".
   private async checkSpelling(): Promise<void> {
-    const [rows] = await this.pool.execute(
-      "SELECT log_id FROM cll_meta WHERE log_id=?",
-      [this.logId],
-    );
-    const stored = (rows as Array<{ log_id: string }>)[0]?.log_id;
+    // A plain string, whatever the caller's pool options ask for.
+    const [rows] = await this.pool.execute({
+      sql: "SELECT log_id FROM cll_meta WHERE log_id=?",
+      values: [this.logId],
+      rowsAsArray: true,
+      nestTables: false,
+      typeCast: (_field, next) => next(),
+    });
+    const stored = (rows as unknown as [string][])[0]?.[0];
     if (stored !== undefined && stored !== this.logId)
       throw new CllError(
         "invalid",

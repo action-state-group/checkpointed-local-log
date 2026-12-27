@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- MySQL: log IDs and witness IDs are compared with case. New tables give the ID
+  columns `utf8mb4_bin`; on tables made earlier, opening a log ID that differs
+  from the stored one only in case is refused and a witness ID matches only its
+  exact spelling. Existing tables are not altered: `docs/backend-contract.md`
+  has the `ALTER TABLE` statements
+  ([#201](https://github.com/action-state-group/checkpointed-local-log/issues/201)).
+
 ## 0.17.0 — 2026-12-26
 
 `agent-action-capsule` 0.24.0 and `evidence-request` 0.14.0 require a version of

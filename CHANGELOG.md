@@ -7,6 +7,13 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+- MySQL: log IDs and witness IDs are compared with case. New tables give the ID
+  columns `utf8mb4_bin`; on tables made earlier, opening a log ID that differs
+  from the stored one only in case is refused and a witness ID matches only its
+  exact spelling. Existing tables are not altered: `docs/backend-contract.md`
+  has the `ALTER TABLE` statements
+  ([#201](https://github.com/action-state-group/checkpointed-local-log/issues/201)).
+
 ## Python 0.22.0, TypeScript 0.16.0, Rust crate 0.17.0 and Go module 0.16.0 — 2026-12-26
 
 **Callers that do not build against this release yet.** Each pins an earlier

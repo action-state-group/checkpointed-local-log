@@ -976,6 +976,48 @@ mod tests {
         assert_eq!(error.code(), ErrorCode::Storage);
     }
 
+    #[test]
+    fn ids_are_compared_with_case() {
+        let url = match std::env::var("CLL_MYSQL_URL") {
+            Ok(url) if !url.is_empty() => url,
+            _ if std::env::var_os("CI").is_some() => panic!("CI requires CLL_MYSQL_URL"),
+            _ => {
+                eprintln!("skipping: CLL_MYSQL_URL is unset");
+                return;
+            }
+        };
+        let server = Pool::new(url.as_str()).unwrap();
+        let name = format!("rs_case_{}", std::process::id());
+        let mut admin = server.get_conn().unwrap();
+        admin
+            .query_drop(format!("CREATE DATABASE `{name}`"))
+            .unwrap();
+        let mut admin = DropDatabase(admin, name.clone());
+        admin.0.query_drop(format!("USE `{name}`")).unwrap();
+        let (base, _) = url.rsplit_once('/').unwrap();
+        let scratch = format!("{base}/{name}");
+
+        // An earlier release's tables.
+        for statement in SCHEMA {
+            let old = statement.replace(" CHARACTER SET utf8mb4 COLLATE utf8mb4_bin", "");
+            admin.0.query_drop(old).unwrap();
+        }
+        MysqlStore::init(&scratch, "demo").unwrap();
+        for error in [
+            MysqlStore::init(&scratch, "DEMO").err(),
+            MysqlStore::open(&scratch, "DEMO").err(),
+            MysqlStore::open_unvalidated(&scratch, "DEMO").err(),
+        ] {
+            assert_eq!(error.unwrap().code(), ErrorCode::Invalid);
+        }
+        admin
+            .0
+            .query_drop("INSERT INTO cll_witnesses(log_id,witness_id,checkpoint_size,attempts,witness) VALUES('demo','primary','1',0,'{}')")
+            .unwrap();
+        let store = MysqlStore::open_unvalidated(&scratch, "demo").unwrap();
+        assert!(store.get_witness("PRIMARY", 1).unwrap().is_none());
+    }
+
     struct DropDatabase(::mysql::PooledConn, String);
 
     impl Drop for DropDatabase {
