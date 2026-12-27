@@ -159,6 +159,7 @@ export async function verifyWire02Checkpoint(
   const sub = cwt.get(2n);
   if (typeof iss !== "string" || typeof sub !== "string")
     fail("CWT claims lack a text iss and sub");
+  if (iss === "" || sub === "") fail("CWT claims lack a non-empty iss and sub");
 
   const claims = asMap(
     decode(payload, false, (key) => !READ_CLAIMS.has(key)),

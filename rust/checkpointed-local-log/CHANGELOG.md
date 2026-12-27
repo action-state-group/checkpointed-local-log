@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **An empty `iss` or `sub` is refused (#461)**: the wire-form verifiers reject
+  such a checkpoint as the outcome functions already did, and the Python and Rust
+  writers no longer sign one. Draft -06 says both are non-empty text; a name of
+  spaces stays allowed.
 - **`verify_wire02_checkpoint` accepts an integer below -2^63 in a claim it does
   not read (#468)**, as draft -06 requires.
 

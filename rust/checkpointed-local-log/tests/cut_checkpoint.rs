@@ -114,3 +114,12 @@ fn the_cut_refuses_sizes_it_cannot_prove() {
     assert!(result.ok, "{:?}", result.errors);
     assert!(result.decoded.unwrap().consistency_proof.is_none());
 }
+
+/// Draft -06: `iss` and `sub` are non-empty, so no empty-named cut is signed.
+#[test]
+fn an_empty_log_id_is_not_cut() {
+    let key = SigningKey::from_bytes(&[7; 32]);
+    let nodes = store(1);
+    assert!(cut_checkpoint(&nodes, node_count(1), 0, "", "2026-11-25T00:00:00Z", &key).is_err());
+    assert!(cut_checkpoint(&nodes, node_count(1), 0, " ", "2026-11-25T00:00:00Z", &key).is_ok());
+}

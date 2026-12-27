@@ -572,8 +572,10 @@ example, one that embeds the log size) gives each checkpoint a new log
 identity, so a Transparency Service never finds a predecessor to check it
 against, and continuity is silently never enforced.
 
-A verifier MUST NOT reject a checkpoint for the characters in `iss` or `sub`,
-and compares them byte for byte, without normalization.
+`iss` and `sub` MUST each be a non-empty text string; a verifier rejects a
+checkpoint with an empty one as malformed. A verifier MUST NOT reject a
+checkpoint for the characters in them, and compares them byte for byte, without
+normalization.
 
 The checkpoint is registered as a Signed Statement per {{RFC9943}}. The
 interoperable transport for registering it is the registration endpoint of
@@ -1421,8 +1423,8 @@ the MMR_SHA384 log.
 * {{signature}} requires strict Ed25519 verification for -19 and -8, and
   {{security}} gives the reason.
 
-* A verifier does not reject a checkpoint for the characters in `iss` or
-  `sub`, and compares them byte for byte.
+* `iss` and `sub` are non-empty, and a verifier does not reject a checkpoint
+  for the characters in them and compares them byte for byte.
 
 * A verifier that reads the form of -01 does so outside this document.
 

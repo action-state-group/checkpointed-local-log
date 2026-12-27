@@ -692,6 +692,9 @@ pub fn cut_checkpoint_legacy(
     cut(nodes, size, prev_size, log_id, timestamp, signer, true)
 }
 
+/// Draft -06: `iss` and `sub` are non-empty, and both are the log id.
+const EMPTY_LOG_ID: &str = "the checkpoint log_id is empty: iss and sub are non-empty";
+
 fn cut(
     nodes: &(impl LogNodeReader + ?Sized),
     size: u64,
@@ -701,6 +704,9 @@ fn cut(
     signer: &dyn CheckpointSigner,
     legacy: bool,
 ) -> Result<CutCheckpoint, CheckpointError> {
+    if log_id.is_empty() {
+        return Err(CheckpointError::Invalid(EMPTY_LOG_ID.into()));
+    }
     let hash = nodes.log_hash();
     let peak_hashes = |size: u64| -> Result<Vec<Vec<u8>>, CheckpointError> {
         if size > nodes.node_count() {
@@ -1318,6 +1324,9 @@ fn to_cose(
     cadence_seconds: Option<i64>,
     legacy: bool,
 ) -> Result<Vec<u8>, CheckpointError> {
+    if cp.log_id.is_empty() {
+        return Err(invalid(EMPTY_LOG_ID));
+    }
     // The signer's profile fixes the log hash: peaks of the other hash are
     // refused before anything is signed, as -05 check 4 refuses such a
     // statement (`commitment-length`), and so is an algorithm the profile

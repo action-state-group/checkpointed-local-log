@@ -258,6 +258,9 @@ pub fn verify_wire02_checkpoint_with_profile(
     else {
         return fail("CWT claims lack a text iss and sub");
     };
+    if iss.is_empty() || sub.is_empty() {
+        return fail("CWT claims lack a non-empty iss and sub");
+    }
 
     let Some(claims @ Item::Map(_)) = checkpoint_claims_item(payload) else {
         return fail("payload is not a map");

@@ -7,6 +7,10 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+- **An empty `iss` or `sub` is refused (#461)**: the wire-form verifiers reject
+  such a checkpoint as the outcome functions already did, and the Python and Rust
+  writers no longer sign one. Draft -06 says both are non-empty text; a name of
+  spaces stays allowed.
 - **The wire-form verifiers refuse a claim name that is not text (#470)**, in all
   four libraries, as draft -06 requires; integer keys in nested maps stay.
 - **Two valid checkpoints are no longer refused by the wire-form verifiers
