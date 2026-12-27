@@ -452,11 +452,16 @@ Internet-Draft                     CLL                     December 2026
 
    A producer, and anyone who adds to the unprotected header, MUST
    encode the outer tag, the COSE_Sign1 array, the lengths of its byte
-   strings and both header maps, with everything nested in them, with
-   definite lengths and with every integer, tag number and length in its
-   shortest form (Section 4.1 of [RFC8949]).  A verifier MAY reject a
-   checkpoint that does not as malformed.  The order of the keys in a
-   header map is not restricted.
+   strings, both header maps, the payload and the CBOR that
+   consistency_proof carries, each with everything nested in it, with
+   definite lengths and in preferred serialization (Section 4.1 of
+   [RFC8949]): every integer, tag number, length and floating-point
+   value in its shortest form.  An integer that major type 0 or 1 can
+   carry is not written as a bignum, and a bignum has no leading zero
+   byte (Section 3.4.3 of [RFC8949]).  A verifier MUST reject a
+   checkpoint that is not so encoded as malformed, even when its
+   signature holds.  The order of the keys in a header map is not
+   restricted.
 
    Every CBOR map in a checkpoint MUST have only integer or text-string
    keys, and MUST NOT repeat a key.  This applies to the protected and
@@ -482,11 +487,6 @@ Internet-Draft                     CLL                     December 2026
    The alg header parameter takes its value from the IANA "COSE
    Algorithms" registry.  A verifier MUST support verifying checkpoints
    signed with each algorithm of Table 2.
-
-
-
-
-
 
 
 
@@ -698,8 +698,9 @@ Internet-Draft                     CLL                     December 2026
 
    2.  kind is "cll-checkpoint", and log_size, prev_size, commitment,
        prev_commitment and issued_at are present with the types of
-       Table 1, issued_at has the form Section 4 requires, and every map
-       in the checkpoint obeys the map key rule of Section 4.
+       Table 1, issued_at has the form and the checkpoint the encoding
+       Section 4 requires, and every map in the checkpoint obeys the map
+       key rule of Section 4.
 
    3.  log_size and prev_size are complete MMR sizes, and prev_size is
        not greater than log_size.
@@ -721,7 +722,6 @@ Internet-Draft                     CLL                     December 2026
        proof; its tree-size-1 equals prev_size and its tree-size-2
        equals log_size; and applying the verification steps of the MMR
        profile for a Receipt of consistency — consistent_roots from
-       prev_size and the accumulator in prev_commitment, followed by the
 
 
 
@@ -730,6 +730,7 @@ Mih                       Expires 29 June 2027                 [Page 13]
 Internet-Draft                     CLL                     December 2026
 
 
+       prev_size and the accumulator in prev_commitment, followed by the
        right-peaks — yields an accumulator whose encoding (Section 4.2)
        equals commitment.  Every node value in the proof is N bytes
        (Section 5 of [I-D.ietf-scitt-receipts-mmr-profile]).
@@ -775,7 +776,6 @@ Internet-Draft                     CLL                     December 2026
        separately.  Detecting that requires state across time, which a
        single offline verifier does not have, and is what a Consistency
        Registration Policy adds (Section 4.6).
-
 
 
 
@@ -2170,9 +2170,9 @@ Appendix A.  Changes since -05
 
    *  Section 4 restricts issued_at to upper-case T and Z with no leap
       second, and requires a producer, and anyone who adds to the
-      unprotected header, to encode the COSE envelope and the header
-      maps with definite lengths and shortest integers, tags and
-      lengths, which a verifier may enforce.
+      unprotected header, to encode a checkpoint with definite lengths
+      and in preferred serialization, and a verifier to reject one that
+      is not.
 
 Appendix B.  Changes since -04
 
