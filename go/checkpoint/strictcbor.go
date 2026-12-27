@@ -148,6 +148,18 @@ func eachTextEntry(data []byte, onlyText, ordered bool, known map[string]bool, e
 	return nil
 }
 
+// minimalBignum reports whether data, what follows the head of tag, is not a
+// bignum written wider than preferred serialization allows (RFC 8949 Section
+// 3.4.3): one that major type 0 or 1 can carry, or one with a leading zero.
+func minimalBignum(tag uint64, data []byte) bool {
+	if (tag != 2 && tag != 3) || len(data) == 0 || data[0]>>5 != 2 {
+		return true
+	}
+	reader := strictReader{data: data}
+	_, length, err := reader.head()
+	return err == nil && length > 8 && len(reader.data) > 0 && reader.data[0] != 0
+}
+
 // head reads an item's major type and argument. For major type 7 the argument
 // is the simple value or the float's bits, which item checks.
 func (r *strictReader) head() (byte, uint64, error) {
@@ -256,6 +268,9 @@ func (r *strictReader) item(depth int) error {
 	case 6:
 		if !r.opaque {
 			return fmt.Errorf("CBOR tag is not allowed")
+		}
+		if !minimalBignum(arg, r.data) {
+			return fmt.Errorf("CBOR bignum is not in its shortest form")
 		}
 		return r.item(depth + 1)
 	case 7:

@@ -894,17 +894,17 @@ def build() -> dict:
     # The unprotected header's values are read as an unknown claim's value is
     # (#294), without the map order check: a tag, a big integer, `undefined`,
     # any simple value and an integer past 64 bits are accepted and ignored, and
-    # so is a `crit` that names a label it holds. An argument, a key or a float
-    # not in its shortest form is refused.
+    # so is a `crit` that names a label it holds. An argument, a key, a float or
+    # a big integer not in its shortest form is refused.
     for label, value in (
-        ("a tagged big integer", bytes.fromhex("c241" "01")),
+        ("a tagged big integer no integer holds", bytes.fromhex("c249" "01" + "00" * 8)),
         ("undefined", bytes.fromhex("f7")),
         ("an unsigned integer past int64", bytes.fromhex("1bffffffffffffffff")),
         ("a negative integer past int64", bytes.fromhex("3bffffffffffffffff")),
         ("simple value 0", bytes.fromhex("e0")),
         ("simple value 32", bytes.fromhex("f820")),
         ("a tag around a tag", bytes.fromhex("d903e8d903e900")),
-        ("a negative big integer", bytes.fromhex("c34101")),
+        ("a negative big integer no integer holds", bytes.fromhex("c349" "01" + "00" * 8)),
         ("null and true in an array", bytes.fromhex("82f6f5")),
         ("the NaN in its shortest form", bytes.fromhex("f97e00")),
         ("a single float with no half form", bytes.fromhex("fa47c35000")),
@@ -921,6 +921,8 @@ def build() -> dict:
         ("an extended simple value below 32", [(canonical(99), bytes.fromhex("f800"))]),
         ("a double float that a single holds", [(canonical(99), bytes.fromhex("fb3ff0000000000000"))]),
         ("a NaN with a payload", [(canonical(99), bytes.fromhex("f97e01"))]),
+        ("a big integer an integer can carry", [(canonical(99), bytes.fromhex("c24101"))]),
+        ("a negative big integer an integer can carry", [(canonical(99), bytes.fromhex("c34101"))]),
         ("a key that is a byte string", [(bytes.fromhex("4100"), canonical(0))]),
         ("a repeated key", [(canonical(99), canonical(0)), (canonical(99), canonical(1))]),
     ):

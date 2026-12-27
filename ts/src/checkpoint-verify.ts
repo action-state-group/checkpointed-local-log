@@ -3,6 +3,7 @@
 // structural check below runs identically in both and the entries can differ
 // only inside those two primitives.
 import { decode, encode, rfc8949EncodeOptions } from "cborg";
+import { minimalBignum, shortestFloat } from "./cbor-strict.js";
 import { guardHash, HashFailureError } from "./errors.js";
 import {
   coveredPeaks,
@@ -158,32 +159,6 @@ const compareBytes = (a: Uint8Array, b: Uint8Array): number => {
   return a.length - b.length;
 };
 
-// Whether no narrower float holds the same value, with 0x7e00 the one NaN
-// (RFC 8949 Section 4.2.2).
-const shortestFloat = (bytes: Uint8Array): boolean => {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
-  if (bytes.length === 2) {
-    const bits = view.getUint16(0);
-    return (
-      (bits & 0x7c00) !== 0x7c00 || (bits & 0x3ff) === 0 || bits === 0x7e00
-    );
-  }
-  const value = bytes.length === 4 ? view.getFloat32(0) : view.getFloat64(0);
-  if (Number.isNaN(value)) return false;
-  return bytes.length === 4 ? !fitsHalf(value) : Math.fround(value) !== value;
-};
-
-const fitsHalf = (value: number): boolean => {
-  if (value === 0 || !Number.isFinite(value)) return true;
-  const size = Math.abs(value);
-  if (size < 2 ** -14) return Number.isInteger(size * 2 ** 24);
-  if (size > 65504) return false;
-  // A half keeps 10 fraction bits of the 52.
-  const view = new DataView(new ArrayBuffer(8));
-  view.setFloat64(0, value);
-  return view.getUint32(4) === 0 && (view.getUint32(0) & 0x3ff) === 0;
-};
-
 /**
  * The encoding rule every library applies to a checkpoint's claims map and,
  * except for map order, to its protected header: one CBOR
@@ -254,7 +229,7 @@ function readStrictCbor(
     } else if (major === 6) {
       // The tag number is read; its content is one level deeper, as an
       // array's elements are, and not interpreted.
-      if (!opaque) bad();
+      if (!opaque || !minimalBignum(argument, data.subarray(offset))) bad();
       item(depth + 1, true);
     } else if (major === 4 || major === 5) {
       if (argument > left) bad();

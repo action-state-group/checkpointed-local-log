@@ -656,8 +656,8 @@ impl ReceiptReader<'_> {
         }
         if self.floats && matches!(self.data.get(self.offset), Some(0xf9..=0xfb)) {
             let width = 1u64 << (self.take(1)?[0] - 0xf8);
-            self.take(width)?;
-            return Some(ReceiptItem::Float);
+            return crate::checkpoint::shortest_float(self.take(width)?)
+                .then_some(ReceiptItem::Float);
         }
         if self.opaque && self.data.get(self.offset) == Some(&0xf8) {
             // An extended simple value below 32 is not allowed.
@@ -706,7 +706,10 @@ impl ReceiptReader<'_> {
                 }
                 ReceiptItem::Map(pairs)
             }
-            6 if self.opaque || (depth == 0 && self.top_tag && arg == 18) => {
+            6 if (self.opaque
+                && crate::checkpoint::minimal_bignum(arg, &self.data[self.offset..]))
+                || (depth == 0 && self.top_tag && arg == 18) =>
+            {
                 ReceiptItem::Tag(arg, Box::new(self.item(depth + 1)?))
             }
             7 => match arg {

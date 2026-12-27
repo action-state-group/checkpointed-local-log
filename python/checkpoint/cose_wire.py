@@ -760,6 +760,7 @@ def _profile_proof_from_bytes(
         raise ValueError("consistency_proof claim is not a byte string")
     try:
         check_structure(bytes(raw))
+        check_strict(bytes(raw), ordered=False)
         content = cbor_loads(bytes(raw))
     except Exception as exc:  # noqa: BLE001 -- total verifier, never raises
         raise ValueError(f"consistency_proof claim is not valid CBOR: {exc}") from exc

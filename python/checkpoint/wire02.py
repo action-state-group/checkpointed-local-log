@@ -250,6 +250,8 @@ def _check_encoding(data: bytes, spans: Sequence[tuple[int, int]] = ()) -> bytes
                 pass
             elif info not in (20, 21, 22, 25, 26, 27):
                 raise ValueError("a CBOR simple value is not allowed")
+            elif info >= 25:
+                cll_cbor._check_shortest(major, info, arg, data[start + 1 : i])
         else:
             if width and arg < (24, 1 << 8, 1 << 16, 1 << 32)[info - 24]:
                 raise ValueError("a CBOR argument is not in its shortest form")

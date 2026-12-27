@@ -7,6 +7,16 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+- **A checkpoint in another encoding is refused (all four libraries, #467).**
+  The wire-form verifiers refuse a float that is not in its shortest form;
+  every reader refuses a bignum that an integer can carry or that has a leading
+  zero; Python refuses a `consistency_proof` that is not in its shortest form.
+  Four verdicts flip from accepted to refused: the `outcome-vectors.json`
+  cases with a tagged big integer and a negative big integer of value 1 and -2
+  in the unprotected header, and the ML-DSA fixture's claims holding an empty
+  bignum and a float written as a double that a half holds. Draft -06 now requires it: a verifier MUST reject a checkpoint that
+  is not in the shortest encoding (#455). No writer of ours emits such a number.
+
 ## Python 0.23.0, TypeScript 0.17.0, Rust crate 0.18.0 and Go module 0.17.0 — 2026-12-27
 
 **The -01 form is read here as section 4.4 of the draft in this repository at

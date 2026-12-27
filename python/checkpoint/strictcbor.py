@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import struct
 
+from ..cbor import check_minimal_bignum
+
 __all__ = ["check_strict", "claim_entries"]
 
 _MAX_DEPTH = 16
@@ -94,6 +96,7 @@ def _read(
         elif major == 6:
             if not opaque:
                 raise ValueError("CBOR tag is not allowed")
+            check_minimal_bignum(argument, data, offset)
             item(depth + 1, True)
         elif major in (4, 5):
             if argument > left:
