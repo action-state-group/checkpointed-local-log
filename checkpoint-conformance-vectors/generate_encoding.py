@@ -161,6 +161,10 @@ def build() -> dict:
     for count in (22, 23, 24):
         cases[f"{count} claims, one unknown holding a tag"] = with_entries(count, large)
         cases[f"{count} claims, one unknown holding -2^64"] = with_entries(count, lowest)
+    # Setting one unknown claim aside leaves this many: the map head is then
+    # one byte wider at 24 and again at 256.
+    for kept in (24, 255, 256):
+        cases[f"{kept} claims beside one holding a tag"] = with_entries(kept + 1, large)
     controls = list(cases)
     cases |= {
         "wide tag head": statement(tag=b"\xd8\x12"),
