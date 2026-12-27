@@ -134,6 +134,12 @@ def test_wire02_ignores_an_unknown_float_claim():
     verify_wire02_checkpoint(_variant(claims=lambda c: {**c, "x": 1.5}), PRODUCER)
 
 
+@pytest.mark.parametrize("text", ["yesterday", "", "2026-02-30T00:00:00Z"])
+def test_wire02_refuses_an_issued_at_that_is_not_a_date(text):
+    with pytest.raises(Wire02Error, match="issued_at"):
+        verify_wire02_checkpoint(_variant(claims=lambda c: {**c, "issued_at": text}), PRODUCER)
+
+
 def test_wire02_does_not_read_true_as_a_label():
     alg = _variant(headers=lambda h: {(True if k == 1 else k): v for k, v in h.items()})
     iss = _variant(headers=lambda h: {**h, 15: {(True if k == 1 else k): v for k, v in h[15].items()}})

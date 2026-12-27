@@ -2414,7 +2414,7 @@ fn fits_half(value: f64) -> bool {
 /// The rule every library applies to `issued_at`: an RFC 3339 date-time with a
 /// real calendar date, upper-case T and Z, no leap second and an offset of at
 /// most 23:59, whose UTC year is 0000 to 9999.
-fn is_issued_at(text: &str) -> bool {
+pub(crate) fn is_issued_at(text: &str) -> bool {
     let bytes = text.as_bytes();
     let number = |from: usize, length: usize| -> Option<i64> {
         bytes

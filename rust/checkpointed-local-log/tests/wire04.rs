@@ -537,3 +537,16 @@ fn the_legacy_writer_refuses_a_proof_naming_other_peaks() {
     )
     .is_err());
 }
+
+#[test]
+fn wire02_refuses_an_issued_at_that_is_not_a_date() {
+    let nodes = store(3);
+    let (_, statement) = cut(&nodes, 4, 0);
+    let public = key().verifying_key().to_bytes();
+    assert!(cll::wire02::verify_wire02_checkpoint(&statement, &public).is_ok());
+    for text in ["yesterday", "", "2026-02-30T00:00:00Z"] {
+        let changed = with_claim(&statement, "issued_at", CborValue::Text(text.into()));
+        let error = cll::wire02::verify_wire02_checkpoint(&changed, &public).unwrap_err();
+        assert!(error.to_string().contains("issued_at"), "{text}: {error}");
+    }
+}

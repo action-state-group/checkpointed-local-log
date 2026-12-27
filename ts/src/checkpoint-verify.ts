@@ -109,7 +109,7 @@ export const formatTime = (value: Date | string): string => {
 // real calendar date, upper-case T and Z, no leap second and an offset of at
 // most 23:59, whose UTC year is 0000 to 9999. The calendar check rejects dates
 // such as February 30 that Date would roll over.
-const isRfc3339 = (value: string): boolean => {
+export const isRfc3339 = (value: string): boolean => {
   const match =
     /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)(?:\.\d+)?(Z|[+-](\d\d):(\d\d))$/u.exec(
       value,

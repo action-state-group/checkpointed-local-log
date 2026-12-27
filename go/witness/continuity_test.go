@@ -280,3 +280,11 @@ func TestWire02UnprotectedHeaderVectors(t *testing.T) {
 		})
 	}
 }
+
+func TestWire02RefusesAnIssuedAtThatIsNotADate(t *testing.T) {
+	v, producer, _ := continuityFixture(t)
+	for _, text := range []string{"yesterday", "", "2026-02-30T00:00:00Z"} {
+		_, err := checkpoint.VerifyWire02(variant(t, v, func(c map[any]any) { c["issued_at"] = text }), producer)
+		assert.ErrorContains(t, err, "issued_at", text)
+	}
+}
