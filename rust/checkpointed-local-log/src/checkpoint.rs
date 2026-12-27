@@ -1494,10 +1494,11 @@ pub const CLAIMS_NOT_DETERMINISTIC: &str = "claims-not-deterministic";
 /// its place, or `None` when the header is not one. The header is not signed,
 /// so nothing in it is read or reported (the draft lets it carry a witness
 /// countersignature), and the COSE decoder, which reads a `crit` or a simple
-/// value there, sees it empty. It is read as sent, from the tag's depth as
-/// every library counts it, as an unknown claim's value is (tags, simple
-/// values and integers of any size are accepted and ignored), in any map
-/// order, with the map key rule and every encoding rule.
+/// value there, sees it empty. It is read as sent, nesting as deep as the
+/// other parts (its own map counted, the tag and array not), as an unknown
+/// claim's value is (tags, simple values and integers of any size are accepted
+/// and ignored), in any map order, with the map key rule and every encoding
+/// rule.
 pub(crate) fn with_empty_unprotected(cose_bytes: &[u8]) -> Option<Vec<u8>> {
     let body = cose_bytes.strip_prefix(&[0xd2, 0x84])?;
     let mut reader = Deterministic {
@@ -1516,7 +1517,8 @@ pub(crate) fn with_empty_unprotected(cose_bytes: &[u8]) -> Option<Vec<u8>> {
         return None;
     }
     reader.opaque = true;
-    reader.item(2)?;
+    // The header nests as deep as the other parts, the tag and array not counted.
+    reader.item(0)?;
     let mut out = vec![0xd2, 0x84];
     out.extend_from_slice(&body[..start]);
     out.push(0xa0);
@@ -1955,15 +1957,16 @@ fn acceptable_labels(headers: &Item) -> bool {
 /// COSE decoder joins an indefinite-length string and keeps the first of two
 /// equal CWT claims, so this reads the bytes themselves.
 fn is_well_formed(data: &[u8]) -> bool {
-    walk_well_formed(data, &mut 0, 0).is_some()
+    walk_well_formed(data, &mut 0, 0, true).is_some()
 }
 
 /// Walk the item at `offset`, returning its major type, argument and, for a
-/// string, its content.
+/// string, its content. `statement` marks the outer tag and the array under it.
 fn walk_well_formed<'a>(
     data: &'a [u8],
     offset: &mut usize,
     depth: usize,
+    statement: bool,
 ) -> Option<(u8, u64, &'a [u8])> {
     let initial = *data.get(*offset)?;
     *offset += 1;
@@ -1989,14 +1992,18 @@ fn walk_well_formed<'a>(
             *offset = end;
         }
         4 => {
-            for _ in 0..argument {
-                walk_well_formed(data, offset, depth + 1)?;
+            for index in 0..argument {
+                // The unprotected header of a COSE_Sign1 counts its own
+                // nesting, as the protected header and the payload do.
+                let unprotected = statement && depth == 1 && index == 1;
+                let inner = if unprotected { 0 } else { depth + 1 };
+                walk_well_formed(data, offset, inner, false)?;
             }
         }
         5 => {
             let mut seen = BTreeSet::new();
             for _ in 0..argument {
-                let (kind, number, text) = walk_well_formed(data, offset, depth + 1)?;
+                let (kind, number, text) = walk_well_formed(data, offset, depth + 1, false)?;
                 if !matches!(kind, 0 | 1 | 3) {
                     return None;
                 }
@@ -2005,11 +2012,11 @@ fn walk_well_formed<'a>(
                 if !seen.insert(key) {
                     return None;
                 }
-                walk_well_formed(data, offset, depth + 1)?;
+                walk_well_formed(data, offset, depth + 1, false)?;
             }
         }
         6 => {
-            walk_well_formed(data, offset, depth + 1)?;
+            walk_well_formed(data, offset, depth + 1, statement && depth == 0)?;
         }
         _ => {}
     }
@@ -2414,7 +2421,7 @@ fn fits_half(value: f64) -> bool {
 /// The rule every library applies to `issued_at`: an RFC 3339 date-time with a
 /// real calendar date, upper-case T and Z, no leap second and an offset of at
 /// most 23:59, whose UTC year is 0000 to 9999.
-fn is_issued_at(text: &str) -> bool {
+pub(crate) fn is_issued_at(text: &str) -> bool {
     let bytes = text.as_bytes();
     let number = |from: usize, length: usize| -> Option<i64> {
         bytes

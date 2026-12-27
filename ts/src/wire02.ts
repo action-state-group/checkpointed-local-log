@@ -8,7 +8,7 @@ import {
   decodeReceiptItem,
 } from "./cbor-strict.js";
 import { encode, rfc8949EncodeOptions } from "cborg";
-import { entryStatement } from "./checkpoint-verify.js";
+import { entryStatement, isRfc3339 } from "./checkpoint-verify.js";
 import { sha256 } from "./sha256.js";
 import { keyAlgs, keyId, verifySignature } from "./signature.js";
 import { leafCount, rootFromPeaks, verifyConsistency } from "./mmr.js";
@@ -172,7 +172,8 @@ export async function verifyWire02Checkpoint(
     claims.get("prev_commitment"),
     "prev_commitment",
   );
-  if (typeof claims.get("issued_at") !== "string") fail("issued_at");
+  const issuedAt = claims.get("issued_at");
+  if (typeof issuedAt !== "string" || !isRfc3339(issuedAt)) fail("issued_at");
   // MMR sizes are below 2^50 in every library.
   if (logSize >= 1n << 50n || previousSize >= 1n << 50n)
     fail("size is too large");

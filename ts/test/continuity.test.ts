@@ -149,6 +149,18 @@ const variant = (
 };
 
 describe("the current checkpoint wire form", () => {
+  it.each(["yesterday", "", "2026-02-30T00:00:00Z"])(
+    "refuses an issued_at that is not a date: %s",
+    async (text) => {
+      await expect(
+        verifyWire02Checkpoint(
+          variant((claims) => claims.set("issued_at", text)),
+          producerKey,
+        ),
+      ).rejects.toThrow("issued_at");
+    },
+  );
+
   it("ignores an unknown float claim", async () => {
     await verifyWire02Checkpoint(
       variant((claims) => claims.set("x", 1.5)),

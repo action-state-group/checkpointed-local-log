@@ -224,8 +224,12 @@ func checkWire02Claims(cp *Wire02) error {
 	if cp.PrevCommitment, ok = claims["prev_commitment"].([]byte); !ok {
 		return fmt.Errorf("checkpoint prev_commitment is not a byte string")
 	}
-	if _, ok := claims["issued_at"].(string); !ok {
+	issuedAt, ok := claims["issued_at"].(string)
+	if !ok {
 		return fmt.Errorf("checkpoint issued_at is not text")
+	}
+	if _, ok := parseIssuedAt(issuedAt); !ok {
+		return fmt.Errorf("checkpoint issued_at is not an RFC 3339 date-time")
 	}
 	if cp.LogSize >= wire02SizeBound || cp.PrevSize >= wire02SizeBound {
 		return fmt.Errorf("checkpoint size is too large")

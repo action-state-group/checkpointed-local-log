@@ -50,9 +50,10 @@ func checkProtectedHeader(data []byte) error {
 	return readStrictItem(strictReader{data: data, left: strictMaxItems, int64Only: true})
 }
 
-// unprotectedDepth is the depth of a statement's unprotected header: below the
-// COSE_Sign1 tag and its array, as the other libraries count from the tag.
-const unprotectedDepth = 2
+// unprotectedDepth is where the count of a statement's unprotected header
+// starts: the header nests as deep as the protected header and the payload,
+// its own map counted and the COSE_Sign1 tag and array not.
+const unprotectedDepth = 0
 
 // checkUnprotectedHeader is the rule for a checkpoint's unprotected header,
 // read as sent: a map in any key order whose values are read as an unknown

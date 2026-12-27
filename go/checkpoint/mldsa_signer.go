@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/action-state-group/checkpointed-local-log/go/cll"
 	"github.com/action-state-group/checkpointed-local-log/go/mmr"
 	"github.com/veraison/go-cose"
 )
@@ -29,7 +28,7 @@ type TrustedSigner struct {
 // or an AKP ML-DSA-65 or ML-DSA-87 key of the right length, and under
 // ProfileCNSA2 the key must be ML-DSA-87.
 func NewTrustedSigner(logID string, key TrustedKey, profile SignatureProfile) (TrustedSigner, error) {
-	if cll.ValidateIdentifier(logID) != nil {
+	if !validLogID(logID, true) {
 		return TrustedSigner{}, fmt.Errorf("trusted signer needs a valid log id")
 	}
 	if profile != ProfileDefault && profile != ProfileCNSA2 {

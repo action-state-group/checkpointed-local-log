@@ -8,7 +8,7 @@
 use aws_lc_rs::signature::{UnparsedPublicKey, ML_DSA_65, ML_DSA_87};
 use sha2::{Digest, Sha256, Sha384};
 
-use crate::checkpoint::{verify_ed25519, SignatureProfile};
+use crate::checkpoint::{is_issued_at, verify_ed25519, SignatureProfile};
 use crate::mmr::{leaf_count, verify_consistency_with, ConsistencyProof, Hash, LogHash};
 use crate::scrapi::{checkpoint_claims_item, checkpoint_item, ReceiptItem as Item};
 
@@ -269,7 +269,7 @@ pub fn verify_wire02_checkpoint_with_profile(
     let prev_size = uint(&claims, "prev_size")?;
     let commitment = bytes(&claims, "commitment")?;
     let prev_commitment = bytes(&claims, "prev_commitment")?;
-    if !matches!(claims.get(&text("issued_at")), Some(Item::Text(_))) {
+    if !matches!(claims.get(&text("issued_at")), Some(Item::Text(at)) if is_issued_at(at)) {
         return fail("issued_at");
     }
     let (Ok(leaves), Ok(prev_leaves)) = (leaf_count(log_size), leaf_count(prev_size)) else {

@@ -17,6 +17,7 @@ from dataclasses import dataclass
 
 from .. import cbor as cll_cbor
 from . import core
+from .cose_wire import _is_issued_at
 from .sigprofile import check_profile, key_fits_alg, log_hash, node_size, raw_trusted_key, verify_raw_signature
 
 __all__ = ["Wire02Checkpoint", "Wire02Error", "verify_wire02_checkpoint"]
@@ -119,7 +120,8 @@ def _check_claims(claims: Mapping, iss: str, sub: str, digest: bytes, profile: s
         raise Wire02Error("kind")
     log_size, prev_size = _uint(claims, "log_size"), _uint(claims, "prev_size")
     commitment, prev_commitment = _bstr(claims, "commitment"), _bstr(claims, "prev_commitment")
-    if not isinstance(claims.get("issued_at"), str):
+    issued_at = claims.get("issued_at")
+    if not isinstance(issued_at, str) or not _is_issued_at(issued_at):
         raise Wire02Error("issued_at")
     peaks, prev_peaks = _peaks(log_size, "log_size"), _peaks(prev_size, "prev_size")
     if prev_size > log_size:

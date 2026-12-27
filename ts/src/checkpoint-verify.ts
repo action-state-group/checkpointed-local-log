@@ -18,7 +18,7 @@ import {
   verifySignature,
   type TrustedKey,
 } from "./signature.js";
-import { CllError, limits, validateIdentifier } from "./types.js";
+import { CllError, limits } from "./types.js";
 
 export const CHECKPOINT_CONTENT_TYPE = "application/cll-checkpoint+cbor";
 
@@ -109,7 +109,7 @@ export const formatTime = (value: Date | string): string => {
 // real calendar date, upper-case T and Z, no leap second and an offset of at
 // most 23:59, whose UTC year is 0000 to 9999. The calendar check rejects dates
 // such as February 30 that Date would roll over.
-const isRfc3339 = (value: string): boolean => {
+export const isRfc3339 = (value: string): boolean => {
   const match =
     /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)(?:\.\d+)?(Z|[+-](\d\d):(\d\d))$/u.exec(
       value,
@@ -409,11 +409,12 @@ const understandsCritical = (headers: Map<unknown, unknown>): boolean => {
 // The statement with its unprotected header cut out and an empty one put in
 // its place, or undefined when the header is not one. The header is not signed,
 // so nothing in it is read or reported, and the draft lets it carry a witness
-// countersignature. It is read as sent, from the tag's depth as the other
-// libraries count it, as an unknown claim's value is (tags, simple values and
-// integers of any size are accepted and ignored), in any map order, with the
-// map key rule and every encoding rule. The rest is decoded as before.
-const UNPROTECTED_DEPTH = 2;
+// countersignature. It is read as sent, nesting as deep as the other parts (its
+// own map counted, the tag and array not), as an unknown claim's value is
+// (tags, simple values and integers of any size are accepted and ignored), in
+// any map order, with the map key rule and every encoding rule. The rest is
+// decoded as before.
+const UNPROTECTED_DEPTH = 0;
 
 /**
  * A signed checkpoint as a log entry: tag 18 kept, the unprotected header
@@ -595,7 +596,8 @@ function decodeCheckpointStatement(
   if (typeof cwt.get(1) !== "string" || typeof cwt.get(2) !== "string")
     return undefined;
   const [logId, subject] = cwtIdentity(items[0]);
-  validateIdentifier(logId);
+  // No iss is refused for its characters (draft -06); it has to name something.
+  if (logId === "") return undefined;
 
   const decoded = decodeClaims(items[2], ordered);
   if (decoded?.claims.get("kind") !== "cll-checkpoint") return undefined;

@@ -537,3 +537,28 @@ fn the_legacy_writer_refuses_a_proof_naming_other_peaks() {
     )
     .is_err());
 }
+
+#[test]
+fn wire02_refuses_an_issued_at_that_is_not_a_date() {
+    let nodes = store(3);
+    let (_, statement) = cut(&nodes, 4, 0);
+    let public = key().verifying_key().to_bytes();
+    assert!(cll::wire02::verify_wire02_checkpoint(&statement, &public).is_ok());
+    for text in ["yesterday", "", "2026-02-30T00:00:00Z"] {
+        let changed = with_claim(&statement, "issued_at", CborValue::Text(text.into()));
+        let error = cll::wire02::verify_wire02_checkpoint(&changed, &public).unwrap_err();
+        assert!(error.to_string().contains("issued_at"), "{text}: {error}");
+    }
+}
+
+#[test]
+fn nesting_in_the_second_place_of_every_array_is_refused_without_overflowing() {
+    // The unprotected header's own count starts once, at the statement's array.
+    let mut statement = vec![0xd2, 0x84, 0x40];
+    statement.extend([0x82, 0x00].repeat(32_000));
+    statement.push(0x00);
+    assert_eq!(
+        cll::checkpoint::checkpoint_outcome(&statement, None),
+        cll::checkpoint::CheckpointOutcome::Malformed
+    );
+}

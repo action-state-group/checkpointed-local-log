@@ -198,8 +198,11 @@ text. It is this repository's witness interface; draft -05 defines no witness.
   receipts label (394) and a countersignature (11, draft -01 Witnessing). Still
   refused: a map key that is not an integer or text or repeats, an argument,
   key or float not in its shortest form, an indefinite length, text that is not
-  UTF-8, and nesting past 16 levels counted from the tag (the map is at depth
-  2, so 13 arrays around a value verify and 14 are `malformed`). The draft -04
+  UTF-8, and nesting past 16 arrays, maps and tags, the header map counted (as in
+  the protected header and the payload: 15 arrays in the map around a value
+  verify and 16 are `malformed`). The libraries count a level when something is
+  in it, so an empty array or map as a 17th level is accepted, which -06 allows
+  (a verifier MAY reject a larger checkpoint). The draft -04
   form reads its unprotected header by -04's own rule, which this does not
   change.
 
@@ -219,7 +222,7 @@ text. It is this repository's witness interface; draft -05 defines no witness.
   | A member of `consistency_proof` besides `size_a`, `size_b`, `old_peaks`, `witness` and `new_peaks` | Ignored |
   | `prev_commitment` | Required, a byte string, empty for the first checkpoint: zero bytes, not an encoded empty array |
   | `consistency_proof` sizes and paths | `size_a` equals `prev_size` and `size_b` equals `log_size`; each path is an array, empty or not, never `null` |
-  | `iss`, `sub`, content type | Text strings. A content type that starts with U+FEFF is refused. No case pins a leading U+FEFF in `iss` or `sub` (#429) |
+  | `iss`, `sub`, content type | Text strings. A content type that starts with U+FEFF is refused. `iss` and `sub` are refused for no character, and compared byte for byte (draft -06) |
   | COSE_Sign1 and commitment encoding | The tag, the array, each of its four items and the array a commitment holds have shortest-form heads |
   | `log_size`, `prev_size` | Below 2^50, the limit of these libraries' MMR code |
   | Protected header encoding, with or without a key list | Shortest integers, lengths and floats, definite lengths, no repeated label. A restriction of these libraries |

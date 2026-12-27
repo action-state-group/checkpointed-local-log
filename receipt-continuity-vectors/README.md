@@ -119,7 +119,8 @@ recorded on the issue): as sent, in any key order, as an unknown claim's value i
 a simple value, an integer of any size and a `crit` it holds are accepted and
 ignored; a non-map, a bad or repeated key at any depth, a non-shortest integer
 or float, a NaN with a payload, an indefinite length, bad UTF-8 and nesting
-past 16 levels from the tag are refused. All four suites run every case.
+past 16 arrays, maps and tags, the header map counted, are refused (an empty
+array or map as a 17th level is accepted, which -06 allows). All four suites run every case.
 
 `counting` gives one Receipt, the checkpoint it is presented for, the time
 of evaluation and the verdict. Positive cases: status 1 on a later

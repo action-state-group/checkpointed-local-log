@@ -804,13 +804,14 @@ def build() -> dict:
         three(f"ed25519 unprotected header with {label}", in_unprotected([(canonical(int(label.split()[-1])), value)]), "ed25519", self_keyed=True)
     # The unprotected header is judged as sent: its map order, a value another
     # library would interpret (label 11 holding an integer) and a half float
-    # are all accepted, and it counts nesting from the tag (the map is at
-    # depth 2, so 13 arrays around a value fit and 14 do not).
+    # are all accepted, and it nests at most 16 arrays, maps and tags, the map
+    # itself included (draft -06, "The Checkpoint"), so 15 arrays fit in it and
+    # 16 do not.
     three("ed25519 unprotected header out of key order", in_unprotected([(canonical(100), canonical(0)), (canonical(99), canonical(0))]), "ed25519", self_keyed=True)
     three("ed25519 unprotected header with label 11 holding an integer", in_unprotected([(canonical(11), canonical(0))]), "ed25519", self_keyed=True)
     three("ed25519 unprotected header with a half float value", in_unprotected([(canonical(99), bytes.fromhex("f93c00"))]), "ed25519", self_keyed=True)
-    three("ed25519 unprotected header nested 13 levels", in_unprotected([(canonical(99), head(4, 1) * 12 + canonical([0]))]), "ed25519", self_keyed=True)
-    three("ed25519 unprotected header nested 14 levels", in_unprotected([(canonical(99), head(4, 1) * 13 + canonical([0]))]), "ed25519", self_keyed=True, expected=MALFORMED)
+    three("ed25519 unprotected header nested 16 levels", in_unprotected([(canonical(99), head(4, 1) * 14 + canonical([0]))]), "ed25519", self_keyed=True)
+    three("ed25519 unprotected header nested 17 levels", in_unprotected([(canonical(99), head(4, 1) * 15 + canonical([0]))]), "ed25519", self_keyed=True, expected=MALFORMED)
     # The unprotected header's values are read as an unknown claim's value is
     # (#294), without the map order check: a tag, a big integer, `undefined`,
     # any simple value and an integer past 64 bits are accepted and ignored, and
@@ -1039,6 +1040,23 @@ def build() -> dict:
         self_keyed=False,
         expected=MALFORMED,
     )
+
+    # A verifier rejects no iss or sub for its characters and compares them byte
+    # for byte, without normalization (draft -06, "The Checkpoint"). A writer's
+    # narrower identifiers are not a rule for a reader.
+    for label, text in (
+        ("with a space and punctuation", "not an id!"),
+        ("starting with a byte order mark", "\ufefflog"),
+        ("with a decomposed accent", "cafe\u0301"),
+        ("of 200 characters", "a" * 200),
+    ):
+        covering = f"ed25519 log {label}"
+        keys[covering] = {"log_id": text, "alg": -8, "public_key_hex": raw_public(seed_19).hex()}
+        statement = sign_minus_19(seed_19, text, parts(statement_19)[2])
+        three(f"ed25519 iss and sub {label}", statement, covering, self_keyed=True)
+    composed = "ed25519 log with a composed accent"
+    keys[composed] = {"log_id": "caf\u00e9", "alg": -8, "public_key_hex": raw_public(seed_19).hex()}
+    case("ed25519 iss and sub with a decomposed accent", "a key for the composed spelling", [composed], UNCOVERED)
 
     # What each library's reader returns for a verified statement, with no key
     # list: -19 reads exactly as -8 does.

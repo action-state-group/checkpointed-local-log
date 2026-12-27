@@ -147,9 +147,11 @@ def _structure_walk(
             seen_keys.add(data[key_start:i])
         value_start = i
         unprotected = cose and depth == 1 and major == 4 and index == 1
+        # The unprotected header has its own budget and its own nesting count,
+        # as the protected header and the payload do.
         i = _structure_walk(
-            data, i, depth + 1, None, [_MAX_ITEMS] if unprotected else left, value_opaque, None, None, False,
-            shortest or unprotected,
+            data, i, 0 if unprotected else depth + 1, None, [_MAX_ITEMS] if unprotected else left, value_opaque,
+            None, None, False, shortest or unprotected,
         )
         if value_opaque and not opaque and spans is not None:
             spans.append((value_start, i))
@@ -223,7 +225,7 @@ def strip_unprotected(data: bytes) -> bytes:
     start += length
     if data[start] >> 5 != 5:
         raise ValueError("the unprotected header is not a map: not a COSE_Sign1")
-    end = _structure_walk(data, start, 2, None, [_MAX_ITEMS], True, None, None, False, True)
+    end = _structure_walk(data, start, 0, None, [_MAX_ITEMS], True, None, None, False, True)
     return data[:start] + b"\xa0" + data[end:]
 
 
