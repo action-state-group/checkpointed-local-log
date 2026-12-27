@@ -299,7 +299,7 @@ deterministically ({{Section 4.2.1 of RFC8949}}), with the following claims:
 | `prev_size` | uint | `log_size` of this log's previous checkpoint; 0 for the first |
 | `prev_commitment` | bstr | the previous checkpoint's `commitment`; zero-length for the first |
 | `consistency_proof` | bstr | the MMR profile consistency proof from `prev_size` to `log_size` ({{consistency}}); present if and only if 0 < `prev_size` < `log_size` |
-| `issued_at` | tstr | issuance time per {{RFC3339}} |
+| `issued_at` | tstr | issuance time per {{RFC3339}}, restricted as below |
 | `cadence` | uint | OPTIONAL: declared maximum seconds between checkpoints ({{constraints}}) |
 {: #claims-table title="Checkpoint claims"}
 
@@ -308,6 +308,24 @@ of the log's signing identity ({{signature}}), and the CWT_Claims of
 {{registration}}.
 Additional claims MAY be present; verifiers MUST ignore claims they do not
 understand.
+
+`issued_at` MUST be a `date-time` of {{Section 5.6 of RFC3339}} with an
+upper-case `T` and, where it is used, an upper-case `Z`, a `time-second` of
+00 to 59 (no leap second), and a year from 0000 to 9999 once converted to UTC.
+A verifier MUST reject a checkpoint with any other value as malformed.
+
+A producer, and anyone who adds to the unprotected header, MUST encode the
+outer tag, the COSE_Sign1 array, the lengths of its byte strings, both header
+maps, the payload and the CBOR that `consistency_proof` carries, each with
+everything nested in it, with definite lengths and in preferred serialization
+({{Section 4.1 of RFC8949}}): every integer, tag number, length and
+floating-point value in its shortest form. An integer that major type 0 or 1
+can carry is not written as a bignum, and a bignum has no leading zero byte
+({{Section 3.4.3 of RFC8949}}). The rule does not reach inside any other byte
+string, such as a Receipt carried in the unprotected header, whose contents
+follow their own specification. A verifier MUST reject a checkpoint that is not
+so encoded as malformed, even when its signature holds. The order of the keys
+in a header map is not restricted.
 
 Every CBOR map in a checkpoint MUST have only integer or text-string keys,
 and MUST NOT repeat a key. This applies to the protected and unprotected
@@ -469,7 +487,9 @@ identity MUST reject the checkpoint unless all of the following hold:
    CWT_Claims with text-string `iss` and `sub` ({{registration}}).
 2. `kind` is `"cll-checkpoint"`, and `log_size`, `prev_size`, `commitment`,
    `prev_commitment` and `issued_at` are present with the types of
-   {{claims-table}}, and every map in the checkpoint obeys the map key rule of {{checkpoint}}.
+   {{claims-table}}, `issued_at` has the form and the checkpoint the encoding
+   {{checkpoint}} requires, and every map in the checkpoint obeys the map key
+   rule of {{checkpoint}}.
 3. `log_size` and `prev_size` are complete MMR sizes, and `prev_size` is not
    greater than `log_size`.
 4. The length of `commitment` is N times the number of peaks of `log_size`,
@@ -1408,6 +1428,11 @@ the MMR_SHA384 log.
 
 * {{checkpoint}} states the size, nesting and item limits a verifier accepts
   and a producer keeps within.
+
+* {{checkpoint}} restricts `issued_at` to upper-case `T` and `Z` with no leap
+  second, and requires a producer, and anyone who adds to the unprotected
+  header, to encode a checkpoint with definite lengths and in preferred
+  serialization, and a verifier to reject one that is not.
 
 # Changes since -04
 {:removeinrfc="true"}
