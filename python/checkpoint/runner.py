@@ -39,7 +39,7 @@ from ..log import (
 )
 from ..log.wire import normalize_time
 from . import core
-from .cose_wire import checkpoint_to_cose, verify_checkpoint_cose_offline
+from .cose_wire import checkpoint_to_cose, _verify_either_form
 from .emit import CheckpointRecord
 from .sigprofile import TrustedKey, accepted, check_profile, log_hash
 from .store import MemoryNodeStore
@@ -309,7 +309,7 @@ class CheckpointRunner:
             raise CorruptError("invalid stored checkpoint position")
         if _peaks(nodes, checkpoint.size) != list(checkpoint.peaks):
             raise CorruptError("stored checkpoint peaks mismatch")
-        verified = verify_checkpoint_cose_offline(
+        verified = _verify_either_form(
             checkpoint.bytes, trusted_keys=self._checkpoint_keys, profile=self._profile
         )
         decoded = verified.decoded
@@ -390,7 +390,7 @@ class CheckpointRunner:
             if self._checkpoint_keys is not None:
                 # A signer that changed keys, or returned an earlier statement, must not
                 # leave a checkpoint the next reload refuses: write what reload accepts.
-                written = verify_checkpoint_cose_offline(statement, trusted_keys=self._checkpoint_keys)
+                written = _verify_either_form(statement, trusted_keys=self._checkpoint_keys)
                 if (
                     not written.ok
                     or not self._describes(written.decoded, checkpoint)

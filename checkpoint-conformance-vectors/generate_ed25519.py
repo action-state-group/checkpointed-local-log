@@ -229,7 +229,7 @@ def _statement(kid: bytes, sign) -> bytes:
         payload = _cbor({
             "kind": "cll-checkpoint",
             "log_size": 1,
-            "commitment": _cbor([bytes([0x42]) * 32]),
+            "commitment": bytes([0x42]) * 32,
             "prev_size": 0,
             "prev_commitment": b"",
             "issued_at": f"2026-10-27T00:{second // 60:02d}:{second % 60:02d}Z",

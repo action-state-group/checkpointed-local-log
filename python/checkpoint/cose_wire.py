@@ -522,6 +522,8 @@ class DecodedCheckpointCose:
     #: 2^53-1. The checkpoint still verifies; a verifier counting Receipts
     #: counts none for it.
     cadence_invalid: bool = False
+    #: The claims are in the draft -01 form, not the current one.
+    earlier_form: bool = False
 
     def to_checkpoint_record(self) -> CheckpointRecord:
         """Reconstruct a :class:`CheckpointRecord` from these fields --
@@ -566,6 +568,15 @@ class CoseCheckpointVerification:
 #: claims map is not in the key order RFC 8949 Section 4.2.1 requires (the only
 #: thing wrong with it).
 CLAIMS_NOT_DETERMINISTIC = "claims-not-deterministic"
+
+#: The outcome of a statement in the draft -01 claims form whose signature,
+#: claims and proof check out: draft -06 does not define that form, so it is not
+#: reported verified. :func:`verify_earlier_form_checkpoint_cose` reads it.
+EARLIER_FORM = "earlier-form"
+EARLIER_FORM_SENTENCE = (
+    "This checkpoint is in the earlier form of draft -01. Its signature, its claims and any consistency proof "
+    "it carries are valid, but it is not verified under the current checkpoint format."
+)
 
 
 def _snapshot(data: object) -> bytes:
@@ -945,10 +956,39 @@ def _decode_claims(
         cadence_seconds=cadence,
         consistency_proof=consistency_proof,
         cadence_invalid=cadence_invalid,
+        earlier_form=legacy,
     )
 
 
 def verify_checkpoint_cose_offline(
+    cose_bytes: bytes, *, trusted_keys: Sequence[TrustedKey] | None = None, profile: str = "default"
+) -> CoseCheckpointVerification:
+    """:func:`_verify_either_form`, for the current form only. A statement in
+    the draft -01 form that passes every check is not ``ok``: its ``reason`` is
+    :data:`EARLIER_FORM` and it returns no claims."""
+    result = _verify_either_form(cose_bytes, trusted_keys=trusted_keys, profile=profile)
+    if result.ok and result.decoded.earlier_form:
+        return CoseCheckpointVerification(errors=[EARLIER_FORM_SENTENCE], reason=EARLIER_FORM)
+    return result
+
+
+def verify_earlier_form_checkpoint_cose(
+    cose_bytes: bytes, *, trusted_keys: Sequence[TrustedKey] | None = None, profile: str = "default"
+) -> CoseCheckpointVerification:
+    """The named read of a stored checkpoint in the draft -01 form, outside
+    draft -06: every check :func:`verify_checkpoint_cose_offline` makes. An
+    ``ok`` result has ``reason`` :data:`EARLIER_FORM`; a statement in the
+    current form is not ``ok`` here."""
+    result = _verify_either_form(cose_bytes, trusted_keys=trusted_keys, profile=profile)
+    if not result.ok:
+        return result
+    if not result.decoded.earlier_form:
+        return CoseCheckpointVerification(errors=["the checkpoint is not in the draft -01 form"])
+    result.reason = EARLIER_FORM
+    return result
+
+
+def _verify_either_form(
     cose_bytes: bytes, *, trusted_keys: Sequence[TrustedKey] | None = None, profile: str = "default"
 ) -> CoseCheckpointVerification:
     """Verify a COSE-wire checkpoint statement using ONLY the bytes
@@ -1086,6 +1126,8 @@ def checkpoint_outcome(
     statement, as one of:
 
     - ``"verified"``: it verifies;
+    - ``"earlier-form"``: it would verify, but its claims are in the draft -01
+      form (:data:`EARLIER_FORM_SENTENCE`);
     - ``"no-covering-key"``: it reads as a checkpoint, but no key given here
       covers it, so its signature was not checked;
     - ``"signature-invalid"``: a covering key's signature does not verify;
@@ -1138,6 +1180,8 @@ def checkpoint_outcome(
         return "malformed"
 
     def named(outcome: str) -> str:
+        if outcome == "verified" and not order_only and claims.decoded.earlier_form:
+            return EARLIER_FORM
         # Out of key order, only a statement whose signature holds is named for
         # it; every other outcome is what any statement refused on its claims is.
         if not order_only:
@@ -1147,7 +1191,7 @@ def checkpoint_outcome(
     if trusted_keys is None:
         if alg in (ALG_ML_DSA_65, ALG_ML_DSA_87):
             return named("no-covering-key")
-        offline = verify_checkpoint_cose_offline(cose, profile=profile)
+        offline = _verify_either_form(cose, profile=profile)
         holds = offline.ok or offline.reason == CLAIMS_NOT_DETERMINISTIC
         return named("verified" if holds else "signature-invalid")
 
