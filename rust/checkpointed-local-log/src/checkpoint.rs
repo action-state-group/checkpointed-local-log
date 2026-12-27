@@ -449,8 +449,8 @@ impl WitnessRecord {
             format!("\"entry_hash\":{}", json_str(&self.entry_hash)),
             format!("\"leaf_index\":{}", self.leaf_index),
             format!("\"receipt_b64\":{}", json_str(&self.receipt_b64)),
-            format!("\"ts_url\":{}", json_str(&self.ts_url)),
             format!("\"tree_size\":{}", self.tree_size),
+            format!("\"ts_url\":{}", json_str(&self.ts_url)),
         ];
         if self.is_stub {
             fields.insert(1, "\"is_stub\":true".to_string());
