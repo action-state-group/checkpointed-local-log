@@ -314,7 +314,8 @@ theorem KeepsState.compatible {pol1 pol2 : Policy} {now1 now2 : Int} {st1 st2 : 
 
 /-- "Showing the two verifiers incompatible histories of one log identity
 therefore takes at least max(0, 2q - n) colluding services": if each of two
-verifiers, configured with the `n` services of `us` and counting them alike,
+verifiers, whose configured services are among the `n` of `us` and who count
+them alike,
 has counted Receipts from `q` distinct services, for two checkpoints of one
 log identity neither of which is reached from the other, then at least
 `2q - n` of those `n` services, each of which each verifier counted a
@@ -322,8 +323,9 @@ Receipt from, did not keep their state as far as the Receipts presented
 show. -/
 theorem collusion_bound {pol1 pol2 : Policy} {now1 now2 : Int} {st1 st2 : Statement}
     {rs1 rs2 : List Receipt} {q : Nat} (us : List ServiceId)
-    (hu : ∀ x, x ∈ pol1.services → pol1.countsAs x ∈ us)
-    (hservices : pol2.services = pol1.services) (hsame : pol2.countsAs = pol1.countsAs)
+    (hu1 : ∀ x, x ∈ pol1.services → pol1.countsAs x ∈ us)
+    (hu2 : ∀ x, x ∈ pol2.services → pol2.countsAs x ∈ us)
+    (hsame : pol2.countsAs = pol1.countsAs)
     (m1 : Meets pol1 now1 st1 rs1 q) (m2 : Meets pol2 now2 st2 rs2 q)
     (hid : st1.logId = st2.logId)
     (hfork1 : ¬ Signed.Chain st1.signed st2.signed)
@@ -332,9 +334,9 @@ theorem collusion_bound {pol1 pol2 : Policy} {now1 now2 : Int} {st1 st2 : Statem
       ∀ v, v ∈ bad → v ∈ us ∧ CountedFor pol1 now1 st1 rs1 v ∧
         CountedFor pol2 now2 st2 rs2 v ∧ ¬ KeepsState pol1.countsAs (rs1 ++ rs2) v := by
   obtain ⟨both, hb, hlen, hboth⟩ :=
-    Meets.overlap us hu (by rw [hservices, hsame]; exact hu) m1 m2
+    Meets.overlap us hu1 hu2 m1 m2
   refine ⟨both, hb, hlen, fun v hv =>
-    ⟨(hboth v hv).1.configured hu, (hboth v hv).1, (hboth v hv).2, fun hk => ?_⟩⟩
+    ⟨(hboth v hv).1.configured hu1, (hboth v hv).1, (hboth v hv).2, fun hk => ?_⟩⟩
   cases hk.compatible hsame hid (hboth v hv).1 (hboth v hv).2 with
   | inl h => exact hfork1 h
   | inr h => exact hfork2 h
