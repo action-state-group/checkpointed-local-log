@@ -109,15 +109,18 @@ normalized.
 
 Some callers build against this repository's main, so a breaking change can
 stop them building. The `Callers` workflow (`callers.yml`,
-`.github/scripts/check_callers.py`) builds each at its own main against the
-pull request: `evidence-network/loop`'s Rust step drivers, and the
-agent-action-capsule that `actionstate` holds, in Go and TypeScript. It builds
-only, so a change in behaviour that still compiles, and any Python caller, is
-not caught. To merge a break made on purpose, first open the caller's fixing
-pull request, then add one line naming the unit and that URL to
-`.github/callers-broken.txt`; remove the line once the check says the unit
-builds again. Locally: `python3 .github/scripts/check_callers.py --work <dir>`
-(needs cargo, Go, Node.js and network access).
+`.github/scripts/check_callers.py`) tries each at its own main against the
+pull request: it builds `evidence-network/loop`'s Rust step drivers and the
+agent-action-capsule that `actionstate` holds, in Go and TypeScript, and has
+pip resolve `capsule-evidence`'s two Python packages together with `python/`,
+which catches a version bound the new version is outside (a release bump
+included). It runs no caller's tests, so a change in behaviour that still
+builds and resolves is not caught, and no other Python caller is. To merge a
+break made on purpose, first open the caller's fixing pull request, then add
+one line naming the unit and that URL to `.github/callers-broken.txt`; remove
+the line once the check says the unit builds again. Locally:
+`python3 .github/scripts/check_callers.py --work <dir>` (needs cargo, Go,
+Node.js and network access).
 
 ## Checks that run only in CI
 

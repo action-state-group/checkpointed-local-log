@@ -4,8 +4,8 @@
 
     check_callers.py --work DIR [--unit NAME ...]
 
-Each unit is one caller at its main, built (never tested) against the library
-in this checkout:
+Each unit is one caller at its main, built or resolved (never tested) against
+the library in this checkout:
 
     loop/ledger-check, loop/02-book, loop/05-deal
         evidence-network/loop's Rust step drivers, prepared by loop's own
@@ -14,6 +14,9 @@ in this checkout:
         agent-action-capsule at the commit actionstate holds in
         .github/aac-ref, built by its own scripts/cll_source.py, then
         `go vet` or `tsc`
+    capsule-evidence/python
+        capsule-evidence's python/ and python-store/ packages, resolved by pip
+        together with python/ (`pip install --dry-run`)
 
 A unit broken on purpose is one line in .github/callers-broken.txt, "<unit>
 <URL of its fixing pull request or issue>": it is reported and does not fail.
@@ -49,13 +52,15 @@ LOOP_UNITS = {
     "loop/02-book": ("02-book.d", _BOOK, ("evidencebook", CRATE)),
     "loop/05-deal": ("05-deal.d", _BOOK, ("evidencebook", CRATE)),
 }
-UNITS = (*LOOP_UNITS, "actionstate/go", "actionstate/ts")
+UNITS = (*LOOP_UNITS, "actionstate/go", "actionstate/ts", "capsule-evidence/python")
 _fetched = set()
 # A compiler's own report of a source error. A build that fails without one (a
 # full disk, an unwritable cache) says nothing about the caller.
 RUSTC = r"^error(\[E\d+\])?: .*\n\s*--> \S+\.rs:\d+:\d+"
 GO = r"^(vet: )?\S+\.go:\d+:\d+: "
 TSC = r"^\S+\.[cm]?tsx?\(\d+,\d+\): error TS\d+: "
+# pip's line naming the requirement that conflicts, in "The conflict is caused by".
+PIP = r"^ +(?!The user requested )\S+ \S+ depends on checkpointed[-_]local[-_]log\b"
 
 
 class SetupError(Exception):
@@ -105,7 +110,7 @@ def evaluate(results, listed):
 
 def run(argv, cwd=None, env=None, diagnostic=None):
     """The output of argv. A failure is Broken only when `diagnostic`, a
-    compiler's source error, is in the output; otherwise SetupError."""
+    compiler's source error or pip's conflict line, is in the output; otherwise SetupError."""
     print("+", " ".join(map(str, argv)), flush=True)
     done = subprocess.run([str(a) for a in argv], cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -197,7 +202,20 @@ def build_ts(unit, work):
     run(["npx", "--no-install", "tsc", "--noEmit", "-p", "."], cwd=aac / "ts", diagnostic=TSC)
 
 
-BUILDERS = {**{unit: build_loop for unit in LOOP_UNITS}, "actionstate/go": build_go, "actionstate/ts": build_ts}
+def resolve_python(unit, work):
+    """capsule-evidence's two packages install beside this checkout's Python
+    package: a dependency resolution only, which catches a version bound the
+    checkout's version is outside, not a change of behaviour."""
+    caller = checkout(work, "action-state-group/capsule-evidence", "main")
+    venv = work / "pip-venv"
+    shutil.rmtree(venv, ignore_errors=True)
+    run([sys.executable, "-m", "venv", venv])
+    run([venv / "bin" / "python", "-m", "pip", "install", "--dry-run", "--ignore-installed",
+         ROOT / "python", caller / "python", caller / "python-store"], diagnostic=PIP)
+
+
+BUILDERS = {**{unit: build_loop for unit in LOOP_UNITS}, "actionstate/go": build_go, "actionstate/ts": build_ts,
+            "capsule-evidence/python": resolve_python}
 
 
 def attempt(unit, work):
