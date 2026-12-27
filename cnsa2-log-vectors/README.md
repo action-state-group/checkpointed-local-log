@@ -15,9 +15,9 @@ checks that the nodes are the Go nodes and the first 39 nodes of
 `../mmr-sha384-vectors/`. The Rust crate checks them too
 (`rust/checkpointed-local-log/tests/cnsa2_profile.rs`): it rebuilds the log
 node for node and verifies both statements under the CNSA 2.0 profile only.
-The statements predate the draft -04 claim form (#351) and carry each
-commitment as a CBOR array of peaks, which the record-level verifiers read and
-the -04 `wire02` verifier refuses.
+The statements are in the draft -05 claim form: each commitment is the peaks
+concatenated, and the second carries the MMR profile `consistency-proof`, so
+the Rust `wire02` verifier accepts them too.
 
 | | |
 |---|---|

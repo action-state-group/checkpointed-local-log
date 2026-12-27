@@ -154,18 +154,15 @@ fn the_go_cnsa2_log_verifies() {
             hex::encode(LogHash::Sha384.root_from_peaks(&decoded.peaks))
         );
         assert_eq!(decoded.key_id, signer.key_id());
-        // The Go runner wrote these in the -01 claim form (each commitment a
-        // CBOR array of peaks), which only the record-level verifier reads.
-        let commitment = bytes(&checkpoint["commitment"]);
-        let marker = [b"commitment".as_slice(), &[0x58, 0x97, 0x83]].concat();
-        assert_eq!(commitment.len(), 144);
-        assert!(statement.windows(marker.len()).any(|w| w == marker));
-        assert!(verify_wire02_checkpoint_with_profile(
+        let wire = verify_wire02_checkpoint_with_profile(
             &statement,
             &key.public_key,
-            SignatureProfile::Cnsa2
+            SignatureProfile::Cnsa2,
         )
-        .is_err());
+        .unwrap();
+        assert_eq!(wire.log_size, size);
+        assert_eq!(wire.prev_size, prev);
+        assert_eq!(wire.commitment, bytes(&checkpoint["commitment"]));
         // Never under the default profile, by either verifier.
         assert!(!verify_checkpoint_cose_with_keys(&statement, std::slice::from_ref(&key)).ok);
         assert!(verify_wire02_checkpoint(&statement, &key.public_key).is_err());

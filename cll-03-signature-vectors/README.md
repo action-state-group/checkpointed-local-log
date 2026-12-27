@@ -60,7 +60,8 @@ case's `expect`.
   `default` profile, SHA-384 (48 bytes) under `cnsa2`. `cose_key` is the
   thumbprint input.
 - `key` is the verifier's trust input, the key it already trusts for the
-  log identity. `expect` is `valid` or the code of the first rule broken, in
+  log identity. Its `pub` member (hex) is the public key: for OKP the value
+  COSE calls `x` (-2), for AKP the COSE `pub` (-1). `expect` is `valid` or the code of the first rule broken, in
   the order of -03:
 
 | code | rule |

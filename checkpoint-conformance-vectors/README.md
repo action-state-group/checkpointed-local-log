@@ -40,6 +40,35 @@ encoding, and the signed checkpoint record that wraps a root.
   what a checkpoint's own ledger stamp commits to.
 - `signature` is the hex Ed25519 signature over `digest_hex`'s ASCII bytes.
 
+## Wire forms
+
+Draft -05 ("Commitment Encoding", "Consistency Proof") writes `commitment` as
+the peaks concatenated and `consistency_proof` as the MMR profile's array, and
+all four libraries emit that form. They also still read the -01 form, a bstr
+wrapping a CBOR array of peaks with a map-shaped proof. The sets here are:
+
+- `cose-vectors.json`: `cose_hex` and `claims_hex` are the -05 form;
+  `pre02_cose_hex` is the -01 form.
+- `outcome-vectors.json`, `ed25519-vectors.json` and the checkpoint under
+  `receipt-vectors.json`: the -01 form (except the zero-length commitment of
+  the empty-log cases). A verifier of the -05 form only refuses their grown and
+  non-empty statements under check 4; use `cose-vectors.json` and
+  `../cll-03-signature-vectors/` for it.
+
+In the -01 form, `consistency_proof` is a map: `size_a` and `size_b` are
+`prev_size` and `log_size`; `old_peaks` and `new_peaks` are the accumulators at
+those sizes, tallest first; `witness` has one path for each old peak, the
+sibling values that the MMR profile's `included_root` carries from that peak to
+the peak of the new accumulator that contains it (an empty path when it is
+still a peak). The bagged roots of `old_peaks` and `new_peaks` must be those of
+`prev_commitment` and `commitment`.
+
+The witness entry hash (`entry_hashes`, and `entry_hash_hex` of
+`receipt-vectors.json`) is SHA-256 of the 32 bytes of the checkpoint record's
+`digest_hex`, that is SHA-256(SHA-256(signing body)); the signing body is the
+one under "Fixture and conventions", with `timestamp` the signed `issued_at`
+text. It is this repository's witness interface; draft -05 defines no witness.
+
 ## Files and use
 
 - `cose-vectors.json` pins the COSE_Sign1 wire form of both cases below,
@@ -72,7 +101,8 @@ encoding, and the signed checkpoint record that wraps a root.
   it depends on none of the verifiers it tests; `--check` fails when the
   file is out of date.
 - `receipt-vectors.json` pins which witness receipts a receipt verifier
-  accepts: COSE Receipts over the entry hash of `checkpoint-first-2-leaves`,
+  accepts: COSE Receipts over the entry hash of `checkpoint-first-2-leaves`
+  (the tree leaf is the RFC 9162 leaf, SHA-256(0x00 || entry hash)),
   signed by a fixture authority key, each with the `tree_size` and
   `leaf_index` a holder stores. Every CLL receipt verifier (Go
   `witness.ReceiptVerifier`, Python `ReceiptVerifier`, TypeScript
@@ -85,7 +115,8 @@ encoding, and the signed checkpoint record that wraps a root.
   encoding rule of the AAC interop profile v1 §6.2.2 (definite lengths,
   shortest arguments, no repeated key, integer or text keys, valid UTF-8,
   integers from -2^63, no float, no simple value but false, true and null,
-  no tag but the outer 18, at most 16 levels; map order is not checked),
+  no tag but the outer 18, at most 16 levels, the outer tag not counted; map
+  order is not checked),
   with a detached (null) payload, protected `vds` 1 and `alg` EdDSA (-8) or Ed25519 (-19), `crit`
   naming only present, understood labels, and 1 to 16 inclusion proofs that
   all decode and fit their tree, one of which rebuilds the root the
@@ -141,7 +172,7 @@ encoding, and the signed checkpoint record that wraps a root.
   previous commitment and a size above 0 with a zero-length commitment.
 
   Every CBOR map of a statement has integer or text keys and repeats none
-  (the map key rule of #338, pending in draft -05): cases put a byte string, float, boolean or
+  (the map key rule of draft -05, Section 4): cases put a byte string, float, boolean or
   array key and a repeated integer or text key in the protected header, the
   unprotected header, the CWT claims and a map nested in a header value the
   verifier does not read (directly or in an array), each `malformed`; the
@@ -166,7 +197,7 @@ encoding, and the signed checkpoint record that wraps a root.
 
   | Input | Rule |
   |---|---|
-  | A claim the verifier does not know | Ignored. The whole claims map must still be deterministic CBOR (RFC 8949 Section 4.2.1): text claim names, integer or text keys at every level in bytewise order, none repeated, definite lengths, shortest integers and floats, valid UTF-8, at most 16 levels and 10,000 array elements and map entries. Inside an unknown claim's value a tag (its content one level deeper, not interpreted) and a simple value are allowed, except an extended simple value below 32; a known claim and the protected header take no tag and no simple value but false, true and null |
+  | A claim the verifier does not know | Ignored. The whole claims map must still be deterministic CBOR (RFC 8949 Section 4.2.1): text claim names, integer or text keys at every level in bytewise order, none repeated, definite lengths, shortest integers and floats, valid UTF-8, at most 16 levels and 10,000 array elements and map entries. Inside an unknown claim's value a tag (its content one level deeper, not interpreted) and a simple value are allowed, except an extended simple value below 32; a known claim and the protected header take no tag and no simple value but false, true and null. A level is an array, map or tag around a value: 16 may hold a value, 17 may not. The 10,000 is on the sum of all array elements and map entries, and the same two limits apply to the protected header. The only NaN accepted is the half-precision `0x7e00` |
   | `issued_at` | An RFC 3339 `date-time` with a real calendar date, upper-case `T` and `Z`, seconds 00-59 and an offset of at most 23:59, whose UTC year is 0000-9999. This narrows RFC 3339: it is these libraries' restriction |
   | `cadence` | Never fails a checkpoint. An unsigned integer up to 2^53-1, 0 included, is returned; anything else is reported as present and invalid |
   | Statement size | At most 65,536 bytes for the whole COSE statement, a limit of these implementations rather than of the draft |
@@ -177,7 +208,7 @@ encoding, and the signed checkpoint record that wraps a root.
   | A member of `consistency_proof` besides `size_a`, `size_b`, `old_peaks`, `witness` and `new_peaks` | Ignored |
   | `prev_commitment` | Required, a byte string, empty for the first checkpoint: zero bytes, not an encoded empty array |
   | `consistency_proof` sizes and paths | `size_a` equals `prev_size` and `size_b` equals `log_size`; each path is an array, empty or not, never `null` |
-  | `iss`, `sub`, content type | Text strings |
+  | `iss`, `sub`, content type | Text strings; `iss`, `sub` and the content type do not start with U+FEFF |
   | COSE_Sign1 and commitment encoding | The tag, the array, each of its four items and the array a commitment holds have shortest-form heads |
   | `log_size`, `prev_size` | Below 2^50, the limit of these libraries' MMR code |
   | Protected header encoding, with or without a key list | Shortest integers, lengths and floats, definite lengths, no repeated label. A restriction of these libraries |
