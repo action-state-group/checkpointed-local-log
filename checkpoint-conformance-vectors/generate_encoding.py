@@ -129,6 +129,14 @@ def build() -> dict:
             protected=enc(proof_header), payload=enc(ordered({**proof_claims, "consistency_proof": blob}))
         )
 
+    def with_entries(count: int, value) -> str:
+        """A claims map of ``count`` entries, one unknown claim holding ``value``."""
+        extra = {f"x{n:02}": 0 for n in range(count - len(claims) - 1)}
+        entries = ordered({**claims, **extra, "y": value})
+        assert len(entries) == count
+        return statement(payload=enc(entries))
+
+    lowest = Raw(b"\x3b" + b"\xff" * 8)  # -2^64, the lowest CBOR integer
     one = Raw(b"\xc2\x41\x01")  # the bignum 1
     leading_zero = Raw(b"\xc2\x49\x00\x01" + bytes(7))  # 2^56 with a leading zero byte
     large = Raw(b"\xc2\x49\x01" + bytes(8))  # 2^64, which no integer holds
@@ -146,6 +154,13 @@ def build() -> dict:
         "unprotected bignum tag around an integer": statement(unprotected=under(Raw(b"\xc2\x01"))),
         "unprotected byte string holding a wide integer": statement(unprotected=under([b"\x18\x01"], 394)),
     }
+    # An unknown claim is ignored, however many entries the claims map holds
+    # (22 to 24 cross its one-byte head) and whatever integer it carries.
+    cases |= {"payload integer -2^64": extra_claim(lowest), "payload integer -2^64 in an array": extra_claim([lowest])}
+    cases |= {"payload integer -2^64 in a tag": extra_claim(Raw(b"\xd9\x03\xe8" + lowest.data))}
+    for count in (22, 23, 24):
+        cases[f"{count} claims, one unknown holding a tag"] = with_entries(count, large)
+        cases[f"{count} claims, one unknown holding -2^64"] = with_entries(count, lowest)
     controls = list(cases)
     cases |= {
         "wide tag head": statement(tag=b"\xd8\x12"),

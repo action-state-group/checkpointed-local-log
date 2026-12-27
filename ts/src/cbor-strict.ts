@@ -92,7 +92,8 @@ const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
  * Decode one CBOR item under the receipt encoding rule of
  * agent-action-capsule's interop profile v1 section 6.2.2: no trailing bytes,
  * definite lengths, the shortest form of every argument, no repeated map key,
- * integers from -2^63 to 2^64 - 1, integer or text map keys, valid UTF-8, no
+ * integers from -2^63 to 2^64 - 1 (down to -2^64 inside an opaque value),
+ * integer or text map keys, valid UTF-8, no
  * float, no simple value but false, true and null, no tag but an outer 18
  * when `topTag`, and at most 16 levels. Map order is not checked. Throws
  * otherwise. `floats` accepts floats, as {@link CborFloat}: a checkpoint may
@@ -159,7 +160,7 @@ export function decodeReceiptItem(
     const length = argument(add);
     if (major === 0) return length;
     if (major === 1) {
-      if (-1n - length < INT64_MIN)
+      if (!opaque && -1n - length < INT64_MIN)
         throw new SyntaxError("an integer below -2^63");
       return -1n - length;
     }
