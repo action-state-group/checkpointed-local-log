@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/action-state-group/checkpointed-local-log/go/cll"
 	"github.com/action-state-group/checkpointed-local-log/go/internal/sqltx"
@@ -64,34 +65,45 @@ func (g *Gate) Close(closeDB func() error, after func()) error {
 	if g.inTx {
 		return fmt.Errorf("%w: a transaction is open on this store", cll.ErrInvalid)
 	}
-	err := closeDB()
 	g.closed = true
+	err := closeDB()
 	if after != nil {
 		after()
 	}
 	return err
 }
 
-// Read runs a read-only operation against db under the shared lifecycle lock.
-func (g *Gate) Read(db Queryer, classify func(error) error, operation func(Queryer) error) error {
-	g.mu.RLock()
-	defer g.mu.RUnlock()
-	if err := g.Usable(); err != nil {
-		return err
-	}
-	return classify(operation(db))
+// Base holds the shared lifecycle gate, handle, and dialect wiring for a SQL
+// store. Backends keep Base unexported so no internal method leaks into their
+// exported API.
+type Base struct {
+	Gate     Gate
+	DB       *sql.DB
+	Ref      LogRef
+	Entry    *EntryDialect
+	State    *StateDialect
+	Classify func(error) error
+	// RunRead wraps read operations in a dialect-specific transaction (SQLite);
+	// nil reads directly against DB under Gate.RLock (MySQL, PostgreSQL).
+	RunRead func(context.Context, func(Queryer) error) error
 }
 
-// ReadState loads the CLL state inside a READ ONLY REPEATABLE READ transaction.
-func (g *Gate) ReadState(ctx context.Context, db *sql.DB, classify func(error) error, load func(context.Context, Queryer) (cll.State, error), operation func(cll.State) error) (err error) {
-	g.mu.RLock()
-	defer g.mu.RUnlock()
-	if err := g.Usable(); err != nil {
+// WriteTx runs operation inside a sql.Tx guarded by Gate. When validate is
+// non-nil, it runs before BeginTx.
+func (b *Base) WriteTx(ctx context.Context, opts *sql.TxOptions, validate func() error, operation func(*sql.Tx) error) (err error) {
+	b.Gate.RLock()
+	defer b.Gate.RUnlock()
+	if err := b.Gate.Usable(); err != nil {
 		return err
 	}
-	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+	if validate != nil {
+		if err := validate(); err != nil {
+			return err
+		}
+	}
+	tx, err := b.DB.BeginTx(ctx, opts)
 	if err != nil {
-		return classify(err)
+		return b.Classify(err)
 	}
 	committed := false
 	defer func() {
@@ -99,15 +111,11 @@ func (g *Gate) ReadState(ctx context.Context, db *sql.DB, classify func(error) e
 			err = errors.Join(err, tx.Rollback())
 		}
 	}()
-	state, err := load(ctx, tx)
-	if err != nil {
-		return classify(err)
-	}
-	if err := operation(state); err != nil {
-		return err
+	if err := operation(tx); err != nil {
+		return b.Classify(err)
 	}
 	if err := tx.Commit(); err != nil {
-		return classify(err)
+		return b.Classify(err)
 	}
 	committed = true
 	return nil
@@ -115,31 +123,27 @@ func (g *Gate) ReadState(ctx context.Context, db *sql.DB, classify func(error) e
 
 // BeginConn reserves the handle, starts a connection-bound transaction via
 // start, and wires the shared sqltx.Dialect callbacks.
-func (g *Gate) BeginConn(
+func (b *Base) BeginConn(
 	ctx context.Context,
-	ref LogRef,
-	entries *EntryDialect,
-	state *StateDialect,
-	classify func(error) error,
 	rollback func(*sql.Conn) error,
 	start func(context.Context) (*sql.Conn, func(context.Context) error, error),
 ) (cll.Transaction, error) {
-	if err := g.reserve(); err != nil {
+	if err := b.Gate.reserve(); err != nil {
 		return nil, err
 	}
 	conn, alive, err := start(ctx)
 	if err != nil {
-		g.release()
+		b.Gate.release()
 		return nil, err
 	}
 	return sqltx.New(sqltx.Dialect{
 		Handle: conn,
 		Alive:  alive,
 		Append: func(ctx context.Context, input cll.AppendInput) (cll.AppendResult, error) {
-			return entries.Append(ctx, conn, ref, input)
+			return b.Entry.Append(ctx, conn, b.Ref, input)
 		},
 		CommitCLL: func(ctx context.Context, size uint64, checkpoint []byte, next cll.State) error {
-			return state.CommitState(ctx, conn, ref, state.SelectMetaForUpdate != "", size, checkpoint, next)
+			return b.State.CommitState(ctx, conn, b.Ref, size, checkpoint, next)
 		},
 		Commit: func() error {
 			if _, err := conn.ExecContext(context.Background(), "COMMIT"); err != nil {
@@ -148,9 +152,103 @@ func (g *Gate) BeginConn(
 			return conn.Close()
 		},
 		Rollback: func() error { return rollback(conn) },
-		Classify: classify,
-		Done:     g.release,
+		Classify: b.Classify,
+		Done:     b.Gate.release,
 	}), nil
+}
+
+func doRead[T any](ctx context.Context, b *Base, op func(Queryer) (T, error)) (result T, err error) {
+	if b.RunRead != nil {
+		err = b.RunRead(ctx, func(q Queryer) error {
+			result, err = op(q)
+			return err
+		})
+		return result, err
+	}
+	b.Gate.RLock()
+	defer b.Gate.RUnlock()
+	if err := b.Gate.Usable(); err != nil {
+		return result, err
+	}
+	result, err = op(b.DB)
+	return result, b.Classify(err)
+}
+
+// GetEntry loads the entry matching identity under the store's read path.
+func (b *Base) GetEntry(ctx context.Context, identity []byte) (cll.Entry, error) {
+	return doRead(ctx, b, func(q Queryer) (cll.Entry, error) {
+		return b.Entry.GetEntry(ctx, q, b.Ref, identity)
+	})
+}
+
+// ScanEntries reads up to limit entries after afterSeq under the store's read path.
+func (b *Base) ScanEntries(ctx context.Context, afterSeq uint64, limit int) ([]cll.Entry, error) {
+	return doRead(ctx, b, func(q Queryer) ([]cll.Entry, error) {
+		return b.Entry.ScanEntries(ctx, q, b.Ref, afterSeq, limit)
+	})
+}
+
+// EntryCount returns the highest stored sequence under the store's read path.
+func (b *Base) EntryCount(ctx context.Context) (uint64, error) {
+	return doRead(ctx, b, func(q Queryer) (uint64, error) {
+		return b.Entry.EntryCount(ctx, q, b.Ref)
+	})
+}
+
+// LoadCLL loads the CLL state under a consistent snapshot.
+func (b *Base) LoadCLL(ctx context.Context) (result cll.State, err error) {
+	if b.RunRead != nil {
+		err = b.RunRead(ctx, func(q Queryer) error {
+			result, err = b.State.LoadState(ctx, q, b.Ref, false)
+			return err
+		})
+		return result, err
+	}
+	b.Gate.RLock()
+	defer b.Gate.RUnlock()
+	if err := b.Gate.Usable(); err != nil {
+		return cll.State{}, err
+	}
+	tx, err := b.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+	if err != nil {
+		return cll.State{}, b.Classify(err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			err = errors.Join(err, tx.Rollback())
+		}
+	}()
+	result, err = b.State.LoadState(ctx, tx, b.Ref, false)
+	if err != nil {
+		return cll.State{}, b.Classify(err)
+	}
+	if err = tx.Commit(); err != nil {
+		return result, b.Classify(err)
+	}
+	committed = true
+	return result, nil
+}
+
+// PendingWitnesses returns up to limit due witnesses under the store's read path.
+func (b *Base) PendingWitnesses(ctx context.Context, now time.Time, limit int) ([]cll.WitnessState, error) {
+	return doRead(ctx, b, func(q Queryer) ([]cll.WitnessState, error) {
+		return b.State.PendingWitnesses(ctx, q, b.Ref, now, limit)
+	})
+}
+
+// PendingWitnessesFor returns up to limit due witnesses for witnessID.
+func (b *Base) PendingWitnessesFor(ctx context.Context, witnessID string, now time.Time, limit int) ([]cll.WitnessState, error) {
+	return doRead(ctx, b, func(q Queryer) ([]cll.WitnessState, error) {
+		return b.State.PendingWitnessesFor(ctx, q, b.Ref, witnessID, now, limit)
+	})
+}
+
+// GetWitness loads one witness row under the store's read path.
+func (b *Base) GetWitness(ctx context.Context, witnessID string, checkpointSize uint64) (cll.WitnessState, error) {
+	return doRead(ctx, b, func(q Queryer) (cll.WitnessState, error) {
+		return b.State.GetWitness(ctx, q, b.Ref, witnessID, checkpointSize)
+	})
 }
 
 // RollbackConn rolls back and returns conn to the pool. A connection whose

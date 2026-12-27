@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 
 	"github.com/action-state-group/checkpointed-local-log/go/cll"
 	"github.com/action-state-group/checkpointed-local-log/go/internal/backend"
@@ -53,12 +54,12 @@ func (d *StateDialect) scanWitnessRow(row RowScanner) (string, string, uint32, [
 
 // LoadState loads metadata, dense MMR nodes, and witness rows for ref.
 func (d *StateDialect) LoadState(ctx context.Context, q Queryer, ref LogRef, forUpdate bool) (cll.State, error) {
-	query := ref.SQL(d.SelectMeta)
+	rawQuery := d.SelectMeta
 	if forUpdate && d.SelectMetaForUpdate != "" {
-		query = ref.SQL(d.SelectMetaForUpdate)
+		rawQuery = d.SelectMetaForUpdate
 	}
 	var raw []byte
-	if err := q.QueryRowContext(ctx, query, ref.ID).Scan(&raw); err != nil {
+	if err := q.QueryRowContext(ctx, ref.SQL(rawQuery), ref.ID).Scan(&raw); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return cll.State{}, fmt.Errorf("%w: missing CLL metadata", cll.ErrCorrupt)
 		}
@@ -86,35 +87,39 @@ func (d *StateDialect) LoadState(ctx context.Context, q Queryer, ref LogRef, for
 		var stored uint64
 		var node []byte
 		if err := rows.Scan(&stored, &node); err != nil {
-			return cll.State{}, CloseRows(rows, err)
+			return cll.State{}, closeRows(rows, err)
 		}
 		if stored != position {
-			return cll.State{}, CloseRows(rows, fmt.Errorf("%w: stored node positions are not dense", cll.ErrCorrupt))
+			return cll.State{}, closeRows(rows, fmt.Errorf("%w: stored node positions are not dense", cll.ErrCorrupt))
 		}
 		wire.Nodes = append(wire.Nodes, base64.StdEncoding.EncodeToString(node))
 		position++
 	}
 	if err := rows.Err(); err != nil {
-		return cll.State{}, CloseRows(rows, err)
+		return cll.State{}, closeRows(rows, err)
 	}
 	if err := rows.Close(); err != nil {
 		return cll.State{}, err
 	}
-	wire.Witnesses, err = d.LoadWireWitnesses(ctx, q, ref, "")
+	wire.Witnesses, err = d.loadWireWitnesses(ctx, q, ref, "")
 	if err != nil {
 		return cll.State{}, err
 	}
 	return backend.StateFromWire(ref.Hash, wire)
 }
 
-// LoadWireWitnesses reads the log's witness rows, or only witnessID's when
+// loadWireWitnesses reads the log's witness rows, or only witnessID's when
 // witnessID is not empty (the primary key serves that prefix).
-func (d *StateDialect) LoadWireWitnesses(ctx context.Context, q Queryer, ref LogRef, witnessID string) ([]backend.WireWitness, error) {
-	query, args := ref.SQL(d.SelectWitnesses), []any{ref.ID}
-	if witnessID != "" {
-		query, args = ref.SQL(d.SelectWitnessesFor), []any{ref.ID, witnessID}
+func (d *StateDialect) loadWireWitnesses(ctx context.Context, q Queryer, ref LogRef, witnessID string) ([]backend.WireWitness, error) {
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if witnessID == "" {
+		rows, err = q.QueryContext(ctx, ref.SQL(d.SelectWitnesses), ref.ID)
+	} else {
+		rows, err = q.QueryContext(ctx, ref.SQL(d.SelectWitnessesFor), ref.ID, witnessID)
 	}
-	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -122,22 +127,22 @@ func (d *StateDialect) LoadWireWitnesses(ctx context.Context, q Queryer, ref Log
 	for rows.Next() {
 		id, size, attempts, encoded, err := d.scanWitnessRow(rows)
 		if err != nil {
-			return nil, CloseRows(rows, err)
+			return nil, closeRows(rows, err)
 		}
 		if d.CheckWitnessCase && witnessID != "" && id != witnessID {
 			continue
 		}
 		var witness backend.WireWitness
 		if err := json.Unmarshal(encoded, &witness); err != nil {
-			return nil, CloseRows(rows, fmt.Errorf("%w: decode witness row: %v", cll.ErrCorrupt, err))
+			return nil, closeRows(rows, fmt.Errorf("%w: decode witness row: %v", cll.ErrCorrupt, err))
 		}
 		if witness.WitnessID != id || witness.CheckpointSize != size || witness.Attempts != attempts {
-			return nil, CloseRows(rows, fmt.Errorf("%w: witness index disagrees with JSON", cll.ErrCorrupt))
+			return nil, closeRows(rows, fmt.Errorf("%w: witness index disagrees with JSON", cll.ErrCorrupt))
 		}
 		witnesses = append(witnesses, witness)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, CloseRows(rows, err)
+		return nil, closeRows(rows, err)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -145,9 +150,7 @@ func (d *StateDialect) LoadWireWitnesses(ctx context.Context, q Queryer, ref Log
 	return witnesses, nil
 }
 
-// StateMetadata encodes state, applying the newer-leaf guard once a SHA-256 log
-// holds mmr-profile-01 leaves.
-func (d *StateDialect) StateMetadata(ctx context.Context, q Queryer, ref LogRef, state cll.State) ([]byte, error) {
+func (d *StateDialect) stateMetadata(ctx context.Context, q Queryer, ref LogRef, state cll.State) ([]byte, error) {
 	if ref.Hash.Normalize() != cll.HashSHA256 || len(state.Nodes) == 0 {
 		return backend.MarshalMetadata(state)
 	}
@@ -165,8 +168,8 @@ func (d *StateDialect) StateMetadata(ctx context.Context, q Queryer, ref LogRef,
 }
 
 // CommitState applies a CommitCLL transition inside the caller's write transaction.
-func (d *StateDialect) CommitState(ctx context.Context, tx Queryer, ref LogRef, forUpdate bool, expectedSize uint64, expectedCheckpoint []byte, next cll.State) error {
-	current, err := d.LoadState(ctx, tx, ref, forUpdate)
+func (d *StateDialect) CommitState(ctx context.Context, tx Queryer, ref LogRef, expectedSize uint64, expectedCheckpoint []byte, next cll.State) error {
+	current, err := d.LoadState(ctx, tx, ref, d.SelectMetaForUpdate != "")
 	if err != nil {
 		return err
 	}
@@ -174,7 +177,7 @@ func (d *StateDialect) CommitState(ctx context.Context, tx Queryer, ref LogRef, 
 	if err != nil {
 		return err
 	}
-	metadata, err := d.StateMetadata(ctx, tx, ref, updated)
+	metadata, err := d.stateMetadata(ctx, tx, ref, updated)
 	if err != nil {
 		return err
 	}
@@ -185,6 +188,9 @@ func (d *StateDialect) CommitState(ctx context.Context, tx Queryer, ref LogRef, 
 		if _, err := tx.ExecContext(ctx, ref.SQL(d.InsertNode), ref.ID, position, updated.Nodes[position]); err != nil {
 			return err
 		}
+	}
+	if len(updated.Witnesses) == 0 {
+		return nil
 	}
 	existing := make(map[string]struct{}, len(current.Witnesses))
 	for _, witness := range current.Witnesses {
@@ -198,7 +204,7 @@ func (d *StateDialect) CommitState(ctx context.Context, tx Queryer, ref LogRef, 
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, ref.SQL(d.InsertWitness), ref.ID, witness.WitnessID, fmt.Sprintf("%d", witness.CheckpointSize), witness.Attempts, encoded); err != nil {
+		if _, err := tx.ExecContext(ctx, ref.SQL(d.InsertWitness), ref.ID, witness.WitnessID, strconv.FormatUint(witness.CheckpointSize, 10), witness.Attempts, encoded); err != nil {
 			return err
 		}
 	}

@@ -73,9 +73,7 @@ var sharedLocks = struct {
 
 // Store is a transactional SQLite implementation of cll.Backend.
 type Store struct {
-	gate    sqlstore.Gate
-	db      *sql.DB
-	ref     sqlstore.LogRef
+	base    sqlstore.Base
 	lockKey string
 	shared  *sharedLock
 }
@@ -125,7 +123,7 @@ func InitWithHash(path, logID string, h cll.Hash) error {
 }
 
 // Hash is the log hash of the store.
-func (s *Store) Hash() cll.Hash { return s.ref.Hash.Normalize() }
+func (s *Store) Hash() cll.Hash { return s.base.Ref.Hash.Normalize() }
 
 func open(path, logID string, want cll.Hash, initialize, validate bool) (*Store, error) {
 	if path == "" || cll.ValidateIdentifier(logID) != nil {
@@ -160,7 +158,10 @@ func open(path, logID string, want cll.Hash, initialize, validate bool) (*Store,
 	if err != nil {
 		return nil, closeOpenFailure(db, key, err)
 	}
-	store := &Store{db: db, ref: ref, lockKey: key, shared: lock}
+	store := &Store{lockKey: key, shared: lock}
+	store.base = sqlstore.Base{
+		DB: db, Ref: ref, Entry: &entryDialect, State: &stateDialect, Classify: classify, RunRead: store.withRead,
+	}
 	if initialize {
 		if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
 			return nil, closeOpenFailure(db, key, classify(err))
@@ -203,7 +204,7 @@ func validateOpenState(ctx context.Context, db *sql.DB, ref sqlstore.LogRef) err
 
 func requireLog(ctx context.Context, db *sql.DB, ref sqlstore.LogRef) error {
 	return runTransaction(ctx, db, "BEGIN", func(conn *sql.Conn) error {
-		return sqlstore.RequireMetadata(ctx, conn, ref.SQL("SELECT 1 FROM cll_meta WHERE log_id=?"), ref)
+		return sqlstore.RequireMetadata(ctx, conn, "SELECT 1 FROM cll_meta WHERE log_id=?", ref)
 	})
 }
 
@@ -251,9 +252,9 @@ func (s *Store) withWrite(ctx context.Context, operation func(*sql.Conn) error) 
 }
 
 func (s *Store) withTransaction(ctx context.Context, begin string, operation func(*sql.Conn) error) error {
-	s.gate.RLock()
-	defer s.gate.RUnlock()
-	if err := s.gate.Usable(); err != nil {
+	s.base.Gate.RLock()
+	defer s.base.Gate.RUnlock()
+	if err := s.base.Gate.Usable(); err != nil {
 		return err
 	}
 	// Only writers queue: a writer waiting for the database's write lock must
@@ -262,13 +263,13 @@ func (s *Store) withTransaction(ctx context.Context, begin string, operation fun
 		s.shared.mu.Lock()
 		defer s.shared.mu.Unlock()
 	}
-	return runTransaction(ctx, s.db, begin, operation)
+	return runTransaction(ctx, s.base.DB, begin, operation)
 }
 
 // Begin implements cll.TransactionalStore with BEGIN IMMEDIATE, which takes the
 // database's write lock before any read.
 func (s *Store) Begin(ctx context.Context) (cll.Transaction, error) {
-	return s.gate.BeginConn(ctx, s.ref, &entryDialect, &stateDialect, classify, rollbackConn, func(ctx context.Context) (*sql.Conn, func(context.Context) error, error) {
+	return s.base.BeginConn(ctx, rollbackConn, func(ctx context.Context) (*sql.Conn, func(context.Context) error, error) {
 		conn, err := s.beginImmediate(ctx)
 		if err != nil {
 			return nil, nil, err
@@ -280,7 +281,7 @@ func (s *Store) Begin(ctx context.Context) (cll.Transaction, error) {
 func (s *Store) beginImmediate(ctx context.Context) (*sql.Conn, error) {
 	s.shared.mu.Lock()
 	defer s.shared.mu.Unlock()
-	conn, err := s.db.Conn(ctx)
+	conn, err := s.base.DB.Conn(ctx)
 	if err != nil {
 		return nil, classify(err)
 	}
@@ -288,7 +289,7 @@ func (s *Store) beginImmediate(ctx context.Context) (*sql.Conn, error) {
 		// A cancellation can arrive after SQLite took the lock.
 		return nil, errors.Join(classify(err), rollbackConn(conn))
 	}
-	if err := sqlstore.RequireMetadata(ctx, conn, s.ref.SQL("SELECT 1 FROM cll_meta WHERE log_id=?"), s.ref); err != nil {
+	if err := sqlstore.RequireMetadata(ctx, conn, "SELECT 1 FROM cll_meta WHERE log_id=?", s.base.Ref); err != nil {
 		return nil, errors.Join(classify(err), rollbackConn(conn))
 	}
 	return conn, nil
@@ -484,7 +485,7 @@ var entryDialect = sqlstore.EntryDialect{
 
 func (s *Store) Append(ctx context.Context, input cll.AppendInput) (result cll.AppendResult, err error) {
 	err = s.withWrite(ctx, func(conn *sql.Conn) error {
-		result, err = entryDialect.Append(ctx, conn, s.ref, input)
+		result, err = entryDialect.Append(ctx, conn, s.base.Ref, input)
 		return err
 	})
 	return result, err
@@ -500,79 +501,51 @@ func lastSeq(ctx context.Context, q queryer, ref sqlstore.LogRef) (uint64, error
 	return uint64(last), err
 }
 
-func (s *Store) GetEntry(ctx context.Context, identity []byte) (result cll.Entry, err error) {
-	err = s.withRead(ctx, func(q queryer) error {
-		result, err = entryDialect.GetEntry(ctx, q, s.ref, identity)
-		return err
-	})
-	return result, err
+func (s *Store) GetEntry(ctx context.Context, identity []byte) (cll.Entry, error) {
+	return s.base.GetEntry(ctx, identity)
 }
 
-func (s *Store) ScanEntries(ctx context.Context, afterSeq uint64, limit int) (result []cll.Entry, err error) {
-	err = s.withRead(ctx, func(q queryer) error {
-		result, err = entryDialect.ScanEntries(ctx, q, s.ref, afterSeq, limit)
-		return err
-	})
-	return result, err
+func (s *Store) ScanEntries(ctx context.Context, afterSeq uint64, limit int) ([]cll.Entry, error) {
+	return s.base.ScanEntries(ctx, afterSeq, limit)
 }
 
 // EntryCount implements cll.EntryCounter. Sequences are dense, so the last
 // one is the count, and the primary key answers it without a scan.
-func (s *Store) EntryCount(ctx context.Context) (count uint64, err error) {
-	err = s.withRead(ctx, func(q queryer) error {
-		count, err = lastSeq(ctx, q, s.ref)
-		return err
-	})
-	return count, err
+func (s *Store) EntryCount(ctx context.Context) (uint64, error) {
+	return s.base.EntryCount(ctx)
 }
 
-func (s *Store) LoadCLL(ctx context.Context) (result cll.State, err error) {
-	err = s.withRead(ctx, func(q queryer) error {
-		result, err = stateDialect.LoadState(ctx, q, s.ref, false)
-		return err
-	})
-	return result, err
+func (s *Store) LoadCLL(ctx context.Context) (cll.State, error) {
+	return s.base.LoadCLL(ctx)
 }
 
 func (s *Store) CommitCLL(ctx context.Context, expectedSize uint64, expectedCheckpoint []byte, next cll.State) error {
 	return s.withWrite(ctx, func(conn *sql.Conn) error {
-		return stateDialect.CommitState(ctx, conn, s.ref, false, expectedSize, expectedCheckpoint, next)
+		return stateDialect.CommitState(ctx, conn, s.base.Ref, expectedSize, expectedCheckpoint, next)
 	})
 }
 
-func (s *Store) PendingWitnesses(ctx context.Context, now time.Time, limit int) (result []cll.WitnessState, err error) {
-	err = s.withRead(ctx, func(q queryer) error {
-		result, err = stateDialect.PendingWitnesses(ctx, q, s.ref, now, limit)
-		return err
-	})
-	return result, err
+func (s *Store) PendingWitnesses(ctx context.Context, now time.Time, limit int) ([]cll.WitnessState, error) {
+	return s.base.PendingWitnesses(ctx, now, limit)
 }
 
-func (s *Store) PendingWitnessesFor(ctx context.Context, witnessID string, now time.Time, limit int) (result []cll.WitnessState, err error) {
-	err = s.withRead(ctx, func(q queryer) error {
-		result, err = stateDialect.PendingWitnessesFor(ctx, q, s.ref, witnessID, now, limit)
-		return err
-	})
-	return result, err
+func (s *Store) PendingWitnessesFor(ctx context.Context, witnessID string, now time.Time, limit int) ([]cll.WitnessState, error) {
+	return s.base.PendingWitnessesFor(ctx, witnessID, now, limit)
 }
 
-func (s *Store) GetWitness(ctx context.Context, witnessID string, checkpointSize uint64) (result cll.WitnessState, err error) {
-	err = s.withRead(ctx, func(q queryer) error {
-		result, err = stateDialect.GetWitness(ctx, q, s.ref, witnessID, checkpointSize)
-		return err
-	})
-	return result, err
+func (s *Store) GetWitness(ctx context.Context, witnessID string, checkpointSize uint64) (cll.WitnessState, error) {
+	return s.base.GetWitness(ctx, witnessID, checkpointSize)
 }
 
 func (s *Store) CommitWitness(ctx context.Context, expectedAttempts uint32, next cll.WitnessState) error {
 	return s.withWrite(ctx, func(conn *sql.Conn) error {
-		return stateDialect.CommitWitness(ctx, conn, s.ref, expectedAttempts, next)
+		return stateDialect.CommitWitness(ctx, conn, s.base.Ref, expectedAttempts, next)
 	})
 }
 
 // Close is idempotent and waits for in-process operations on this handle.
 func (s *Store) Close() error {
-	return s.gate.Close(s.db.Close, func() { releaseShared(s.lockKey) })
+	return s.base.Gate.Close(s.base.DB.Close, func() { releaseShared(s.lockKey) })
 }
 
 func classify(err error) error {

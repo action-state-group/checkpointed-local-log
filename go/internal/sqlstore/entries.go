@@ -36,7 +36,7 @@ func (d *EntryDialect) EntryCount(ctx context.Context, q Queryer, ref LogRef) (u
 	if d.LastSeq != nil {
 		return d.LastSeq(ctx, q, ref)
 	}
-	return LastSeq(ctx, q, ref.SQL(d.SelectMaxSeq), ref)
+	return LastSeq(ctx, q, d.SelectMaxSeq, ref)
 }
 
 // Append validates input and appends inside the caller's write transaction.
@@ -76,7 +76,7 @@ func (d *EntryDialect) AppendEntry(ctx context.Context, tx Queryer, ref LogRef, 
 	}
 	seq, value, timestamp, err := d.scanEntry(tx.QueryRowContext(ctx, ref.SQL(d.SelectByValue), ref.ID, input.Value))
 	if err == nil {
-		entry, err := EntryFromRow(ref, seq, value, timestamp)
+		entry, err := entryFromRow(ref, seq, value, timestamp)
 		if err != nil {
 			return none, err
 		}
@@ -120,7 +120,7 @@ func (d *EntryDialect) GetEntry(ctx context.Context, q Queryer, ref LogRef, iden
 	if err != nil {
 		return cll.Entry{}, err
 	}
-	return EntryFromRow(ref, seq, value, timestamp)
+	return entryFromRow(ref, seq, value, timestamp)
 }
 
 // ScanEntries reads up to limit entries after afterSeq in ascending sequence order.
@@ -138,7 +138,7 @@ func (d *EntryDialect) ScanEntries(ctx context.Context, q Queryer, ref LogRef, a
 		if err != nil {
 			return result, err
 		}
-		entry, err := EntryFromRow(ref, seq, value, timestamp)
+		entry, err := entryFromRow(ref, seq, value, timestamp)
 		if err != nil {
 			return result, err
 		}

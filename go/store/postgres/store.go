@@ -58,13 +58,17 @@ const lockRow = "SELECT 1 FROM cll_meta WHERE log_id=$1 FOR UPDATE"
 
 // Store is a PostgreSQL implementation of cll.Backend.
 type Store struct {
-	gate sqlstore.Gate
-	db   *sql.DB
-	ref  sqlstore.LogRef
+	base sqlstore.Base
+}
+
+func newStore(db *sql.DB, ref sqlstore.LogRef) *Store {
+	return &Store{base: sqlstore.Base{
+		DB: db, Ref: ref, Entry: &entryDialect, State: &stateDialect, Classify: classify,
+	}}
 }
 
 // Hash is the log hash of the store.
-func (s *Store) Hash() cll.Hash { return s.ref.Hash.Normalize() }
+func (s *Store) Hash() cll.Hash { return s.base.Ref.Hash.Normalize() }
 
 // Init explicitly provisions the shared PostgreSQL schema and an empty SHA-256
 // logical log, in one transaction. Existing records are preserved. Runtime
@@ -92,8 +96,8 @@ func InitWithHash(ctx context.Context, dsn, logID string, h cll.Hash) (err error
 	if err := validateEntries(ctx, db, ref); err != nil {
 		return err
 	}
-	store := &Store{db: db, ref: ref}
-	return store.readState(ctx, func(cll.State) error { return nil })
+	_, err = newStore(db, ref).LoadCLL(ctx)
+	return err
 }
 
 // provision creates all four tables or none: PostgreSQL DDL is transactional,
@@ -174,16 +178,16 @@ func openLog(ctx context.Context, dsn, logID string, want cll.Hash, validate boo
 		return nil, err
 	}
 	if !validate {
-		if err := sqlstore.RequireMetadata(ctx, store.db, store.ref.SQL("SELECT 1 FROM cll_meta WHERE log_id=$1"), store.ref); err != nil {
-			return nil, errors.Join(classify(err), store.db.Close())
+		if err := sqlstore.RequireMetadata(ctx, store.base.DB, "SELECT 1 FROM cll_meta WHERE log_id=$1", store.base.Ref); err != nil {
+			return nil, errors.Join(classify(err), store.base.DB.Close())
 		}
 		return store, nil
 	}
-	if err := validateEntries(ctx, store.db, store.ref); err != nil {
-		return nil, errors.Join(err, store.db.Close())
+	if err := validateEntries(ctx, store.base.DB, store.base.Ref); err != nil {
+		return nil, errors.Join(err, store.base.DB.Close())
 	}
-	if err := store.readState(ctx, func(cll.State) error { return nil }); err != nil {
-		return nil, errors.Join(err, store.db.Close())
+	if _, err := store.LoadCLL(ctx); err != nil {
+		return nil, errors.Join(err, store.base.DB.Close())
 	}
 	return store, nil
 }
@@ -204,7 +208,7 @@ func open(ctx context.Context, dsn, logID string, want cll.Hash) (*Store, error)
 	if err != nil {
 		return nil, errors.Join(classify(err), db.Close())
 	}
-	return &Store{db: db, ref: ref}, nil
+	return newStore(db, ref), nil
 }
 
 // hasLog reports whether the hash's metadata table is on the search path and
@@ -311,37 +315,14 @@ var stateDialect = sqlstore.StateDialect{
 
 // write runs operation in a READ COMMITTED transaction that locks the log's
 // cll_meta row before operation reads anything. validate, which checks the
-// arguments alone, runs first.
-func (s *Store) write(ctx context.Context, validate func() error, operation func(*sql.Tx) error) (err error) {
-	s.gate.RLock()
-	defer s.gate.RUnlock()
-	if err := s.gate.Usable(); err != nil {
-		return err
-	}
-	if err := validate(); err != nil {
-		return err
-	}
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
-	if err != nil {
-		return classify(err)
-	}
-	committed := false
-	defer func() {
-		if !committed {
-			err = errors.Join(err, tx.Rollback())
+// arguments alone, runs first when non-nil.
+func (s *Store) write(ctx context.Context, validate func() error, operation func(*sql.Tx) error) error {
+	return s.base.WriteTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted}, validate, func(tx *sql.Tx) error {
+		if err := lockLog(ctx, tx, s.base.Ref); err != nil {
+			return err
 		}
-	}()
-	if err := lockLog(ctx, tx, s.ref); err != nil {
-		return classify(err)
-	}
-	if err := operation(tx); err != nil {
-		return classify(err)
-	}
-	if err := tx.Commit(); err != nil {
-		return classify(err)
-	}
-	committed = true
-	return nil
+		return operation(tx)
+	})
 }
 
 // lockLog bounds the transaction's lock waits and locks the log's row.
@@ -349,35 +330,25 @@ func lockLog(ctx context.Context, q queryer, ref sqlstore.LogRef) error {
 	if _, err := q.ExecContext(ctx, lockTimeout); err != nil {
 		return err
 	}
-	return sqlstore.RequireMetadata(ctx, q, ref.SQL(lockRow), ref)
-}
-
-func (s *Store) readState(ctx context.Context, operation func(cll.State) error) error {
-	return s.gate.ReadState(ctx, s.db, classify, func(ctx context.Context, q queryer) (cll.State, error) {
-		return stateDialect.LoadState(ctx, q, s.ref, false)
-	}, operation)
-}
-
-func (s *Store) read(ctx context.Context, operation func(queryer) error) error {
-	return s.gate.Read(s.db, classify, operation)
+	return sqlstore.RequireMetadata(ctx, q, lockRow, ref)
 }
 
 // Begin implements cll.TransactionalStore: a READ COMMITTED transaction that
 // locks the log's cll_meta row before any read.
 func (s *Store) Begin(ctx context.Context) (cll.Transaction, error) {
-	return s.gate.BeginConn(ctx, s.ref, &entryDialect, &stateDialect, classify, sqlstore.RollbackConn, s.begin)
+	return s.base.BeginConn(ctx, sqlstore.RollbackConn, s.begin)
 }
 
 // begin runs the transaction's statements on one connection, not through
 // sql.Tx, which would end the transaction when Begin's context does.
 func (s *Store) begin(ctx context.Context) (*sql.Conn, func(context.Context) error, error) {
-	conn, err := s.db.Conn(ctx)
+	conn, err := s.base.DB.Conn(ctx)
 	if err != nil {
 		return nil, nil, classify(err)
 	}
 	_, err = conn.ExecContext(ctx, "BEGIN ISOLATION LEVEL READ COMMITTED")
 	if err == nil {
-		err = lockLog(ctx, conn, s.ref)
+		err = lockLog(ctx, conn, s.base.Ref)
 	}
 	if err != nil {
 		// A cancelled statement closes the connection, so rollback may too.
@@ -412,83 +383,58 @@ var entryDialect = sqlstore.EntryDialect{
 }
 
 func (s *Store) Append(ctx context.Context, input cll.AppendInput) (result cll.AppendResult, err error) {
-	err = s.write(ctx, func() error { return sqlstore.ValidateAppend(s.ref, input) }, func(tx *sql.Tx) error {
-		result, err = entryDialect.AppendEntry(ctx, tx, s.ref, input)
+	err = s.write(ctx, func() error { return sqlstore.ValidateAppend(s.base.Ref, input) }, func(tx *sql.Tx) error {
+		result, err = entryDialect.AppendEntry(ctx, tx, s.base.Ref, input)
 		return err
 	})
 	return result, err
 }
 
-func (s *Store) GetEntry(ctx context.Context, identity []byte) (result cll.Entry, err error) {
-	err = s.read(ctx, func(q queryer) error {
-		result, err = entryDialect.GetEntry(ctx, q, s.ref, identity)
-		return err
-	})
-	return result, err
+func (s *Store) GetEntry(ctx context.Context, identity []byte) (cll.Entry, error) {
+	return s.base.GetEntry(ctx, identity)
 }
 
-func (s *Store) ScanEntries(ctx context.Context, afterSeq uint64, limit int) (result []cll.Entry, err error) {
-	err = s.read(ctx, func(q queryer) error {
-		result, err = entryDialect.ScanEntries(ctx, q, s.ref, afterSeq, limit)
-		return err
-	})
-	return result, err
+func (s *Store) ScanEntries(ctx context.Context, afterSeq uint64, limit int) ([]cll.Entry, error) {
+	return s.base.ScanEntries(ctx, afterSeq, limit)
 }
 
 // EntryCount implements cll.EntryCounter. Sequences are dense, so the last
 // one is the count, and the primary key answers it without a scan.
-func (s *Store) EntryCount(ctx context.Context) (count uint64, err error) {
-	err = s.read(ctx, func(q queryer) error {
-		count, err = entryDialect.EntryCount(ctx, q, s.ref)
-		return err
-	})
-	return count, err
+func (s *Store) EntryCount(ctx context.Context) (uint64, error) {
+	return s.base.EntryCount(ctx)
 }
 
-func (s *Store) LoadCLL(ctx context.Context) (result cll.State, err error) {
-	err = s.readState(ctx, func(state cll.State) error { result = state; return nil })
-	return result, err
+func (s *Store) LoadCLL(ctx context.Context) (cll.State, error) {
+	return s.base.LoadCLL(ctx)
 }
 
 func (s *Store) CommitCLL(ctx context.Context, expectedSize uint64, expectedCheckpoint []byte, next cll.State) error {
-	return s.write(ctx, func() error { return nil }, func(tx *sql.Tx) error {
-		return stateDialect.CommitState(ctx, tx, s.ref, false, expectedSize, expectedCheckpoint, next)
+	return s.write(ctx, nil, func(tx *sql.Tx) error {
+		return stateDialect.CommitState(ctx, tx, s.base.Ref, expectedSize, expectedCheckpoint, next)
 	})
 }
 
-func (s *Store) PendingWitnesses(ctx context.Context, now time.Time, limit int) (result []cll.WitnessState, err error) {
-	err = s.read(ctx, func(q queryer) error {
-		result, err = stateDialect.PendingWitnesses(ctx, q, s.ref, now, limit)
-		return err
-	})
-	return result, err
+func (s *Store) PendingWitnesses(ctx context.Context, now time.Time, limit int) ([]cll.WitnessState, error) {
+	return s.base.PendingWitnesses(ctx, now, limit)
 }
 
-func (s *Store) PendingWitnessesFor(ctx context.Context, witnessID string, now time.Time, limit int) (result []cll.WitnessState, err error) {
-	err = s.read(ctx, func(q queryer) error {
-		result, err = stateDialect.PendingWitnessesFor(ctx, q, s.ref, witnessID, now, limit)
-		return err
-	})
-	return result, err
+func (s *Store) PendingWitnessesFor(ctx context.Context, witnessID string, now time.Time, limit int) ([]cll.WitnessState, error) {
+	return s.base.PendingWitnessesFor(ctx, witnessID, now, limit)
 }
 
-func (s *Store) GetWitness(ctx context.Context, witnessID string, checkpointSize uint64) (result cll.WitnessState, err error) {
-	err = s.read(ctx, func(q queryer) error {
-		result, err = stateDialect.GetWitness(ctx, q, s.ref, witnessID, checkpointSize)
-		return err
-	})
-	return result, err
+func (s *Store) GetWitness(ctx context.Context, witnessID string, checkpointSize uint64) (cll.WitnessState, error) {
+	return s.base.GetWitness(ctx, witnessID, checkpointSize)
 }
 
 func (s *Store) CommitWitness(ctx context.Context, expectedAttempts uint32, next cll.WitnessState) error {
-	return s.write(ctx, func() error { return backend.ValidateWitness(s.ref.Hash, backend.StampWitness(next)) }, func(tx *sql.Tx) error {
-		return stateDialect.CommitWitnessValidated(ctx, tx, s.ref, expectedAttempts, next)
+	return s.write(ctx, func() error { return backend.ValidateWitness(s.base.Ref.Hash, backend.StampWitness(next)) }, func(tx *sql.Tx) error {
+		return stateDialect.CommitWitnessValidated(ctx, tx, s.base.Ref, expectedAttempts, next)
 	})
 }
 
 // Close is idempotent and waits for operations on this handle.
 func (s *Store) Close() error {
-	return s.gate.Close(s.db.Close, nil)
+	return s.base.Gate.Close(s.base.DB.Close, nil)
 }
 
 func classify(err error) error {

@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/action-state-group/checkpointed-local-log/go/cll"
@@ -16,40 +17,40 @@ import (
 // PendingWitnesses returns up to limit due witnesses ordered by checkpoint size
 // and witness ID.
 func (d *StateDialect) PendingWitnesses(ctx context.Context, q Queryer, ref LogRef, now time.Time, limit int) ([]cll.WitnessState, error) {
+	engine := backend.New()
 	// The arguments are checked before the stored rows are read.
-	if _, err := backend.New().PendingWitnesses(now, limit); err != nil {
+	if _, err := engine.PendingWitnesses(now, limit); err != nil {
 		return nil, err
 	}
-	return d.pendingWitnesses(ctx, q, ref, "", func(e *backend.Engine) ([]cll.WitnessState, error) {
-		return e.PendingWitnesses(now, limit)
-	})
+	if err := d.loadPendingEngine(ctx, q, ref, "", engine); err != nil {
+		return nil, err
+	}
+	return engine.PendingWitnesses(now, limit)
 }
 
 // PendingWitnessesFor returns up to limit due witnesses for witnessID.
 func (d *StateDialect) PendingWitnessesFor(ctx context.Context, q Queryer, ref LogRef, witnessID string, now time.Time, limit int) ([]cll.WitnessState, error) {
+	engine := backend.New()
 	// The arguments are checked before the stored rows are read.
-	if _, err := backend.New().PendingWitnessesFor(witnessID, now, limit); err != nil {
+	if _, err := engine.PendingWitnessesFor(witnessID, now, limit); err != nil {
 		return nil, err
 	}
-	return d.pendingWitnesses(ctx, q, ref, witnessID, func(e *backend.Engine) ([]cll.WitnessState, error) {
-		return e.PendingWitnessesFor(witnessID, now, limit)
-	})
+	if err := d.loadPendingEngine(ctx, q, ref, witnessID, engine); err != nil {
+		return nil, err
+	}
+	return engine.PendingWitnessesFor(witnessID, now, limit)
 }
 
-func (d *StateDialect) pendingWitnesses(ctx context.Context, q Queryer, ref LogRef, witnessID string, query func(*backend.Engine) ([]cll.WitnessState, error)) ([]cll.WitnessState, error) {
-	witnesses, err := d.LoadWireWitnesses(ctx, q, ref, witnessID)
+func (d *StateDialect) loadPendingEngine(ctx context.Context, q Queryer, ref LogRef, witnessID string, engine *backend.Engine) error {
+	witnesses, err := d.loadWireWitnesses(ctx, q, ref, witnessID)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	state, err := backend.StateFromWire(ref.Hash, backend.WireState{Size: "0", IndexedSeq: "0", Nodes: []string{}, Witnesses: witnesses})
 	if err != nil {
-		return nil, err
+		return err
 	}
-	engine := backend.New()
-	if err := engine.Replace(nil, state); err != nil {
-		return nil, err
-	}
-	return query(engine)
+	return engine.Replace(nil, state)
 }
 
 // GetWitness loads one witness row and checks that its index columns match the JSON.
@@ -57,16 +58,19 @@ func (d *StateDialect) GetWitness(ctx context.Context, q Queryer, ref LogRef, wi
 	if cll.ValidateIdentifier(witnessID) != nil || checkpointSize == 0 {
 		return cll.WitnessState{}, fmt.Errorf("%w: invalid witness key", cll.ErrInvalid)
 	}
-	row := q.QueryRowContext(ctx, ref.SQL(d.SelectWitness), ref.ID, witnessID, fmt.Sprintf("%d", checkpointSize))
+	row := q.QueryRowContext(ctx, ref.SQL(d.SelectWitness), ref.ID, witnessID, strconv.FormatUint(checkpointSize, 10))
 	var (
 		id       string
 		attempts uint32
 		encoded  []byte
 		err      error
 	)
-	if d.ScanGetWitness != nil {
+	switch {
+	case d.ScanGetWitness != nil:
 		id, attempts, encoded, err = d.ScanGetWitness(row)
-	} else {
+	case d.CheckWitnessCase:
+		err = row.Scan(&id, &attempts, &encoded)
+	default:
 		err = row.Scan(&attempts, &encoded)
 	}
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && d.CheckWitnessCase && id != witnessID) {
@@ -93,8 +97,9 @@ func (d *StateDialect) CommitWitness(ctx context.Context, tx Queryer, ref LogRef
 
 // CommitWitnessValidated applies a pre-validated compare-and-set witness transition.
 func (d *StateDialect) CommitWitnessValidated(ctx context.Context, tx Queryer, ref LogRef, expectedAttempts uint32, next cll.WitnessState) error {
+	sizeText := strconv.FormatUint(next.CheckpointSize, 10)
 	id, size, attempts, encodedCurrent, err := d.scanWitnessRow(
-		tx.QueryRowContext(ctx, ref.SQL(d.SelectWitnessForCommit), ref.ID, next.WitnessID, fmt.Sprintf("%d", next.CheckpointSize)),
+		tx.QueryRowContext(ctx, ref.SQL(d.SelectWitnessForCommit), ref.ID, next.WitnessID, sizeText),
 	)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && d.CheckWitnessCase && id != next.WitnessID) {
 		return fmt.Errorf("%w: witness state changed", cll.ErrContention)
@@ -106,7 +111,7 @@ func (d *StateDialect) CommitWitnessValidated(ctx context.Context, tx Queryer, r
 	if err != nil {
 		return err
 	}
-	if current.Attempts != attempts || current.WitnessID != id || fmt.Sprintf("%d", current.CheckpointSize) != size {
+	if current.Attempts != attempts || current.WitnessID != id || strconv.FormatUint(current.CheckpointSize, 10) != size {
 		return fmt.Errorf("%w: witness index disagrees with JSON", cll.ErrCorrupt)
 	}
 	updated, err := backend.ApplyWitness(cll.State{Hash: ref.Hash, Witnesses: []cll.WitnessState{current}}, expectedAttempts, next)
@@ -117,7 +122,7 @@ func (d *StateDialect) CommitWitnessValidated(ctx context.Context, tx Queryer, r
 	if err != nil {
 		return err
 	}
-	result, err := tx.ExecContext(ctx, ref.SQL(d.UpdateWitness), next.Attempts, encoded, ref.ID, next.WitnessID, fmt.Sprintf("%d", next.CheckpointSize), expectedAttempts)
+	result, err := tx.ExecContext(ctx, ref.SQL(d.UpdateWitness), next.Attempts, encoded, ref.ID, next.WitnessID, sizeText, expectedAttempts)
 	if err != nil {
 		return err
 	}

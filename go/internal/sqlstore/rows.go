@@ -13,23 +13,21 @@ import (
 	"github.com/action-state-group/checkpointed-local-log/go/internal/portable"
 )
 
-// CloseRows joins rows.Close onto cause.
-func CloseRows(rows *sql.Rows, cause error) error {
+func closeRows(rows *sql.Rows, cause error) error {
 	return errors.Join(cause, rows.Close())
 }
 
 // RequireMetadata checks that query returns a metadata row for ref.ID.
 func RequireMetadata(ctx context.Context, q Queryer, query string, ref LogRef) error {
 	var found int
-	err := q.QueryRowContext(ctx, query, ref.ID).Scan(&found)
+	err := q.QueryRowContext(ctx, ref.SQL(query), ref.ID).Scan(&found)
 	if errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("%w: missing CLL metadata", cll.ErrCorrupt)
 	}
 	return err
 }
 
-// EntryFromRow validates and constructs an Entry from scanned row columns.
-func EntryFromRow(ref LogRef, seq uint64, value []byte, timestamp string) (cll.Entry, error) {
+func entryFromRow(ref LogRef, seq uint64, value []byte, timestamp string) (cll.Entry, error) {
 	if seq == 0 || seq > cll.MaxPortableInteger || len(value) != ref.Hash.Width() {
 		return cll.Entry{}, fmt.Errorf("%w: stored entry is invalid", cll.ErrCorrupt)
 	}
@@ -44,7 +42,7 @@ func EntryFromRow(ref LogRef, seq uint64, value []byte, timestamp string) (cll.E
 // for an empty log.
 func LastSeq(ctx context.Context, q Queryer, query string, ref LogRef) (uint64, error) {
 	var maximum sql.NullInt64
-	if err := q.QueryRowContext(ctx, query, ref.ID).Scan(&maximum); err != nil {
+	if err := q.QueryRowContext(ctx, ref.SQL(query), ref.ID).Scan(&maximum); err != nil {
 		return 0, err
 	}
 	if !maximum.Valid {
