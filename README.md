@@ -16,7 +16,7 @@
 
 <p align="center">
   <a href="https://pypi.org/project/checkpointed-local-log/"><img alt="PyPI checkpointed-local-log" src="https://img.shields.io/pypi/v/checkpointed-local-log?label=PyPI&color=0B8F6C"></a>
-  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/action-state-group/checkpointed-local-log"></a>
+  <a href="#license"><img alt="License: Apache-2.0 code, BSD-3-Clause spec" src="https://img.shields.io/badge/license-Apache--2.0%20code%20%7C%20BSD--3--Clause%20spec-blue"></a>
   <a href="https://github.com/action-state-group/checkpointed-local-log/actions/workflows/python.yml"><img alt="Build" src="https://img.shields.io/github/actions/workflow/status/action-state-group/checkpointed-local-log/python.yml?branch=main&label=build"></a>
 </p>
 
