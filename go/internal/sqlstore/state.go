@@ -14,17 +14,20 @@ import (
 	"github.com/action-state-group/checkpointed-local-log/go/internal/backend"
 )
 
-// StateDialect supplies the SQL queries and dialect hooks for CLL state operations.
+// StateDialect supplies the SQL queries and dialect hooks for CLL state and witness operations.
 type StateDialect struct {
-	SelectMeta          string
-	SelectMetaForUpdate string
-	SelectNodes         string
-	SelectWitnesses     string
-	SelectWitnessesFor  string
-	SelectFirstEntry    string
-	UpdateMeta          string
-	InsertNode          string
-	InsertWitness       string
+	SelectMeta             string
+	SelectMetaForUpdate    string
+	SelectNodes            string
+	SelectWitnesses        string
+	SelectWitnessesFor     string
+	SelectWitness          string
+	SelectWitnessForCommit string
+	SelectFirstEntry       string
+	UpdateMeta             string
+	InsertNode             string
+	InsertWitness          string
+	UpdateWitness          string
 	// CheckWitnessCase skips witness rows whose stored witness_id differs only by case.
 	CheckWitnessCase bool
 	// DecodeMeta decodes cll_meta.state into WireState; nil uses backend.UnmarshalMetadata.
@@ -33,6 +36,8 @@ type StateDialect struct {
 	MarshalNewerLeaf func(context.Context, Queryer, cll.State) ([]byte, error)
 	// ScanWitnessRow decodes (witness_id, checkpoint_size, attempts, witness); nil uses standard types.
 	ScanWitnessRow func(RowScanner) (string, string, uint32, []byte, error)
+	// ScanGetWitness decodes GetWitness's row into (witness_id, attempts, witness); nil scans (attempts, witness).
+	ScanGetWitness func(RowScanner) (string, uint32, []byte, error)
 }
 
 func (d *StateDialect) scanWitnessRow(row RowScanner) (string, string, uint32, []byte, error) {

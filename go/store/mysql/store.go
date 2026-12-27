@@ -317,16 +317,26 @@ func validateEntries(ctx context.Context, q queryer, ref sqlstore.LogRef) (resul
 }
 
 var stateDialect = sqlstore.StateDialect{
-	SelectMeta:          "SELECT state FROM cll_meta WHERE log_id=?",
-	SelectMetaForUpdate: "SELECT state FROM cll_meta WHERE log_id=? FOR UPDATE",
-	SelectNodes:         "SELECT position,node FROM cll_nodes WHERE log_id=? ORDER BY position",
-	SelectWitnesses:     "SELECT witness_id,checkpoint_size,attempts,witness FROM cll_witnesses WHERE log_id=? ORDER BY checkpoint_size,witness_id",
-	SelectWitnessesFor:  "SELECT witness_id,checkpoint_size,attempts,witness FROM cll_witnesses WHERE log_id=? AND witness_id=? ORDER BY checkpoint_size",
-	SelectFirstEntry:    "SELECT value FROM cll_entries WHERE log_id=? AND seq=1",
-	UpdateMeta:          "UPDATE cll_meta SET state=? WHERE log_id=?",
-	InsertNode:          "INSERT INTO cll_nodes(log_id,position,node) VALUES(?,?,?)",
-	InsertWitness:       "INSERT INTO cll_witnesses(log_id,witness_id,checkpoint_size,attempts,witness) VALUES(?,?,?,?,?)",
-	CheckWitnessCase:    true,
+	SelectMeta:             "SELECT state FROM cll_meta WHERE log_id=?",
+	SelectMetaForUpdate:    "SELECT state FROM cll_meta WHERE log_id=? FOR UPDATE",
+	SelectNodes:            "SELECT position,node FROM cll_nodes WHERE log_id=? ORDER BY position",
+	SelectWitnesses:        "SELECT witness_id,checkpoint_size,attempts,witness FROM cll_witnesses WHERE log_id=? ORDER BY checkpoint_size,witness_id",
+	SelectWitnessesFor:     "SELECT witness_id,checkpoint_size,attempts,witness FROM cll_witnesses WHERE log_id=? AND witness_id=? ORDER BY checkpoint_size",
+	SelectWitness:          "SELECT witness_id,attempts,witness FROM cll_witnesses WHERE log_id=? AND witness_id=? AND checkpoint_size=?",
+	SelectWitnessForCommit: "SELECT witness_id,checkpoint_size,attempts,witness FROM cll_witnesses WHERE log_id=? AND witness_id=? AND checkpoint_size=?",
+	SelectFirstEntry:       "SELECT value FROM cll_entries WHERE log_id=? AND seq=1",
+	UpdateMeta:             "UPDATE cll_meta SET state=? WHERE log_id=?",
+	InsertNode:             "INSERT INTO cll_nodes(log_id,position,node) VALUES(?,?,?)",
+	InsertWitness:          "INSERT INTO cll_witnesses(log_id,witness_id,checkpoint_size,attempts,witness) VALUES(?,?,?,?,?)",
+	UpdateWitness:          "UPDATE cll_witnesses SET attempts=?,witness=? WHERE log_id=? AND witness_id=? AND checkpoint_size=? AND attempts=?",
+	CheckWitnessCase:       true,
+	ScanGetWitness: func(row sqlstore.RowScanner) (string, uint32, []byte, error) {
+		var id string
+		var attempts uint32
+		var encoded []byte
+		err := row.Scan(&id, &attempts, &encoded)
+		return id, attempts, encoded, err
+	},
 }
 
 func (s *Store) write(ctx context.Context, operation func(*sql.Tx) error) (err error) {
@@ -504,23 +514,7 @@ func (s *Store) CommitCLL(ctx context.Context, expectedSize uint64, expectedChec
 
 func (s *Store) PendingWitnesses(ctx context.Context, now time.Time, limit int) (result []cll.WitnessState, err error) {
 	err = s.read(ctx, func(q queryer) error {
-		// The arguments are checked before the stored rows are read.
-		if _, err := backend.New().PendingWitnesses(now, limit); err != nil {
-			return err
-		}
-		witnesses, err := stateDialect.LoadWireWitnesses(ctx, q, s.ref, "")
-		if err != nil {
-			return err
-		}
-		state, err := backend.StateFromWire(s.ref.Hash, backend.WireState{Size: "0", IndexedSeq: "0", Nodes: []string{}, Witnesses: witnesses})
-		if err != nil {
-			return err
-		}
-		engine := backend.New()
-		if err := engine.Replace(nil, state); err != nil {
-			return err
-		}
-		result, err = engine.PendingWitnesses(now, limit)
+		result, err = stateDialect.PendingWitnesses(ctx, q, s.ref, now, limit)
 		return err
 	})
 	return result, err
@@ -528,23 +522,7 @@ func (s *Store) PendingWitnesses(ctx context.Context, now time.Time, limit int) 
 
 func (s *Store) PendingWitnessesFor(ctx context.Context, witnessID string, now time.Time, limit int) (result []cll.WitnessState, err error) {
 	err = s.read(ctx, func(q queryer) error {
-		// The arguments are checked before the stored rows are read.
-		if _, err := backend.New().PendingWitnessesFor(witnessID, now, limit); err != nil {
-			return err
-		}
-		witnesses, err := stateDialect.LoadWireWitnesses(ctx, q, s.ref, witnessID)
-		if err != nil {
-			return err
-		}
-		state, err := backend.StateFromWire(s.ref.Hash, backend.WireState{Size: "0", IndexedSeq: "0", Nodes: []string{}, Witnesses: witnesses})
-		if err != nil {
-			return err
-		}
-		engine := backend.New()
-		if err := engine.Replace(nil, state); err != nil {
-			return err
-		}
-		result, err = engine.PendingWitnessesFor(witnessID, now, limit)
+		result, err = stateDialect.PendingWitnessesFor(ctx, q, s.ref, witnessID, now, limit)
 		return err
 	})
 	return result, err
@@ -552,23 +530,7 @@ func (s *Store) PendingWitnessesFor(ctx context.Context, witnessID string, now t
 
 func (s *Store) GetWitness(ctx context.Context, witnessID string, checkpointSize uint64) (result cll.WitnessState, err error) {
 	err = s.read(ctx, func(q queryer) error {
-		if cll.ValidateIdentifier(witnessID) != nil || checkpointSize == 0 {
-			return fmt.Errorf("%w: invalid witness key", cll.ErrInvalid)
-		}
-		var id string
-		var attempts uint32
-		var encoded []byte
-		err := q.QueryRowContext(ctx, s.ref.SQL("SELECT witness_id,attempts,witness FROM cll_witnesses WHERE log_id=? AND witness_id=? AND checkpoint_size=?"), s.ref.ID, witnessID, fmt.Sprintf("%d", checkpointSize)).Scan(&id, &attempts, &encoded)
-		if errors.Is(err, sql.ErrNoRows) || (err == nil && id != witnessID) {
-			return cll.ErrNotFound
-		}
-		if err != nil {
-			return err
-		}
-		result, err = backend.UnmarshalWitness(s.ref.Hash, encoded)
-		if err == nil && (result.Attempts != attempts || result.WitnessID != witnessID || result.CheckpointSize != checkpointSize) {
-			return fmt.Errorf("%w: witness index disagrees with JSON", cll.ErrCorrupt)
-		}
+		result, err = stateDialect.GetWitness(ctx, q, s.ref, witnessID, checkpointSize)
 		return err
 	})
 	return result, err
@@ -576,46 +538,7 @@ func (s *Store) GetWitness(ctx context.Context, witnessID string, checkpointSize
 
 func (s *Store) CommitWitness(ctx context.Context, expectedAttempts uint32, next cll.WitnessState) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		if err := backend.ValidateWitness(s.ref.Hash, backend.StampWitness(next)); err != nil {
-			return err
-		}
-		var id, size string
-		var attempts uint32
-		var encodedCurrent []byte
-		err := tx.QueryRowContext(ctx, s.ref.SQL("SELECT witness_id,checkpoint_size,attempts,witness FROM cll_witnesses WHERE log_id=? AND witness_id=? AND checkpoint_size=?"), s.ref.ID, next.WitnessID, fmt.Sprintf("%d", next.CheckpointSize)).Scan(&id, &size, &attempts, &encodedCurrent)
-		if errors.Is(err, sql.ErrNoRows) || (err == nil && id != next.WitnessID) {
-			return fmt.Errorf("%w: witness state changed", cll.ErrContention)
-		}
-		if err != nil {
-			return err
-		}
-		current, err := backend.UnmarshalWitness(s.ref.Hash, encodedCurrent)
-		if err != nil {
-			return err
-		}
-		if current.Attempts != attempts || current.WitnessID != id || fmt.Sprintf("%d", current.CheckpointSize) != size {
-			return fmt.Errorf("%w: witness index disagrees with JSON", cll.ErrCorrupt)
-		}
-		updated, err := backend.ApplyWitness(cll.State{Hash: s.ref.Hash, Witnesses: []cll.WitnessState{current}}, expectedAttempts, next)
-		if err != nil {
-			return err
-		}
-		encoded, err := backend.MarshalWitness(updated.Witnesses[0])
-		if err != nil {
-			return err
-		}
-		result, err := tx.ExecContext(ctx, s.ref.SQL("UPDATE cll_witnesses SET attempts=?,witness=? WHERE log_id=? AND witness_id=? AND checkpoint_size=? AND attempts=?"), next.Attempts, encoded, s.ref.ID, next.WitnessID, fmt.Sprintf("%d", next.CheckpointSize), expectedAttempts)
-		if err != nil {
-			return err
-		}
-		changed, err := result.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if changed != 1 {
-			return fmt.Errorf("%w: witness CAS failed", cll.ErrContention)
-		}
-		return nil
+		return stateDialect.CommitWitness(ctx, tx, s.ref, expectedAttempts, next)
 	})
 }
 
