@@ -212,7 +212,7 @@ text. It is this repository's witness interface; draft -05 defines no witness.
   | A member of `consistency_proof` besides `size_a`, `size_b`, `old_peaks`, `witness` and `new_peaks` | Ignored |
   | `prev_commitment` | Required, a byte string, empty for the first checkpoint: zero bytes, not an encoded empty array |
   | `consistency_proof` sizes and paths | `size_a` equals `prev_size` and `size_b` equals `log_size`; each path is an array, empty or not, never `null` |
-  | `iss`, `sub`, content type | Text strings. A content type that starts with U+FEFF is refused. The `iss` and `sub` U+FEFF cases change one of the two, so their `sub` is not the log id; when both start with U+FEFF, Go and TypeScript refuse the statement (the `iss` characters) and Python and Rust verify it, which no case pins (#305) |
+  | `iss`, `sub`, content type | Text strings. A content type that starts with U+FEFF is refused. No case pins a leading U+FEFF in `iss` or `sub` (#429) |
   | COSE_Sign1 and commitment encoding | The tag, the array, each of its four items and the array a commitment holds have shortest-form heads |
   | `log_size`, `prev_size` | Below 2^50, the limit of these libraries' MMR code |
   | Protected header encoding, with or without a key list | Shortest integers, lengths and floats, definite lengths, no repeated label. A restriction of these libraries |
