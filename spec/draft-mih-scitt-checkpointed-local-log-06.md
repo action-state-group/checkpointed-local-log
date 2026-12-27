@@ -316,7 +316,8 @@ A verifier MUST reject a checkpoint with any other value as malformed.
 
 A producer MUST encode the outer tag, the COSE_Sign1 array, the lengths of its
 byte strings and both header maps, with everything nested in them, with definite
-lengths and the shortest form of each head ({{Section 4.1 of RFC8949}}). A verifier MAY reject a checkpoint that
+lengths and with every integer, tag number and length in its shortest form
+({{Section 4.1 of RFC8949}}). A verifier MAY reject a checkpoint that
 does not as malformed. The order of the keys in a header map is not restricted.
 
 Every CBOR map in a checkpoint MUST have only integer or text-string keys,
@@ -1421,7 +1422,8 @@ the MMR_SHA384 log.
 
 * {{checkpoint}} restricts `issued_at` to upper-case `T` and `Z` with no leap
   second, and requires a producer to encode the COSE envelope and the header
-  maps with definite lengths and shortest heads, which a verifier may enforce.
+  maps with definite lengths and shortest integers, tags and lengths, which a
+  verifier may enforce.
 
 # Changes since -04
 {:removeinrfc="true"}
