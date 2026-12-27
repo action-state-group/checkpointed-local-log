@@ -317,10 +317,10 @@ payload's own keys, the claim names, MUST be text strings. A verifier MUST
 reject a checkpoint that breaks this rule as malformed.
 
 A verifier MUST accept an otherwise valid checkpoint of at most 65,536 bytes
-in which the protected header and the payload each nest at most 16 arrays,
-maps and tags, and the unprotected header at most 14, each of the three holding at most 10,000 array
-elements and map entries in all. It MAY reject a larger one as malformed, and
-a producer MUST NOT write one.
+in which the protected header, the payload and the unprotected header each
+nest at most 16 arrays, maps and tags, the outer tag 18 not counted, and each
+hold at most 10,000 array elements and map entries in all. It MAY reject a
+larger one as malformed, and a producer MUST NOT write one.
 
 `log_size` and `prev_size` are tree sizes in the sense of the MMR profile.
 They count nodes, not entries. A producer that wants to state the entry count
@@ -549,8 +549,8 @@ example, one that embeds the log size) gives each checkpoint a new log
 identity, so a Transparency Service never finds a predecessor to check it
 against, and continuity is silently never enforced.
 
-This document places no restriction on the characters of `iss` or `sub`. A
-verifier compares `iss` and `sub` byte for byte, without normalization.
+A verifier MUST NOT reject a checkpoint for the characters in `iss` or `sub`,
+and compares them byte for byte, without normalization.
 
 The checkpoint is registered as a Signed Statement per {{RFC9943}}. The
 interoperable transport for registering it is the registration endpoint of
@@ -1401,8 +1401,8 @@ the MMR_SHA384 log.
 * {{signature}} requires strict Ed25519 verification for -19 and -8, and
   {{security}} gives the reason.
 
-* The document places no restriction on the characters of `iss` and `sub`, and
-  a verifier compares them byte for byte.
+* A verifier does not reject a checkpoint for the characters in `iss` or
+  `sub`, and compares them byte for byte.
 
 * A verifier that reads the form of -01 does so outside this document.
 
