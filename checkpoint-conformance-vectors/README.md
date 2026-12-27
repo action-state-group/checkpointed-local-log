@@ -46,8 +46,9 @@ encoding, and the signed checkpoint record that wraps a root.
 
 Draft -05 ("Commitment Encoding", "Consistency Proof") writes `commitment` as
 the peaks concatenated and `consistency_proof` as the MMR profile's array, and
-all four libraries emit that form. They also still read the -01 form, a bstr
-wrapping a CBOR array of peaks with a map-shaped proof. The sets here are:
+all four libraries emit that form. The -01 form, a bstr wrapping a CBOR array
+of peaks with a map-shaped proof, is read by name only: a default verifier
+answers `earlier-form` for it. The sets here are:
 
 - `cose-vectors.json`: `cose_hex` and `claims_hex` are the -05 form;
   `pre02_cose_hex` is the -01 form.
@@ -89,7 +90,7 @@ text. It is this repository's witness interface; draft -05 defines no witness.
   every verifier MUST accept it. The protected header is not pinned across
   producers (its map order is each COSE library's own), so a producer's own
   statement is checked by verifying it and comparing its payload with
-  `claims_hex`. `pre02_cose_hex` is the same checkpoint in the -01 claims form (a CBOR array of peaks, a map-shaped consistency proof) with the pre-02 per-checkpoint `sub` `<log>#<size>`; every verifier MUST still accept it and no producer emits it. `reference_verifier.py` regenerates both byte-for-byte;
+  `claims_hex`. `pre02_cose_hex` is the same checkpoint in the -01 claims form (a CBOR array of peaks, a map-shaped consistency proof) with the pre-02 per-checkpoint `sub` `<log>#<size>`; each library's named read of the earlier form accepts it, its default verifier answers `earlier-form`, and no producer emits it. `reference_verifier.py` regenerates both byte-for-byte;
   `rust/checkpointed-local-log/tests/checkpoint_cose_vectors.rs` checks the Rust crate.
 
 - `vectors.json` contains 2 cases: `checkpoint-first-2-leaves` (a log's
@@ -144,7 +145,9 @@ text. It is this repository's witness interface; draft -05 defines no witness.
   (Python `checkpoint_outcome`, TypeScript `checkpointOutcome`, Rust
   `checkpoint_outcome`, Go `checkpoint.StatementOutcome`) says about a
   statement under a key list: `verified`, `no-covering-key`,
-  `signature-invalid`, `malformed` or `claims-not-deterministic` (the signature
+  `signature-invalid`, `malformed`, `earlier-form` (it would verify, but its
+  claims are in the draft -01 form, which draft -06 does not define) or
+  `claims-not-deterministic` (the signature
   holds under a covering key, but the claims map is out of key order and that is
   the only fault; without a covering key, or with a bad signature, it is
   `malformed`). A case's `keys` is `null` when no key
@@ -176,6 +179,15 @@ text. It is this repository's witness interface; draft -05 defines no witness.
   statements with a fixed seed and taking the others from
   `go/witness/testdata/checkpoint_key.json`, `cose-vectors.json` and
   `mldsa-unordered-header.json`; `--check` fails when the file is out of date.
+
+  Two groups of claims forms. The statements are in the current form (each
+  commitment its peaks concatenated, the consistency proof a byte string), and
+  every rule that does not depend on the form is pinned on them. The cases
+  about the draft -01 form (an array of peaks, a map-shaped proof) hold the
+  rules of that form alone: the proof map's members, its empty and null paths
+  and negative sizes, the shortest heads of a commitment array, and the empty
+  log's empty array. They are built from `earlier-form-statements.json`, frozen
+  statements no writer makes any more.
 
   The `empty log` cases are statements of size 0: every library verifies the
   zero-length commitment (draft -04, "Commitment Encoding") and the -01 form's

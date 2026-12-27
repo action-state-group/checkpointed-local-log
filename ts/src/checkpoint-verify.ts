@@ -971,11 +971,41 @@ async function checkpointClaimsHold(
 }
 
 /**
+ * The sentence a reader is shown for the outcome `earlier-form`: a checkpoint
+ * in the draft -01 claims form whose signature, claims and proof check out.
+ * Draft -06 does not define that form, so it is not reported verified.
+ */
+export const EARLIER_FORM_SENTENCE =
+  "This checkpoint is in the earlier form of draft -01. Its signature, its claims and any consistency proof it carries are valid, but it is not verified under the current checkpoint format.";
+
+/**
  * Without `trustedKeys`, an Ed25519 statement verifies under the key its
  * `kid` carries. With them it verifies only under a key trusted for its log,
- * Ed25519 or ML-DSA-65/-87, and an empty list trusts nothing.
+ * Ed25519 or ML-DSA-65/-87, and an empty list trusts nothing. A statement in
+ * the draft -01 form does not verify here (`EARLIER_FORM_SENTENCE`).
  */
-export async function verifyCheckpointWith(
+export function verifyCheckpointWith(
+  platform: CheckpointCrypto,
+  cose: Uint8Array,
+  trustedKeys?: readonly TrustedKey[],
+): Promise<boolean> {
+  return verifyFormWith(false, platform, cose, trustedKeys);
+}
+
+/**
+ * The named read of a stored checkpoint in the draft -01 form, outside draft
+ * -06: every check `verifyCheckpointWith` makes, for that form alone.
+ */
+export function verifyEarlierFormCheckpointWith(
+  platform: CheckpointCrypto,
+  cose: Uint8Array,
+  trustedKeys?: readonly TrustedKey[],
+): Promise<boolean> {
+  return verifyFormWith(true, platform, cose, trustedKeys);
+}
+
+async function verifyFormWith(
+  earlierForm: boolean,
   platform: CheckpointCrypto,
   cose: Uint8Array,
   trustedKeys?: readonly TrustedKey[],
@@ -993,7 +1023,8 @@ export async function verifyCheckpointWith(
     );
     if (
       statement === undefined ||
-      !(await checkpointClaimsHold(crypto, statement))
+      !(await checkpointClaimsHold(crypto, statement)) ||
+      claimPeaks(statement.claims)!.form01 !== earlierForm
     )
       return false;
     const { items, kid } = statement;
@@ -1030,10 +1061,12 @@ export async function verifyCheckpointWith(
  * statement's own `kid` for Ed25519 with no key list), but the claims map is
  * not in the key order RFC 8949 Section 4.2.1 requires, and that is the only
  * thing wrong with it. Without a covering key, or with a bad signature, such a
- * statement is `malformed`.
+ * statement is `malformed`. `earlier-form`: it would verify, but its claims
+ * are in the draft -01 form (`EARLIER_FORM_SENTENCE`).
  */
 export type CheckpointOutcome =
   | "verified"
+  | "earlier-form"
   | "no-covering-key"
   | "signature-invalid"
   | "malformed"
@@ -1088,9 +1121,12 @@ export async function checkpointOutcomeWith(
       return "malformed";
     // Out of key order, only a statement whose signature holds is named for
     // it; every other outcome is what any statement refused on its claims is.
+    const { form01 } = claimPeaks(statement.claims)!;
     const named = (outcome: CheckpointOutcome): CheckpointOutcome =>
       !orderOnly
-        ? outcome
+        ? outcome === "verified" && form01
+          ? "earlier-form"
+          : outcome
         : outcome === "verified"
           ? "claims-not-deterministic"
           : "malformed";
@@ -1214,6 +1250,24 @@ export async function checkpointMetadataWith(
   // One copy, so a caller changing its buffer during the await changes nothing.
   const cose = Uint8Array.from(statement);
   if (!(await verifyCheckpointWith(crypto, cose, trustedKeys)))
+    return undefined;
+  // It verified, so it decodes.
+  return metadataOf(
+    crypto,
+    decodeCheckpointStatement(cose, trustedKeys !== undefined)!,
+  );
+}
+
+/** `checkpointMetadataWith` as the named read of the draft -01 form. */
+export async function earlierFormCheckpointMetadataWith(
+  platform: CheckpointCrypto,
+  statement: Uint8Array,
+  trustedKeys?: readonly TrustedKey[],
+): Promise<CheckpointMetadata | undefined> {
+  const crypto = guardedCrypto(platform);
+  if (statement.length > limits.checkpointPayload) return undefined;
+  const cose = Uint8Array.from(statement);
+  if (!(await verifyEarlierFormCheckpointWith(crypto, cose, trustedKeys)))
     return undefined;
   // It verified, so it decodes.
   return metadataOf(

@@ -127,7 +127,11 @@ fn cose_checkpoint_vectors_pass() {
 
         // The pre-02 statement (per-checkpoint sub) still verifies; no producer emits it.
         let pre02 = hex::decode(vector["pre02_cose_hex"].as_str().unwrap()).unwrap();
-        let old = verify_checkpoint_cose_offline(&pre02);
+        let old = cll::checkpoint::verify_earlier_form_checkpoint_cose(
+            &pre02,
+            None,
+            cll::checkpoint::SignatureProfile::Default,
+        );
         assert!(
             old.ok,
             "{name}: pre-02 statement rejected: {:?}",

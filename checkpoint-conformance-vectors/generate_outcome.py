@@ -34,19 +34,24 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from cll.checkpoint.core import add_leaf, commitment_object, consistency_proof, leaf_hash, peaks, root_from_peaks
-from cll.checkpoint.cose_wire import _consistency_proof_to_cbor
+from cll.checkpoint.cose_wire import _consistency_proof_to_cbor, _profile_proof
 from cll.checkpoint.store import MemoryNodeStore
 from cll.checkpoint.witness import _checkpoint_entry_hash
 
 HERE = pathlib.Path(__file__).resolve().parent
 OUTPUT = HERE / "outcome-vectors.json"
 SIGNED = HERE.parent / "go" / "witness" / "testdata" / "checkpoint_key.json"
+#: Statements in the draft -01 claims form, frozen: the writers no longer make
+#: them, and the cases about that form are built from these.
+EARLIER_STATEMENTS = HERE / "earlier-form-statements.json"
 UNORDERED_MLDSA = HERE / "mldsa-unordered-header.json"
 #: The largest statement every library reads.
 SIZE_LIMIT = 1 << 16
 CONTENT_TYPE = "application/cll-checkpoint+cbor"
 
 VERIFIED, UNCOVERED, BAD, MALFORMED = "verified", "no-covering-key", "signature-invalid", "malformed"
+#: A statement that would verify, but is in the draft -01 claims form.
+EARLIER = "earlier-form"
 #: A statement refused for the key order of its claims alone, whose signature holds.
 UNORDERED = "claims-not-deterministic"
 
@@ -98,15 +103,23 @@ def reverse_header(statement: bytes) -> bytes:
     return sign1([cbor2.dumps(header), unprotected, payload, signature])
 
 
-def break_proof(statement: bytes) -> bytes:
-    """The statement with one byte of its consistency proof's witness changed."""
-    claims = dict(cbor2.loads(parts(statement)[2]))
-    proof = dict(claims["consistency_proof"])
+def flip_path(proof: object) -> object:
+    """A consistency proof of either form with one byte of a path changed."""
+    if isinstance(proof, bytes):
+        size_a, size_b, paths, right = cbor2.loads(proof)
+        first = next(path for path in paths if path)
+        first[0] = bytes([first[0][0] ^ 1]) + first[0][1:]
+        return canonical([size_a, size_b, paths, right])
     witness = [list(path) for path in proof["witness"]]
     first = next(path for path in witness if path)
     first[0] = bytes([first[0][0] ^ 1]) + first[0][1:]
-    proof["witness"] = witness
-    claims["consistency_proof"] = proof
+    return {**proof, "witness": witness}
+
+
+def break_proof(statement: bytes) -> bytes:
+    """The statement with one byte of its consistency proof's witness changed."""
+    claims = dict(cbor2.loads(parts(statement)[2]))
+    claims["consistency_proof"] = flip_path(claims["consistency_proof"])
     return with_payload(statement, canonical(claims))
 
 
@@ -172,6 +185,35 @@ def sign_minus_19(
     return sign1([protected, {}, payload, signature])
 
 
+def in_earlier_form(statement: bytes) -> bool:
+    """Whether a statement's claims are in the -01 form: a map-shaped proof, or,
+    with no proof, a commitment that is a CBOR array of exactly the peaks of
+    ``log_size`` (the rule the readers use)."""
+    try:
+        claims = cbor2.loads(cbor2.loads(statement).value[2])
+    except Exception:  # noqa: BLE001 -- a claim cbor2 reads by its tag, in a current-form case
+        return False
+    if "consistency_proof" in claims:
+        return not isinstance(claims["consistency_proof"], bytes)
+    commitment = claims["commitment"]
+    size = claims["log_size"]
+    try:
+        array = cbor2.loads(commitment) if commitment else None
+    except Exception:  # noqa: BLE001 -- peaks concatenated are not CBOR
+        array = None
+    if not isinstance(array, list):
+        return len(commitment) % 32 != 0
+    return len(array) == len(peaks(size)) if size else not array
+
+
+def split_peaks(commitment: bytes) -> list:
+    """The SHA-256 peaks of a commitment of either form: the current form
+    concatenates them, -01 holds a CBOR array of them."""
+    if len(commitment) % 32:
+        return cbor2.loads(commitment)
+    return [commitment[i : i + 32] for i in range(0, len(commitment), 32)]
+
+
 class Nodes(MemoryNodeStore):
     """An in-memory MMR."""
 
@@ -181,9 +223,15 @@ class Nodes(MemoryNodeStore):
             add_leaf(self, leaf_hash(bytes([index]) * 32))
 
     def commitment(self, size: int) -> bytes:
+        return b"".join(self.node(pos) for pos in peaks(size))
+
+    def proof(self, size_a: int, size_b: int) -> bytes:
+        return _profile_proof(consistency_proof(self, size_a, size_b))
+
+    def earlier_commitment(self, size: int) -> bytes:
         return commitment_object([self.node(pos) for pos in peaks(size)])
 
-    def proof(self, size_a: int, size_b: int) -> dict:
+    def earlier_proof(self, size_a: int, size_b: int) -> dict:
         return _consistency_proof_to_cbor(consistency_proof(self, size_a, size_b))
 
 
@@ -201,6 +249,10 @@ def build() -> dict:
     rust_order: set = set()
 
     def case(statement: str, label: str, key_list: list | None, expected: str) -> None:
+        # A statement in the -01 form that would verify is not reported verified
+        # (draft -06): it has an outcome of its own.
+        if expected == VERIFIED and in_earlier_form(bytes.fromhex(statements[statement])):
+            expected = EARLIER
         entry = {"name": f"{statement}, {label}", "statement": statement, "keys": key_list, "expected": expected}
         if expected == UNORDERED:
             # Named only for the statements the 0.2.0 Rust writer's key order
@@ -221,6 +273,9 @@ def build() -> dict:
     log_19 = "outcome-ed25519"
     statement_19 = sign_minus_19(seed_19, log_19, parts(eddsa_statement)[2])
     other_public = raw_public(bytes([0x42]) * 32)
+    earlier = {log["alg"]: log for log in json.loads(EARLIER_STATEMENTS.read_text())["logs"]}
+    earlier_grown = dict(cbor2.loads(parts(bytes.fromhex(earlier[-8]["statements_hex"][1]))[2]))
+    earlier_first = dict(cbor2.loads(parts(bytes.fromhex(earlier[-8]["statements_hex"][0]))[2]))
 
     algorithms = [
         # name, statement, log id, key alg, public key, does the statement carry its own key
@@ -263,6 +318,35 @@ def build() -> dict:
         case(label, "no key list", None, MALFORMED)
         case(label, "empty key list", [], MALFORMED)
         case(label, "covering key", [covering], MALFORMED)
+
+    # Whole checkpoints in the -01 form, first and grown: earlier-form only where
+    # the current form would verify. A bad signature, no covering key and a
+    # broken proof keep their names.
+    for name, alg, self_keyed in (("eddsa", -8, True), ("ml-dsa-65", -49, False)):
+        log = earlier[alg]
+        covering = f"{name} -01 log"
+        keys[covering] = {"log_id": log["log_id"], "alg": alg, "public_key_hex": log["public_key_hex"]}
+        first, grown = (bytes.fromhex(h) for h in log["statements_hex"][:2])
+        for suffix, bytes_, own, covered in (
+            ("first", first, VERIFIED, VERIFIED),
+            ("grown", grown, VERIFIED, VERIFIED),
+            ("first, bad signature", flip_signature(first), BAD, BAD),
+            ("grown, broken proof", break_proof(grown), MALFORMED, MALFORMED),
+        ):
+            label = f"{name} -01 form {suffix}"
+            statements[label] = bytes_.hex()
+            unheld = MALFORMED if own == MALFORMED else UNCOVERED
+            case(label, "no key list", None, own if self_keyed else unheld)
+            case(label, "empty key list", [], unheld)
+            case(label, "covering key", [covering], covered)
+
+    # A broken proof under a signature that holds: no read accepts it.
+    grown_claims = dict(cbor2.loads(parts(bytes.fromhex(earlier[-8]["statements_hex"][1]))[2]))
+    grown_claims["consistency_proof"] = flip_path(grown_claims["consistency_proof"])
+    label = "ed25519 -19 -01 form grown, signed broken proof"
+    statements[label] = sign_minus_19(seed_19, log_19, canonical(grown_claims)).hex()
+    case(label, "no key list", None, MALFORMED)
+    case(label, "covering key", ["ed25519"], MALFORMED)
 
     # A grown log's checkpoint carries a consistency proof, which is checked
     # before any key.
@@ -393,11 +477,11 @@ def build() -> dict:
     # Only the consistency proof's own map is out of order; the claims are in order
     # and the proof is the valid one.
     unordered_proof = raw_map(
-        sorted((deterministic(k), deterministic(v)) for k, v in grown_claims["consistency_proof"].items())[::-1]
+        sorted((deterministic(k), deterministic(v)) for k, v in earlier_grown["consistency_proof"].items())[::-1]
     )
     signed_payload(
         "grown claims with the consistency proof's members out of order",
-        deterministic({**grown_claims, "consistency_proof": Raw(unordered_proof)}),
+        deterministic({**earlier_grown, "consistency_proof": Raw(unordered_proof)}),
         UNORDERED,
     )
     # The key orders the Rust 0.2.0 writer produced (rust/cll/src/checkpoint.rs
@@ -482,12 +566,7 @@ def build() -> dict:
         self_keyed=True,
         expected=MALFORMED,
     )
-    grown_proof = dict(grown_claims["consistency_proof"])
-    grown_witness = [list(path) for path in grown_proof["witness"]]
-    first_path = next(path for path in grown_witness if path)
-    first_path[0] = bytes([first_path[0][0] ^ 1]) + first_path[0][1:]
-    grown_proof["witness"] = grown_witness
-    grown_claims["consistency_proof"] = grown_proof
+    grown_claims["consistency_proof"] = flip_path(grown_claims["consistency_proof"])
     grown_entries = sorted((deterministic(k), deterministic(v)) for k, v in grown_claims.items())
     signed_payload("grown claims out of order with a broken proof", raw_map(grown_entries[::-1]))
     signed_payload(
@@ -890,8 +969,8 @@ def build() -> dict:
     # A member of consistency_proof the verifier does not read is ignored; the
     # ones it reads are still required.
     grown_claims = cbor2.loads(parts(bytes.fromhex(eddsa["statements_hex"][1]))[2])
-    proof = grown_claims["consistency_proof"]
     signed_payload("grown claims", deterministic(grown_claims), VERIFIED)
+    proof = earlier_grown["consistency_proof"]
     for label, members, expected in (
         ("unknown member", {**proof, "zz": 1}, VERIFIED),
         ("unknown member with an integer key", {**proof, 1: 0}, VERIFIED),
@@ -904,7 +983,7 @@ def build() -> dict:
     ):
         signed_payload(
             f"consistency_proof with {label}",
-            deterministic({**grown_claims, "consistency_proof": members}),
+            deterministic({**earlier_grown, "consistency_proof": members}),
             expected,
         )
 
@@ -923,9 +1002,9 @@ def build() -> dict:
             label,
             expected,
             prev_size=prev_size,
-            prev_commitment=tree.commitment(proof["size_a"]),
+            prev_commitment=tree.commitment(cbor2.loads(proof)[0]),
             log_size=log_size,
-            commitment=tree.commitment(proof["size_b"]),
+            commitment=tree.commitment(cbor2.loads(proof)[1]),
             consistency_proof=proof,
         )
 
@@ -934,7 +1013,22 @@ def build() -> dict:
     growth("proof starting before prev_size", 3, 7, tree.proof(1, 7), MALFORMED)
 
     # An old peak that is still a peak has an empty path, which is an array.
-    unchanged = tree.proof(3, 4)
+    for label, paths, expected in (
+        ("an empty path", [[]], VERIFIED),
+        ("a null path", [None], MALFORMED),
+    ):
+        size_a, size_b, written, right = cbor2.loads(tree.proof(3, 4))
+        assert written == [[]]
+        signed_claims(
+            f"consistency_proof bytes with {label}",
+            expected,
+            prev_size=3,
+            prev_commitment=tree.commitment(3),
+            log_size=4,
+            commitment=tree.commitment(4),
+            consistency_proof=canonical([size_a, size_b, paths, right]),
+        )
+    unchanged = tree.earlier_proof(3, 4)
     assert unchanged["witness"] == [[]]
     for label, witness, expected in (
         ("an empty path", [[]], VERIFIED),
@@ -944,9 +1038,9 @@ def build() -> dict:
             f"consistency_proof with {label}",
             expected,
             prev_size=3,
-            prev_commitment=tree.commitment(3),
+            prev_commitment=tree.earlier_commitment(3),
             log_size=4,
-            commitment=tree.commitment(4),
+            commitment=tree.earlier_commitment(4),
             consistency_proof={**unchanged, "witness": witness},
         )
 
@@ -981,12 +1075,15 @@ def build() -> dict:
             ("peak length", b"\x81\x59\x00\x20" + encoded[3:]),
         )
 
-    for label, encoded in long_commitments(base["commitment"]):
-        signed_claims(f"commitment {label} longer than its shortest form", MALFORMED, commitment=encoded)
-    for label, encoded in long_commitments(grown_claims["prev_commitment"]):
+    for label, encoded in long_commitments(earlier_first["commitment"]):
+        signed_payload(
+            f"commitment {label} longer than its shortest form",
+            deterministic({**earlier_first, "commitment": encoded}),
+        )
+    for label, encoded in long_commitments(earlier_grown["prev_commitment"]):
         signed_payload(
             f"prev_commitment {label} longer than its shortest form",
-            deterministic({**grown_claims, "prev_commitment": encoded}),
+            deterministic({**earlier_grown, "prev_commitment": encoded}),
         )
 
     # prev_commitment is "zero-length for the first" checkpoint (draft claims
@@ -997,7 +1094,7 @@ def build() -> dict:
     # Sizes stop below 2^50, the limit of the MMR profile code in every library
     # (MAX_MMR_SIZE). 2^50-1 and 2^51-1 have one peak, 2^50 has two.
     one_peak = base["commitment"]
-    two_peaks = commitment_object([bytes(32), bytes([1]) * 32])
+    two_peaks = bytes(32) + bytes([1]) * 32
     signed_claims("log_size 2^50-1", log_size=2**50 - 1)
     signed_claims("log_size 2^50", MALFORMED, log_size=2**50, commitment=two_peaks)
     signed_claims("log_size 2^51-1", MALFORMED, log_size=2**51 - 1)
@@ -1016,10 +1113,10 @@ def build() -> dict:
             f"consistency_proof with a negative {member} that wraps to the size",
             MALFORMED,
             prev_size=1,
-            prev_commitment=tree.commitment(1),
+            prev_commitment=tree.earlier_commitment(1),
             log_size=7,
-            commitment=tree.commitment(7),
-            consistency_proof={**tree.proof(1, 7), member: size - 2**64},
+            commitment=tree.earlier_commitment(7),
+            consistency_proof={**tree.earlier_proof(1, 7), member: size - 2**64},
         )
 
     # Text is compared as written: a byte order mark is part of it.
@@ -1089,9 +1186,9 @@ def build() -> dict:
             "log_size": claims["log_size"],
             "prev_size": claims["prev_size"],
             "issued_at": claims["issued_at"],
-            "root": root_from_peaks(cbor2.loads(claims["commitment"])).hex(),
+            "root": root_from_peaks(split_peaks(claims["commitment"])).hex(),
             "prev_root": (
-                root_from_peaks(cbor2.loads(claims["prev_commitment"])).hex() if claims["prev_size"] else ""
+                root_from_peaks(split_peaks(claims["prev_commitment"])).hex() if claims["prev_size"] else ""
             ),
             "cadence": claims.get("cadence"),
         }

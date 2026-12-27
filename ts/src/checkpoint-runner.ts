@@ -1,5 +1,5 @@
+import { storedCheckpointMetadata } from "./trusted.js";
 import {
-  checkpointMetadata,
   signCheckpoint,
   type ConsistencyProof,
   type SignedCheckpoint,
@@ -179,7 +179,7 @@ export class CheckpointRunner {
       current.checkpointIndexedSeq !== undefined &&
       current.checkpointPeaks !== undefined
     ) {
-      const metadata = await checkpointMetadata(current.checkpoint);
+      const metadata = await storedCheckpointMetadata(current.checkpoint);
       if (
         current.checkpointSize > current.size ||
         leafCount(current.checkpointSize) !== current.checkpointIndexedSeq

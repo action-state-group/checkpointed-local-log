@@ -185,7 +185,9 @@ checkpoints.
 
 `checkpointOutcome(statement, trustedKeys?)`, in both entries, says why a
 checkpoint does or does not verify: `verified`, `no-covering-key` (its signature
-was not checked), `signature-invalid`, `malformed` or `claims-not-deterministic`
+was not checked), `signature-invalid`, `malformed`, `earlier-form` (it checks
+out but is in the draft -01 form, so it is not verified; read it with
+`verifyEarlierFormCheckpoint`) or `claims-not-deterministic`
 (its signature holds under a covering key, but its claims are not in
 deterministic CBOR key order and nothing else is wrong; it is still refused).
 
@@ -289,8 +291,10 @@ code applies that number.
 - The checkpoint must be in the form introduced in draft -02 and still current
   in -04 (the one `cll-02-vectors/` tests; "Wire02" in the names refers to it).
   This library emits that form and verifies it. A checkpoint in the older -01
-  form (a CBOR array of peaks, a map-shaped proof) is still read as a
-  checkpoint but counts nothing here.
+  form (a CBOR array of peaks, a map-shaped proof) is not reported verified:
+  one whose signature, claims and proof check out has the outcome
+  `earlier-form`, and `verifyEarlierFormCheckpoint` and `earlierFormCheckpointMetadata`
+  read it. It counts nothing here.
 
 ## MMR and checkpoint inspection
 

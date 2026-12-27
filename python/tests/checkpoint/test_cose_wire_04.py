@@ -8,7 +8,14 @@ import cbor2
 import pytest
 
 from cll.checkpoint import core as mmr_core
-from cll.checkpoint.cose_wire import checkpoint_to_cose, verify_checkpoint_cose_offline
+from cll.checkpoint.cose_wire import (
+    EARLIER_FORM,
+    EARLIER_FORM_SENTENCE,
+    checkpoint_outcome,
+    checkpoint_to_cose,
+    verify_checkpoint_cose_offline,
+    verify_earlier_form_checkpoint_cose,
+)
 from cll.checkpoint.store import MemoryNodeStore
 from tests.checkpoint.test_cose_wire import _checkpoint, _grow, _peak_hashes, _root_hex
 
@@ -51,7 +58,13 @@ def _refused(statement: bytes, why: str) -> None:
 @pytest.mark.parametrize("legacy", [False, True], ids=["04", "01"])
 def test_each_form_verifies_and_decodes_the_same(cose_signer, legacy: bool) -> None:
     statement, cp, peaks, old_peaks, proof = _grown(cose_signer, legacy=legacy)
-    result = verify_checkpoint_cose_offline(statement)
+    if legacy:
+        default = verify_checkpoint_cose_offline(statement)
+        assert (default.ok, default.decoded, default.reason) == (False, None, EARLIER_FORM)
+        assert default.errors == [EARLIER_FORM_SENTENCE]
+        assert checkpoint_outcome(statement) == EARLIER_FORM
+    read = verify_earlier_form_checkpoint_cose if legacy else verify_checkpoint_cose_offline
+    result = read(statement)
     assert result.ok, result.errors
     decoded = result.decoded
     assert decoded.new_peak_hashes == tuple(peaks)

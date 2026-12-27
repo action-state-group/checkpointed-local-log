@@ -54,7 +54,7 @@ from ..log import (
 )
 from ..log.wire import normalize_time
 from .errors import HashFailureError, sha256
-from .cose_wire import CLL_CHECKPOINT_CONTENT_TYPE, checkpoint_key_header, verify_checkpoint_cose_offline
+from .cose_wire import CLL_CHECKPOINT_CONTENT_TYPE, checkpoint_key_header, _verify_either_form
 from .sigprofile import check_profile
 
 __all__ = [
@@ -102,7 +102,7 @@ def _verified_checkpoint(checkpoint: bytes, keys=None, profile: str = "default")
     (:class:`~cll.checkpoint.sigprofile.TrustedKey` values) when given, else
     under its own Ed25519 ``kid``, and the signature ``profile``. Raises
     ``RejectedError`` if it does not."""
-    verified = verify_checkpoint_cose_offline(checkpoint, trusted_keys=keys, profile=profile)
+    verified = _verify_either_form(checkpoint, trusted_keys=keys, profile=profile)
     if not verified.ok or verified.decoded is None:
         # scitt-cose, inside the verifier, reads a failing hash as a negative.
         sha256(b"")
@@ -253,7 +253,10 @@ class ReceiptVerifier:
     :class:`~cll.checkpoint.sigprofile.TrustedKey` values the checkpoint the
     receipt covers must verify under, and ``profile`` the signature profile,
     as for ``HttpWitnessClient``. The receipt itself is an RFC 9162 (SHA-256)
-    receipt under every profile."""
+    receipt under every profile.
+
+    A pass is about the receipt, in either form; it is not the checkpoint's
+    verdict."""
 
     def __init__(self, public_key: bytes, *, checkpoint_keys=None, profile: str = "default") -> None:
         self._profile = check_profile(profile)

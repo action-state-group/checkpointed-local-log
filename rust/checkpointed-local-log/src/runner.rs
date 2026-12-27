@@ -33,9 +33,7 @@
 //!
 //! [`CheckpointStateStore::commit_cll`]: crate::log::CheckpointStateStore::commit_cll
 
-use crate::checkpoint::{
-    verify_checkpoint_cose_with_profile, CheckpointError, CheckpointSigner, TrustedKey,
-};
+use crate::checkpoint::{verify_either_form, CheckpointError, CheckpointSigner, TrustedKey};
 use crate::log::{
     validate_identifier, CheckpointState, CheckpointStore, Error, ErrorCode, LogHash, Result,
     State, Timestamp, WitnessState, DEFAULT_SCAN_LIMIT, MAX_SCAN_LIMIT, MAX_WITNESSES,
@@ -416,7 +414,7 @@ where
             public_key: self.signer.public_key(),
         };
         let profile = self.signer.profile();
-        let verified = verify_checkpoint_cose_with_profile(statement, &[key], profile);
+        let verified = verify_either_form(statement, &[key], profile);
         let decoded = match verified.decoded {
             Some(decoded) if verified.ok => decoded,
             _ => return Err("signature mismatch"),

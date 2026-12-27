@@ -45,6 +45,7 @@ fn every_vector_gives_its_outcome() {
         });
         let expected = match case["expected"].as_str().unwrap() {
             "verified" => CheckpointOutcome::Verified,
+            "earlier-form" => CheckpointOutcome::EarlierForm,
             "no-covering-key" => CheckpointOutcome::NoCoveringKey,
             "signature-invalid" => CheckpointOutcome::SignatureInvalid,
             "malformed" => CheckpointOutcome::Malformed,
@@ -54,6 +55,17 @@ fn every_vector_gives_its_outcome() {
         assert_eq!(
             checkpoint_outcome(&statement, keys.as_deref()),
             expected,
+            "{name}"
+        );
+        // The named read takes exactly the earlier form.
+        assert_eq!(
+            cll::checkpoint::verify_earlier_form_checkpoint_cose(
+                &statement,
+                keys.as_deref(),
+                cll::checkpoint::SignatureProfile::Default,
+            )
+            .ok,
+            expected == CheckpointOutcome::EarlierForm,
             "{name}"
         );
         let detail = checkpoint_outcome_detail(&statement, keys.as_deref());

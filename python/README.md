@@ -95,7 +95,10 @@ ok, errors = verify_bundle_log_integrity(bundle, checkpoint_keys=[key])
 
 That list holds non-fatal notices beside the errors.
 `verify_bundle_log_integrity_detailed` takes the same arguments and returns them
-apart, as `(ok, errors, notices)`; `ok` is true exactly when `errors` is empty.
+apart, as `(ok, errors, notices)`. Check `ok`, not the error list: a bundle whose
+`checkpoint_cose` is in the draft -01 form and otherwise passes has no errors
+and is not `ok`, unless the call passes `accept_earlier_form=True`, the read of
+stored history. Its notices hold the earlier-form sentence either way.
 
 `checkpoint_keys` verifies the covering and the previous checkpoint's JSON
 signatures and the attached COSE statement, each under a key trusted for that
@@ -218,8 +221,10 @@ code applies that number.
 - The checkpoint must be in the form introduced in draft -02 and still current
   in -04 (the one `cll-02-vectors/` tests; "Wire02" in the names refers to it).
   This library emits that form and verifies it. A checkpoint in the older -01
-  form (a CBOR array of peaks, a map-shaped proof) is still read as a
-  checkpoint but counts nothing here.
+  form (a CBOR array of peaks, a map-shaped proof) is not reported verified:
+  one whose signature, claims and proof check out has the outcome
+  `earlier-form`, and `verify_earlier_form_checkpoint_cose`
+  read it. It counts nothing here.
 
 ## CLL storage backends
 

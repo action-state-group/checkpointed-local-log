@@ -160,7 +160,7 @@ func (s *MLDSASigner) VerifyCheckpoint(payload, statement []byte) error {
 	if _, err := VerifySignatureProfile(statement, s.trusted.key, s.trusted.profile); err != nil {
 		return err
 	}
-	return CheckNodeValues(s.trusted.profile, record.NewPeaks, record.PrevPeaks)
+	return record.defaultForm(CheckNodeValues(s.trusted.profile, record.NewPeaks, record.PrevPeaks))
 }
 
 // mldsaCOSESigner is the cose.Signer go-cose lacks for ML-DSA: it signs the

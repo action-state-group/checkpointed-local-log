@@ -59,7 +59,7 @@ func TestSignCheckpointLegacyMatchesThe01Oracle(t *testing.T) {
 			// Verified by this library's reader as one -01 statement.
 			record, err := ParseRecord(f.legacyCheckpoint(t, prevSize, size, 0))
 			require.NoError(t, err)
-			require.NoError(t, record.VerifySignature())
+			require.NoError(t, record.VerifyEarlierFormSignature())
 		})
 	}
 }
@@ -71,7 +71,7 @@ func TestSignCheckpointLegacyWritesAZeroStepPathAsAnEmptyArray(t *testing.T) {
 	statement := f.legacyCheckpoint(t, 3, 4, 0)
 	record, err := ParseRecord(statement)
 	require.NoError(t, err)
-	require.NoError(t, record.VerifySignature())
+	require.NoError(t, record.VerifyEarlierFormSignature())
 	require.Empty(t, record.ConsistencyProof.Witness[0])
 	var claims map[string]cbor.RawMessage
 	require.NoError(t, cbor.Unmarshal(mustSign1Payload(t, statement), &claims))
@@ -101,7 +101,7 @@ func TestSignCheckpointLegacyForm(t *testing.T) {
 			require.NoError(t, cbor.Unmarshal(claimBytes(t, claims, "commitment"), &peaks), "commitment holds a CBOR array")
 			record, err := ParseRecord(statement)
 			require.NoError(t, err)
-			require.NoError(t, record.VerifySignature())
+			require.NoError(t, record.VerifyEarlierFormSignature())
 			require.NotNil(t, record.Cadence)
 			require.Equal(t, uint64(900), *record.Cadence)
 			if name == "first" {

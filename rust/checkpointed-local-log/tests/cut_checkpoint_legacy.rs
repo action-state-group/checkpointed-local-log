@@ -4,8 +4,7 @@
 
 use cll::checkpoint::{
     checkpoint_to_cose_legacy, cut_checkpoint, cut_checkpoint_legacy, encode_checkpoint_claims_v01,
-    verify_checkpoint_cose_offline, verify_checkpoint_cose_with_keys, CheckpointSigner,
-    MlDsaAlgorithm, MlDsaSigner, Signature, SignerError,
+    CheckpointSigner, MlDsaAlgorithm, MlDsaSigner, Signature, SignerError,
 };
 use cll::mmr::{
     add_leaf, consistency_proof, leaf_hash, node_count, peaks, Hash, MemoryNodeStore, NodeReader,
@@ -15,6 +14,20 @@ use ed25519_dalek::SigningKey;
 
 const LOG: &str = "log-a";
 const AT: &str = "2026-12-21T00:00:00Z";
+
+/// The statement as whichever read takes it: the default one, or for the -01
+/// form the named one.
+fn read(statement: &[u8]) -> cll::checkpoint::CoseCheckpointVerification {
+    let result = cll::checkpoint::verify_checkpoint_cose_offline(statement);
+    if result.reason != Some(cll::checkpoint::EARLIER_FORM) {
+        return result;
+    }
+    cll::checkpoint::verify_earlier_form_checkpoint_cose(
+        statement,
+        None,
+        cll::checkpoint::SignatureProfile::Default,
+    )
+}
 
 fn key() -> SigningKey {
     SigningKey::from_bytes(&[7; 32])
@@ -94,7 +107,7 @@ fn the_legacy_cut_is_the_legacy_writer_over_the_cut() {
             v01_claims(&nodes, &legacy.record, size, prev)
         );
 
-        let result = verify_checkpoint_cose_offline(&statement);
+        let result = read(&statement);
         assert!(result.ok, "({size}, {prev}): {:?}", result.errors);
         let decoded = result.decoded.unwrap();
         assert_eq!(decoded.root, legacy.record.root);
@@ -115,11 +128,18 @@ fn an_ml_dsa_65_legacy_cut_carries_01_claims_and_verifies() {
         payload(&statement),
         v01_claims(&nodes, &cut.record, size, prev)
     );
-    let result = verify_checkpoint_cose_with_keys(&statement, &[signer.trusted_key(LOG)]);
+    let named = |key| {
+        cll::checkpoint::verify_earlier_form_checkpoint_cose(
+            &statement,
+            Some(std::slice::from_ref(&key)),
+            cll::checkpoint::SignatureProfile::Default,
+        )
+    };
+    let result = named(signer.trusted_key(LOG));
     assert!(result.ok, "{:?}", result.errors);
     assert!(result.decoded.unwrap().consistency_proof.is_some());
     let other = MlDsaSigner::from_seed(MlDsaAlgorithm::MlDsa65, &[8; 32]).unwrap();
-    assert!(!verify_checkpoint_cose_with_keys(&statement, &[other.trusted_key(LOG)]).ok);
+    assert!(!named(other.trusted_key(LOG)).ok);
 }
 
 /// A statement that cannot be built still gives the record, with the

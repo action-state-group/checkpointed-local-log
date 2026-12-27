@@ -9,6 +9,7 @@ import (
 	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/bits"
 	"time"
@@ -226,6 +227,46 @@ type Record struct {
 	// signedLog is the issuer the signed claims name. Trust is checked against
 	// it, not against the exported LogID a caller may have changed.
 	signedLog string
+	// earlierForm says the signed claims are in the draft -01 form.
+	earlierForm bool
+	// unordered says the record was read with the claims' key order ignored,
+	// for OutcomeDetail: no verifier method accepts it.
+	unordered bool
+}
+
+// ErrEarlierForm is what a default verifier returns for a checkpoint in the
+// draft -01 claims form whose signature, claims and proof check out: draft -06
+// does not define that form, so it is not reported verified. Its message is the
+// sentence a reader is shown. VerifyEarlierFormSignature and
+// VerifyEarlierFormSignatureWith read such a checkpoint.
+var ErrEarlierForm = errors.New("This checkpoint is in the earlier form of draft -01. Its signature, its claims and any consistency proof it carries are valid, but it is not verified under the current checkpoint format.") //nolint:revive,staticcheck // a sentence shown to a reader
+
+// EarlierForm reports whether the record was read from a statement in the
+// draft -01 claims form.
+func (r Record) EarlierForm() bool { return r.earlierForm }
+
+var errUnordered = errors.New("checkpoint claims are not in deterministic key order")
+
+// defaultForm is a verification result as a default verifier reports it.
+func (r Record) defaultForm(err error) error {
+	if err == nil && r.unordered {
+		return errUnordered
+	}
+	if err == nil && r.earlierForm {
+		return ErrEarlierForm
+	}
+	return err
+}
+
+// namedForm is a verification result as the read of the -01 form reports it.
+func (r Record) namedForm(err error) error {
+	if err == nil && r.unordered {
+		return errUnordered
+	}
+	if err == nil && !r.earlierForm {
+		return fmt.Errorf("the checkpoint is not in the draft -01 form")
+	}
+	return err
 }
 
 // Payload returns the JSON developer projection authenticated by the COSE
@@ -381,6 +422,7 @@ func parseRecord(h mmr.Hash, data []byte, ordered bool) (Record, error) {
 		PrevRoot: hex.EncodeToString(rootFromPeaks(h, prevPeaks)), KeyID: hex.EncodeToString(kid), Alg: int64(algorithm),
 		Timestamp: timestamp, issuedAt: wire.IssuedAt, NewPeaks: clonePeaks(newPeaks), PrevPeaks: clonePeaks(prevPeaks),
 		statement: append([]byte(nil), data...), signedLog: issuer, hash: h,
+		earlierForm: !isForm04(h, message.Payload), unordered: !ordered,
 	}
 	record.Cadence, record.CadenceInvalid = wire.Cadence, wire.cadenceInvalid
 	record.ConsistencyProof = proof
@@ -504,6 +546,18 @@ func isEd25519(alg int64) bool { return alg == AlgEdDSA || alg == AlgEd25519 }
 // ML-DSA record names its key only by thumbprint, so it needs
 // VerifySignatureWith and a key the verifier already trusts.
 func (r Record) VerifySignature() error {
+	return r.defaultForm(r.verifySignature())
+}
+
+// VerifyEarlierFormSignature is the named read of a stored checkpoint in the
+// draft -01 form, outside draft -06: VerifySignature for that form alone.
+// ParseRecord has checked its claims and consistency proof.
+func (r Record) VerifyEarlierFormSignature() error {
+	return r.namedForm(r.verifySignature())
+}
+
+// verifySignature is VerifySignature for either claims form.
+func (r Record) verifySignature() error {
 	if !isEd25519(r.Alg) {
 		return fmt.Errorf("checkpoint signature algorithm %d needs a trusted key", r.Alg)
 	}
@@ -530,6 +584,17 @@ func (r Record) VerifySignature() error {
 // the caller trusts for this record's log, by the -03 rules of
 // VerifySignatureProfile. A signer trusted for another log refuses.
 func (r Record) VerifySignatureWith(signer TrustedSigner) error {
+	return r.defaultForm(r.verifySignatureWith(signer))
+}
+
+// VerifyEarlierFormSignatureWith is VerifySignatureWith as the named read of
+// the -01 form (see VerifyEarlierFormSignature).
+func (r Record) VerifyEarlierFormSignatureWith(signer TrustedSigner) error {
+	return r.namedForm(r.verifySignatureWith(signer))
+}
+
+// verifySignatureWith is VerifySignatureWith for either claims form.
+func (r Record) verifySignatureWith(signer TrustedSigner) error {
 	if signer.logID != r.signedLog || r.signedLog == "" {
 		return sigErr("kid-mismatch")
 	}
@@ -666,7 +731,8 @@ func signCheckpointCOSEForm(ctx context.Context, verifier Signer, payload []byte
 	if err != nil {
 		return nil, fmt.Errorf("encode checkpoint COSE: %w", err)
 	}
-	if err := verifier.VerifyCheckpoint(payload, encoded); err != nil {
+	// The legacy writer signs the -01 form, which checks out as ErrEarlierForm.
+	if err := verifier.VerifyCheckpoint(payload, encoded); err != nil && !errors.Is(err, ErrEarlierForm) {
 		return nil, fmt.Errorf("verify newly signed checkpoint: %w", err)
 	}
 	return encoded, nil
@@ -686,7 +752,7 @@ func (s *Ed25519Signer) VerifyCheckpoint(payload, statement []byte) error {
 	if record.KeyID != s.KeyID() {
 		return fmt.Errorf("checkpoint payload mismatch")
 	}
-	return record.VerifySignature()
+	return record.defaultForm(record.verifySignature())
 }
 
 // wireClaims is a checkpoint's claims as read from either wire form; the

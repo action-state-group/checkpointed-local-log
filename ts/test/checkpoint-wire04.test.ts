@@ -8,6 +8,10 @@ import {
   createCheckpointIdentity,
   signCheckpoint,
   verifyCheckpoint,
+  verifyEarlierFormCheckpoint,
+  earlierFormCheckpointMetadata,
+  checkpointOutcome,
+  checkpointEntryHash,
 } from "../src/index.js";
 import * as node from "../src/mmr-node.js";
 
@@ -163,8 +167,13 @@ describe("draft -04 checkpoint claims", () => {
       { useMaps: true },
     ) as Map<string, unknown>;
     expect(claims.get("consistency_proof")).toBeInstanceOf(Map);
-    expect(await verifyCheckpoint(first)).toBe(true);
-    expect(await verifyCheckpoint(grown)).toBe(true);
+    // Not success on the default read, and named for what it is.
+    expect(await verifyCheckpoint(first)).toBe(false);
+    expect(await checkpointMetadata(first)).toBeUndefined();
+    expect(await checkpointOutcome(first)).toBe("earlier-form");
+    expect(await checkpointEntryHash(first)).toBeUndefined();
+    expect(await verifyEarlierFormCheckpoint(first)).toBe(true);
+    expect(await verifyEarlierFormCheckpoint(grown)).toBe(true);
     // The next checkpoint, in -04, carries on from the -01 one's size.
     expect(await verifyCheckpoint((await checkpointAt(11, 39)).cose)).toBe(
       true,
@@ -298,12 +307,15 @@ describe("draft -04 checkpoint claims", () => {
       Uint8Array.from(nodes(count).flatMap((n) => [...n]));
     // The array form at the 31-peak size, the concatenation at the 33-peak
     // size reading the very same bytes, and each form at the other's size.
-    expect(await verifyCheckpoint(at(4294967263, array31))).toBe(true);
+    expect(await verifyEarlierFormCheckpoint(at(4294967263, array31))).toBe(
+      true,
+    );
     expect(await verifyCheckpoint(at(17179869149, array31))).toBe(true);
     expect(await verifyCheckpoint(at(17179869149, concat(33)))).toBe(true);
     expect(await verifyCheckpoint(at(4294967263, concat(33)))).toBe(false);
     expect(
-      (await checkpointMetadata(at(4294967263, array31)))!.peaks.length,
+      (await earlierFormCheckpointMetadata(at(4294967263, array31)))!.peaks
+        .length,
     ).toBe(31);
     expect(
       (await checkpointMetadata(at(17179869149, array31)))!.peaks.length,
@@ -339,7 +351,7 @@ describe("the legacy option writes the draft -01 claim form", () => {
       if (previousSize > 0 && previousSize < size)
         expect(claims.get("consistency_proof")).toBeInstanceOf(Map);
       expect(claims.has("leaf_count")).toBe(false);
-      expect(await verifyCheckpoint(legacy.cose)).toBe(true);
+      expect(await verifyEarlierFormCheckpoint(legacy.cose)).toBe(true);
       expect(Buffer.from(legacy.cose)).toEqual(
         Buffer.from(asDraft01((await checkpointAt(previousSize, size)).cose)),
       );

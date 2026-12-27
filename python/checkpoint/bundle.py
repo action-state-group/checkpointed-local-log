@@ -348,12 +348,13 @@ def verify_bundle_log_integrity(
     trust_anchor: dict[str, bytes | str] | None = None,
     checkpoint_keys: Sequence[TrustedKey] | None = None,
     profile: str = "default",
+    accept_earlier_form: bool = False,
 ) -> tuple[bool, list[str]]:
     """:func:`verify_bundle_log_integrity_detailed` with its two lists joined:
     ``(ok, errors + notices)``. The list holds non-fatal notices too, so it is
     not empty on plenty of fully-passing bundles."""
     ok, errors, notices = verify_bundle_log_integrity_detailed(
-        b, trust_anchor=trust_anchor, checkpoint_keys=checkpoint_keys, profile=profile
+        b, trust_anchor=trust_anchor, checkpoint_keys=checkpoint_keys, profile=profile, accept_earlier_form=accept_earlier_form
     )
     return ok, errors + notices
 
@@ -364,6 +365,7 @@ def verify_bundle_log_integrity_detailed(
     trust_anchor: dict[str, bytes | str] | None = None,
     checkpoint_keys: Sequence[TrustedKey] | None = None,
     profile: str = "default",
+    accept_earlier_form: bool = False,
 ) -> tuple[bool, list[str], list[str]]:
     """Pure, offline verification of everything the LOG itself proves about
     a standalone :class:`Bundle` — no reader, no network, and raises only HashFailureError
@@ -445,17 +447,26 @@ def verify_bundle_log_integrity_detailed(
     over a SHA-256 tree fails. Witness stamps stay SHA-256 receipts.
 
     Returns ``(ok, errors, notices)``: ``errors`` holds the FATAL problems,
-    and ``ok`` is true iff there is none; ``notices`` holds everything else, so
+    ``ok`` is the verdict, and is what a caller checks: it is false when there
+    is one, and for a draft -01 checkpoint with none (below). ``notices`` holds everything else, so
     it is not empty on plenty of fully-passing bundles, not just the
     mixed-witness case.
+
+    A ``checkpoint_cose`` in the draft -01 form that passes every check is
+    neither ``ok`` nor an error: with nothing else wrong, the result is
+    ``(False, [], notices)`` and ``notices`` holds
+    :data:`~cll.checkpoint.cose_wire.EARLIER_FORM_SENTENCE`. With
+    ``accept_earlier_form``, the named read of stored history, it is ``ok``
+    and the sentence stays in ``notices``.
     """
     from . import core as mmr_core
-    from .cose_wire import verify_checkpoint_cose_offline
+    from .cose_wire import EARLIER_FORM_SENTENCE, _verify_either_form
     from .emit import StampVerdict, verify_checkpoint_signature_offline, verify_witness_stamp_tristate
 
     algo = log_hash(profile)  # also refuses an unknown profile, before anything is judged
     errors: list[str] = []
     notices: list[str] = []
+    earlier_form = False
     try:
         body_digest = bytes.fromhex(b.capsule_id)
         root = bytes.fromhex(b.checkpoint.root)
@@ -521,7 +532,7 @@ def verify_bundle_log_integrity_detailed(
                 )
 
         if b.checkpoint_cose is not None:
-            cose_result = verify_checkpoint_cose_offline(
+            cose_result = _verify_either_form(
                 b.checkpoint_cose, trusted_keys=checkpoint_keys, profile=profile
             )
             if not cose_result.ok:
@@ -544,11 +555,15 @@ def verify_bundle_log_integrity_detailed(
                         "JSON checkpoint"
                     )
                 else:
-                    notices.append(
-                        "checkpoint COSE-wire statement independently verified (signature + "
-                        "CWT identity + consistency proof, if any) -- checkable by a generic "
-                        "COSE/SCITT verifier with no cll-specific code"
-                    )
+                    if decoded.earlier_form:
+                        earlier_form = True
+                        notices.append(EARLIER_FORM_SENTENCE)
+                    else:
+                        notices.append(
+                            "checkpoint COSE-wire statement independently verified (signature + "
+                            "CWT identity + consistency proof, if any) -- checkable by a generic "
+                            "COSE/SCITT verifier with no cll-specific code"
+                        )
 
         if b.checkpoint.witnesses:
             stamp_checks = [
@@ -582,4 +597,4 @@ def verify_bundle_log_integrity_detailed(
         errors.append(f"unexpected error: {exc}")
         return False, errors, notices
 
-    return not errors, errors, notices
+    return not errors and (accept_earlier_form or not earlier_form), errors, notices

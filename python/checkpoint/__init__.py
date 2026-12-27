@@ -70,6 +70,7 @@ from .cose_wire import (
     checkpoint_to_cose,
     encode_checkpoint_claims,
     verify_checkpoint_cose_offline,
+    verify_earlier_form_checkpoint_cose,
 )
 from .emit import (
     DEFAULT_TS_PUBLIC_KEY_ID,
@@ -117,6 +118,7 @@ __all__ = [
     "checkpoint_to_cose",
     "encode_checkpoint_claims",
     "verify_checkpoint_cose_offline",
+    "verify_earlier_form_checkpoint_cose",
     "CheckpointOutcomeDetail",
     "checkpoint_outcome",
     "checkpoint_outcome_detail",

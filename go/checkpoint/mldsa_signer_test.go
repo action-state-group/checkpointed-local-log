@@ -447,3 +447,30 @@ func TestCheckCommitmentLengthsRequiresByteStrings(t *testing.T) {
 	wrongCase := map[string]any{"log_size": uint64(1), "prev_size": uint64(0), "COMMITMENT": bytes.Repeat([]byte{1}, 48), "prev_commitment": []byte{}}
 	require.True(t, IsSignatureError(CheckCommitmentLengths(enc(wrongCase), ProfileCNSA2), "payload-malformed"))
 }
+
+// VerifyCheckpoint is a default verifier for ML-DSA too.
+func TestMLDSAVerifyCheckpointDoesNotPassTheEarlierForm(t *testing.T) {
+	signer := newTestMLDSASigner(t, mldsa.MLDSA65(), ProfileDefault)
+	payload, peak := testPayload(t, signer.KeyID())
+	statement, err := signer.SignCheckpoint(t.Context(), payload, [][]byte{peak}, nil, nil)
+	require.NoError(t, err)
+
+	// The same checkpoint with its commitment in the -01 form, signed again.
+	var message cose.Sign1Message
+	require.NoError(t, unmarshalSign1(statement, &message))
+	var claims map[string]any
+	require.NoError(t, cbor.Unmarshal(message.Payload, &claims))
+	mode, err := cbor.CanonicalEncOptions().EncMode()
+	require.NoError(t, err)
+	claims["commitment"], err = mode.Marshal([][]byte{peak})
+	require.NoError(t, err)
+	delete(claims, "leaf_count")
+	message.Payload, err = mode.Marshal(claims)
+	require.NoError(t, err)
+	message.Signature = nil
+	require.NoError(t, message.Sign(rand.Reader, nil, mldsaCOSESigner{private: signer.private, alg: cose.Algorithm(signer.alg)}))
+	earlier, err := message.MarshalCBOR()
+	require.NoError(t, err)
+
+	require.ErrorIs(t, signer.VerifyCheckpoint(payload, earlier), ErrEarlierForm)
+}

@@ -4,13 +4,13 @@ import {
   type WitnessStateStore,
   type WitnessState,
 } from "./types.js";
-import { checkpointMetadata, verifyCheckpoint } from "./checkpoint.js";
 import { coveringKey, isMlDsaStatement } from "./checkpoint-verify.js";
 import type { TrustedKey } from "./signature.js";
 import {
   copyTrustedKeys,
   requireCoveringKey,
   UntrustedCheckpointError,
+  storedCheckpointMetadata,
 } from "./trusted.js";
 import { HashFailureError } from "./errors.js";
 import { WakeSignal } from "./run-loop.js";
@@ -113,7 +113,7 @@ export class HttpWitnessClient implements WitnessClient {
       if (isMlDsaStatement(checkpoint))
         throw new CllError("rejected", "checkpoint failed verification");
     } else {
-      if (!(await verifyCheckpoint(checkpoint, this.trustedKeys)))
+      if (!(await storedCheckpointMetadata(checkpoint, this.trustedKeys)))
         throw new CllError("rejected", "checkpoint failed verification");
       const key = coveringKey(checkpoint, this.trustedKeys);
       if (key && key.publicKey.length !== 32)
@@ -319,7 +319,7 @@ export class WitnessDeliveryRunner {
     let completed = 0;
     try {
       await requireCoveringKey(item.checkpoint, this.trustedKeys);
-      const metadata = await checkpointMetadata(
+      const metadata = await storedCheckpointMetadata(
         item.checkpoint,
         this.trustedKeys,
       );

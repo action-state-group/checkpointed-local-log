@@ -7,11 +7,15 @@ import {
   decodeReceiptItem,
 } from "./cbor-strict.js";
 import { entryStatement } from "./checkpoint-verify.js";
-import { checkpointEntryHash, checkpointMetadata } from "./checkpoint.js";
 import { readContinuity, type ReceiptContinuity } from "./continuity.js";
 import { HashFailureError } from "./errors.js";
 import type { TrustedKey } from "./signature.js";
-import { copyTrustedKeys, requireCoveringKey } from "./trusted.js";
+import {
+  copyTrustedKeys,
+  requireCoveringKey,
+  storedCheckpointMetadata,
+  storedCheckpointEntryHash,
+} from "./trusted.js";
 import { verifyEd25519 } from "./ed25519.js";
 import { limits } from "./types.js";
 import type { WitnessReceipt } from "./witness.js";
@@ -227,7 +231,11 @@ function signedDigest(statement: Uint8Array): Uint8Array {
   );
 }
 
-/** Offline RFC 9162 receipt verifier under a pinned Ed25519 authority key. */
+/**
+ * Offline RFC 9162 receipt verifier under a pinned Ed25519 authority key.
+ * A pass is about the receipt, in either form; it is not the checkpoint's
+ * verdict.
+ */
 export class ReceiptVerifier {
   private readonly publicKey: Uint8Array;
   private readonly trustedKeys: readonly TrustedKey[] | undefined;
@@ -264,7 +272,10 @@ export class ReceiptVerifier {
     const verified = await this.verified(checkpoint, receipt);
     if (verified === undefined) return undefined;
     const { statement, headers } = verified;
-    const metadata = await checkpointMetadata(statement, this.trustedKeys);
+    const metadata = await storedCheckpointMetadata(
+      statement,
+      this.trustedKeys,
+    );
     if (metadata === undefined) return undefined;
     return readContinuity(
       headers,
@@ -296,7 +307,10 @@ export class ReceiptVerifier {
         !Number.isSafeInteger(receipt.leafIndex)
       )
         return undefined;
-      const entry = await checkpointEntryHash(statement, this.trustedKeys);
+      const entry = await storedCheckpointEntryHash(
+        statement,
+        this.trustedKeys,
+      );
       if (
         entry === undefined ||
         Buffer.from(entry).toString("hex") !== receipt.entryHash

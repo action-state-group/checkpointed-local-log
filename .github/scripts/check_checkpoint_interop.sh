@@ -108,9 +108,9 @@ for mode in write-legacy write-heartbeat-legacy write-grown-legacy; do
   python ts/test/interop/claims.py "$interop_dir/py-$mode.cose" "$interop_dir/py-$mode.claims"
   cmp "$interop_dir/ts-$mode.claims" "$interop_dir/py-$mode.claims"
   for statement in ts go rust py; do
-    go -C go run ./test/interop/checkpoint verify "$interop_dir/$statement-$mode.cose"
-    node ts/test/interop/checkpoint.mjs verify "$interop_dir/$statement-$mode.cose"
-    rust_interop verify "$interop_dir/$statement-$mode.cose"
-    python ts/test/interop/verify_checkpoint.py "$interop_dir/$statement-$mode.cose"
+    go -C go run ./test/interop/checkpoint verify-legacy "$interop_dir/$statement-$mode.cose"
+    node ts/test/interop/checkpoint.mjs verify-legacy "$interop_dir/$statement-$mode.cose"
+    rust_interop verify-legacy "$interop_dir/$statement-$mode.cose"
+    python ts/test/interop/verify_checkpoint.py --legacy "$interop_dir/$statement-$mode.cose"
   done
 done

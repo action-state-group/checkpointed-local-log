@@ -59,7 +59,11 @@ func TestParseRecordReadsTheEmptyLog(t *testing.T) {
 			assert.Empty(t, record.NewPeaks)
 			assert.Empty(t, record.PrevPeaks)
 			assert.Nil(t, record.ConsistencyProof)
-			require.NoError(t, record.VerifySignature())
+			if record.EarlierForm() {
+				require.NoError(t, record.VerifyEarlierFormSignature())
+			} else {
+				require.NoError(t, record.VerifySignature())
+			}
 			_, err = record.EntryHash()
 			require.NoError(t, err)
 		})

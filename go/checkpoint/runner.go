@@ -361,11 +361,15 @@ func (r *Runner) verifyCheckpoint(state cll.State, tree *mmr.Tree) (Record, erro
 // selects among the caller's keys; it is never itself the trust.
 func (r *Runner) verifySignature(record Record, payload, statement []byte) error {
 	if record.KeyID == r.signer.KeyID() {
-		return r.signer.VerifyCheckpoint(payload, statement)
+		// Stored history, so either claims form.
+		if err := r.signer.VerifyCheckpoint(payload, statement); !errors.Is(err, ErrEarlierForm) {
+			return err
+		}
+		return nil
 	}
 	for _, prior := range r.config.PriorSigners {
 		if id, err := prior.KeyID(); err == nil && id == record.KeyID {
-			return record.VerifySignatureWith(prior)
+			return record.verifySignatureWith(prior)
 		}
 	}
 	return fmt.Errorf("checkpoint key %s is not trusted for this log", record.KeyID)

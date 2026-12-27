@@ -7,9 +7,22 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
-- Not yet as draft -06 says: the outcome functions and verifiers still answer
-  `verified` for a checkpoint in the -01 form, which its section 4.4 does not
-  allow. That changes in a later, breaking release.
+- **Breaking: a checkpoint in the draft -01 claims form is no longer reported
+  verified, as draft -06 section 4.4 says
+  ([#456](https://github.com/action-state-group/checkpointed-local-log/issues/456)).**
+  One whose signature, claims and consistency proof check out has the new
+  outcome `earlier-form`, with one sentence a reader can be shown; the default
+  verify functions refuse it, and bundle verification reports it as neither ok
+  nor invalid unless told to accept it. To read stored history, call the named
+  read (Python `verify_earlier_form_checkpoint_cose` and
+  `accept_earlier_form=True`; Go `Record.VerifyEarlierFormSignature[With]`;
+  Rust `verify_earlier_form_checkpoint_cose`; TypeScript
+  `verifyEarlierFormCheckpoint`, `earlierFormCheckpointMetadata`; TypeScript
+  `checkpointEntryHash` now returns `undefined` for a -01 checkpoint). Move
+  callers to it in the same step as they take this release. Exactly three
+  things still accept a -01 checkpoint without being asked, as stored history:
+  the log runner, witness delivery and the witness Receipt checks. The
+  `legacy` writers are unchanged, so what they write needs the named read.
 - **A checkpoint with names or nesting that only the new release accepts is
   called malformed by every earlier release, so update readers first.** No
   writer here uses the new room in this release

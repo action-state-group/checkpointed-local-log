@@ -22,6 +22,8 @@ import {
 import type { LeafFormat } from "./profile01.js";
 import {
   checkpointMetadataWith,
+  earlierFormCheckpointMetadataWith,
+  verifyEarlierFormCheckpointWith,
   checkpointOutcomeDetailWith,
   checkpointOutcomeWith,
   checkpointRejectionFieldWith,
@@ -31,6 +33,7 @@ import {
   type CheckpointOutcome,
   type CheckpointOutcomeDetail,
 } from "./checkpoint-verify.js";
+export { EARLIER_FORM_SENTENCE } from "./checkpoint-verify.js";
 import type { TrustedKey } from "./signature.js";
 import { verifyEd25519 } from "./ed25519.js";
 import { sha256 } from "./sha256.js";
@@ -213,9 +216,26 @@ export const checkpointMetadata = (
   trustedKeys?: readonly TrustedKey[],
 ): Promise<CheckpointMetadata | undefined> =>
   checkpointMetadataWith(checkpointCrypto, cose, keyList(trustedKeys));
+/** The named read of a stored draft -01 checkpoint, outside draft -06. */
+export const verifyEarlierFormCheckpoint = (
+  cose: Uint8Array,
+  trustedKeys?: readonly TrustedKey[],
+): Promise<boolean> =>
+  verifyEarlierFormCheckpointWith(checkpointCrypto, cose, keyList(trustedKeys));
+/** `checkpointMetadata` as the named read of the draft -01 form. */
+export const earlierFormCheckpointMetadata = (
+  cose: Uint8Array,
+  trustedKeys?: readonly TrustedKey[],
+): Promise<CheckpointMetadata | undefined> =>
+  earlierFormCheckpointMetadataWith(
+    checkpointCrypto,
+    cose,
+    keyList(trustedKeys),
+  );
 /**
  * Why a checkpoint does or does not verify: `verified`, `no-covering-key`,
- * `signature-invalid`, `malformed` or `claims-not-deterministic`, as in the
+ * `signature-invalid`, `malformed`, `earlier-form` or
+ * `claims-not-deterministic`, as in the
  * Node entry. Without
  * `trustedKeys` a readable ML-DSA statement is `no-covering-key`.
  */

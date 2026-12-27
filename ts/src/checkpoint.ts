@@ -8,6 +8,8 @@ import { canonicalJson } from "./canonical-json.js";
 import { guardHash } from "./errors.js";
 import {
   checkpointMetadataWith,
+  earlierFormCheckpointMetadataWith,
+  verifyEarlierFormCheckpointWith,
   checkpointOutcomeDetailWith,
   checkpointOutcomeWith,
   encodeCanonical,
@@ -33,6 +35,7 @@ import {
 
 export {
   CHECKPOINT_CONTENT_TYPE,
+  EARLIER_FORM_SENTENCE,
   type CheckpointMetadata,
   type CheckpointOutcome,
   type CheckpointOutcomeDetail,
@@ -340,7 +343,8 @@ export const verifyCheckpoint = (
 
 /**
  * Why a checkpoint does or does not verify: `verified`, `no-covering-key`,
- * `signature-invalid`, `malformed` or `claims-not-deterministic` (the
+ * `signature-invalid`, `malformed`, `earlier-form` (it checks out but is in
+ * the draft -01 form) or `claims-not-deterministic` (the
  * signature holds, but the claims are not in deterministic CBOR key order and
  * that is the only fault). Without `trustedKeys` an Ed25519
  * statement is checked under its own `kid`; an empty list trusts nothing.
@@ -369,6 +373,20 @@ export const checkpointMetadata = (
 ): Promise<CheckpointMetadata | undefined> =>
   checkpointMetadataWith(nodeCrypto, cose, trustedKeys);
 
+/** The named read of a stored draft -01 checkpoint, outside draft -06. */
+export const verifyEarlierFormCheckpoint = (
+  cose: Uint8Array,
+  trustedKeys?: readonly TrustedKey[],
+): Promise<boolean> =>
+  verifyEarlierFormCheckpointWith(nodeCrypto, cose, trustedKeys);
+
+/** `checkpointMetadata` as the named read of the draft -01 form. */
+export const earlierFormCheckpointMetadata = (
+  cose: Uint8Array,
+  trustedKeys?: readonly TrustedKey[],
+): Promise<CheckpointMetadata | undefined> =>
+  earlierFormCheckpointMetadataWith(nodeCrypto, cose, trustedKeys);
+
 /** Return the RFC 9162 checkpoint entry hash after full checkpoint validation. */
 export async function checkpointEntryHash(
   cose: Uint8Array,
@@ -376,6 +394,13 @@ export async function checkpointEntryHash(
 ): Promise<Uint8Array | undefined> {
   const metadata = await checkpointMetadata(cose, trustedKeys);
   if (metadata === undefined) return undefined;
+  return entryHashOfMetadata(metadata);
+}
+
+/** The entry hash of a checkpoint already verified to `metadata`. */
+export async function entryHashOfMetadata(
+  metadata: CheckpointMetadata,
+): Promise<Uint8Array> {
   const projection = await checkpointProjection({
     logId: metadata.logId,
     mmrSize: metadata.size,

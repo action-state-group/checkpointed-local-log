@@ -7,6 +7,7 @@ import (
 	"crypto/mldsa"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -19,7 +20,7 @@ const timestamp = "2026-08-27T12:34:56Z"
 
 func main() {
 	if len(os.Args) != 3 {
-		panic("usage: go-checkpoint <write|write-heartbeat|write-legacy|write-heartbeat-legacy|write-grown-legacy|verify|write-mldsa65|write-mldsa87|verify-mldsa65|verify-mldsa87|write-cnsa2|verify-cnsa2> <checkpoint.cose>")
+		panic("usage: go-checkpoint <write|write-heartbeat|write-legacy|write-heartbeat-legacy|write-grown-legacy|verify|verify-legacy|write-mldsa65|write-mldsa87|verify-mldsa65|verify-mldsa87|write-cnsa2|verify-cnsa2> <checkpoint.cose>")
 	}
 	var err error
 	switch os.Args[1] {
@@ -34,7 +35,9 @@ func main() {
 	case "write-grown-legacy":
 		err = writeCheckpoint(os.Args[2], shapeGrown, true)
 	case "verify":
-		err = verifyCheckpoint(os.Args[2])
+		err = verifyCheckpoint(os.Args[2], false)
+	case "verify-legacy":
+		err = verifyCheckpoint(os.Args[2], true)
 	case "write-mldsa65":
 		err = writeMLDSACheckpoint(os.Args[2], mldsa.MLDSA65())
 	case "write-mldsa87":
@@ -186,7 +189,9 @@ func signTree(path string, tree *mmr.Tree, firstSize uint64, kind shape, keyID s
 	return os.WriteFile(path, statement, 0o600)
 }
 
-func verifyCheckpoint(path string) error {
+// verifyCheckpoint verifies a current-form statement. With legacy the statement
+// must be refused by the default read as the earlier form and pass the named one.
+func verifyCheckpoint(path string, legacy bool) error {
 	statement, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -195,8 +200,13 @@ func verifyCheckpoint(path string) error {
 	if err != nil {
 		return err
 	}
-	if err := record.VerifySignature(); err != nil {
-		return err
+	if err := record.VerifySignature(); legacy != errors.Is(err, checkpoint.ErrEarlierForm) || (!legacy && err != nil) {
+		return fmt.Errorf("default verify: %v", err)
+	}
+	if legacy {
+		if err := record.VerifyEarlierFormSignature(); err != nil {
+			return err
+		}
 	}
 	if actual := record.Timestamp.UTC().Format(time.RFC3339Nano); actual != timestamp {
 		return fmt.Errorf("timestamp = %q, want %q", actual, timestamp)

@@ -18,6 +18,7 @@ from cll.checkpoint.cose_wire import (
     checkpoint_to_cose,
     encode_checkpoint_claims,
     verify_checkpoint_cose_offline,
+    verify_earlier_form_checkpoint_cose,
 )
 from cll.checkpoint.emit import (
     RollbackError,
@@ -187,10 +188,10 @@ def _other_commitment(store: MemoryNodeStore) -> bytes:
 )
 def test_heartbeat_verify_refusals(signer: Ed25519TestSigner, name, mutate, error) -> None:
     store = _store_with_seven_leaves()
-    assert verify_checkpoint_cose_offline(_sign_claims(signer, _heartbeat_claims(store))).ok
+    assert verify_earlier_form_checkpoint_cose(_sign_claims(signer, _heartbeat_claims(store))).ok
     claims = _heartbeat_claims(store)
     mutate(claims, store)
-    result = verify_checkpoint_cose_offline(_sign_claims(signer, claims))
+    result = verify_earlier_form_checkpoint_cose(_sign_claims(signer, claims))
     assert not result.ok, name
     assert any(error in e for e in result.errors), result.errors
 
@@ -199,9 +200,9 @@ def test_first_checkpoint_gets_size_and_peak_checks(signer: Ed25519TestSigner) -
     store = _store_with_seven_leaves()
     claims = _heartbeat_claims(store)
     claims.update(prev_size=0, prev_commitment=b"")
-    assert verify_checkpoint_cose_offline(_sign_claims(signer, claims)).ok
+    assert verify_earlier_form_checkpoint_cose(_sign_claims(signer, claims)).ok
     for log_size, error in ((12, "complete MMR sizes"), (7, "peak count")):
         bad = dict(claims, log_size=log_size)
-        result = verify_checkpoint_cose_offline(_sign_claims(signer, bad))
+        result = verify_earlier_form_checkpoint_cose(_sign_claims(signer, bad))
         assert not result.ok
         assert any(error in e for e in result.errors), result.errors
