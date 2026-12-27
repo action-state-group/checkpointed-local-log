@@ -493,8 +493,10 @@ code applies that number.
 - The checkpoint must be in the form introduced in draft -02 and still current
   in -04 (the one `cll-02-vectors/` tests; "Wire02" in the names refers to it).
   This library emits that form and verifies it. A checkpoint in the older -01
-  form (a CBOR array of peaks, a map-shaped proof) is still read as a
-  checkpoint but counts nothing here.
+  form (a CBOR array of peaks, a map-shaped proof) is not reported verified:
+  one whose signature, claims and proof check out has the outcome
+  `earlier-form`, and `ParseRecord` then `Record.VerifyEarlierFormSignature` (or `...With`)
+  read it. It counts nothing here.
 
 ## Add a backend
 

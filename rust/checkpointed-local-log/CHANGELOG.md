@@ -2,9 +2,13 @@
 
 ## Unreleased
 
-- Not yet as draft -06 says: the outcome functions and verifiers still answer
-  `verified` for a checkpoint in the -01 form, which its section 4.4 does not
-  allow. That changes in a later, breaking release.
+- **Breaking: a checkpoint in the draft -01 claims form is no longer reported
+  verified ([#456](https://github.com/action-state-group/checkpointed-local-log/issues/456)).**
+  The default verify functions refuse it with the reason `earlier-form`,
+  `checkpoint_outcome` answers the new `CheckpointOutcome::EarlierForm`, and
+  `DecodedCheckpointCose` has a new field `earlier_form`. Read stored history
+  with `verify_earlier_form_checkpoint_cose`, in the same step as taking this
+  release. The runner, witness delivery and Receipt checks read both forms.
 - **A checkpoint whose unprotected header nests 15 or 16 levels is now read;
   every earlier release calls it malformed, so update readers first.** Draft -06
   requires 16 ([#456](https://github.com/action-state-group/checkpointed-local-log/issues/456)).

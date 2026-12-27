@@ -46,8 +46,9 @@ encoding, and the signed checkpoint record that wraps a root.
 
 Draft -05 ("Commitment Encoding", "Consistency Proof") writes `commitment` as
 the peaks concatenated and `consistency_proof` as the MMR profile's array, and
-all four libraries emit that form. They also still read the -01 form, a bstr
-wrapping a CBOR array of peaks with a map-shaped proof. The sets here are:
+all four libraries emit that form. The -01 form, a bstr wrapping a CBOR array
+of peaks with a map-shaped proof, is read by name only: a default verifier
+answers `earlier-form` for it. The sets here are:
 
 - `cose-vectors.json`: `cose_hex` and `claims_hex` are the -05 form;
   `pre02_cose_hex` is the -01 form.
