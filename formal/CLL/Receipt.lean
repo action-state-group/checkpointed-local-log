@@ -416,7 +416,8 @@ theorem Service.Reachable.one_assertion_per_digest {s : Service} (h : s.Reachabl
 
 /-- Signing a checkpoint again never yields an assertion: a new registration
 of a checkpoint whose digest the service has already registered carries none.
-A resubmission is not a new registration and gets the earlier Receipt. -/
+A resubmission is not a new registration: one that gets a Receipt gets the
+earlier one. -/
 theorem Service.Step.signed_again_no_assertion {now : Nat} {s s' : Service}
     {st : Statement} {h : Header}
     (hs : Service.Step now s st (.registered h) s') (hd : s.HasDigest st)
