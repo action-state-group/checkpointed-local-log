@@ -132,6 +132,7 @@ def build() -> dict:
     one = Raw(b"\xc2\x41\x01")  # the bignum 1
     leading_zero = Raw(b"\xc2\x49\x00\x01" + bytes(7))  # 2^56 with a leading zero byte
     large = Raw(b"\xc2\x49\x01" + bytes(8))  # 2^64, which no integer holds
+    padded = Raw(b"\xc2\x4a\x00\x01" + bytes(8))  # 2^64 again, behind a leading zero byte
 
     cases = {
         "unchanged": statement(),
@@ -141,6 +142,8 @@ def build() -> dict:
         "payload half-precision 1.0": extra_claim(Float(1.0, 2)),
         "unprotected bignum no integer holds": statement(unprotected=under(large)),
         "consistency proof": with_proof(proof),
+        "payload bignum no integer holds": extra_claim(large),
+        "unprotected bignum tag around an integer": statement(unprotected=under(Raw(b"\xc2\x01"))),
         "unprotected byte string holding a wide integer": statement(unprotected=under([b"\x18\x01"], 394)),
     }
     controls = list(cases)
@@ -165,6 +168,10 @@ def build() -> dict:
         "unprotected double 1.0": statement(unprotected=under(Float(1.0, 8))),
         "unprotected bignum 1": statement(unprotected=under(one)),
         "unprotected bignum with a leading zero": statement(unprotected=under(leading_zero)),
+        "unprotected large bignum with a leading zero": statement(unprotected=under(padded)),
+        "unprotected bignum 1 inside a tag": statement(unprotected=under(Raw(b"\xd9\x03\xe8\xc2\x41\x01"))),
+        "unprotected bignum with an indefinite string": statement(unprotected=under(Raw(b"\xc2\x5f\x41\x01\xff"))),
+        "payload large bignum with a leading zero": extra_claim(padded),
         "wide payload map head": statement(payload=enc(Wide(claims))),
         "indefinite payload map": statement(payload=enc(Indefinite(claims))),
         "wide log_size": statement(payload=enc({**claims, "log_size": Wide(claims["log_size"])})),
