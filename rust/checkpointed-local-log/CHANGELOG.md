@@ -9,8 +9,10 @@
   Give a new log a non-empty `log_id`. For an existing `capsule-emit` log with
   an empty name, once that crate takes this version: a file ledger keeps signing
   JSON checkpoints but writes no COSE statement, so none can be witnessed, until
-  it is loaded with a non-empty `log_id`; its later checkpoints then carry the
-  new name, a new identity to anyone who tracks the log by name. A store-backed
+  it is loaded with a non-empty `log_id`. That starts a new log identity (`iss`
+  and `sub` together name a log): there is no continuity from the empty-named
+  checkpoints to the named ones, and the old ones stay malformed. Its records are
+  untouched. A store-backed
   or SQL ledger already cannot continue such a log past its first checkpoint,
   and renaming it does not help: keep the old history and start a new log.
 - **`verify_wire02_checkpoint` accepts an integer below -2^63 in a claim it does
