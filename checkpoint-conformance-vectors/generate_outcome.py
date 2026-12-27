@@ -43,13 +43,15 @@ OUTPUT = HERE / "outcome-vectors.json"
 SIGNED = HERE.parent / "go" / "witness" / "testdata" / "checkpoint_key.json"
 #: Statements in the draft -01 claims form, frozen: the writers no longer make
 #: them, and the cases about that form are built from these.
-EARLIER = HERE / "earlier-form-statements.json"
+EARLIER_STATEMENTS = HERE / "earlier-form-statements.json"
 UNORDERED_MLDSA = HERE / "mldsa-unordered-header.json"
 #: The largest statement every library reads.
 SIZE_LIMIT = 1 << 16
 CONTENT_TYPE = "application/cll-checkpoint+cbor"
 
 VERIFIED, UNCOVERED, BAD, MALFORMED = "verified", "no-covering-key", "signature-invalid", "malformed"
+#: A statement that would verify, but is in the draft -01 claims form.
+EARLIER = "earlier-form"
 #: A statement refused for the key order of its claims alone, whose signature holds.
 UNORDERED = "claims-not-deterministic"
 
@@ -183,6 +185,27 @@ def sign_minus_19(
     return sign1([protected, {}, payload, signature])
 
 
+def in_earlier_form(statement: bytes) -> bool:
+    """Whether a statement's claims are in the -01 form: a map-shaped proof, or,
+    with no proof, a commitment that is a CBOR array of exactly the peaks of
+    ``log_size`` (the rule the readers use)."""
+    try:
+        claims = cbor2.loads(cbor2.loads(statement).value[2])
+    except Exception:  # noqa: BLE001 -- a claim cbor2 reads by its tag, in a current-form case
+        return False
+    if "consistency_proof" in claims:
+        return not isinstance(claims["consistency_proof"], bytes)
+    commitment = claims["commitment"]
+    size = claims["log_size"]
+    try:
+        array = cbor2.loads(commitment) if commitment else None
+    except Exception:  # noqa: BLE001 -- peaks concatenated are not CBOR
+        array = None
+    if not isinstance(array, list):
+        return len(commitment) % 32 != 0
+    return len(array) == len(peaks(size)) if size else not array
+
+
 def split_peaks(commitment: bytes) -> list:
     """The SHA-256 peaks of a commitment of either form: the current form
     concatenates them, -01 holds a CBOR array of them."""
@@ -226,6 +249,10 @@ def build() -> dict:
     rust_order: set = set()
 
     def case(statement: str, label: str, key_list: list | None, expected: str) -> None:
+        # A statement in the -01 form that would verify is not reported verified
+        # (draft -06): it has an outcome of its own.
+        if expected == VERIFIED and in_earlier_form(bytes.fromhex(statements[statement])):
+            expected = EARLIER
         entry = {"name": f"{statement}, {label}", "statement": statement, "keys": key_list, "expected": expected}
         if expected == UNORDERED:
             # Named only for the statements the 0.2.0 Rust writer's key order
@@ -246,7 +273,7 @@ def build() -> dict:
     log_19 = "outcome-ed25519"
     statement_19 = sign_minus_19(seed_19, log_19, parts(eddsa_statement)[2])
     other_public = raw_public(bytes([0x42]) * 32)
-    earlier = {log["alg"]: log for log in json.loads(EARLIER.read_text())["logs"]}
+    earlier = {log["alg"]: log for log in json.loads(EARLIER_STATEMENTS.read_text())["logs"]}
     earlier_grown = dict(cbor2.loads(parts(bytes.fromhex(earlier[-8]["statements_hex"][1]))[2]))
     earlier_first = dict(cbor2.loads(parts(bytes.fromhex(earlier[-8]["statements_hex"][0]))[2]))
 
@@ -291,6 +318,27 @@ def build() -> dict:
         case(label, "no key list", None, MALFORMED)
         case(label, "empty key list", [], MALFORMED)
         case(label, "covering key", [covering], MALFORMED)
+
+    # Whole checkpoints in the -01 form, first and grown: earlier-form only where
+    # the current form would verify. A bad signature, no covering key and a
+    # broken proof keep their names.
+    for name, alg, self_keyed in (("eddsa", -8, True), ("ml-dsa-65", -49, False)):
+        log = earlier[alg]
+        covering = f"{name} -01 log"
+        keys[covering] = {"log_id": log["log_id"], "alg": alg, "public_key_hex": log["public_key_hex"]}
+        first, grown = (bytes.fromhex(h) for h in log["statements_hex"][:2])
+        for suffix, bytes_, own, covered in (
+            ("first", first, VERIFIED, VERIFIED),
+            ("grown", grown, VERIFIED, VERIFIED),
+            ("first, bad signature", flip_signature(first), BAD, BAD),
+            ("grown, broken proof", break_proof(grown), MALFORMED, MALFORMED),
+        ):
+            label = f"{name} -01 form {suffix}"
+            statements[label] = bytes_.hex()
+            unheld = MALFORMED if own == MALFORMED else UNCOVERED
+            case(label, "no key list", None, own if self_keyed else unheld)
+            case(label, "empty key list", [], unheld)
+            case(label, "covering key", [covering], covered)
 
     # A grown log's checkpoint carries a consistency proof, which is checked
     # before any key.
