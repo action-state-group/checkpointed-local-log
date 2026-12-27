@@ -3,6 +3,7 @@
 package checkpoint
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/mldsa"
 	"crypto/rand"
@@ -157,4 +158,24 @@ func TestEmptyLogPayloadMatchesBothTimestampForms(t *testing.T) {
 	assert.NotEqual(t, canonical, signedText)
 	require.NoError(t, record.matchPayload(canonical))
 	require.NoError(t, record.matchPayload(signedText))
+}
+
+// Draft -06: iss and sub are non-empty, and both are the payload's log ID.
+func TestSignersRefuseAnEmptyLogID(t *testing.T) {
+	_, private, err := ed25519.GenerateKey(nil)
+	require.NoError(t, err)
+	signer, err := NewEd25519Signer(private)
+	require.NoError(t, err)
+	sign := func(logID string) error {
+		body, err := json.Marshal(map[string]any{
+			"key_id": signer.KeyID(), "kind": "mmr_checkpoint", "log_id": logID, "mmr_size": 1,
+			"prev_root": "", "prev_size": 0, "root": hex.EncodeToString(bytes.Repeat([]byte{0xaa}, 32)),
+			"timestamp": "2026-12-16T00:00:00Z", "v": 1,
+		})
+		require.NoError(t, err)
+		_, err = signer.SignCheckpoint(t.Context(), body, [][]byte{bytes.Repeat([]byte{0xaa}, 32)}, nil, nil)
+		return err
+	}
+	require.NoError(t, sign("log"))
+	assert.Error(t, sign(""))
 }
