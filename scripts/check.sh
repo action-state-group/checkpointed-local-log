@@ -333,12 +333,15 @@ python_test() {
       python -m pip install -q -e ".[dev,mysql,postgres]" &&
       install_aac_main &&
       python -m ruff check . &&
-      python -m pytest -q &&
+      # Four workers, except for the database suites: they share one server, and
+      # some compare the whole database before and after, so they run alone.
+      PYTEST_ADDOPTS='-n 4 --ignore=tests/log --ignore=tests/postgres' python -m pytest -q &&
+      python -m pytest -q tests/log tests/postgres &&
       python -c "import sys, cll, cll.log; loaded = [m for m in ('sqlite3', 'pymysql', 'psycopg') if m in sys.modules]; assert not loaded, loaded" &&
       python -m pytest -q ../.github/test_leak_lint.py &&
       python -m pytest -q ../.github/test_gate_workflows.py &&
       python -m pytest -q ../.github/test_release.py &&
-      python -m pytest -q ../.github/test_check_script.py &&
+      PYTEST_ADDOPTS='-n 4' python -m pytest -q ../.github/test_check_script.py &&
       python -m pytest -q ../.github/scripts/test_check_callers.py &&
       python -m pip install -q build &&
       bash ../.github/scripts/check_python_package.sh
