@@ -600,9 +600,11 @@ func RunSQLPins(t *testing.T, f SQLPinFixture) {
 		gw384After, err := s384.GetWitness(ctx, "cnsa-w", 1)
 		require.NoError(t, err)
 		require.Equal(t, uint32(1), gw384After.Attempts)
+		// known wrong, issue 475
 		_, err = s384.PendingWitnesses(ctx, contractTime.Add(time.Hour), 10)
 		require.ErrorIs(t, err, cll.ErrCorrupt)
 		require.ErrorContains(t, err, "stored state is a sha384 log, this one is sha256")
+		// known wrong, issue 475
 		_, err = s384.PendingWitnessesFor(ctx, "cnsa-w", contractTime.Add(time.Hour), 10)
 		require.ErrorIs(t, err, cll.ErrCorrupt)
 		require.ErrorContains(t, err, "stored state is a sha384 log, this one is sha256")
