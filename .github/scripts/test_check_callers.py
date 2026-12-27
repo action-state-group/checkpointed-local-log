@@ -83,6 +83,21 @@ class Attempt(unittest.TestCase):
             with self.subTest(output=output), self.assertRaises(cc.Broken):
                 cc.run(self.fail(output), diagnostic=diagnostic)
 
+    def test_a_pip_conflict_on_this_library_is_a_broken_unit(self):
+        conflict = ("ERROR: Cannot install capsule-evidence==0.26.0 and checkpointed-local-log 0.22.0\n\n"
+                    "The conflict is caused by:\n"
+                    "    The user requested checkpointed-local-log 0.22.0 (from /x/python)\n"
+                    "    capsule-evidence 0.26.0 depends on checkpointed-local-log<0.22 and >=0.21.0\n")
+        with self.assertRaises(cc.Broken):
+            cc.run(self.fail(conflict), diagnostic=cc.PIP)
+
+    def test_a_pip_conflict_on_something_else_is_a_setup_failure(self):
+        conflict = ("The conflict is caused by:\n"
+                    "    The user requested checkpointed-local-log 0.22.0 (from /x/python)\n"
+                    "    capsule-evidence 0.26.0 depends on cbor2<6.2\n")
+        with self.assertRaises(cc.SetupError):
+            cc.run(self.fail(conflict), diagnostic=cc.PIP)
+
     def test_a_failure_without_one_is_a_setup_failure(self):
         cache = "go: failed to initialize build cache: operation not permitted"
         with self.assertRaises(cc.SetupError):
