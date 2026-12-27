@@ -60,6 +60,13 @@ func wire02Item(data []byte, depth int, tagged, opaque bool, left *uint64) ([]by
 		if len(data) < width {
 			return nil, fmt.Errorf("truncated CBOR")
 		}
+		if info >= 25 {
+			var wide [8]byte
+			copy(wide[8-width:], data[:width])
+			if !shortestFloat(width, binary.BigEndian.Uint64(wide[:])) {
+				return nil, fmt.Errorf("CBOR float is not in its shortest form")
+			}
+		}
 		return data[width:], nil
 	}
 	arg := uint64(info)
@@ -104,6 +111,9 @@ func wire02Item(data []byte, depth int, tagged, opaque bool, left *uint64) ([]by
 		}
 	case 6:
 		if opaque {
+			if !minimalBignum(arg, data) {
+				return nil, fmt.Errorf("CBOR bignum is not in its shortest form")
+			}
 			return wire02Item(data, depth+1, false, opaque, left)
 		}
 		if !tagged || depth != 0 || arg != 18 {

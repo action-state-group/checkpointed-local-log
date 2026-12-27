@@ -131,7 +131,7 @@ def _variant(headers=lambda h: h, claims=lambda c: c) -> bytes:
 
 
 def test_wire02_ignores_an_unknown_float_claim():
-    verify_wire02_checkpoint(_variant(claims=lambda c: {**c, "x": 1.5}), PRODUCER)
+    verify_wire02_checkpoint(_variant(claims=lambda c: {**c, "x": 1.1}), PRODUCER)
 
 
 @pytest.mark.parametrize("text", ["yesterday", "", "2026-02-30T00:00:00Z"])

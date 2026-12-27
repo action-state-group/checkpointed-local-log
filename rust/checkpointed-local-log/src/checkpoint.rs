@@ -2456,16 +2456,45 @@ impl<'a> Deterministic<'a> {
                 Some(())
             }
             // Tag content is one level deeper, as an array's elements are.
-            6 => self.opaque.then(|| self.item(depth + 1)).flatten(),
+            6 => (self.opaque && minimal_bignum(argument, &self.data[self.offset..]))
+                .then(|| self.item(depth + 1))
+                .flatten(),
             7 => (self.opaque || matches!(info, 20..=22)).then_some(()),
             _ => None,
         }
     }
 }
 
+/// Whether `data`, what follows the head of `tag`, is not a bignum written
+/// wider than preferred serialization allows (RFC 8949 Section 3.4.3): one
+/// that major type 0 or 1 can carry, or one with a leading zero.
+pub(crate) fn minimal_bignum(tag: u64, data: &[u8]) -> bool {
+    let Some((&initial, rest)) = data.split_first() else {
+        return true;
+    };
+    if !matches!(tag, 2 | 3) || initial >> 5 != 2 {
+        return true;
+    }
+    let info = initial & 31;
+    let width = match info {
+        0..=23 => 0,
+        24..=27 => 1usize << (info - 24),
+        _ => return false,
+    };
+    let Some(wide) = rest.get(..width) else {
+        return false;
+    };
+    let length = wide
+        .iter()
+        .fold(if width == 0 { u64::from(info) } else { 0 }, |sum, byte| {
+            (sum << 8) | u64::from(*byte)
+        });
+    length > 8 && rest.get(width).is_some_and(|first| *first != 0)
+}
+
 /// Whether no narrower float holds the same value, with 0x7e00 the one NaN
 /// (RFC 8949 Section 4.2.2).
-fn shortest_float(raw: &[u8]) -> bool {
+pub(crate) fn shortest_float(raw: &[u8]) -> bool {
     if let Ok(bytes) = <[u8; 2]>::try_from(raw) {
         let bits = u16::from_be_bytes(bytes);
         bits & 0x7c00 != 0x7c00 || bits & 0x03ff == 0 || bits == 0x7e00

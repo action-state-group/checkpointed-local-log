@@ -217,7 +217,7 @@ func variant(t *testing.T, v continuityVectors, change func(map[any]any)) []byte
 func TestWire02Limits(t *testing.T) {
 	v, producer, _ := continuityFixture(t)
 	for name, change := range map[string]func(map[any]any){
-		"unknown float claim":  func(c map[any]any) { c["x"] = 1.5 },
+		"unknown float claim":  func(c map[any]any) { c["x"] = 1.1 },
 		"unknown 70 KiB claim": func(c map[any]any) { c["x"] = make([]byte, 70<<10) },
 	} {
 		_, err := checkpoint.VerifyWire02(variant(t, v, change), producer)

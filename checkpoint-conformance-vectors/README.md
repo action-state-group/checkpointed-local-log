@@ -93,6 +93,13 @@ text. It is this repository's witness interface; draft -05 defines no witness.
   `claims_hex`. `pre02_cose_hex` is the same checkpoint in the -01 claims form (a CBOR array of peaks, a map-shaped consistency proof) with the pre-02 per-checkpoint `sub` `<log>#<size>`; each library's named read of the earlier form accepts it, its default verifier answers `earlier-form`, and no producer emits it. `reference_verifier.py` regenerates both byte-for-byte;
   `rust/checkpointed-local-log/tests/checkpoint_cose_vectors.rs` checks the Rust crate.
 
+- `encoding-vectors.json` is one well-signed Ed25519 checkpoint written in
+  other encodings (draft -06, "The Checkpoint"). Each is signed over the bytes
+  it holds. A checkpoint-outcome function answers `expected` with no key list;
+  a wire-form verifier, given `public_key_hex`, accepts exactly the `verified`
+  controls. `generate_encoding.py` writes the file; `--check` fails when it is
+  out of date.
+
 - `vectors.json` contains 2 cases: `checkpoint-first-2-leaves` (a log's
   first checkpoint, `prev_size=0`, no consistency proof) and
   `checkpoint-chained-2-to-7-leaves` (a second checkpoint chained from the
@@ -204,7 +211,7 @@ text. It is this repository's witness interface; draft -05 defines no witness.
 
   The unprotected header is not signed and its contents never change the
   verdict. Every library reads it as sent, as an unknown claim's value is read
-  (#294) but in any key order: a tag, a big integer, `undefined`, any simple
+  (#294) but in any key order: a tag, a big integer no integer can carry, `undefined`, any simple
   value, an integer past 64 bits and a `crit` that names a label it holds are
   accepted and ignored, and so are a label this verifier does not read, a
   receipts label (394) and a countersignature (11, draft -01 Witnessing). Still

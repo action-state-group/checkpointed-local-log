@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **A checkpoint in another encoding is refused (#467).**
+  `verify_wire02_checkpoint` refuses a float that is not in its shortest form,
+  and every checkpoint reader refuses a bignum that an integer can carry or
+  that has a leading zero, as draft -06 requires (#455). No writer of ours
+  emits such a number.
+
 ## 0.18.0 — 2026-12-27
 
 **The -01 form is read here as section 4.4 of the draft in this repository at
