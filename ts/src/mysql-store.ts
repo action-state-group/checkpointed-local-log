@@ -107,9 +107,11 @@ export class MysqlStore
       await MysqlStore.refuseOtherHash(pool, logId);
       if (openOptions.validate === false) {
         await MysqlStore.checkSchema(pool, true);
-        await backend.requireLog();
+        await backend.checkSpelling();
       } else {
         await MysqlStore.provision(pool, logId);
+        // Before the validation, which would read the other spelling's rows.
+        await backend.checkSpelling();
         await backend.validateSnapshot();
       }
       return backend;
@@ -158,13 +160,13 @@ export class MysqlStore
   private static readonly schema: readonly string[] = [
     `
         CREATE TABLE IF NOT EXISTS cll_meta (
-          log_id VARCHAR(191) PRIMARY KEY,
+          log_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin PRIMARY KEY,
           state LONGBLOB NOT NULL
         ) ENGINE=InnoDB
       `,
     `
         CREATE TABLE IF NOT EXISTS cll_entries (
-          log_id VARCHAR(191) NOT NULL,
+          log_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
           seq BIGINT UNSIGNED NOT NULL,
           value BINARY(32) NOT NULL,
           appended_at VARCHAR(32) NOT NULL,
@@ -174,7 +176,7 @@ export class MysqlStore
       `,
     `
         CREATE TABLE IF NOT EXISTS cll_nodes (
-          log_id VARCHAR(191) NOT NULL,
+          log_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
           position BIGINT UNSIGNED NOT NULL,
           node BINARY(32) NOT NULL,
           PRIMARY KEY(log_id, position)
@@ -182,8 +184,8 @@ export class MysqlStore
       `,
     `
         CREATE TABLE IF NOT EXISTS cll_witnesses (
-          log_id VARCHAR(191) NOT NULL,
-          witness_id VARCHAR(191) NOT NULL,
+          log_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+          witness_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
           checkpoint_size VARCHAR(32) NOT NULL,
           attempts INT UNSIGNED NOT NULL,
           witness LONGBLOB NOT NULL,
@@ -225,13 +227,26 @@ export class MysqlStore
       throw new CllError("corrupt", `missing table ${missing}`);
   }
 
-  private async requireLog(): Promise<void> {
-    const [rows] = await this.pool.execute(
-      "SELECT 1 FROM cll_meta WHERE log_id=?",
-      [this.logId],
-    );
-    if ((rows as unknown[]).length === 0)
+  // Tables made before their ID columns took utf8mb4_bin compare IDs without
+  // case, so "DEMO" would read and write the log "demo". One read also requires
+  // the row: one found later could be another spelling, created since.
+  private async checkSpelling(): Promise<void> {
+    // A plain string, whatever the caller's pool options ask for.
+    const [rows] = await this.pool.execute({
+      sql: "SELECT log_id FROM cll_meta WHERE log_id=?",
+      values: [this.logId],
+      rowsAsArray: true,
+      nestTables: false,
+      typeCast: (_field, next) => next(),
+    });
+    const stored = (rows as unknown as [string][])[0]?.[0];
+    if (stored === undefined)
       throw new CllError("corrupt", "missing CLL metadata");
+    if (stored !== this.logId)
+      throw new CllError(
+        "invalid",
+        `log ID "${this.logId}" matches the stored log "${stored}" only without case`,
+      );
   }
 
   private static async provision(pool: Pool, logId: string): Promise<void> {
@@ -481,7 +496,10 @@ export class MysqlStore
             "SELECT witness_id AS witnessId,checkpoint_size AS checkpointSize,attempts,witness FROM cll_witnesses WHERE log_id=? AND witness_id=? ORDER BY checkpoint_size,witness_id",
             [this.logId, witnessId],
           );
-    return rows as SqlWitnessRow[];
+    // A column that compares without case also matches other spellings.
+    return (rows as SqlWitnessRow[]).filter(
+      (row) => witnessId === undefined || row.witnessId === witnessId,
+    );
   }
 
   public append(input: AppendInput): Promise<AppendResult> {
@@ -678,7 +696,7 @@ export class MysqlStore
         [this.logId, witnessId, String(checkpointSize)],
       );
       const row = (rows as SqlWitnessRow[])[0];
-      return row === undefined ? undefined : witnessFromSqlRow(row);
+      return row?.witnessId === witnessId ? witnessFromSqlRow(row) : undefined;
     });
   }
 
@@ -698,7 +716,7 @@ export class MysqlStore
           [this.logId, next.witnessId, String(next.checkpointSize)],
         );
         const row = (rows as SqlWitnessRow[])[0];
-        if (row === undefined)
+        if (row?.witnessId !== next.witnessId)
           throw new CllError("contention", "witness state changed");
         const updated = applyWitness(
           witnessFromSqlRow(row),

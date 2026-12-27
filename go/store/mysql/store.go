@@ -24,11 +24,11 @@ import (
 // the same with cll384_* names and 48-byte values (see logRef.schema).
 var schemaStatements = []string{
 	`CREATE TABLE IF NOT EXISTS cll_meta (
-  log_id VARCHAR(191) PRIMARY KEY,
+  log_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin PRIMARY KEY,
   state LONGBLOB NOT NULL
 ) ENGINE=InnoDB`,
 	`CREATE TABLE IF NOT EXISTS cll_entries (
-  log_id VARCHAR(191) NOT NULL,
+  log_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   seq BIGINT UNSIGNED NOT NULL,
   value BINARY(32) NOT NULL,
   appended_at VARCHAR(32) NOT NULL,
@@ -36,14 +36,14 @@ var schemaStatements = []string{
   UNIQUE KEY uq_cll_entry(log_id, value)
 ) ENGINE=InnoDB`,
 	`CREATE TABLE IF NOT EXISTS cll_nodes (
-  log_id VARCHAR(191) NOT NULL,
+  log_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   position BIGINT UNSIGNED NOT NULL,
   node BINARY(32) NOT NULL,
   PRIMARY KEY(log_id, position)
 ) ENGINE=InnoDB`,
 	`CREATE TABLE IF NOT EXISTS cll_witnesses (
-  log_id VARCHAR(191) NOT NULL,
-  witness_id VARCHAR(191) NOT NULL,
+  log_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+  witness_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   checkpoint_size VARCHAR(32) NOT NULL,
   attempts INT UNSIGNED NOT NULL,
   witness LONGBLOB NOT NULL,
@@ -135,6 +135,11 @@ func InitWithHash(ctx context.Context, dsn, logID string, h cll.Hash) (err error
 	if _, err := db.ExecContext(ctx, ref.sql("INSERT IGNORE INTO cll_meta(log_id,state) VALUES(?,?)"), logID, empty); err != nil {
 		return classify(err)
 	}
+	// After the insert, so that two concurrent calls that differ only in case
+	// cannot both succeed.
+	if err := checkSpelling(ctx, db, ref); err != nil {
+		return err
+	}
 	if err := validateEntries(ctx, db, ref); err != nil {
 		return err
 	}
@@ -182,10 +187,10 @@ func open(ctx context.Context, dsn, logID string, want cll.Hash, validate bool) 
 	if err := checkSchema(ctx, db, ref, true); err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
+	if err := checkSpelling(ctx, db, ref); err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
 	if !validate {
-		if err := requireMetadata(ctx, db, ref.sql("SELECT 1 FROM cll_meta WHERE log_id=?"), ref); err != nil {
-			return nil, errors.Join(classify(err), db.Close())
-		}
 		return store, nil
 	}
 	if err := validateEntries(ctx, db, ref); err != nil {
@@ -285,6 +290,26 @@ func checkSchema(ctx context.Context, q queryer, ref logRef, requireAll bool) (r
 		if requireAll && !found[name] {
 			return fmt.Errorf("%w: missing table %s", cll.ErrCorrupt, name)
 		}
+	}
+	return nil
+}
+
+// checkSpelling refuses a log ID whose stored row differs from it: tables made
+// before their ID columns took utf8mb4_bin compare IDs without case, so "DEMO"
+// would read and write the log "demo".
+func checkSpelling(ctx context.Context, q queryer, ref logRef) error {
+	var stored string
+	err := q.QueryRowContext(ctx, ref.sql("SELECT log_id FROM cll_meta WHERE log_id=?"), ref.id).Scan(&stored)
+	// One read answers both questions: a row found later could be another
+	// spelling, created since.
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("%w: missing CLL metadata", cll.ErrCorrupt)
+	}
+	if err != nil {
+		return classify(err)
+	}
+	if stored != ref.id {
+		return fmt.Errorf("%w: log ID %q matches the stored log %q only without case", cll.ErrInvalid, ref.id, stored)
 	}
 	return nil
 }
@@ -427,6 +452,10 @@ func loadWireWitnesses(ctx context.Context, q queryer, ref logRef, witnessID str
 		var encoded []byte
 		if err := rows.Scan(&id, &size, &attempts, &encoded); err != nil {
 			return nil, closeRows(rows, err)
+		}
+		// A column that compares without case also matches other spellings.
+		if witnessID != "" && id != witnessID {
+			continue
 		}
 		var witness backend.WireWitness
 		if err := json.Unmarshal(encoded, &witness); err != nil {
@@ -894,10 +923,11 @@ func (s *Store) GetWitness(ctx context.Context, witnessID string, checkpointSize
 		if cll.ValidateIdentifier(witnessID) != nil || checkpointSize == 0 {
 			return fmt.Errorf("%w: invalid witness key", cll.ErrInvalid)
 		}
+		var id string
 		var attempts uint32
 		var encoded []byte
-		err := q.QueryRowContext(ctx, s.ref.sql("SELECT attempts,witness FROM cll_witnesses WHERE log_id=? AND witness_id=? AND checkpoint_size=?"), s.ref.id, witnessID, fmt.Sprintf("%d", checkpointSize)).Scan(&attempts, &encoded)
-		if errors.Is(err, sql.ErrNoRows) {
+		err := q.QueryRowContext(ctx, s.ref.sql("SELECT witness_id,attempts,witness FROM cll_witnesses WHERE log_id=? AND witness_id=? AND checkpoint_size=?"), s.ref.id, witnessID, fmt.Sprintf("%d", checkpointSize)).Scan(&id, &attempts, &encoded)
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && id != witnessID) {
 			return cll.ErrNotFound
 		}
 		if err != nil {
@@ -921,7 +951,7 @@ func (s *Store) CommitWitness(ctx context.Context, expectedAttempts uint32, next
 		var attempts uint32
 		var encodedCurrent []byte
 		err := tx.QueryRowContext(ctx, s.ref.sql("SELECT witness_id,checkpoint_size,attempts,witness FROM cll_witnesses WHERE log_id=? AND witness_id=? AND checkpoint_size=?"), s.ref.id, next.WitnessID, fmt.Sprintf("%d", next.CheckpointSize)).Scan(&id, &size, &attempts, &encodedCurrent)
-		if errors.Is(err, sql.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && id != next.WitnessID) {
 			return fmt.Errorf("%w: witness state changed", cll.ErrContention)
 		}
 		if err != nil {

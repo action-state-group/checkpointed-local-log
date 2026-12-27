@@ -35,6 +35,8 @@ encoding, and the signed checkpoint record that wraps a root.
   separators=(",", ":")`) of `{v, kind, log_id, mmr_size, root, prev_size,
   prev_root, key_id, timestamp}` -- this is the value a Transparency Service
   registers and the value `signature` is computed over (its ASCII bytes).
+  `kind` here is `mmr_checkpoint`, while the signed COSE claims say
+  `cll-checkpoint`: a signing body filled from the claims gives another hash.
 - `entry_digest_hex` = `sha256(canonical_json(to_dict())).hexdigest()` --
   the digest of the FULL persisted record (adds `signature`, omits nothing),
   what a checkpoint's own ledger stamp commits to.
@@ -65,7 +67,12 @@ those sizes, tallest first; `witness` has one path for each old peak, the
 sibling values that the MMR profile's `included_root` carries from that peak to
 the peak of the new accumulator that contains it (an empty path when it is
 still a peak). The bagged roots of `old_peaks` and `new_peaks` must be those of
-`prev_commitment` and `commitment`.
+`prev_commitment` and `commitment`. A bagged root is the peaks folded from the
+right with sha256(right || left), as in
+[`../mmr-conformance-vectors/README.md`](../mmr-conformance-vectors/README.md);
+it is also the signing body's `root`. The eight statements of
+`outcome-vectors.json`'s `entry_hashes` have `log_size` 1, so their `root` is
+the one peak.
 
 The witness entry hash (`entry_hashes`, and `entry_hash_hex` of
 `receipt-vectors.json`) is SHA-256 of the 32 bytes of the checkpoint record's

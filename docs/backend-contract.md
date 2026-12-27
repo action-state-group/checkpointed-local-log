@@ -627,11 +627,11 @@ MySQL 8:
 
 ```sql
 CREATE TABLE IF NOT EXISTS cll_meta (
-  log_id VARCHAR(191) PRIMARY KEY,
+  log_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin PRIMARY KEY,
   state LONGBLOB NOT NULL
 ) ENGINE=InnoDB;
 CREATE TABLE IF NOT EXISTS cll_entries (
-  log_id VARCHAR(191) NOT NULL,
+  log_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   seq BIGINT UNSIGNED NOT NULL,
   value BINARY(32) NOT NULL,
   appended_at VARCHAR(32) NOT NULL,
@@ -639,14 +639,14 @@ CREATE TABLE IF NOT EXISTS cll_entries (
   UNIQUE KEY uq_cll_entry(log_id, value)
 ) ENGINE=InnoDB;
 CREATE TABLE IF NOT EXISTS cll_nodes (
-  log_id VARCHAR(191) NOT NULL,
+  log_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   position BIGINT UNSIGNED NOT NULL,
   node BINARY(32) NOT NULL,
   PRIMARY KEY(log_id, position)
 ) ENGINE=InnoDB;
 CREATE TABLE IF NOT EXISTS cll_witnesses (
-  log_id VARCHAR(191) NOT NULL,
-  witness_id VARCHAR(191) NOT NULL,
+  log_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+  witness_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   checkpoint_size VARCHAR(32) NOT NULL,
   attempts INT UNSIGNED NOT NULL,
   witness LONGBLOB NOT NULL,
@@ -663,6 +663,29 @@ tables, but refuses an existing table of another engine before it creates or
 writes anything. The check is made when a log is opened or initialized; a table
 whose engine is changed while the log is open is not detected until the next
 open.
+
+Log and witness IDs are compared exactly, so the MySQL ID columns take
+`utf8mb4_bin`. Tables made by an earlier release keep the server's default
+collation, which ignores case. There, opening or initializing a log whose ID
+differs only in case from a stored one is `invalid`, a witness ID in another
+case is not found, and two witness IDs that differ only in case cannot both be
+stored at one checkpoint size (the write fails as `contention`). Changing the
+columns removes the last limit; run it with writers stopped, and the same for
+the `cll384_*` tables. An earlier release let a log be opened under another
+case of its ID and stored that spelling on the rows it wrote, which the exact
+columns would hide, so first give every row its log's stored spelling:
+
+```sql
+UPDATE cll_entries t JOIN cll_meta m ON t.log_id = m.log_id SET t.log_id = m.log_id;
+UPDATE cll_nodes t JOIN cll_meta m ON t.log_id = m.log_id SET t.log_id = m.log_id;
+UPDATE cll_witnesses t JOIN cll_meta m ON t.log_id = m.log_id SET t.log_id = m.log_id;
+ALTER TABLE cll_meta MODIFY log_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL;
+ALTER TABLE cll_entries MODIFY log_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL;
+ALTER TABLE cll_nodes MODIFY log_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL;
+ALTER TABLE cll_witnesses
+  MODIFY log_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+  MODIFY witness_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL;
+```
 
 PostgreSQL:
 

@@ -10,7 +10,7 @@ use cll::mmr::{
     add_leaf, commitment_object, consistency_proof, decode_commitment_object, inclusion_proof,
     leaf_hash, root_from_peaks, verify_commitment_object, verify_consistency,
     verify_inclusion_with_format, ConsistencyProof, Hash, InclusionProof, LeafFormat,
-    MemoryNodeStore, NodeReader,
+    MemoryNodeStore, MmrError, NodeReader,
 };
 use cll::range_proof::{range_proof, verify_range_with_format, RangeProof};
 use serde_json::Value;
@@ -250,10 +250,19 @@ fn commitment_conformance_vectors_pass() {
                 // deterministic, not that a decoder catches tampering).
                 let candidate = hex::decode(expected_hex).unwrap();
                 let result = verify_commitment_object(&candidate, &peak_hashes);
-                assert!(
-                    result.is_err(),
-                    "case {name}: verifier accepted a must-fail commitment encoding"
-                );
+                // Bytes that are not the deterministic encoding are a
+                // refused argument; well-formed wrong peaks fail integrity.
+                if name == "indefinite-length-array-encoding" {
+                    assert!(
+                        matches!(result, Err(MmrError::InvalidArgument(_))),
+                        "case {name}: want an argument error, got {result:?}"
+                    );
+                } else {
+                    assert!(
+                        matches!(result, Err(MmrError::Integrity(_))),
+                        "case {name}: want an integrity error, got {result:?}"
+                    );
+                }
             }
             other => panic!("unknown commitment vector kind {other:?} in case {name}"),
         }

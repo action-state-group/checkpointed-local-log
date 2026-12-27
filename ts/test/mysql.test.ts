@@ -480,6 +480,65 @@ describe("MySQL backend", () => {
       });
   }
 
+  it.each([true, false])(
+    "compares log and witness IDs with case (case-blind tables: %s)",
+    async (caseBlind) => {
+      const { uri, root } = await scratch(`ids_${caseBlind ? "old" : "new"}`);
+      try {
+        if (caseBlind) {
+          // An earlier release's tables.
+          await (await MysqlStore.open(uri, "demo")).close();
+          for (const table of ["meta", "entries", "nodes", "witnesses"])
+            await root.query(
+              `ALTER TABLE cll_${table} CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci`,
+            );
+          for (const options of [{}, { validate: false }])
+            await expect(
+              MysqlStore.open(uri, "DEMO", options),
+            ).rejects.toMatchObject({ code: "invalid" });
+          for (const pool of [
+            { uri, rowsAsArray: true },
+            { uri, nestTables: true },
+            { uri, typeCast: () => Buffer.alloc(0) },
+          ])
+            await expect(
+              MysqlStore.open(pool, "DEMO", { validate: false }),
+            ).rejects.toMatchObject({ code: "invalid" });
+          // The other spelling is refused before its damaged log is read.
+          await root.query(
+            "INSERT INTO cll_entries(log_id,seq,value,appended_at) VALUES('demo',7,REPEAT('0',32),'bad')",
+          );
+          await expect(MysqlStore.open(uri, "DEMO")).rejects.toMatchObject({
+            code: "invalid",
+          });
+          await root.query("DELETE FROM cll_entries");
+        } else await (await MysqlStore.open(uri, "DEMO")).close();
+        const store = await MysqlStore.open(uri, "demo");
+        open.push(store);
+        await root.query(
+          "INSERT INTO cll_witnesses(log_id,witness_id,checkpoint_size,attempts,witness) VALUES('demo','primary','1',0,'{}')",
+        );
+        expect(await store.getWitness("PRIMARY", 1n)).toBeUndefined();
+        expect(
+          await store.pendingWitnessesFor("PRIMARY", new Date(), 10),
+        ).toEqual([]);
+        await expect(
+          store.commitWitness(0, {
+            witnessId: "PRIMARY",
+            checkpointSize: 1n,
+            checkpoint: Uint8Array.of(1),
+            attempts: 1,
+            nextAttemptAt: new Date(),
+            permanent: false,
+          }),
+        ).rejects.toMatchObject({ code: "contention" });
+      } finally {
+        await root.end();
+      }
+    },
+    60_000,
+  );
+
   it("refuses a table that is not InnoDB, writing nothing", async () => {
     const { uri, root, rows } = await scratch("engine");
     try {

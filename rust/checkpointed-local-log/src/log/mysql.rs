@@ -45,11 +45,11 @@ use std::sync::{RwLock, RwLockWriteGuard};
 /// statement per element.
 pub const SCHEMA: [&str; 4] = [
     "CREATE TABLE IF NOT EXISTS cll_meta (
-  log_id VARCHAR(191) PRIMARY KEY,
+  log_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin PRIMARY KEY,
   state LONGBLOB NOT NULL
 ) ENGINE=InnoDB",
     "CREATE TABLE IF NOT EXISTS cll_entries (
-  log_id VARCHAR(191) NOT NULL,
+  log_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   seq BIGINT UNSIGNED NOT NULL,
   value BINARY(32) NOT NULL,
   appended_at VARCHAR(32) NOT NULL,
@@ -57,14 +57,14 @@ pub const SCHEMA: [&str; 4] = [
   UNIQUE KEY uq_cll_entry(log_id, value)
 ) ENGINE=InnoDB",
     "CREATE TABLE IF NOT EXISTS cll_nodes (
-  log_id VARCHAR(191) NOT NULL,
+  log_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   position BIGINT UNSIGNED NOT NULL,
   node BINARY(32) NOT NULL,
   PRIMARY KEY(log_id, position)
 ) ENGINE=InnoDB",
     "CREATE TABLE IF NOT EXISTS cll_witnesses (
-  log_id VARCHAR(191) NOT NULL,
-  witness_id VARCHAR(191) NOT NULL,
+  log_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+  witness_id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   checkpoint_size VARCHAR(32) NOT NULL,
   attempts INT UNSIGNED NOT NULL,
   witness LONGBLOB NOT NULL,
@@ -188,6 +188,7 @@ impl MysqlStore {
             hash,
         };
         store.read(|conn, log| check_schema(conn, log.hash, true))?;
+        store.read(check_spelling)?;
         if validate {
             store.read(validate_entries)?;
             store.load_cll()?;
@@ -332,6 +333,28 @@ fn resolve(
     sql::resolve_log(log_id, sha256, sha384, want, initialize)
 }
 
+/// Refuses a log ID whose stored row differs from it: tables made before their
+/// ID columns took `utf8mb4_bin` compare IDs without case, so `DEMO` would
+/// read and write the log `demo`.
+fn check_spelling(conn: &mut impl Queryable, log: Log<'_>) -> Result<()> {
+    let stored: Option<String> = first(
+        conn,
+        log.sql("SELECT log_id FROM cll_meta WHERE log_id=?")
+            .as_str(),
+        (log.id,),
+    )?;
+    // One read answers both questions: a row found later could be another
+    // spelling, created since.
+    match stored {
+        Some(stored) if stored != log.id => Err(Error::invalid(format!(
+            "log ID {:?} matches the stored log {stored:?} only without case",
+            log.id
+        ))),
+        Some(_) => Ok(()),
+        None => Err(Error::corrupt("missing CLL metadata; call init")),
+    }
+}
+
 /// Creates the missing tables and the log's metadata row. A table of another
 /// engine is refused before any is created.
 fn provision(conn: &mut impl Queryable, log: Log<'_>, schema: &[String]) -> Result<()> {
@@ -391,7 +414,10 @@ fn witness_rows_for(
         log.sql("SELECT witness_id,checkpoint_size,attempts,witness FROM cll_witnesses WHERE log_id=? AND witness_id=? ORDER BY checkpoint_size,witness_id").as_str(),
         (log.id, witness_id),
     )?;
-    Ok(witness_row_values(rows))
+    // A column that compares without case also matches other spellings.
+    let mut rows = witness_row_values(rows);
+    rows.retain(|row| row.witness_id == witness_id);
+    Ok(rows)
 }
 
 fn witness_row_values(rows: Vec<(String, String, i64, Vec<u8>)>) -> Vec<WitnessRow> {
@@ -447,12 +473,13 @@ fn find_witness(
     checkpoint_size: u64,
 ) -> Result<Option<WitnessState>> {
     let size = checkpoint_size.to_string();
-    first::<(i64, Vec<u8>)>(
+    first::<(String, i64, Vec<u8>)>(
         conn,
-        log.sql("SELECT attempts,witness FROM cll_witnesses WHERE log_id=? AND witness_id=? AND checkpoint_size=?").as_str(),
+        log.sql("SELECT witness_id,attempts,witness FROM cll_witnesses WHERE log_id=? AND witness_id=? AND checkpoint_size=?").as_str(),
         (log.id, witness_id, &size),
     )?
-    .map(|(attempts, json)| {
+    .filter(|(stored, _, _)| stored == witness_id)
+    .map(|(_, attempts, json)| {
         sql::witness_from_row(&WitnessRow {
             witness_id: witness_id.to_owned(),
             checkpoint_size: size.clone(),
@@ -950,6 +977,61 @@ mod tests {
         let error = check_schema(&mut conn, LogHash::Sha256, true).unwrap_err();
         assert_eq!(rows, Some(0));
         assert_eq!(error.code(), ErrorCode::Storage);
+    }
+
+    #[test]
+    fn ids_are_compared_with_case() {
+        let url = match std::env::var("CLL_MYSQL_URL") {
+            Ok(url) if !url.is_empty() => url,
+            _ if std::env::var_os("CI").is_some() => panic!("CI requires CLL_MYSQL_URL"),
+            _ => {
+                eprintln!("skipping: CLL_MYSQL_URL is unset");
+                return;
+            }
+        };
+        let server = Pool::new(url.as_str()).unwrap();
+        let name = format!("rs_case_{}", std::process::id());
+        let mut admin = server.get_conn().unwrap();
+        admin
+            .query_drop(format!("CREATE DATABASE `{name}`"))
+            .unwrap();
+        let mut admin = DropDatabase(admin, name.clone());
+        admin.0.query_drop(format!("USE `{name}`")).unwrap();
+        let (base, _) = url.rsplit_once('/').unwrap();
+        let scratch = format!("{base}/{name}");
+
+        // An earlier release's tables.
+        for statement in SCHEMA {
+            let old = statement.replace(" CHARACTER SET utf8mb4 COLLATE utf8mb4_bin", "");
+            admin.0.query_drop(old).unwrap();
+        }
+        MysqlStore::init(&scratch, "demo").unwrap();
+        for error in [
+            MysqlStore::init(&scratch, "DEMO").err(),
+            MysqlStore::open(&scratch, "DEMO").err(),
+            MysqlStore::open_unvalidated(&scratch, "DEMO").err(),
+        ] {
+            assert_eq!(error.unwrap().code(), ErrorCode::Invalid);
+        }
+        admin
+            .0
+            .query_drop("INSERT INTO cll_witnesses(log_id,witness_id,checkpoint_size,attempts,witness) VALUES('demo','primary','1',0,'{}')")
+            .unwrap();
+        let store = MysqlStore::open_unvalidated(&scratch, "demo").unwrap();
+        assert!(store.get_witness("PRIMARY", 1).unwrap().is_none());
+        let next = WitnessState {
+            witness_id: "PRIMARY".into(),
+            checkpoint_size: 1,
+            checkpoint: vec![1],
+            attempts: 1,
+            next_attempt_at: crate::log::Timestamp::now(),
+            receipt: None,
+            permanent: false,
+            last_error: None,
+            marks: Default::default(),
+        };
+        let error = store.commit_witness(0, &next).unwrap_err();
+        assert_eq!(error.code(), ErrorCode::Contention);
     }
 
     struct DropDatabase(::mysql::PooledConn, String);

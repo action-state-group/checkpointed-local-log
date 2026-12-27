@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from contextlib import closing
+from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 import pytest
 
-from cll.log import CorruptError
+from cll.log import ContentionError, CorruptError, InvalidError, WitnessState
 from tests.log.conftest import mysql_url, unique_log_id
 
 
@@ -119,3 +120,30 @@ def test_a_failed_metadata_query_is_a_driver_error(database, monkeypatch, valida
     monkeypatch.setattr(mysql._Cursor, "execute", fail)
     with pytest.raises(pymysql.OperationalError):
         mysql.open(database.url, "default", validate=validate)
+
+
+@pytest.mark.parametrize("case_blind", [True, False])
+def test_ids_are_compared_with_case(database, case_blind):
+    from cll.log import mysql
+
+    if case_blind:  # an earlier release's tables
+        for statement in mysql.SCHEMA_STATEMENTS:
+            database.query(statement.replace(" CHARACTER SET utf8mb4 COLLATE utf8mb4_bin", ""))
+    mysql.init(database.url, "demo")
+    if case_blind:
+        for call in (mysql.init, mysql.open):
+            with pytest.raises(InvalidError, match="only without case"):
+                call(database.url, "DEMO")
+        with pytest.raises(InvalidError, match="only without case"):
+            mysql.open(database.url, "DEMO", validate=False)
+    else:
+        mysql.init(database.url, "DEMO")
+    database.query(
+        "INSERT INTO cll_witnesses(log_id,witness_id,checkpoint_size,attempts,witness) VALUES('demo','primary','1',0,'{}')"
+    )
+    now = datetime.now(timezone.utc)
+    with closing(mysql.open(database.url, "demo", validate=False)) as store:
+        assert store.get_witness("PRIMARY", 1) is None
+        assert store.pending_witnesses_for("PRIMARY", now, 10) == []
+        with pytest.raises(ContentionError):
+            store.commit_witness(0, WitnessState("PRIMARY", 1, b"\x01", 1, now))
