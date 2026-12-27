@@ -12,9 +12,9 @@
   .t{fill:#0B0E14;stroke:#4A5A68;stroke-width:1.5}
   .kb{fill:#1C232E}
   .me{fill:#0B0E14;stroke:#2BD4A4;stroke-width:1.5}
-  .a{stroke:#B8C0CA;stroke-width:2;fill:none}
+  .a{stroke:#8A919C;stroke-width:2;fill:none}
 </style>
-<defs><marker id="sr-ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#B8C0CA"/></marker></defs>
+<defs><marker id="sr-ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8A919C"/></marker></defs>
 <rect x="0" y="0" width="600" height="976" rx="16" fill="#0B0E14"/>
 <text class="h" x="24" y="46">Four verbs, six repositories</text>
 <rect class="me" x="24" y="64" width="40" height="22" rx="6"/>
