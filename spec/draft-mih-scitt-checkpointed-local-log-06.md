@@ -299,7 +299,7 @@ deterministically ({{Section 4.2.1 of RFC8949}}), with the following claims:
 | `prev_size` | uint | `log_size` of this log's previous checkpoint; 0 for the first |
 | `prev_commitment` | bstr | the previous checkpoint's `commitment`; zero-length for the first |
 | `consistency_proof` | bstr | the MMR profile consistency proof from `prev_size` to `log_size` ({{consistency}}); present if and only if 0 < `prev_size` < `log_size` |
-| `issued_at` | tstr | issuance time per {{RFC3339}} |
+| `issued_at` | tstr | issuance time per {{RFC3339}}, restricted as below |
 | `cadence` | uint | OPTIONAL: declared maximum seconds between checkpoints ({{constraints}}) |
 {: #claims-table title="Checkpoint claims"}
 
@@ -308,6 +308,16 @@ of the log's signing identity ({{signature}}), and the CWT_Claims of
 {{registration}}.
 Additional claims MAY be present; verifiers MUST ignore claims they do not
 understand.
+
+`issued_at` MUST be a `date-time` of {{Section 5.6 of RFC3339}} with an
+upper-case `T` and, where it is used, an upper-case `Z`, a `time-second` of
+00 to 59 (no leap second), and a year from 0000 to 9999 once converted to UTC.
+A verifier MUST reject a checkpoint with any other value as malformed.
+
+A producer MUST encode the outer tag, the COSE_Sign1 array, the lengths of its
+byte strings and both header maps with definite lengths and the shortest form of
+each head ({{Section 4.1 of RFC8949}}). A verifier MAY reject a checkpoint that
+does not as malformed. The order of the keys in a header map is not restricted.
 
 Every CBOR map in a checkpoint MUST have only integer or text-string keys,
 and MUST NOT repeat a key. This applies to the protected and unprotected
@@ -1408,6 +1418,10 @@ the MMR_SHA384 log.
 
 * {{checkpoint}} states the size, nesting and item limits a verifier accepts
   and a producer keeps within.
+
+* {{checkpoint}} restricts `issued_at` to upper-case `T` and `Z` with no leap
+  second, and requires a producer to encode the COSE envelope and the header
+  maps with definite lengths and shortest heads, which a verifier may enforce.
 
 # Changes since -04
 {:removeinrfc="true"}
