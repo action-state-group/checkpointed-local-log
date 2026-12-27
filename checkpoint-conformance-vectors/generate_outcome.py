@@ -804,13 +804,14 @@ def build() -> dict:
         three(f"ed25519 unprotected header with {label}", in_unprotected([(canonical(int(label.split()[-1])), value)]), "ed25519", self_keyed=True)
     # The unprotected header is judged as sent: its map order, a value another
     # library would interpret (label 11 holding an integer) and a half float
-    # are all accepted, and it counts nesting from the tag (the map is at
-    # depth 2, so 13 arrays around a value fit and 14 do not).
+    # are all accepted, and it nests at most 16 arrays, maps and tags, the map
+    # itself included (draft -06, "The Checkpoint"), so 15 arrays fit in it and
+    # 16 do not.
     three("ed25519 unprotected header out of key order", in_unprotected([(canonical(100), canonical(0)), (canonical(99), canonical(0))]), "ed25519", self_keyed=True)
     three("ed25519 unprotected header with label 11 holding an integer", in_unprotected([(canonical(11), canonical(0))]), "ed25519", self_keyed=True)
     three("ed25519 unprotected header with a half float value", in_unprotected([(canonical(99), bytes.fromhex("f93c00"))]), "ed25519", self_keyed=True)
-    three("ed25519 unprotected header nested 13 levels", in_unprotected([(canonical(99), head(4, 1) * 12 + canonical([0]))]), "ed25519", self_keyed=True)
-    three("ed25519 unprotected header nested 14 levels", in_unprotected([(canonical(99), head(4, 1) * 13 + canonical([0]))]), "ed25519", self_keyed=True, expected=MALFORMED)
+    three("ed25519 unprotected header nested 16 levels", in_unprotected([(canonical(99), head(4, 1) * 14 + canonical([0]))]), "ed25519", self_keyed=True)
+    three("ed25519 unprotected header nested 17 levels", in_unprotected([(canonical(99), head(4, 1) * 15 + canonical([0]))]), "ed25519", self_keyed=True, expected=MALFORMED)
     # The unprotected header's values are read as an unknown claim's value is
     # (#294), without the map order check: a tag, a big integer, `undefined`,
     # any simple value and an integer past 64 bits are accepted and ignored, and

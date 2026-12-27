@@ -1494,10 +1494,11 @@ pub const CLAIMS_NOT_DETERMINISTIC: &str = "claims-not-deterministic";
 /// its place, or `None` when the header is not one. The header is not signed,
 /// so nothing in it is read or reported (the draft lets it carry a witness
 /// countersignature), and the COSE decoder, which reads a `crit` or a simple
-/// value there, sees it empty. It is read as sent, from the tag's depth as
-/// every library counts it, as an unknown claim's value is (tags, simple
-/// values and integers of any size are accepted and ignored), in any map
-/// order, with the map key rule and every encoding rule.
+/// value there, sees it empty. It is read as sent, nesting as deep as the
+/// other parts (its own map counted, the tag and array not), as an unknown
+/// claim's value is (tags, simple values and integers of any size are accepted
+/// and ignored), in any map order, with the map key rule and every encoding
+/// rule.
 pub(crate) fn with_empty_unprotected(cose_bytes: &[u8]) -> Option<Vec<u8>> {
     let body = cose_bytes.strip_prefix(&[0xd2, 0x84])?;
     let mut reader = Deterministic {
@@ -1516,7 +1517,8 @@ pub(crate) fn with_empty_unprotected(cose_bytes: &[u8]) -> Option<Vec<u8>> {
         return None;
     }
     reader.opaque = true;
-    reader.item(2)?;
+    // The header nests as deep as the other parts, the tag and array not counted.
+    reader.item(0)?;
     let mut out = vec![0xd2, 0x84];
     out.extend_from_slice(&body[..start]);
     out.push(0xa0);
@@ -1989,8 +1991,15 @@ fn walk_well_formed<'a>(
             *offset = end;
         }
         4 => {
-            for _ in 0..argument {
-                walk_well_formed(data, offset, depth + 1)?;
+            for index in 0..argument {
+                // The unprotected header of a COSE_Sign1 counts its own
+                // nesting, as the protected header and the payload do.
+                let inner = if depth == 1 && index == 1 {
+                    0
+                } else {
+                    depth + 1
+                };
+                walk_well_formed(data, offset, inner)?;
             }
         }
         5 => {

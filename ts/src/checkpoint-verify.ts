@@ -409,11 +409,12 @@ const understandsCritical = (headers: Map<unknown, unknown>): boolean => {
 // The statement with its unprotected header cut out and an empty one put in
 // its place, or undefined when the header is not one. The header is not signed,
 // so nothing in it is read or reported, and the draft lets it carry a witness
-// countersignature. It is read as sent, from the tag's depth as the other
-// libraries count it, as an unknown claim's value is (tags, simple values and
-// integers of any size are accepted and ignored), in any map order, with the
-// map key rule and every encoding rule. The rest is decoded as before.
-const UNPROTECTED_DEPTH = 2;
+// countersignature. It is read as sent, nesting as deep as the other parts (its
+// own map counted, the tag and array not), as an unknown claim's value is
+// (tags, simple values and integers of any size are accepted and ignored), in
+// any map order, with the map key rule and every encoding rule. The rest is
+// decoded as before.
+const UNPROTECTED_DEPTH = 0;
 
 /**
  * A signed checkpoint as a log entry: tag 18 kept, the unprotected header
