@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name = "cll-interval-proof"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Proves and verifies, in the RISC Zero zkVM, that every record added between two checkpoints of a log satisfies a predicate."
+
+[dependencies]
+cll-interval-checker = { path = "../checker" }
+cll-interval-methods = { path = "../methods" }
+risc0-zkvm = "3.2.0"
+
+[dev-dependencies]
+# The repository's MMR, to build the logs the example and the tests prove over.
+checkpointed-local-log = { path = "../../rust/checkpointed-local-log" }
+bincode = "1"
+
+[features]
+# Prove on an NVIDIA GPU.
+cuda = ["risc0-zkvm/cuda"]

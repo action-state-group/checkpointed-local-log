@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name = "interval"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[workspace]
+
+[dependencies]
+cll-interval-checker = { path = "../../checker" }
+risc0-zkvm = { version = "3.2.0", default-features = false, features = ["std"] }
+# Pinned to the version of the patch below, which swaps in the zkVM's SHA-256
+# precompile.
+sha2 = "=0.10.9"
+
+[patch.crates-io]
+sha2 = { git = "https://github.com/risc0/RustCrypto-hashes", tag = "sha2-v0.10.9-risczero.0" }

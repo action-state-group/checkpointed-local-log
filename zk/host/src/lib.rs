@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Prove and verify, in the RISC Zero zkVM, the statement of issue #271:
+//! between checkpoint C1 and checkpoint C2 of log L the log grew by
+//! appending, and every record added satisfies the predicate P.
+//!
+//! The prover holds the records. The verifier holds L, C1, C2 and digest(P),
+//! and learns from the receipt nothing about the records beyond the result.
+use cll_interval_checker::{Checkpoint, Hash, Journal, LogId, Predicate};
+use cll_interval_methods::{INTERVAL_ELF, INTERVAL_ID};
+use risc0_zkvm::{default_executor, default_prover, ExecutorEnv, Receipt};
+
+pub use cll_interval_checker as checker;
+
+/// Why a verifier refuses a receipt.
+#[derive(Debug)]
+pub enum Refused {
+    /// The receipt is not a proof of this guest program.
+    Receipt(String),
+    /// The journal is not the public inputs the verifier holds.
+    LogId,
+    C1,
+    C2,
+    PredicateDigest,
+    /// Some record added in the interval does not satisfy the predicate.
+    ResultFalse,
+}
+
+fn env<'a>(
+    log_id: &LogId,
+    c1: &Checkpoint,
+    c2: &Checkpoint,
+    predicate: &Predicate,
+    records: &[Vec<u8>],
+) -> Result<ExecutorEnv<'a>, String> {
+    ExecutorEnv::builder()
+        .write(&(log_id, c1, c2, predicate, records))
+        .map_err(|e| e.to_string())?
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+/// Runs the guest without proving and returns its journal and the number of
+/// zkVM cycles it took. An error when the guest refuses the inputs.
+pub fn execute(
+    log_id: &LogId,
+    c1: &Checkpoint,
+    c2: &Checkpoint,
+    predicate: &Predicate,
+    records: &[Vec<u8>],
+) -> Result<(Journal, u64), String> {
+    let session = default_executor()
+        .execute(env(log_id, c1, c2, predicate, records)?, INTERVAL_ELF)
+        .map_err(|e| e.to_string())?;
+    let journal = session.journal.decode().map_err(|e| e.to_string())?;
+    Ok((journal, session.cycles()))
+}
+
+/// Proves the statement. An error when appending the records to `c1` does
+/// not give `c2`: the guest refuses, and there is no receipt.
+pub fn prove(
+    log_id: &LogId,
+    c1: &Checkpoint,
+    c2: &Checkpoint,
+    predicate: &Predicate,
+    records: &[Vec<u8>],
+) -> Result<Receipt, String> {
+    default_prover()
+        .prove(env(log_id, c1, c2, predicate, records)?, INTERVAL_ELF)
+        .map(|info| info.receipt)
+        .map_err(|e| e.to_string())
+}
+
+/// Verifies a receipt from public inputs only: the log identity, the two
+/// checkpoints and the predicate's digest. Accepts only a proof of this
+/// guest program whose journal is exactly those inputs with result `true`.
+pub fn verify(
+    receipt: &Receipt,
+    log_id: &LogId,
+    c1: &Checkpoint,
+    c2: &Checkpoint,
+    predicate_digest: &Hash,
+) -> Result<(), Refused> {
+    receipt
+        .verify(INTERVAL_ID)
+        .map_err(|e| Refused::Receipt(e.to_string()))?;
+    let journal: Journal = receipt
+        .journal
+        .decode()
+        .map_err(|e| Refused::Receipt(e.to_string()))?;
+    if &journal.log_id != log_id {
+        return Err(Refused::LogId);
+    }
+    if &journal.c1 != c1 {
+        return Err(Refused::C1);
+    }
+    if &journal.c2 != c2 {
+        return Err(Refused::C2);
+    }
+    if &journal.predicate_digest != predicate_digest {
+        return Err(Refused::PredicateDigest);
+    }
+    if !journal.result {
+        return Err(Refused::ResultFalse);
+    }
+    Ok(())
+}

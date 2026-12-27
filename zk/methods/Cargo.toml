@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name = "cll-interval-methods"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Builds the zkVM guest that runs the interval checker, and exposes its ELF and image ID."
+
+[build-dependencies]
+risc0-build = "3.0.7"
+
+[package.metadata.risc0]
+methods = ["guest"]
