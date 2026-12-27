@@ -48,7 +48,7 @@ func TestTransactions(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, recovered.Rollback())
 
-	// The collation matches another case of a witness ID; that is not damage.
+	// Another case of a witness ID is another witness; that is not damage.
 	require.NoError(t, Init(t.Context(), dsn, "collation"))
 	witnesses, err := Open(t.Context(), dsn, "collation")
 	require.NoError(t, err)
@@ -60,9 +60,11 @@ func TestTransactions(t *testing.T) {
 		Witnesses:  []cll.WitnessState{witness}}))
 	witness.WitnessID, witness.Attempts = "PRIMARY", 1
 	require.ErrorIs(t, witnesses.CommitWitness(t.Context(), 0, witness), cll.ErrContention)
-	// JSON that names the other case is damage, even for a request that does too.
+	// JSON that names the other case is damage for the row's own witness.
 	_, err = db.ExecContext(t.Context(), "UPDATE cll_witnesses SET witness=REPLACE(CAST(witness AS CHAR),'\"primary\"','\"PRIMARY\"') WHERE log_id='collation'")
 	require.NoError(t, err)
+	require.ErrorIs(t, witnesses.CommitWitness(t.Context(), 0, witness), cll.ErrContention)
+	witness.WitnessID = "primary"
 	require.ErrorIs(t, witnesses.CommitWitness(t.Context(), 0, witness), cll.ErrCorrupt)
 
 	// A DSN that turns autocommit off must not hide an ended transaction.

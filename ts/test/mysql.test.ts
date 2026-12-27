@@ -521,6 +521,7 @@ describe("MySQL backend", () => {
             checkpoint: Uint8Array.of(1),
             attempts: 1,
             nextAttemptAt: new Date(),
+            permanent: false,
           }),
         ).rejects.toThrow();
       } finally {
