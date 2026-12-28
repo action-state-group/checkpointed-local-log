@@ -24,7 +24,6 @@ TypeScript) and its drafts are documented here. The format follows
   (TypeScript), as Python already did. Calls that name no profile behave as
   before.
 
-
 ## Python 0.24.0, TypeScript 0.18.0, Rust crate 0.19.0 and Go module 0.18.0 — 2026-12-27
 
 The verifiers refuse more than the previous release did: claims out of order, an
