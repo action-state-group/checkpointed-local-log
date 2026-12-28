@@ -251,7 +251,9 @@ export async function verifyWire02Checkpoint(
     if (!(await verifyConsistency(mmrHash, oldRoot, newRoot, proof)))
       fail("consistency_proof does not verify");
   }
-  // Last, so that the message means key order is the only fault.
+  // Last, so that the message means key order is the only fault: the decode of
+  // the payload above already applied every other encoding rule, to the same
+  // claims (READ_CLAIMS), and threw.
   if (!claimsInOrder(payload)) fail(CLAIMS_OUT_OF_ORDER);
   return {
     iss: iss as string,
