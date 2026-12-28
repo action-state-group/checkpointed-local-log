@@ -162,8 +162,8 @@ An interval of 1,000 entries, added to a log of 337, takes 3,407,475 zkVM
 cycles: about 3,300 an entry over a fixed 103,000. For the benchmark's
 short records (nine or ten bytes) each entry costs five SHA-256 blocks: one
 for the record digest, and four that the log's structure fixes (the leaf,
-and on average one node). A longer record costs one more block for each 64
-bytes.
+and on average one node). A record of 56 bytes or more costs one more
+block, and one more for each further 64 bytes.
 
 Measured on one laptop, once each (`prove_interval 1000`): Intel Core
 i7-13620H (16 threads), 24 GB of memory, NVIDIA GeForce RTX 5050 Laptop GPU
