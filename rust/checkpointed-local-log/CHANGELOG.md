@@ -4,6 +4,9 @@
 
 - **`continuity::count_receipts_with_profile` (#489)** counts Receipts for a CNSA 2.0
   checkpoint over an MMR_SHA384 log; `count_receipts` behaves as before.
+- **A checkpoint with no content type is accepted** by every verifier, as draft -06 does.
+  One that states a content type other than `application/cll-checkpoint+cbor` is still
+  refused. The writers still state it (#493).
 
 ## 0.19.0 — 2026-12-27
 

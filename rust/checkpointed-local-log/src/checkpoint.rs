@@ -2625,15 +2625,14 @@ fn check_claims_with(
         return result;
     }
 
-    let content_type = match &sign1.protected.header.content_type {
-        Some(RegisteredLabel::Text(s)) => s.clone(),
-        _ => String::new(),
-    };
-    if content_type != CLL_CHECKPOINT_CONTENT_TYPE {
-        result
-            .errors
-            .push(format!("unexpected content_type {content_type:?}"));
-        return result;
+    // Draft -06 asks for no content type; one that is stated is the checkpoint's.
+    if let Some(stated) = &sign1.protected.header.content_type {
+        if !matches!(stated, RegisteredLabel::Text(s) if s == CLL_CHECKPOINT_CONTENT_TYPE) {
+            result
+                .errors
+                .push(format!("unexpected content_type {stated:?}"));
+            return result;
+        }
     }
 
     let claims_hdr = sign1

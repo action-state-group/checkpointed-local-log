@@ -479,9 +479,10 @@ const isStrictHeader = (
   const crit = integer.get(2);
   const typ = integer.get(16);
   return (
-    // Compared as bytes: decoding drops a leading byte order mark.
-    contentType !== undefined &&
-    bytesEqual(contentType, encodeCanonical(CHECKPOINT_CONTENT_TYPE)) &&
+    // Draft -06 asks for no content type; one that is stated is the
+    // checkpoint's, compared as bytes: decoding drops a leading byte order mark.
+    (contentType === undefined ||
+      bytesEqual(contentType, encodeCanonical(CHECKPOINT_CONTENT_TYPE))) &&
     !REFUSED_LABELS.some((label) => integer.has(label)) &&
     (typ === undefined || isType(typ)) &&
     alg !== undefined &&
