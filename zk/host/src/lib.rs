@@ -3,8 +3,11 @@
 //! between checkpoint C1 and checkpoint C2 of log L the log grew by
 //! appending, and every record added satisfies the predicate P.
 //!
-//! The prover holds the records. The verifier holds L, C1, C2 and digest(P),
-//! and learns from the receipt nothing about the records beyond the result.
+//! The prover holds the records. The verifier holds L, C1, C2 and digest(P).
+//! From the receipt it learns the result; from the two sizes, how many
+//! entries were added; and from a composite receipt, the number of segments
+//! of the execution, which grows with the total size of the records. A
+//! succinct receipt is one proof of constant size and does not show that.
 use cll_interval_checker::{Checkpoint, Hash, Journal, LogId, Predicate};
 use cll_interval_methods::INTERVAL_ELF;
 use risc0_zkvm::{default_executor, default_prover, ExecutorEnv, ProverOpts, Receipt};
@@ -44,9 +47,10 @@ fn env<'a>(
     predicate: &Predicate,
     records: &[Vec<u8>],
 ) -> Result<ExecutorEnv<'a>, String> {
-    let framed = checker::frame_records(records).ok_or("a record is longer than 4 GiB")?;
-    let framed_len =
-        u32::try_from(framed.len()).map_err(|_| "the records are longer than 4 GiB together")?;
+    let framed =
+        checker::frame_records(records).ok_or("the records are longer than 4 GiB together")?;
+    // `frame_records` refuses anything longer.
+    let framed_len = framed.len() as u32;
     let mut builder = ExecutorEnv::builder();
     // The execution is proved in segments of at most 2^n cycles. Smaller
     // segments need less prover memory (a GPU with 8 GB cannot hold the
