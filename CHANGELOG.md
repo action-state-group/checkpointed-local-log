@@ -7,6 +7,11 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+- **Go SQLite store: opening an unknown log ID on a SHA-384-only database
+  returns `cll.ErrCorrupt`.** `sqlite.Open`, `sqlite.OpenUnvalidated`, and
+  `sqlite.OpenWithHash` now verify that the expected `cll_*` or `cll384_*`
+  tables exist and report a missing table as `cll.ErrCorrupt`, matching MySQL
+  and PostgreSQL instead of returning a raw SQLite `no such table` error.
 - **The wire-form verifiers check the key order of the claims**: `verify_wire02_checkpoint`
   (Python, Rust), `VerifyWire02` (Go) and `verifyWire02Checkpoint` (TypeScript) refuse a
   claims map whose keys are not in deterministic order (RFC 8949 Section 4.2.1), at any

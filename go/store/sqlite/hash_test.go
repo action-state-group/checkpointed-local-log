@@ -148,10 +148,6 @@ func TestSHA384ContractAndCrossHandle(t *testing.T) {
 			OpenUnvalidated: func(logID string) (sqltxtest.Store, error) { return OpenUnvalidated(path, logID) },
 			DB:              db,
 			Hash:            cll.HashSHA384,
-			// Finding: on a SHA-384-only SQLite database (no cll_meta table),
-			// OpenUnvalidated for a missing log ID falls back to cll_meta and
-			// returns raw "no such table: cll_meta" rather than cll.ErrCorrupt.
-			MissingLogErrorSubstring: "no such table: cll_meta",
 		})
 	})
 }
@@ -242,4 +238,99 @@ func TestSHA384TwoWriterRace(t *testing.T) {
 	retried, err := store.Append(t.Context(), cll.AppendInput{Value: valLoser, AppendedAt: at})
 	require.NoError(t, err)
 	require.Equal(t, uint64(2), retried.Entry.Seq)
+}
+
+// Opening an unknown log ID on a database that holds only a SHA-384 log
+// returns cll.ErrCorrupt, matching MySQL and PostgreSQL.
+func TestUnknownLogInSHA384OnlyDatabaseIsCorrupt(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sha384-only.sqlite")
+	require.NoError(t, InitWithHash(path, "cnsa", cll.HashSHA384))
+
+	_, err := Open(path, "unknown")
+	require.ErrorIs(t, err, cll.ErrCorrupt)
+	_, err = OpenUnvalidated(path, "unknown")
+	require.ErrorIs(t, err, cll.ErrCorrupt)
+	_, err = OpenWithHash(path, "unknown", cll.HashSHA256)
+	require.ErrorIs(t, err, cll.ErrCorrupt)
+	_, err = OpenWithHash(path, "unknown", cll.HashSHA384)
+	require.ErrorIs(t, err, cll.ErrCorrupt)
+}
+
+// SQLite table names are ASCII case-insensitive, so a database whose tables
+// were created with uppercase names (for example CLL_ENTRIES) still opens.
+func TestOpenAcceptsMixedCaseTableNames(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		hash   cll.Hash
+		oldTbl string
+		newTbl string
+	}{
+		{"sha256", cll.HashSHA256, "cll_entries", "CLL_ENTRIES"},
+		{"sha384", cll.HashSHA384, "cll384_entries", "CLL384_ENTRIES"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), tc.name+".sqlite")
+			require.NoError(t, InitWithHash(path, "case-log", tc.hash))
+
+			db, err := sql.Open("sqlite", path)
+			require.NoError(t, err)
+			_, err = db.Exec("ALTER TABLE " + tc.oldTbl + " RENAME TO tmp_entries")
+			require.NoError(t, err)
+			_, err = db.Exec("ALTER TABLE tmp_entries RENAME TO " + tc.newTbl)
+			require.NoError(t, err)
+			var stored string
+			require.NoError(t, db.QueryRow("SELECT name FROM sqlite_master WHERE type='table' AND lower(name)=?", tc.oldTbl).Scan(&stored))
+			require.Equal(t, tc.newTbl, stored)
+			require.NoError(t, db.Close())
+
+			s, err := Open(path, "case-log")
+			require.NoError(t, err)
+			require.Equal(t, tc.hash, s.Hash())
+			require.NoError(t, s.Close())
+
+			s, err = OpenUnvalidated(path, "case-log")
+			require.NoError(t, err)
+			require.Equal(t, tc.hash, s.Hash())
+			require.NoError(t, s.Close())
+
+			s, err = OpenWithHash(path, "case-log", tc.hash)
+			require.NoError(t, err)
+			require.Equal(t, tc.hash, s.Hash())
+			require.NoError(t, s.Close())
+		})
+	}
+}
+
+// Dropping any of the four CLL tables (for either hash) makes Open,
+// OpenUnvalidated, and OpenWithHash return cll.ErrCorrupt.
+func TestOpenRejectsEachMissingTable(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		hash   cll.Hash
+		prefix string
+	}{
+		{"sha256", cll.HashSHA256, "cll_"},
+		{"sha384", cll.HashSHA384, "cll384_"},
+	} {
+		for _, suffix := range []string{"meta", "entries", "nodes", "witnesses"} {
+			table := tc.prefix + suffix
+			t.Run(tc.name+"_drop_"+table, func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), table+".sqlite")
+				require.NoError(t, InitWithHash(path, "drop-log", tc.hash))
+
+				db, err := sql.Open("sqlite", path)
+				require.NoError(t, err)
+				_, err = db.Exec("DROP TABLE " + table)
+				require.NoError(t, err)
+				require.NoError(t, db.Close())
+
+				_, err = Open(path, "drop-log")
+				require.ErrorIs(t, err, cll.ErrCorrupt)
+				_, err = OpenUnvalidated(path, "drop-log")
+				require.ErrorIs(t, err, cll.ErrCorrupt)
+				_, err = OpenWithHash(path, "drop-log", tc.hash)
+				require.ErrorIs(t, err, cll.ErrCorrupt)
+			})
+		}
+	}
 }

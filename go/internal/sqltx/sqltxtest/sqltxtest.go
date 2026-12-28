@@ -32,10 +32,6 @@ type Fixture struct {
 	Rebind func(string) string
 	// Hash is the log hash of the logs created by Init; empty means SHA-256.
 	Hash cll.Hash
-	// MissingLogErrorSubstring, when non-empty, pins a known non-ErrCorrupt
-	// error from OpenUnvalidated on a missing log ID (e.g. a SHA-384-only SQLite
-	// DB where cll_meta does not exist).
-	MissingLogErrorSubstring string
 }
 
 var at = time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
@@ -239,11 +235,7 @@ func Run(t *testing.T, fixture Fixture) {
 		_, err = skipping.GetEntry(t.Context(), value(2))
 		require.ErrorIs(t, err, cll.ErrCorrupt)
 		_, err = fixture.OpenUnvalidated(id("no-such-log"))
-		if fixture.MissingLogErrorSubstring != "" {
-			require.ErrorContains(t, err, fixture.MissingLogErrorSubstring)
-		} else {
-			require.ErrorIs(t, err, cll.ErrCorrupt)
-		}
+		require.ErrorIs(t, err, cll.ErrCorrupt)
 	})
 
 	t.Run("a witness row that disagrees with its index is corrupt", func(t *testing.T) {
