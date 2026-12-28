@@ -7,6 +7,12 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+- **Dependencies.** Rust: `thiserror` 2, and newer `rustls`, `serde_json` and `flate2` in the lock
+  file. TypeScript: `@noble/post-quantum` 0.8.1 (the ML-DSA signatures) and `@noble/hashes` 2.5.1.
+  Go: `pgx` 5.14.0 (the PostgreSQL store). No API or format change.
+  pgx 5.14.0 is a security fix that changes one connection behaviour: with `sslmode=verify-ca`
+  and no root certificate it now checks the host name too, so such a connection can start
+  failing; set `sslrootcert` (or `PGSSLROOTCERT`) to the server's CA. It also drops PostgreSQL 14.
 - **A checkpoint whose `sub` differs from its `iss` is accepted** as another log of the same
   issuer (#493). Its log id is `iss`, U+001F and `sub`; a `sub` equal to `iss` (or the pre-02
   `<iss>#<size>`) keeps the log id `iss`, as before. Decoded records also give the `issuer`,

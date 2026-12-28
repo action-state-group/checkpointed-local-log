@@ -68,8 +68,8 @@
   },
   "dependencies": {
     "@noble/curves": "2.4.0",
-    "@noble/hashes": "2.4.0",
-    "@noble/post-quantum": "0.7.1",
+    "@noble/hashes": "2.5.1",
+    "@noble/post-quantum": "0.8.1",
     "@types/node": ">=22",
     "cborg": "6.1.2"
   },
@@ -109,7 +109,7 @@
     "@types/pg": "8.23.1",
     "@vitest/browser-playwright": "5.1.2",
     "@vitest/coverage-v8": "5.1.2",
-    "better-sqlite3": "13.0.3",
+    "better-sqlite3": "13.2.0",
     "esbuild": "0.27.7",
     "fs-ext": "2.1.1",
     "mysql2": "3.24.3",
