@@ -51,8 +51,9 @@ That the receipt reveals nothing else about the records is RISC Zero's claim,
 not something this repository shows. RISC Zero states that it targets perfect
 zero-knowledge but has not written a mathematical proof of it, and urges
 those with critical privacy requirements to take caution; it also states that
-receipts not passed through its recursion prover leak the length of the
-execution ([security model](https://dev.risczero.com/api/security-model)).
+receipts not passed through its recursion prover leak information about the
+length of the execution
+([security model](https://dev.risczero.com/api/security-model)).
 For private records, make succinct receipts (`prove(..., true)`; the
 `prove_interval` example makes a composite one unless it is given
 `succinct`).
