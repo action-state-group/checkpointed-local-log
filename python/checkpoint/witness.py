@@ -495,7 +495,7 @@ class WitnessDeliveryRunner:
             # Retryable: the row is left for the host to move, and nothing is
             # lost if the runner took the wrong log as its own.
             self._fail(now, item, False, "stored checkpoint is of another log than this runner's queue")
-            return False, True
+            return False, False
         prev_size = decoded.prev_size
         if prev_size > 0:
             predecessor = self._store.get_witness(item.witness_id, prev_size)

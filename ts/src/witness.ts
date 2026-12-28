@@ -322,6 +322,11 @@ export class WitnessDeliveryRunner {
     let next: WitnessState;
     let completed = 0;
     try {
+      if (client === undefined)
+        throw new CllError("invalid", "witness client is not configured");
+      const verifier = this.verifiers.get(item.witnessId);
+      if (verifier === undefined)
+        throw new CllError("invalid", "receipt verifier is not configured");
       await requireCoveringKey(item.checkpoint, this.trustedKeys);
       const metadata = await storedCheckpointMetadata(
         item.checkpoint,
@@ -354,11 +359,6 @@ export class WitnessDeliveryRunner {
         if (predecessor !== undefined && predecessor.receipt === undefined)
           return 0;
       }
-      if (client === undefined)
-        throw new CllError("invalid", "witness client is not configured");
-      const verifier = this.verifiers.get(item.witnessId);
-      if (verifier === undefined)
-        throw new CllError("invalid", "receipt verifier is not configured");
       const receipt = await client.submit(item.checkpoint, signal);
       let verified = false;
       try {

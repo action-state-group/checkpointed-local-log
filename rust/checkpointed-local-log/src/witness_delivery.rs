@@ -351,7 +351,7 @@ impl<B: WitnessStateStore + Send + Sync + ?Sized> DeliveryRunner<B> {
                 false,
                 "stored checkpoint is of another log than this runner's queue",
             )?;
-            return Ok((false, true));
+            return Ok((false, false));
         }
         if decoded.prev_size > 0 {
             if let Some(predecessor) = self
@@ -1292,7 +1292,11 @@ mod tests {
             _: Timestamp,
             _: usize,
         ) -> Result<Vec<WitnessState>> {
-            Ok(self.0.lock().unwrap().clone())
+            let rows = self.0.lock().unwrap().clone();
+            Ok(rows
+                .into_iter()
+                .filter(|row| row.receipt.is_none() && !row.permanent)
+                .collect())
         }
 
         fn get_witness(&self, _: &str, _: u64) -> Result<Option<WitnessState>> {
@@ -1333,9 +1337,13 @@ mod tests {
                 .unwrap();
             store.load_cll().unwrap().witnesses.remove(0)
         };
+        let mut tampered = queued_log("log-b", 1);
+        *tampered.checkpoint.last_mut().unwrap() ^= 1;
         let rows = Arc::new(Rows(Mutex::new(vec![
-            queued_log("log-a", 1),
-            queued_log("log-b", 2),
+            tampered,
+            queued_log("log-a", 2),
+            queued_log("log-b", 3),
+            queued_log("log-a", 4),
         ])));
         let clients: HashMap<String, Box<dyn Submitter>> = HashMap::from([(
             "w-a".to_string(),
@@ -1346,12 +1354,18 @@ mod tests {
         let runner = DeliveryRunner::new(no_jitter(), rows.clone(), clients, verifiers).unwrap();
         assert_eq!(
             runner.run_once(at("2026-10-01T12:00:00.000Z"), 32).unwrap(),
-            1
+            2
+        );
+        assert_eq!(
+            runner.run_once(at("2026-10-01T14:00:00.000Z"), 32).unwrap(),
+            0
         );
         let rows = rows.0.lock().unwrap().clone();
-        assert!(rows[0].receipt.is_some());
-        assert!(rows[1].receipt.is_none() && !rows[1].permanent);
-        assert!(rows[1]
+        assert!(rows[0].permanent);
+        assert!(rows[1].receipt.is_some() && rows[3].receipt.is_some());
+        assert!(rows[2].receipt.is_none() && !rows[2].permanent);
+        assert_eq!(rows[2].attempts, 2);
+        assert!(rows[2]
             .last_error
             .as_deref()
             .unwrap()

@@ -203,7 +203,7 @@ func (r *DeliveryRunner) deliver(ctx context.Context, now time.Time, id string, 
 		// Retryable: the row is left for the host to move, and nothing is lost
 		// if the runner took the wrong log as its own.
 		next := failedWitness(item, now, false, "stored checkpoint is of another log than this runner's queue", r.backoff(item.Attempts))
-		return false, true, r.store.CommitWitness(ctx, item.Attempts, next)
+		return false, false, r.store.CommitWitness(ctx, item.Attempts, next)
 	}
 	if record.PrevSize > 0 {
 		predecessor, err := r.store.GetWitness(ctx, id, record.PrevSize)

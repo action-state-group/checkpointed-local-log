@@ -143,11 +143,14 @@ describe("capsule-anchor HTTP client", () => {
 
 describe("one log per queue (#516)", () => {
   it("does not send a checkpoint of another log, and keeps it retryable", async () => {
-    const identity = createCheckpointIdentity(new Uint8Array(32));
     const rows: WitnessState[] = [];
-    for (const [logId, entries] of [
-      ["log-a", 1],
-      ["log-b", 2],
+    // The first row is for a witness with no client, so it does not name the
+    // queue's log; the second log-a row is under another key.
+    for (const [logId, entries, witnessId] of [
+      ["log-b", 1, "gone"],
+      ["log-a", 2, "w"],
+      ["log-b", 3, "w"],
+      ["log-a", 4, "w"],
     ] as const) {
       const tree = new MmrTree();
       for (let i = 1; i <= entries; i += 1)
@@ -159,10 +162,10 @@ describe("one log per queue (#516)", () => {
         previousSize: 0n,
         previousPeaks: [],
         timestamp: "2026-09-01T12:00:00Z",
-        identity,
+        identity: createCheckpointIdentity(new Uint8Array(32).fill(entries)),
       });
       rows.push({
-        witnessId: "w",
+        witnessId,
         checkpointSize: tree.size,
         checkpoint: signed.cose,
         attempts: 0,
@@ -194,9 +197,9 @@ describe("one log per queue (#516)", () => {
       ]),
       { verifiers: new Map([["w", { verify: async () => true }]]) },
     );
-    expect(await runner.runOnce()).toBe(1);
-    expect(sent).toBe(1);
-    const other = (await store.getWitness("w", rows[1]!.checkpointSize))!;
+    expect(await runner.runOnce()).toBe(2);
+    expect(sent).toBe(2);
+    const other = (await store.getWitness("w", rows[2]!.checkpointSize))!;
     expect(other.receipt).toBeUndefined();
     expect(other.permanent).toBe(false);
     expect(other.lastError).toContain("another log");
