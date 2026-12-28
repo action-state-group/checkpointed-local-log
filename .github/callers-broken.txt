@@ -2,3 +2,4 @@
 # <unit> <URL of the caller's fixing pull request or issue>
 # .github/scripts/check_callers.py names the units. Remove a line once the
 # check says the unit builds again.
+capsule-evidence/python https://github.com/action-state-group/capsule-evidence/issues/1424
