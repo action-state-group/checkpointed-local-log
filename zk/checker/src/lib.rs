@@ -8,7 +8,8 @@
 //!
 //! The leaf and node values are those of draft-mih-scitt-checkpointed-local-log
 //! ("The Log Structure") with the MMR profile's `add_leaf_hash`, as
-//! `cll::mmr::LogNodes::append` computes them for a SHA-256 log.
+//! this repository's `cll::mmr::LogNodes::append` computes them for a SHA-256
+//! log.
 #![no_std]
 #![forbid(unsafe_code)]
 

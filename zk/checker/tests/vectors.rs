@@ -5,9 +5,9 @@
 //! A vector log's `entries` are the records here: the log holds each one's
 //! SHA-256 digest, the vector's `entry_digest`. Every checkpoint is read
 //! from the vector's `nodes`.
-
-use cll::mmr::{node_count, peaks};
-use cll_interval_checker::{check, Checkpoint, Error, Hash, LogId, Predicate};
+mod common;
+use cll_interval_checker::{check, record_digest, Checkpoint, Error, Hash, LogId, Predicate};
+use common::{node_count, peak_indices, RefMmr};
 use serde_json::Value;
 
 struct Log {
@@ -70,8 +70,7 @@ impl Log {
         let size = node_count(leaves as u64);
         Checkpoint {
             size,
-            peaks: peaks(size)
-                .unwrap()
+            peaks: peak_indices(size)
                 .iter()
                 .map(|&p| self.nodes[p as usize])
                 .collect(),
@@ -115,6 +114,21 @@ fn every_interval_of_every_cll_vector_log_is_accepted() {
     }
     // 21, 5, 0, 1, 2, 3, 4, 5 and 3 entries: (n + 1)(n + 2) / 2 intervals each.
     assert_eq!(intervals, 253 + 21 + 1 + 3 + 6 + 10 + 15 + 21 + 10);
+}
+
+/// The tests' reference MMR builds exactly the vectors' node arrays, so
+/// checking the checker against it at sizes the vectors do not reach means
+/// something.
+#[test]
+fn the_reference_mmr_builds_the_vector_nodes() {
+    for log in logs().iter().filter(|l| l.cll) {
+        let mut reference = RefMmr::default();
+        for record in &log.records {
+            reference.append(&record_digest(record));
+        }
+        assert_eq!(reference.nodes, log.nodes, "{}", log.name);
+        assert_eq!(reference.checkpoint(), log.final_checkpoint, "{}", log.name);
+    }
 }
 
 #[test]

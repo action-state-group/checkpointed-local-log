@@ -13,8 +13,8 @@ cll-interval-methods = { path = "../methods" }
 risc0-zkvm = "3.2.0"
 
 [dev-dependencies]
-# The repository's MMR, to build the logs the example and the tests prove over.
-checkpointed-local-log = { path = "../../rust/checkpointed-local-log" }
+# The reference MMR of ../checker/tests/common hashes with it.
+sha2 = "0.10"
 bincode = "1"
 
 [features]

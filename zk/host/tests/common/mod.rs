@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Logs built with the repository's MMR (`cll::mmr`), for the tests and the
-//! example.
+//! Logs built with the reference MMR of the checker's tests, for the tests
+//! and the examples.
 #![allow(dead_code)]
-use cll::mmr::{LogHash, LogNodes};
-use cll_interval_proof::checker::{record_digest, Checkpoint, LogId, Predicate};
+#[path = "../../../checker/tests/common/mod.rs"]
+mod reference;
+use cll_interval_checker::{record_digest, Checkpoint, LogId, Predicate};
+use reference::RefMmr;
 
 pub fn log_id() -> LogId {
     LogId {
@@ -24,28 +26,17 @@ pub fn allowed() -> Predicate {
     Predicate::KindIn(vec![b"read".to_vec(), b"write".to_vec()])
 }
 
-pub fn checkpoint(log: &LogNodes) -> Checkpoint {
-    let peaks = log.peaks_at(log.size()).unwrap();
-    Checkpoint {
-        size: log.size(),
-        peaks: peaks
-            .iter()
-            .map(|p| p.as_slice().try_into().unwrap())
-            .collect(),
-    }
-}
-
 /// A log of `before` records, then `records` appended: both checkpoints.
 pub fn log_with(before: u32, records: &[Vec<u8>]) -> (Checkpoint, Checkpoint) {
-    let mut log = LogNodes::new(LogHash::Sha256);
+    let mut log = RefMmr::default();
     for i in 0..before {
-        log.append(&record_digest(&record(b"read", i))).unwrap();
+        log.append(&record_digest(&record(b"read", i)));
     }
-    let c1 = checkpoint(&log);
+    let c1 = log.checkpoint();
     for r in records {
-        log.append(&record_digest(r)).unwrap();
+        log.append(&record_digest(r));
     }
-    (c1, checkpoint(&log))
+    (c1, log.checkpoint())
 }
 
 /// `n` records that all satisfy [`allowed`].

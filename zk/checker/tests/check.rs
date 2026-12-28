@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The checker against the repository's MMR (`cll::mmr`), and the negative
-//! cases of issue #271.
-
-use cll::mmr::{LogHash, LogNodes};
+//! The checker against the reference MMR of `common`, and the negative cases
+//! of issue #271.
+mod common;
 use cll_interval_checker::{check, record_digest, Checkpoint, Error, LogId, Predicate};
+use common::RefMmr;
 
 fn log_id() -> LogId {
     LogId {
@@ -23,37 +23,25 @@ fn allowed() -> Predicate {
     Predicate::KindIn(vec![b"read".to_vec(), b"write".to_vec()])
 }
 
-/// The checkpoint of `log` at its current size, from `cll::mmr`.
-fn checkpoint(log: &LogNodes) -> Checkpoint {
-    let peaks = log.peaks_at(log.size()).unwrap();
-    Checkpoint {
-        size: log.size(),
-        peaks: peaks
-            .iter()
-            .map(|p| p.as_slice().try_into().unwrap())
-            .collect(),
-    }
-}
-
 /// A log of `before` records, then `added` more: both checkpoints and the
 /// added records.
 fn interval(before: u32, added: u32) -> (Checkpoint, Checkpoint, Vec<Vec<u8>>) {
-    let mut log = LogNodes::new(LogHash::Sha256);
+    let mut log = RefMmr::default();
     for i in 0..before {
-        log.append(&record_digest(&record(b"read", i))).unwrap();
+        log.append(&record_digest(&record(b"read", i)));
     }
-    let c1 = checkpoint(&log);
+    let c1 = log.checkpoint();
     let records: Vec<Vec<u8>> = (before..before + added)
         .map(|i| record(if i % 2 == 0 { b"read" } else { b"write" }, i))
         .collect();
     for r in &records {
-        log.append(&record_digest(r)).unwrap();
+        log.append(&record_digest(r));
     }
-    (c1, checkpoint(&log), records)
+    (c1, log.checkpoint(), records)
 }
 
 #[test]
-fn agrees_with_the_repository_mmr_for_every_small_interval() {
+fn agrees_with_the_reference_mmr_for_every_small_interval() {
     for before in 0..40 {
         for added in 0..40 {
             let (c1, c2, records) = interval(before, added);
@@ -81,14 +69,14 @@ fn an_entry_that_fails_the_predicate_gives_result_false() {
     let (c1, _, mut records) = interval(5, 9);
     records[4] = record(b"delete", 4);
     // The log really holds the failing record: recompute C2 over it.
-    let mut log = LogNodes::new(LogHash::Sha256);
+    let mut log = RefMmr::default();
     for i in 0..5 {
-        log.append(&record_digest(&record(b"read", i))).unwrap();
+        log.append(&record_digest(&record(b"read", i)));
     }
     for r in &records {
-        log.append(&record_digest(r)).unwrap();
+        log.append(&record_digest(r));
     }
-    let journal = check(log_id(), c1, checkpoint(&log), &allowed(), &records).unwrap();
+    let journal = check(log_id(), c1, log.checkpoint(), &allowed(), &records).unwrap();
     assert!(!journal.result);
 }
 
