@@ -792,9 +792,12 @@ language, serialize on `pg_advisory_xact_lock(1668050015)`.
   `lock_timeout` to 50 seconds for the transaction unless the session already
   sets one, since the server's default waits without limit.
 - On PostgreSQL, a serialization failure (`40001`), a deadlock (`40P01`), a
-  lock timeout (`55P03`) and a duplicate key (`23505`) on a `cll_*` table are
+  lock timeout (`55P03`) and a duplicate key (`23505`) on one of the log's
+  eight tables (`cll_meta`, `cll_entries`, `cll_nodes`, `cll_witnesses`,
+  `cll384_meta`, `cll384_entries`, `cll384_nodes`, `cll384_witnesses`) are
   `contention`, and a missing table or column (`42P01`, `42703`) is `corrupt`.
-  An application constraint that fails at commit keeps the driver's own error.
+  An application constraint that fails at commit — including on a table whose
+  name begins with `cll_` or `cll384_` — keeps the driver's own error.
 - Other tables in the same database belong to the application and are never
   read, changed or used to classify the database. An existing `cll_*` table
   with an incompatible shape is an error. The one exception is the

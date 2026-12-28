@@ -133,32 +133,39 @@ func TestSHA384ContractAndCrossHandle(t *testing.T) {
 		})
 	})
 
-	// A duplicate key in a table that is not the log's own is still not reported as cll.ErrContention.
+	// A duplicate key in a table that is not one of the log's eight tables —
+	// including application tables named cll_* or cll384_* — is not reported as
+	// cll.ErrContention.
 	t.Run("non-log duplicate key on SHA-384 log is not contention", func(t *testing.T) {
-		_, err := db.ExecContext(t.Context(), "CREATE TABLE deferred384 (n INTEGER, UNIQUE(n) DEFERRABLE INITIALLY DEFERRED)")
-		require.NoError(t, err)
-		require.NoError(t, InitWithHash(t.Context(), dsn, "deferred384-log", cll.HashSHA384))
-		s, err := Open(t.Context(), dsn, "deferred384-log")
-		require.NoError(t, err)
-		t.Cleanup(func() { require.NoError(t, s.Close()) })
-		tx, err := s.Begin(t.Context())
-		require.NoError(t, err)
-		_, err = tx.Handle().ExecContext(t.Context(), "INSERT INTO deferred384 VALUES(1),(1)")
-		require.NoError(t, err)
-		_, err = tx.Append(t.Context(), cll.AppendInput{
-			Value:      bytes.Repeat([]byte{0x44}, 48),
-			AppendedAt: time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC),
-		})
-		require.NoError(t, err)
-		err = tx.Commit()
-		var pgErr *pgconn.PgError
-		require.True(t, errors.As(err, &pgErr), "%v", err)
-		require.Equal(t, "23505", pgErr.Code)
-		require.Equal(t, "deferred384", pgErr.TableName)
-		require.NotErrorIs(t, err, cll.ErrContention)
-		count, err := s.EntryCount(t.Context())
-		require.NoError(t, err)
-		require.Zero(t, count)
+		for _, table := range []string{"deferred384", "cll_orders", "cll384_orders"} {
+			t.Run(table, func(t *testing.T) {
+				_, err := db.ExecContext(t.Context(), "CREATE TABLE "+table+" (n INTEGER, UNIQUE(n) DEFERRABLE INITIALLY DEFERRED)")
+				require.NoError(t, err)
+				logID := "deferred-" + table
+				require.NoError(t, InitWithHash(t.Context(), dsn, logID, cll.HashSHA384))
+				s, err := Open(t.Context(), dsn, logID)
+				require.NoError(t, err)
+				t.Cleanup(func() { require.NoError(t, s.Close()) })
+				tx, err := s.Begin(t.Context())
+				require.NoError(t, err)
+				_, err = tx.Handle().ExecContext(t.Context(), "INSERT INTO "+table+" VALUES(1),(1)")
+				require.NoError(t, err)
+				_, err = tx.Append(t.Context(), cll.AppendInput{
+					Value:      bytes.Repeat([]byte{0x44}, 48),
+					AppendedAt: time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC),
+				})
+				require.NoError(t, err)
+				err = tx.Commit()
+				var pgErr *pgconn.PgError
+				require.True(t, errors.As(err, &pgErr), "%v", err)
+				require.Equal(t, "23505", pgErr.Code)
+				require.Equal(t, table, pgErr.TableName)
+				require.NotErrorIs(t, err, cll.ErrContention)
+				count, err := s.EntryCount(t.Context())
+				require.NoError(t, err)
+				require.Zero(t, count)
+			})
+		}
 	})
 }
 

@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/action-state-group/checkpointed-local-log/go/cll"
@@ -437,6 +436,16 @@ func (s *Store) Close() error {
 	return s.base.Gate.Close(s.base.DB.Close, nil)
 }
 
+func isLogTable(name string) bool {
+	switch name {
+	case "cll_meta", "cll_entries", "cll_nodes", "cll_witnesses",
+		"cll384_meta", "cll384_entries", "cll384_nodes", "cll384_witnesses":
+		return true
+	default:
+		return false
+	}
+}
+
 func classify(err error) error {
 	if err == nil {
 		return nil
@@ -448,8 +457,8 @@ func classify(err error) error {
 			return fmt.Errorf("%w: %w", cll.ErrContention, err)
 		case "23505":
 			// Only the log's own keys: an application's deferred constraint
-			// can fail at COMMIT.
-			if strings.HasPrefix(pgErr.TableName, "cll_") || strings.HasPrefix(pgErr.TableName, "cll384_") {
+			// can fail at COMMIT, even on a table named cll_* or cll384_*.
+			if isLogTable(pgErr.TableName) {
 				return fmt.Errorf("%w: %w", cll.ErrContention, err)
 			}
 		case "42P01", "42703": // a missing table or column

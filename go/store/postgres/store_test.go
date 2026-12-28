@@ -233,7 +233,7 @@ func TestClassify(t *testing.T) {
 	} {
 		require.ErrorIs(t, classify(&pgconn.PgError{Code: "23505", TableName: table}), cll.ErrContention, table)
 	}
-	for _, table := range []string{"caller_rows", "deferred384", "cll384x_entries", "other_cll_entries"} {
+	for _, table := range []string{"", "caller_rows", "deferred384", "cll_orders", "cll384_orders", "cll384x_entries", "other_cll_entries"} {
 		require.NotErrorIs(t, classify(&pgconn.PgError{Code: "23505", TableName: table}), cll.ErrContention, table)
 	}
 }
