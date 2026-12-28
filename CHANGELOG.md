@@ -7,6 +7,9 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+- **A checkpoint with no content type is accepted** by every verifier, as draft -06 does.
+  One that states a content type other than `application/cll-checkpoint+cbor` is still
+  refused. The writers still state it (#493).
 - **Go and TypeScript: the checkpoint entry hash is Python's for every log name
   (#492).** For a name with a non-ASCII character or DEL (Go also `&`, `<` or
   `>`), Go and TypeScript hashed a different JSON text than Python and

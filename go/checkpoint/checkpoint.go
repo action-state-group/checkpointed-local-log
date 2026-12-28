@@ -384,9 +384,12 @@ func parseRecord(h mmr.Hash, data []byte, ordered bool) (Record, error) {
 	if err != nil || (!isEdDSA && int64(algorithm) != AlgMLDSA65 && int64(algorithm) != AlgMLDSA87) {
 		return Record{}, fmt.Errorf("checkpoint COSE algorithm is invalid")
 	}
-	contentType, ok := message.Headers.Protected[cose.HeaderLabelContentType].(string)
-	if !ok || contentType != ContentType {
-		return Record{}, fmt.Errorf("checkpoint COSE content type is invalid")
+	// The content type may be left out (draft -06 asks for none); one that is
+	// stated is the checkpoint's.
+	if stated, present := message.Headers.Protected[cose.HeaderLabelContentType]; present {
+		if contentType, ok := stated.(string); !ok || contentType != ContentType {
+			return Record{}, fmt.Errorf("checkpoint COSE content type is invalid")
+		}
 	}
 	kid, ok := message.Headers.Protected[cose.HeaderLabelKeyID].([]byte)
 	if !ok || !validKeyIDLength(int64(algorithm), len(kid)) {

@@ -688,7 +688,8 @@ def _check_text_fields(protected) -> None:
     values = [protected.get(_HDR_CONTENT_TYPE)]
     if hasattr(claims, "get"):
         values += [claims.get(1), claims.get(2)]
-    if any(isinstance(value, bytes) for value in values):
+    stated = hasattr(protected, "get") and _HDR_CONTENT_TYPE in protected
+    if (stated and not isinstance(values[0], str)) or any(isinstance(value, bytes) for value in values):
         raise ValueError("content type, CWT issuer and CWT subject must be text strings")
 
 
@@ -1431,7 +1432,8 @@ def _check_parsed(
 def _check_parsed_with(
     parsed: dict, kid: bytes, result: CoseCheckpointVerification, *, ordered: bool, profile: str = "default"
 ) -> CoseCheckpointVerification:
-    if parsed["content_type"] != CLL_CHECKPOINT_CONTENT_TYPE:
+    # Draft -06 asks for no content type; one that is stated is the checkpoint's.
+    if parsed["content_type"] not in (None, CLL_CHECKPOINT_CONTENT_TYPE):
         result.errors.append("unexpected content_type")
         return result
 

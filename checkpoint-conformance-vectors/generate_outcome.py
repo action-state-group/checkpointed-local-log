@@ -175,10 +175,15 @@ def sign_with_unprotected(seed: bytes, protected: bytes, unprotected: bytes, pay
     return b"\xd2\x84" + canonical(protected) + unprotected + canonical(payload) + canonical(signature)
 
 
+# In ``extra``: the header label is left out.
+ABSENT = object()
+
+
 def sign_minus_19(
     seed: bytes, log_id: str, payload: bytes, *, ordered: bool = True, extra: dict | None = None
 ) -> bytes:
     header = {1: -19, 3: CONTENT_TYPE, 4: raw_public(seed), 15: {1: log_id, 2: log_id}, **(extra or {})}
+    header = {label: value for label, value in header.items() if value is not ABSENT}
     protected = canonical(header) if ordered else cbor2.dumps(dict(reversed(list(header.items()))))
     to_sign = canonical(["Signature1", protected, b"", payload])
     signature = Ed25519PrivateKey.from_private_bytes(seed).sign(to_sign)
@@ -813,6 +818,11 @@ def build() -> dict:
             expected=expected,
         )
 
+    signed_extra("no content type", {3: ABSENT})
+    signed_extra("another content type", {3: "application/cose"}, MALFORMED)
+    signed_extra("content type that is null", {3: None}, MALFORMED)
+    signed_extra("content type that is an integer", {3: 0}, MALFORMED)
+    signed_extra("no content type, named by crit", {2: [3], 3: ABSENT}, MALFORMED)
     signed_extra("unknown header label", {99: "x"})
     signed_extra("unknown header label that is text", {"x": 1})
     signed_extra("unknown header label that is negative", {-70000: b"x"})
