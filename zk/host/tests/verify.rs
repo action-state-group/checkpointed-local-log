@@ -42,7 +42,19 @@ fn the_journal_must_be_exactly_the_public_inputs() {
         Err(Refused::LogId)
     ));
 
-    // Another C1: a size, then a peak.
+    // Another C1: the size alone, another log's checkpoint, then a peak.
+    let mut size = j.c1.clone();
+    size.size += 1;
+    assert!(matches!(
+        check_journal(&j, &j.log_id, &size, &j.c2, &digest),
+        Err(Refused::C1)
+    ));
+    let mut size = j.c2.clone();
+    size.size += 1;
+    assert!(matches!(
+        check_journal(&j, &j.log_id, &j.c1, &size, &digest),
+        Err(Refused::C2)
+    ));
     let (d1, d2) = log_with(8, &good_records(8));
     assert!(matches!(
         check_journal(&j, &j.log_id, &d1, &j.c2, &digest),
