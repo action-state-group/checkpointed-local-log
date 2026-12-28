@@ -174,12 +174,16 @@ describe("one log per queue (#516)", () => {
       });
     }
     const store = new MemoryStore();
-    await store.commitCll(0n, undefined, {
-      size: 0n,
-      nodes: [],
-      indexedSeq: 0n,
-      witnesses: rows,
-    });
+    const queue = (witnesses: WitnessState[]) =>
+      store.commitCll(0n, undefined, {
+        size: 0n,
+        nodes: [],
+        indexedSeq: 0n,
+        witnesses,
+      });
+    // The unconfigured witness's row is alone for the first pass, so it is
+    // read before any row of the configured one.
+    await queue(rows.slice(0, 1));
     let sent = 0;
     const runner = new WitnessDeliveryRunner(
       store,
@@ -197,6 +201,8 @@ describe("one log per queue (#516)", () => {
       ]),
       { verifiers: new Map([["w", { verify: async () => true }]]) },
     );
+    expect(await runner.runOnce()).toBe(0);
+    await queue(rows.slice(1));
     expect(await runner.runOnce()).toBe(2);
     expect(sent).toBe(2);
     const other = (await store.getWitness("w", rows[2]!.checkpointSize))!;
