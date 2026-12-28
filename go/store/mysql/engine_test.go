@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/action-state-group/checkpointed-local-log/go/cll"
+	"github.com/action-state-group/checkpointed-local-log/go/internal/sqlstore"
 	"github.com/stretchr/testify/require"
 )
 
@@ -90,7 +91,7 @@ func TestOpenRequiresInnoDB(t *testing.T) {
 	require.NoError(t, conn.QueryRowContext(t.Context(), "SELECT CONNECTION_ID()").Scan(&id))
 	_, err = db.ExecContext(t.Context(), "KILL ?", id)
 	require.NoError(t, err)
-	err = checkSchema(t.Context(), conn, logRef{id: "default", hash: cll.HashSHA256}, true)
+	err = checkSchema(t.Context(), conn, sqlstore.LogRef{ID: "default", Hash: cll.HashSHA256}, true)
 	require.Error(t, err)
 	require.NotErrorIs(t, err, cll.ErrCorrupt)
 	_ = conn.Close()
