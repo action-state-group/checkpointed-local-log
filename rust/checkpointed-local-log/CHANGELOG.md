@@ -31,6 +31,9 @@
 - **`verify_wire02_checkpoint` accepts an integer below -2^63 in a claim it does
   not read (#468)**, as draft -06 requires.
 
+- **A claim name that is not text is refused (#470)**: `verify_wire02_checkpoint`
+  refuses an integer or other non-text name in the claims map, as draft -06
+  requires; integer keys in nested maps stay.
 - **A checkpoint in another encoding is refused (#467).**
   `verify_wire02_checkpoint` refuses a float that is not in its shortest form,
   and every checkpoint reader refuses a bignum that an integer can carry or
