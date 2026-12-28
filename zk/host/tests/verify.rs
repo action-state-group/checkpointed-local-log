@@ -4,9 +4,17 @@
 mod common;
 use cll_interval_checker::{check, Journal, Predicate};
 use cll_interval_methods::INTERVAL_ID;
-use cll_interval_proof::{check_journal, verify, Refused};
+use cll_interval_proof::{check_journal, verify, Refused, IMAGE_ID};
 use common::*;
 use risc0_zkvm::{FakeReceipt, InnerReceipt, Receipt, ReceiptClaim};
+
+/// The guest, as this build made it, is the program `verify` checks
+/// receipts against. A change to the guest or the checker changes the ID:
+/// `cargo run --release --example image_id` prints the value for `IMAGE_ID`.
+#[test]
+fn the_guest_builds_to_the_committed_image_id() {
+    assert_eq!(INTERVAL_ID, IMAGE_ID);
+}
 
 /// The journal an honest prover commits for a good interval.
 fn journal() -> Journal {
@@ -86,7 +94,7 @@ fn a_fake_receipt_is_never_accepted() {
     let j = journal();
     let words = risc0_zkvm::serde::to_vec(&j).unwrap();
     let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
-    let claim = ReceiptClaim::ok(INTERVAL_ID, bytes.clone());
+    let claim = ReceiptClaim::ok(IMAGE_ID, bytes.clone());
     let fake = Receipt::new(InnerReceipt::Fake(FakeReceipt::new(claim)), bytes);
     // The journal alone would pass.
     let decoded: Journal = fake.journal.decode().unwrap();

@@ -6,10 +6,22 @@
 //! The prover holds the records. The verifier holds L, C1, C2 and digest(P),
 //! and learns from the receipt nothing about the records beyond the result.
 use cll_interval_checker::{Checkpoint, Hash, Journal, LogId, Predicate};
-use cll_interval_methods::{INTERVAL_ELF, INTERVAL_ID};
+use cll_interval_methods::INTERVAL_ELF;
 use risc0_zkvm::{default_executor, default_prover, ExecutorEnv, ProverOpts, Receipt};
 
 pub use cll_interval_checker as checker;
+
+/// The image ID of the guest program: what a receipt must be a proof of.
+///
+/// It is committed here, not taken from the build, so that every verifier
+/// checks against one value. The guest is built in RISC Zero's Docker image
+/// (`methods/build.rs`), which gives this ID wherever it is built;
+/// `tests/verify.rs` fails when the build and this value differ. After a
+/// change to the guest or the checker, `cargo run --release --example
+/// image_id` prints the new value.
+pub const IMAGE_ID: [u32; 8] = [
+    0x12836433, 0x20129657, 0xd4905bd3, 0x5dd1e454, 0x345aee85, 0x69304ce6, 0x849c1332, 0x6596620c,
+];
 
 /// Why a verifier refuses a receipt.
 #[derive(Debug)]
@@ -113,7 +125,7 @@ pub fn verify(
     predicate_digest: &Hash,
 ) -> Result<(), Refused> {
     receipt
-        .verify(INTERVAL_ID)
+        .verify(IMAGE_ID)
         .map_err(|e| Refused::Receipt(e.to_string()))?;
     let journal: Journal = receipt
         .journal
