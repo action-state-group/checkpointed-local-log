@@ -19,7 +19,7 @@ risc0-zkvm = { version = "3.2.0", default-features = false, features = ["client"
 [dev-dependencies]
 # The reference MMR of ../checker/tests/common hashes with it.
 sha2 = "0.10"
-bincode = "1"
+bincode = "3"
 
 [features]
 # Prove on an NVIDIA GPU.
