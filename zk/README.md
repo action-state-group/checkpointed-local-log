@@ -144,7 +144,7 @@ that does not extend C1, a wrong P digest, a wrong log identity.
 
 ## Cost
 
-An interval of 1,000 entries, added to a log of 337, takes 3,407,474 zkVM
+An interval of 1,000 entries, added to a log of 337, takes 3,407,475 zkVM
 cycles: about 3,300 an entry over a fixed 103,000. Each entry costs five
 SHA-256 blocks that the log's structure fixes (the record digest, the leaf,
 and on average one node).
@@ -159,6 +159,10 @@ with 8 GB, RISC Zero 3.2.0.
 | CPU | succinct | 509.7 s | 226,170 bytes | 11.7 ms |
 | GPU, `CLL_ZK_SEGMENT_PO2=19` | composite | 13.4 s | 2,124,072 bytes | 89.1 ms |
 | GPU, `CLL_ZK_SEGMENT_PO2=19` | succinct | 18.3 s | 226,170 bytes | 9.9 ms |
+
+The table was measured before the guest was built in Docker, on a build
+that took one cycle fewer. The last row, measured again on the Docker build,
+gave 18.9 s and the same size.
 
 Proof size is the bincode encoding of the receipt, journal included. The CPU
 prover's processes held about 9 GB at their peak.
