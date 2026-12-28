@@ -13,7 +13,7 @@ fn the_verifier_accepts_the_proof_and_refuses_other_public_inputs() {
     let records = good_records(8);
     let (c1, c2) = log_with(7, &records);
     let digest = allowed().digest();
-    let receipt = prove(&log_id(), &c1, &c2, &allowed(), &records).unwrap();
+    let receipt = prove(&log_id(), &c1, &c2, &allowed(), &records, false).unwrap();
 
     verify(&receipt, &log_id(), &c1, &c2, &digest).unwrap();
 
@@ -58,7 +58,7 @@ fn an_entry_that_fails_the_predicate_is_refused() {
     records[3] = record(b"delete", 3);
     let (c1, c2) = log_with(7, &records);
     // The prover can prove what is true: result = false.
-    let receipt = prove(&log_id(), &c1, &c2, &allowed(), &records).unwrap();
+    let receipt = prove(&log_id(), &c1, &c2, &allowed(), &records, false).unwrap();
     assert!(matches!(
         verify(&receipt, &log_id(), &c1, &c2, &allowed().digest()),
         Err(Refused::ResultFalse)
@@ -71,6 +71,6 @@ fn a_c2_that_does_not_extend_c1_has_no_proof() {
     let records = good_records(8);
     let (c1, _) = log_with(7, &records);
     let (_, other) = log_with(8, &records[1..]);
-    let e = prove(&log_id(), &c1, &other, &allowed(), &records).unwrap_err();
+    let e = prove(&log_id(), &c1, &other, &allowed(), &records, false).unwrap_err();
     assert!(e.contains("no proof for these inputs"), "{e}");
 }

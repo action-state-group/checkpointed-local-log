@@ -7,7 +7,7 @@
 //! and learns from the receipt nothing about the records beyond the result.
 use cll_interval_checker::{Checkpoint, Hash, Journal, LogId, Predicate};
 use cll_interval_methods::{INTERVAL_ELF, INTERVAL_ID};
-use risc0_zkvm::{default_executor, default_prover, ExecutorEnv, Receipt};
+use risc0_zkvm::{default_executor, default_prover, ExecutorEnv, ProverOpts, Receipt};
 
 pub use cll_interval_checker as checker;
 
@@ -59,15 +59,29 @@ pub fn execute(
 
 /// Proves the statement. An error when appending the records to `c1` does
 /// not give `c2`: the guest refuses, and there is no receipt.
+///
+/// With `succinct` the receipt is one constant-size STARK, at the cost of
+/// more proving; without it the receipt holds one STARK per segment of the
+/// execution and grows with the interval.
 pub fn prove(
     log_id: &LogId,
     c1: &Checkpoint,
     c2: &Checkpoint,
     predicate: &Predicate,
     records: &[Vec<u8>],
+    succinct: bool,
 ) -> Result<Receipt, String> {
+    let opts = if succinct {
+        ProverOpts::succinct()
+    } else {
+        ProverOpts::default()
+    };
     default_prover()
-        .prove(env(log_id, c1, c2, predicate, records)?, INTERVAL_ELF)
+        .prove_with_opts(
+            env(log_id, c1, c2, predicate, records)?,
+            INTERVAL_ELF,
+            &opts,
+        )
         .map(|info| info.receipt)
         .map_err(|e| e.to_string())
 }
