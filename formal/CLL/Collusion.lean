@@ -315,8 +315,8 @@ theorem KeepsState.compatible {pol1 pol2 : Policy} {now1 now2 : Int} {st1 st2 : 
 
 /-- "Showing the two verifiers incompatible histories of one log identity
 therefore takes at least max(0, 2q - n) colluding services": if each of two
-verifiers, whose configured services are among the `n` of `us` and who count
-them alike,
+verifiers, whose configured services are counted among the `n` of `us` and
+who count alike the services the second configures,
 has counted Receipts from `q` distinct services, for two checkpoints of one
 log identity neither of which is reached from the other, then at least
 `2q - n` of those `n` services, each of which each verifier counted a
