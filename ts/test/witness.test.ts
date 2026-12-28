@@ -1,5 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HttpWitnessClient, CllError, limits } from "../src/index.js";
+import {
+  HttpWitnessClient,
+  CllError,
+  limits,
+  createCheckpointIdentity,
+  MemoryStore,
+  MmrTree,
+  signCheckpoint,
+  WitnessDeliveryRunner,
+  type WitnessState,
+} from "../src/index.js";
 
 const client = () =>
   new HttpWitnessClient("anchor", new URL("https://anchor.example"), 1_000);
@@ -128,5 +138,67 @@ describe("capsule-anchor HTTP client", () => {
       code: "rejected",
       message,
     } satisfies Partial<CllError>);
+  });
+});
+
+describe("one log per queue (#516)", () => {
+  it("does not send a checkpoint of another log, and keeps it retryable", async () => {
+    const identity = createCheckpointIdentity(new Uint8Array(32));
+    const rows: WitnessState[] = [];
+    for (const [logId, entries] of [
+      ["log-a", 1],
+      ["log-b", 2],
+    ] as const) {
+      const tree = new MmrTree();
+      for (let i = 1; i <= entries; i += 1)
+        await tree.append(new Uint8Array(32).fill(i));
+      const signed = await signCheckpoint({
+        logId,
+        mmrSize: tree.size,
+        peaks: tree.peakHashes(),
+        previousSize: 0n,
+        previousPeaks: [],
+        timestamp: "2026-09-01T12:00:00Z",
+        identity,
+      });
+      rows.push({
+        witnessId: "w",
+        checkpointSize: tree.size,
+        checkpoint: signed.cose,
+        attempts: 0,
+        nextAttemptAt: new Date(0),
+        permanent: false,
+      });
+    }
+    const store = new MemoryStore();
+    await store.commitCll(0n, undefined, {
+      size: 0n,
+      nodes: [],
+      indexedSeq: 0n,
+      witnesses: rows,
+    });
+    let sent = 0;
+    const runner = new WitnessDeliveryRunner(
+      store,
+      new Map([
+        [
+          "w",
+          {
+            id: "w",
+            submit: async () => {
+              sent += 1;
+              return { bytes: Uint8Array.of(1) };
+            },
+          },
+        ],
+      ]),
+      { verifiers: new Map([["w", { verify: async () => true }]]) },
+    );
+    expect(await runner.runOnce()).toBe(1);
+    expect(sent).toBe(1);
+    const other = (await store.getWitness("w", rows[1]!.checkpointSize))!;
+    expect(other.receipt).toBeUndefined();
+    expect(other.permanent).toBe(false);
+    expect(other.lastError).toContain("another log");
   });
 });

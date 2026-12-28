@@ -222,6 +222,10 @@ export class WitnessDeliveryRunner {
   private readonly jitter: boolean;
   private readonly wake = new WakeSignal();
   private running = false;
+  // The (issuer, log id) of the queue: that of the first checkpoint that
+  // verified. A queue holds one log, and a checkpoint of another stays
+  // retryable and is not sent.
+  private log: readonly [string, string] | undefined;
 
   public constructor(
     private readonly store: WitnessStateStore,
@@ -333,6 +337,12 @@ export class WitnessDeliveryRunner {
         throw new CllError(
           "corrupt",
           "stored checkpoint is not the size its row names",
+        );
+      this.log ??= [metadata.issuer, metadata.logId];
+      if (this.log[0] !== metadata.issuer || this.log[1] !== metadata.logId)
+        throw new CllError(
+          "invalid",
+          "stored checkpoint is of another log than this runner's queue",
         );
       // Chain order: held, unchanged, while this witness's row for the
       // predecessor has no receipt. With no such row the witness decides.

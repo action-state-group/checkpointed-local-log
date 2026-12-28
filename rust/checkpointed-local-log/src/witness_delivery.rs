@@ -149,13 +149,19 @@ impl Default for DeliveryConfig {
 /// Delivers pending checkpoints independently per witness (Go
 /// `witness.DeliveryRunner`). A pass handles witnesses concurrently, one
 /// thread each, and one witness's rows in checkpoint order. Passes are
-/// serialized: one runner never runs two at once.
+/// serialized: one runner never runs two at once. The store holds one log's
+/// queue: the runner takes the `(issuer, log id)` of the first checkpoint that
+/// verifies, and a checkpoint of another log stays retryable and is not sent.
 pub struct DeliveryRunner<B: ?Sized> {
     config: DeliveryConfig,
     store: Arc<B>,
     clients: HashMap<String, Box<dyn Submitter>>,
     verifiers: HashMap<String, Box<dyn Verifier>>,
     trusted: Option<Vec<TrustedKey>>,
+    /// The `(issuer, log id)` of the queue: that of the first checkpoint that
+    /// verified. A queue holds one log, and a checkpoint of another stays
+    /// retryable and is not sent.
+    log: Mutex<Option<(String, String)>>,
     lock: Mutex<()>,
     wake: Wake,
 }
@@ -194,6 +200,7 @@ impl<B: WitnessStateStore + Send + Sync + ?Sized> DeliveryRunner<B> {
             clients,
             verifiers,
             trusted: None,
+            log: Mutex::new(None),
             lock: Mutex::new(()),
             wake: Wake::default(),
         })
@@ -328,6 +335,24 @@ impl<B: WitnessStateStore + Send + Sync + ?Sized> DeliveryRunner<B> {
             self.fail(now, item, true, "stored checkpoint failed verification")?;
             return Ok((false, false));
         };
+        let log = (decoded.issuer.clone(), decoded.log_id.clone());
+        let same = *self
+            .log
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get_or_insert_with(|| log.clone())
+            == log;
+        if !same {
+            // Retryable: the row is left for the host to move, and nothing is
+            // lost if the runner took the wrong log as its own.
+            self.fail(
+                now,
+                item,
+                false,
+                "stored checkpoint is of another log than this runner's queue",
+            )?;
+            return Ok((false, true));
+        }
         if decoded.prev_size > 0 {
             if let Some(predecessor) = self
                 .store
@@ -1251,6 +1276,86 @@ mod tests {
             row.last_error.as_deref(),
             Some("stored checkpoint failed verification")
         );
+    }
+
+    /// A witness store holding the given rows.
+    struct Rows(Mutex<Vec<WitnessState>>);
+
+    impl WitnessStateStore for Rows {
+        fn pending_witnesses(&self, _: Timestamp, _: usize) -> Result<Vec<WitnessState>> {
+            Ok(self.0.lock().unwrap().clone())
+        }
+
+        fn pending_witnesses_for(
+            &self,
+            _: &str,
+            _: Timestamp,
+            _: usize,
+        ) -> Result<Vec<WitnessState>> {
+            Ok(self.0.lock().unwrap().clone())
+        }
+
+        fn get_witness(&self, _: &str, _: u64) -> Result<Option<WitnessState>> {
+            Ok(None)
+        }
+
+        fn commit_witness(&self, _: u32, next: &WitnessState) -> Result<()> {
+            for row in self.0.lock().unwrap().iter_mut() {
+                if row.checkpoint_size == next.checkpoint_size {
+                    *row = next.clone();
+                }
+            }
+            Ok(())
+        }
+    }
+
+    // A queue holds one log (#516).
+    #[test]
+    fn a_checkpoint_of_another_log_is_not_sent_and_stays_retryable() {
+        let queued_log = |log_id: &str, entries: u8| {
+            let store = Arc::new(MemoryStore::new());
+            for i in 1..=entries {
+                store
+                    .append(&AppendInput {
+                        value: vec![i; 32],
+                        appended_at: at("2026-10-01T12:00:00.000Z"),
+                    })
+                    .unwrap();
+            }
+            let config = RunnerConfig {
+                cadence_entries: 1,
+                witness_ids: vec!["w-a".to_string()],
+                ..RunnerConfig::new(log_id)
+            };
+            CheckpointRunner::new(config, store.clone(), SigningKey::from_bytes(&[7; 32]))
+                .unwrap()
+                .run_once(at("2026-10-01T12:00:00.000Z"))
+                .unwrap();
+            store.load_cll().unwrap().witnesses.remove(0)
+        };
+        let rows = Arc::new(Rows(Mutex::new(vec![
+            queued_log("log-a", 1),
+            queued_log("log-b", 2),
+        ])));
+        let clients: HashMap<String, Box<dyn Submitter>> = HashMap::from([(
+            "w-a".to_string(),
+            Box::new(Fixed(receipt, AtomicUsize::new(0))) as _,
+        )]);
+        let verifiers: HashMap<String, Box<dyn Verifier>> =
+            HashMap::from([("w-a".to_string(), Box::new(Accept(true)) as _)]);
+        let runner = DeliveryRunner::new(no_jitter(), rows.clone(), clients, verifiers).unwrap();
+        assert_eq!(
+            runner.run_once(at("2026-10-01T12:00:00.000Z"), 32).unwrap(),
+            1
+        );
+        let rows = rows.0.lock().unwrap().clone();
+        assert!(rows[0].receipt.is_some());
+        assert!(rows[1].receipt.is_none() && !rows[1].permanent);
+        assert!(rows[1]
+            .last_error
+            .as_deref()
+            .unwrap()
+            .contains("another log"));
     }
 
     #[test]
