@@ -589,7 +589,7 @@ func RunSQLPins(t *testing.T, f SQLPinFixture) {
 		require.ErrorIs(t, err, cll.ErrCorrupt)
 		require.ErrorContains(t, err, "witness index disagrees with JSON")
 
-		// SHA-384 GetWitness and CommitWitness work; PendingWitnesses/For pin current error.
+		// SHA-384 GetWitness, CommitWitness, PendingWitnesses, and PendingWitnessesFor all work.
 		s384, err := f.Open("pin-state-384")
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, s384.Close()) })
@@ -600,14 +600,16 @@ func RunSQLPins(t *testing.T, f SQLPinFixture) {
 		gw384After, err := s384.GetWitness(ctx, "cnsa-w", 1)
 		require.NoError(t, err)
 		require.Equal(t, uint32(1), gw384After.Attempts)
-		// known wrong, issue 475
-		_, err = s384.PendingWitnesses(ctx, contractTime.Add(time.Hour), 10)
-		require.ErrorIs(t, err, cll.ErrCorrupt)
-		require.ErrorContains(t, err, "stored state is a sha384 log, this one is sha256")
-		// known wrong, issue 475
-		_, err = s384.PendingWitnessesFor(ctx, "cnsa-w", contractTime.Add(time.Hour), 10)
-		require.ErrorIs(t, err, cll.ErrCorrupt)
-		require.ErrorContains(t, err, "stored state is a sha384 log, this one is sha256")
+		pending384, err := s384.PendingWitnesses(ctx, contractTime.Add(time.Hour), 10)
+		require.NoError(t, err)
+		require.Len(t, pending384, 1)
+		require.Equal(t, "cnsa-w", pending384[0].WitnessID)
+		require.Equal(t, uint32(1), pending384[0].Attempts)
+		pending384For, err := s384.PendingWitnessesFor(ctx, "cnsa-w", contractTime.Add(time.Hour), 10)
+		require.NoError(t, err)
+		require.Len(t, pending384For, 1)
+		require.Equal(t, "cnsa-w", pending384For[0].WitnessID)
+		require.Equal(t, uint32(1), pending384For[0].Attempts)
 	})
 
 	t.Run("statement_order_and_rollback", func(t *testing.T) {

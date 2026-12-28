@@ -16,17 +16,36 @@ var contractTime = time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
 
 func Value(value byte) []byte { return bytes.Repeat([]byte{value}, cll.EntryBytes) }
 
+func storeHash(store cll.Backend) cll.Hash {
+	if h, ok := store.(interface{ Hash() cll.Hash }); ok {
+		return h.Hash().Normalize()
+	}
+	return cll.HashSHA256
+}
+
+func valueFor(hash cll.Hash, value byte) []byte {
+	return bytes.Repeat([]byte{value}, hash.Width())
+}
+
 // Run exercises the complete portable contract against one fresh backend.
 func Run(t *testing.T, store cll.Backend) {
 	t.Helper()
 	ctx := t.Context()
+	hash := storeHash(store)
+	stateHash := hash.Canonical()
+	width := hash.Width()
+	val := func(b byte) []byte { return valueFor(hash, b) }
+	otherWidth := 48
+	if width == 48 {
+		otherWidth = 32
+	}
 	observedTime := contractTime.Add(123456789 * time.Nanosecond)
 	normalizedTime := contractTime.Add(123 * time.Millisecond)
 
 	var wait sync.WaitGroup
 	results := make(chan cll.AppendResult, 2)
 	errorsOut := make(chan error, 2)
-	inputValues := [][]byte{Value(1), Value(2)}
+	inputValues := [][]byte{val(1), val(2)}
 	for _, value := range inputValues {
 		wait.Add(1)
 		go func(value []byte) {
@@ -49,7 +68,13 @@ func Run(t *testing.T, store cll.Backend) {
 	require.Equal(t, map[uint64]bool{1: true, 2: true}, sequences)
 	inputValues[0][0] = 97
 
-	duplicate, err := store.Append(ctx, cll.AppendInput{Value: Value(1), AppendedAt: contractTime.Add(10 * time.Second)})
+	if counter, ok := store.(cll.EntryCounter); ok {
+		count, err := counter.EntryCount(ctx)
+		require.NoError(t, err)
+		require.Equal(t, uint64(2), count)
+	}
+
+	duplicate, err := store.Append(ctx, cll.AppendInput{Value: val(1), AppendedAt: contractTime.Add(10 * time.Second)})
 	require.NoError(t, err)
 	require.Equal(t, cll.AppendIdempotent, duplicate.Outcome)
 	require.Equal(t, normalizedTime, duplicate.Entry.AppendedAt)
@@ -58,48 +83,53 @@ func Run(t *testing.T, store cll.Backend) {
 	require.NoError(t, err)
 	require.Len(t, entries, 2)
 	entries[0].Value[0] = 99
-	stored, err := store.GetEntry(ctx, Value(1))
+	stored, err := store.GetEntry(ctx, val(1))
 	require.NoError(t, err)
 	require.Equal(t, byte(1), stored.Value[0])
 	stored.Value[0] = 98
-	storedAgain, err := store.GetEntry(ctx, Value(1))
+	storedAgain, err := store.GetEntry(ctx, val(1))
 	require.NoError(t, err)
 	require.Equal(t, byte(1), storedAgain.Value[0])
 
-	callerValue := Value(1)
+	callerValue := val(1)
 	appended, err := store.Append(ctx, cll.AppendInput{Value: callerValue, AppendedAt: contractTime})
 	require.NoError(t, err)
 	callerValue[0] = 97
 	appended.Entry.Value[0] = 97
-	storedCallerValue, err := store.GetEntry(ctx, Value(1))
+	storedCallerValue, err := store.GetEntry(ctx, val(1))
 	require.NoError(t, err)
 	require.Equal(t, byte(1), storedCallerValue.Value[0])
 
 	_, err = store.Append(ctx, cll.AppendInput{Value: []byte{1}, AppendedAt: contractTime})
 	require.ErrorIs(t, err, cll.ErrInvalid)
+	_, err = store.Append(ctx, cll.AppendInput{Value: bytes.Repeat([]byte{1}, otherWidth), AppendedAt: contractTime})
+	require.ErrorIs(t, err, cll.ErrInvalid)
+	_, err = store.GetEntry(ctx, bytes.Repeat([]byte{1}, otherWidth))
+	require.ErrorIs(t, err, cll.ErrInvalid)
 	_, err = store.ScanEntries(ctx, 0, 0)
 	require.ErrorIs(t, err, cll.ErrInvalid)
 	_, err = store.ScanEntries(ctx, 0, cll.MaxScanLimit+1)
 	require.ErrorIs(t, err, cll.ErrInvalid)
-	_, err = store.GetEntry(ctx, Value(9))
+	_, err = store.GetEntry(ctx, val(9))
 	require.ErrorIs(t, err, cll.ErrNotFound)
 
-	node := Value(3)
+	node := val(3)
 	checkpoint := []byte("checkpoint")
 	pending := cll.WitnessState{WitnessID: "primary", CheckpointSize: 1, Checkpoint: checkpoint, NextAttemptAt: contractTime}
-	invalidMMR := cll.State{Size: 2, Nodes: [][]byte{Value(3), Value(4)}, IndexedSeq: 1}
+	invalidMMR := cll.State{Hash: stateHash, Size: 2, Nodes: [][]byte{val(3), val(4)}, IndexedSeq: 1}
 	err = store.CommitCLL(ctx, 0, nil, invalidMMR)
 	require.ErrorIs(t, err, cll.ErrInvalid)
-	next := cll.State{Size: 1, Nodes: [][]byte{node}, IndexedSeq: 1, Checkpoint: &cll.CheckpointState{Bytes: checkpoint, Size: 1, IndexedSeq: 1, Peaks: [][]byte{node}}, Witnesses: []cll.WitnessState{pending}}
+	next := cll.State{Hash: stateHash, Size: 1, Nodes: [][]byte{node}, IndexedSeq: 1, Checkpoint: &cll.CheckpointState{Bytes: checkpoint, Size: 1, IndexedSeq: 1, Peaks: [][]byte{node}}, Witnesses: []cll.WitnessState{pending}}
 	require.NoError(t, store.CommitCLL(ctx, 0, nil, next))
 
 	next.Nodes[0][0] = 88
 	next.Checkpoint.Bytes[0] = 'x'
-	node = Value(3)
+	node = val(3)
 	checkpoint = []byte("checkpoint")
 
 	state, err := store.LoadCLL(ctx)
 	require.NoError(t, err)
+	require.Equal(t, hash, state.LogHash())
 	require.Equal(t, uint64(1), state.IndexedSeq)
 	require.Equal(t, checkpoint, state.Checkpoint.Bytes)
 	state.Nodes[0][0] = 88
@@ -119,6 +149,22 @@ func Run(t *testing.T, store cll.Backend) {
 	pendingRows, err = store.PendingWitnesses(ctx, contractTime, 1)
 	require.NoError(t, err)
 	_, err = store.PendingWitnesses(ctx, contractTime, cll.MaxWitnesses+1)
+	require.ErrorIs(t, err, cll.ErrInvalid)
+
+	pendingForRows, err := store.PendingWitnessesFor(ctx, "primary", contractTime, 1)
+	require.NoError(t, err)
+	require.Len(t, pendingForRows, 1)
+	require.Equal(t, "primary", pendingForRows[0].WitnessID)
+	pendingForRows[0].Checkpoint[0] = 'x'
+	persistedPending, err = store.GetWitness(ctx, "primary", 1)
+	require.NoError(t, err)
+	require.Equal(t, byte('c'), persistedPending.Checkpoint[0])
+	absentForRows, err := store.PendingWitnessesFor(ctx, "absent", contractTime, 1)
+	require.NoError(t, err)
+	require.Empty(t, absentForRows)
+	_, err = store.PendingWitnessesFor(ctx, "bad id", contractTime, 1)
+	require.ErrorIs(t, err, cll.ErrInvalid)
+	_, err = store.PendingWitnessesFor(ctx, "primary", contractTime, cll.MaxWitnesses+1)
 	require.ErrorIs(t, err, cll.ErrInvalid)
 	witness := pendingRows[0]
 	witness.Attempts = 1
@@ -174,7 +220,7 @@ func Run(t *testing.T, store cll.Backend) {
 	require.NoError(t, err)
 	require.Equal(t, cll.WitnessMarksVersion, secondRow.Marks.Version)
 	require.Empty(t, secondRow.Marks.Names)
-	tipRoot := strings.Repeat("ab", 32)
+	tipRoot := strings.Repeat("ab", width)
 	timedOut := contractTime.Add(5 * time.Second)
 	timedOutInput := timedOut
 	marked := secondRow
@@ -202,16 +248,16 @@ func Run(t *testing.T, store cll.Backend) {
 	require.Equal(t, []string{"answered", "timed-out"}, again.Marks.Names)
 	require.Equal(t, uint64(0), again.Marks.Tip.Size)
 	for name, change := range map[string]func(*cll.WitnessMarks){
-		"duplicate name": func(m *cll.WitnessMarks) { m.Names = []string{"a", "a"} },
-		"nine names":     func(m *cll.WitnessMarks) { m.Names = strings.Split("a,b,c,d,e,f,g,h,i", ",") },
-		"bad identifier": func(m *cll.WitnessMarks) { m.Names = []string{"bad name"} },
-		"status 99":      func(m *cll.WitnessMarks) { m.HTTPStatus = 99 },
-		"status 600":     func(m *cll.WitnessMarks) { m.HTTPStatus = 600 },
-		"short root":     func(m *cll.WitnessMarks) { m.Tip = &cll.WitnessTip{Root: strings.Repeat("a", 62)} },
-		"sha384 root":    func(m *cll.WitnessMarks) { m.Tip = &cll.WitnessTip{Root: strings.Repeat("a", 96)} },
-		"uppercase root": func(m *cll.WitnessMarks) { m.Tip = &cll.WitnessTip{Root: strings.Repeat("A", 64)} },
-		"long reason":    func(m *cll.WitnessMarks) { m.Reason = strings.Repeat("x", cll.MaxMarksReasonBytes+1) },
-		"future version": func(m *cll.WitnessMarks) { m.Version = cll.WitnessMarksVersion + 1 },
+		"duplicate name":  func(m *cll.WitnessMarks) { m.Names = []string{"a", "a"} },
+		"nine names":      func(m *cll.WitnessMarks) { m.Names = strings.Split("a,b,c,d,e,f,g,h,i", ",") },
+		"bad identifier":  func(m *cll.WitnessMarks) { m.Names = []string{"bad name"} },
+		"status 99":       func(m *cll.WitnessMarks) { m.HTTPStatus = 99 },
+		"status 600":      func(m *cll.WitnessMarks) { m.HTTPStatus = 600 },
+		"short root":      func(m *cll.WitnessMarks) { m.Tip = &cll.WitnessTip{Root: strings.Repeat("a", width*2-2)} },
+		"other hash root": func(m *cll.WitnessMarks) { m.Tip = &cll.WitnessTip{Root: strings.Repeat("a", otherWidth*2)} },
+		"uppercase root":  func(m *cll.WitnessMarks) { m.Tip = &cll.WitnessTip{Root: strings.Repeat("A", width*2)} },
+		"long reason":     func(m *cll.WitnessMarks) { m.Reason = strings.Repeat("x", cll.MaxMarksReasonBytes+1) },
+		"future version":  func(m *cll.WitnessMarks) { m.Version = cll.WitnessMarksVersion + 1 },
 	} {
 		bad := again
 		bad.Attempts++
@@ -235,10 +281,10 @@ func Run(t *testing.T, store cll.Backend) {
 	current, err := store.LoadCLL(ctx)
 	require.NoError(t, err)
 	forward := current
-	forward.Nodes = append(append([][]byte(nil), current.Nodes...), Value(4), Value(5))
+	forward.Nodes = append(append([][]byte(nil), current.Nodes...), val(4), val(5))
 	forward.Size = 3
 	forward.IndexedSeq = 2
-	forward.Checkpoint = &cll.CheckpointState{Bytes: []byte("checkpoint-2"), Size: 3, IndexedSeq: 2, Peaks: [][]byte{Value(5)}}
+	forward.Checkpoint = &cll.CheckpointState{Bytes: []byte("checkpoint-2"), Size: 3, IndexedSeq: 2, Peaks: [][]byte{val(5)}}
 	require.NoError(t, store.CommitCLL(ctx, current.Size, current.Checkpoint.Bytes, forward))
 
 	badPrefix, err := store.LoadCLL(ctx)
@@ -255,7 +301,7 @@ func Run(t *testing.T, store cll.Backend) {
 
 	backwardCheckpoint, err := store.LoadCLL(ctx)
 	require.NoError(t, err)
-	backwardCheckpoint.Checkpoint = &cll.CheckpointState{Bytes: []byte("checkpoint"), Size: 1, IndexedSeq: 1, Peaks: [][]byte{Value(3)}}
+	backwardCheckpoint.Checkpoint = &cll.CheckpointState{Bytes: []byte("checkpoint"), Size: 1, IndexedSeq: 1, Peaks: [][]byte{val(3)}}
 	err = store.CommitCLL(ctx, backwardCheckpoint.Size, []byte("checkpoint-2"), backwardCheckpoint)
 	require.ErrorIs(t, err, cll.ErrContention)
 
@@ -287,9 +333,15 @@ func Run(t *testing.T, store cll.Backend) {
 	require.ErrorIs(t, err, cll.ErrClosed)
 	_, err = store.PendingWitnesses(ctx, time.Time{}, 0)
 	require.ErrorIs(t, err, cll.ErrClosed)
+	_, err = store.PendingWitnessesFor(ctx, "primary", time.Time{}, 0)
+	require.ErrorIs(t, err, cll.ErrClosed)
+	if counter, ok := store.(cll.EntryCounter); ok {
+		_, err = counter.EntryCount(ctx)
+		require.ErrorIs(t, err, cll.ErrClosed)
+	}
 	err = store.CommitWitness(ctx, 0, cll.WitnessState{})
 	require.ErrorIs(t, err, cll.ErrClosed)
-	_, err = store.Append(ctx, cll.AppendInput{Value: Value(8), AppendedAt: contractTime})
+	_, err = store.Append(ctx, cll.AppendInput{Value: val(8), AppendedAt: contractTime})
 	require.ErrorIs(t, err, cll.ErrClosed)
 }
 
@@ -297,6 +349,7 @@ func Run(t *testing.T, store cll.Backend) {
 func CrossHandle(t *testing.T, first, second cll.Backend) {
 	t.Helper()
 	ctx := t.Context()
+	hash := storeHash(first)
 	var wait sync.WaitGroup
 	results := make(chan cll.AppendResult, 2)
 	errs := make(chan error, 2)
@@ -304,7 +357,7 @@ func CrossHandle(t *testing.T, first, second cll.Backend) {
 		wait.Add(1)
 		go func(index int, store cll.Backend) {
 			defer wait.Done()
-			result, err := store.Append(ctx, cll.AppendInput{Value: Value(byte(index + 3)), AppendedAt: contractTime})
+			result, err := store.Append(ctx, cll.AppendInput{Value: valueFor(hash, byte(index+3)), AppendedAt: contractTime})
 			results <- result
 			errs <- err
 		}(index, store)

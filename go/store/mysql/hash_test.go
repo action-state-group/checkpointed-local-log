@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/action-state-group/checkpointed-local-log/go/cll"
+	"github.com/action-state-group/checkpointed-local-log/go/internal/sqltx/sqltxtest"
+	"github.com/action-state-group/checkpointed-local-log/go/internal/storetest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -104,4 +106,147 @@ func TestAnIDTheOtherHashUsesIsRefused(t *testing.T) {
 		require.Equal(t, h, store.Hash())
 		require.NoError(t, store.Close())
 	}
+}
+
+func TestSHA384ContractAndCrossHandle(t *testing.T) {
+	dsn, stop := startMySQL(t)
+	t.Cleanup(stop)
+	t.Run("contract", func(t *testing.T) {
+		require.NoError(t, InitWithHash(t.Context(), dsn, "contract384", cll.HashSHA384))
+		store, err := Open(t.Context(), dsn, "contract384")
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = store.Close() })
+		storetest.Run(t, store)
+	})
+
+	t.Run("cross-handle", func(t *testing.T) {
+		require.NoError(t, InitWithHash(t.Context(), dsn, "shared384", cll.HashSHA384))
+		first, err := Open(t.Context(), dsn, "shared384")
+		require.NoError(t, err)
+		second, err := Open(t.Context(), dsn, "shared384")
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			require.NoError(t, first.Close())
+			require.NoError(t, second.Close())
+		})
+		storetest.CrossHandle(t, first, second)
+	})
+
+	t.Run("transactions", func(t *testing.T) {
+		db, err := sql.Open("mysql", dsn)
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, db.Close()) })
+		sqltxtest.Run(t, sqltxtest.Fixture{
+			Init:            func(logID string) error { return InitWithHash(t.Context(), dsn, logID, cll.HashSHA384) },
+			Open:            func(logID string) (sqltxtest.Store, error) { return Open(t.Context(), dsn, logID) },
+			OpenUnvalidated: func(logID string) (sqltxtest.Store, error) { return OpenUnvalidated(t.Context(), dsn, logID) },
+			DB:              db,
+			Hash:            cll.HashSHA384,
+		})
+	})
+}
+
+func TestSHA384PendingWitnesses(t *testing.T) {
+	dsn, stop := startMySQL(t)
+	t.Cleanup(stop)
+	require.NoError(t, InitWithHash(t.Context(), dsn, "cnsa-pending", cll.HashSHA384))
+	store, err := Open(t.Context(), dsn, "cnsa-pending")
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+
+	at := time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC)
+	val := bytes.Repeat([]byte{0x11}, 48)
+	_, err = store.Append(t.Context(), cll.AppendInput{Value: val, AppendedAt: at})
+	require.NoError(t, err)
+
+	node := bytes.Repeat([]byte{0x22}, 48)
+	witness := cll.WitnessState{
+		WitnessID:      "primary",
+		CheckpointSize: 1,
+		Checkpoint:     []byte("checkpoint-sha384"),
+		NextAttemptAt:  at,
+	}
+	require.NoError(t, store.CommitCLL(t.Context(), 0, nil, cll.State{
+		Hash:       cll.HashSHA384,
+		Size:       1,
+		IndexedSeq: 1,
+		Nodes:      [][]byte{node},
+		Checkpoint: &cll.CheckpointState{Bytes: []byte("checkpoint-sha384"), Size: 1, IndexedSeq: 1, Peaks: [][]byte{node}},
+		Witnesses:  []cll.WitnessState{witness},
+	}))
+
+	t.Run("PendingWitnesses", func(t *testing.T) {
+		due, err := store.PendingWitnesses(t.Context(), at, 10)
+		require.NoError(t, err)
+		require.Len(t, due, 1)
+		require.Equal(t, "primary", due[0].WitnessID)
+		require.Equal(t, uint64(1), due[0].CheckpointSize)
+	})
+
+	t.Run("PendingWitnessesFor", func(t *testing.T) {
+		dueFor, err := store.PendingWitnessesFor(t.Context(), "primary", at, 10)
+		require.NoError(t, err)
+		require.Len(t, dueFor, 1)
+		require.Equal(t, "primary", dueFor[0].WitnessID)
+		require.Equal(t, uint64(1), dueFor[0].CheckpointSize)
+	})
+}
+
+func TestSHA384TwoWriterRace(t *testing.T) {
+	dsn, stop := startMySQL(t)
+	t.Cleanup(stop)
+	require.NoError(t, InitWithHash(t.Context(), dsn, "race384", cll.HashSHA384))
+	store, err := Open(t.Context(), dsn, "race384")
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+
+	db, err := sql.Open("mysql", dsn)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+
+	at := time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC)
+	valWinner := bytes.Repeat([]byte{0xaa}, 48)
+	valLoser := bytes.Repeat([]byte{0xbb}, 48)
+
+	// Writer B claims sequence 1 in cll384_entries without locking cll384_meta;
+	// Writer A (store.Append) reads MAX(seq)==0 and blocks on the primary key
+	// until Writer B commits, then loses the race with duplicate key 1062.
+	txB, err := db.BeginTx(t.Context(), nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = txB.Rollback() })
+	_, err = txB.ExecContext(t.Context(),
+		"INSERT INTO cll384_entries(log_id,seq,value,appended_at) VALUES(?,1,?,?)",
+		"race384", valWinner, "2026-12-27T00:00:00.000Z",
+	)
+	require.NoError(t, err)
+
+	errCh := make(chan error, 1)
+	go func() {
+		_, appendErr := store.Append(t.Context(), cll.AppendInput{Value: valLoser, AppendedAt: at})
+		errCh <- appendErr
+	}()
+
+	require.Eventually(t, func() bool {
+		var n int
+		qErr := db.QueryRowContext(t.Context(),
+			"SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE INFO LIKE 'INSERT INTO cll384_entries%'",
+		).Scan(&n)
+		return qErr == nil && n > 0
+	}, 10*time.Second, 20*time.Millisecond)
+
+	require.NoError(t, txB.Commit())
+
+	loserErr := <-errCh
+	require.ErrorIs(t, loserErr, cll.ErrContention)
+	require.ErrorContains(t, loserErr, "1062")
+
+	winner, err := store.GetEntry(t.Context(), valWinner)
+	require.NoError(t, err)
+	require.Equal(t, uint64(1), winner.Seq)
+	_, err = store.GetEntry(t.Context(), valLoser)
+	require.ErrorIs(t, err, cll.ErrNotFound)
+
+	retried, err := store.Append(t.Context(), cll.AppendInput{Value: valLoser, AppendedAt: at})
+	require.NoError(t, err)
+	require.Equal(t, uint64(2), retried.Entry.Seq)
 }

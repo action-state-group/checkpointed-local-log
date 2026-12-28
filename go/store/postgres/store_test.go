@@ -227,8 +227,15 @@ func TestClassify(t *testing.T) {
 	for _, code := range []string{"40001", "40P01", "55P03"} {
 		require.ErrorIs(t, classify(&pgconn.PgError{Code: code}), cll.ErrContention)
 	}
-	require.ErrorIs(t, classify(&pgconn.PgError{Code: "23505", TableName: "cll_entries"}), cll.ErrContention)
-	require.NotErrorIs(t, classify(&pgconn.PgError{Code: "23505", TableName: "caller_rows"}), cll.ErrContention)
+	for _, table := range []string{
+		"cll_entries", "cll_meta", "cll_nodes", "cll_witnesses",
+		"cll384_entries", "cll384_meta", "cll384_nodes", "cll384_witnesses",
+	} {
+		require.ErrorIs(t, classify(&pgconn.PgError{Code: "23505", TableName: table}), cll.ErrContention, table)
+	}
+	for _, table := range []string{"", "caller_rows", "deferred384", "cll_orders", "cll384_orders", "cll384x_entries", "other_cll_entries"} {
+		require.NotErrorIs(t, classify(&pgconn.PgError{Code: "23505", TableName: table}), cll.ErrContention, table)
+	}
 }
 
 // waitBlocked waits until some backend is waiting for holder's locks.
