@@ -73,6 +73,13 @@ TypeScript) and its drafts are documented here. The format follows
     1.5 as a half.
   Draft -06 requires it: a verifier MUST reject a checkpoint that is not in the
   shortest encoding (#455). No writer of ours emits such a number.
+- **Go SQL stores: SHA-384 pending witnesses and PostgreSQL `cll384_*`
+  contention (#475).** Fixed `PendingWitnesses` and `PendingWitnessesFor` on
+  SHA-384 logs in `go/store/sqlite`, `go/store/mysql`, and `go/store/postgres`
+  (previously returned `cll.ErrCorrupt`), and fixed PostgreSQL unique-key
+  (`23505`) classification on `cll384_*` tables to report `cll.ErrContention`
+  while keeping non-log tables unclassified. Affected Go module releases:
+  `go/v0.10.0` through `go/v0.17.0`.
 
 ## Python 0.23.0, TypeScript 0.17.0, Rust crate 0.18.0 and Go module 0.17.0 — 2026-12-27
 

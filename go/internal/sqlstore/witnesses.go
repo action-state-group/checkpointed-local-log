@@ -17,7 +17,7 @@ import (
 // PendingWitnesses returns up to limit due witnesses ordered by checkpoint size
 // and witness ID.
 func (d *StateDialect) PendingWitnesses(ctx context.Context, q Queryer, ref LogRef, now time.Time, limit int) ([]cll.WitnessState, error) {
-	engine := backend.New()
+	engine := backend.NewWithHash(ref.Hash)
 	// The arguments are checked before the stored rows are read.
 	if _, err := engine.PendingWitnesses(now, limit); err != nil {
 		return nil, err
@@ -30,7 +30,7 @@ func (d *StateDialect) PendingWitnesses(ctx context.Context, q Queryer, ref LogR
 
 // PendingWitnessesFor returns up to limit due witnesses for witnessID.
 func (d *StateDialect) PendingWitnessesFor(ctx context.Context, q Queryer, ref LogRef, witnessID string, now time.Time, limit int) ([]cll.WitnessState, error) {
-	engine := backend.New()
+	engine := backend.NewWithHash(ref.Hash)
 	// The arguments are checked before the stored rows are read.
 	if _, err := engine.PendingWitnessesFor(witnessID, now, limit); err != nil {
 		return nil, err

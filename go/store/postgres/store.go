@@ -449,7 +449,7 @@ func classify(err error) error {
 		case "23505":
 			// Only the log's own keys: an application's deferred constraint
 			// can fail at COMMIT.
-			if strings.HasPrefix(pgErr.TableName, "cll_") {
+			if strings.HasPrefix(pgErr.TableName, "cll_") || strings.HasPrefix(pgErr.TableName, "cll384_") {
 				return fmt.Errorf("%w: %w", cll.ErrContention, err)
 			}
 		case "42P01", "42703": // a missing table or column
