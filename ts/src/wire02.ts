@@ -8,7 +8,11 @@ import {
   decodeReceiptItem,
 } from "./cbor-strict.js";
 import { encode, rfc8949EncodeOptions } from "cborg";
-import { entryStatement, isRfc3339 } from "./checkpoint-verify.js";
+import {
+  claimsInOrder,
+  entryStatement,
+  isRfc3339,
+} from "./checkpoint-verify.js";
 import { sha256 } from "./sha256.js";
 import { keyAlgs, keyId, verifySignature } from "./signature.js";
 import { leafCount, rootFromPeaks, verifyConsistency } from "./mmr.js";
@@ -95,6 +99,9 @@ const mountains = (leaves: bigint): bigint[] => {
  * already trusts for the log: Ed25519 (COSE -19 or -8), ML-DSA-65 (-49) or
  * ML-DSA-87 (-50), told apart by its length. Throws when a check fails.
  */
+/** The message of a checkpoint whose only fault is the key order of its claims. */
+export const CLAIMS_OUT_OF_ORDER = "claims out of order";
+
 export async function verifyWire02Checkpoint(
   statement: Uint8Array,
   producerKey: Uint8Array,
@@ -244,6 +251,8 @@ export async function verifyWire02Checkpoint(
     if (!(await verifyConsistency(mmrHash, oldRoot, newRoot, proof)))
       fail("consistency_proof does not verify");
   }
+  // Last, so that the message means key order is the only fault.
+  if (!claimsInOrder(payload)) fail(CLAIMS_OUT_OF_ORDER);
   return {
     iss: iss as string,
     sub: sub as string,

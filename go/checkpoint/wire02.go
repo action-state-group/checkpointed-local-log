@@ -7,6 +7,7 @@ package checkpoint
 import (
 	"bytes"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"unicode/utf8"
 
@@ -51,6 +52,10 @@ const (
 	wire02MaxBytes  = 1 << 20
 	wire02SizeBound = 1 << 50 // MMR sizes are below this in every library
 )
+
+// ErrClaimsOutOfOrder is VerifyWire02's error for a checkpoint whose only fault
+// is the key order of its claims.
+var ErrClaimsOutOfOrder = errors.New("claims out of order")
 
 // VerifyWire02 checks statement against producer, the raw public key the
 // caller already trusts for the log: an Ed25519 (COSE -19 or -8), ML-DSA-65
@@ -146,6 +151,13 @@ func VerifyWire02(statement, producer []byte) (Wire02, error) {
 	out = Wire02{Issuer: issuer, Subject: subject, Claims: claims, Digest: sha256.Sum256(sigStructure)}
 	if err := checkWire02Claims(&out); err != nil {
 		return Wire02{}, err
+	}
+	// Last, so that the error means key order is the only fault.
+	if _, err := claimEntries(payload, true); err != nil {
+		if _, other := claimEntries(payload, false); other != nil {
+			return Wire02{}, fmt.Errorf("checkpoint claims are not deterministically encoded: %w", other)
+		}
+		return Wire02{}, ErrClaimsOutOfOrder
 	}
 	return out, nil
 }

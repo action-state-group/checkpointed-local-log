@@ -54,6 +54,7 @@ const cll02 = read<{
 const hex = (value: string): Uint8Array =>
   Uint8Array.from(Buffer.from(value, "hex"));
 const producerKey = hex(v.conventions.producer_key);
+import encodingVectors from "../../checkpoint-conformance-vectors/encoding-vectors.json" with { type: "json" };
 const services = Object.entries(v.services)
   .filter(([, s]) => s.configured)
   .map(([serviceId, s]) => ({ serviceId, publicKey: hex(s.public_key) }));
@@ -149,6 +150,31 @@ const variant = (
 };
 
 describe("the current checkpoint wire form", () => {
+  it("does not count a checkpoint whose claims are out of order", async () => {
+    const found = encodingVectors.cases.find(
+      (c) => c.name === "payload claims out of order",
+    )!;
+    const statement = Buffer.from(found.statement_hex, "hex");
+    const key = Buffer.from(encodingVectors.public_key_hex, "hex");
+    await expect(verifyWire02Checkpoint(statement, key)).rejects.toThrow(
+      "claims out of order",
+    );
+    const result = await countReceipts(
+      statement,
+      [{ serviceId: "ts-a", receipt: Uint8Array.of(0) }],
+      {
+        services: [{ serviceId: "ts-a", publicKey: key }],
+        policy: policy(),
+        producerKey: key,
+        now: 0,
+      },
+    );
+    expect([...result.counted]).toEqual([]);
+    expect(result.refused.map((r) => r.reason)).toEqual([
+      "not counted: claims out of order",
+    ]);
+  });
+
   it.each(["yesterday", "", "2026-02-30T00:00:00Z"])(
     "refuses an issued_at that is not a date: %s",
     async (text) => {

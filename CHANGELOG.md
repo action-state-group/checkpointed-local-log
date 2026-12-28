@@ -7,6 +7,13 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+- **The wire-form verifiers check the key order of the claims**: `verify_wire02_checkpoint`
+  (Python, Rust), `VerifyWire02` (Go) and `verifyWire02Checkpoint` (TypeScript) refuse a
+  claims map whose keys are not in deterministic order (RFC 8949 Section 4.2.1), at any
+  depth, with `claims out of order` when that is its only fault (Go: `ErrClaimsOutOfOrder`).
+  Counting Receipts counts none for such a checkpoint and gives each the reason
+  `not counted: claims out of order`. The Rust crate 0.2.0 (and 0.1.0) wrote claims in
+  insertion order: update to 0.2.1 or later, and sign new checkpoints.
 - **Python**: the `dev` extra allows ruff up to 0.17, and the lint rules are
   named in `python/pyproject.toml`, so a newer ruff checks what an older one did.
 - **Dependencies**: the Go module now requires `github.com/fxamacker/cbor/v2`

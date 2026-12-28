@@ -125,13 +125,30 @@ def _variant(headers=lambda h: h, claims=lambda c: c) -> bytes:
     """cp1 with its protected header or claims changed, signed again."""
     protected, unprotected, payload, _ = cbor2.loads(_cose("cp1")).value
     protected = cbor2.dumps(headers(cbor2.loads(protected)))
-    payload = cbor2.dumps(claims(cbor2.loads(payload)))
+    payload = cbor2.dumps(claims(cbor2.loads(payload)), canonical=True)
     signature = PRODUCER_KEY.sign(cbor2.dumps(["Signature1", protected, b"", payload]))
     return cbor2.dumps(cbor2.CBORTag(18, [protected, {}, payload, signature]))
 
 
 def test_wire02_ignores_an_unknown_float_claim():
     verify_wire02_checkpoint(_variant(claims=lambda c: {**c, "x": 1.1}), PRODUCER)
+
+
+def test_claims_out_of_order_are_refused_and_not_counted():
+    good = _variant()
+    tag = cbor2.loads(good)
+    protected, _, payload, _ = tag.value
+    unordered = cbor2.dumps(dict(reversed(list(cbor2.loads(payload).items()))))
+    signature = PRODUCER_KEY.sign(cbor2.dumps(["Signature1", protected, b"", unordered]))
+    statement = cbor2.dumps(cbor2.CBORTag(18, [protected, {}, unordered, signature]))
+    verify_wire02_checkpoint(good, PRODUCER)
+    with pytest.raises(Wire02Error, match="^claims out of order$"):
+        verify_wire02_checkpoint(statement, PRODUCER)
+    result = count_receipts(
+        statement, [("ts-a", b"r")], services=[ContinuityService("ts-a", PRODUCER)],
+        policy=ContinuityPolicy(allowance=0, max_cadence=0, default_cadence=0), producer_key=PRODUCER, now=0,
+    )
+    assert result.counted == frozenset() and result.refused == (("ts-a", "not counted: claims out of order"),)
 
 
 @pytest.mark.parametrize("text", ["yesterday", "", "2026-02-30T00:00:00Z"])

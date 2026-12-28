@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from .. import cbor as cll_cbor
 from . import core
 from .cose_wire import _is_issued_at
+from .strictcbor import claim_entries
 from .sigprofile import check_profile, key_fits_alg, log_hash, node_size, raw_trusted_key, verify_raw_signature
 
 __all__ = ["Wire02Checkpoint", "Wire02Error", "verify_wire02_checkpoint"]
@@ -35,6 +36,10 @@ _CLAIMS_READ = frozenset(
 )
 _MAX_CHECKPOINT_BYTES = 1 << 20
 _MAX_UINT = (1 << 64) - 1
+
+
+#: The message of a checkpoint whose only fault is the key order of its claims.
+CLAIMS_OUT_OF_ORDER = "claims out of order"
 
 
 class Wire02Error(ValueError):
@@ -114,7 +119,17 @@ def verify_wire02_checkpoint(statement: bytes, producer_key: bytes, profile: str
         raise Wire02Error("payload is not a map")
     if not all(type(name) is str for name in claims):
         raise Wire02Error("payload claim name is not text")
-    return _check_claims(claims, iss, sub, hashlib.sha256(sig_structure).digest(), profile)
+    checked = _check_claims(claims, iss, sub, hashlib.sha256(sig_structure).digest(), profile)
+    # Last, so that the message means key order is the only fault.
+    try:
+        claim_entries(payload, known=_CLAIMS_READ)
+    except ValueError as exc:
+        try:
+            claim_entries(payload, ordered=False, known=_CLAIMS_READ)
+        except ValueError as other:
+            raise Wire02Error(f"claims map is not deterministically encoded: {other}") from other
+        raise Wire02Error(CLAIMS_OUT_OF_ORDER) from exc
+    return checked
 
 
 def _check_claims(claims: Mapping, iss: str, sub: str, digest: bytes, profile: str = "default") -> Wire02Checkpoint:

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **`verify_wire02_checkpoint` checks the key order of the claims** and refuses a map
+  out of order with `claims out of order` when that is its only fault;
+  `continuity::count_receipts` then gives each Receipt `not counted: claims out of order`.
+  Crate 0.2.0 (and 0.1.0) wrote claims in insertion order: update to 0.2.1 or later.
 - **Rust: a witnessed checkpoint record has Python's `entry_digest` (#478)**:
   `WitnessRecord::canonical_json` wrote `ts_url` before `tree_size`. No released
   program writes a stamp with witnesses in the old order, so none is read

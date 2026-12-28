@@ -6,8 +6,10 @@ use sha2::{Digest, Sha256};
 
 use crate::log::MAX_WITNESS_RESPONSE_BYTES;
 use crate::scrapi::{decode_receipt_parts_alg, InclusionProof, ReceiptItem as Item};
+use crate::wire02::Wire02Error;
 use crate::wire02::{
     key_algs, sig_structure, verify_signature, verify_wire02_checkpoint, Wire02Checkpoint,
+    CLAIMS_OUT_OF_ORDER,
 };
 
 /// The protected header label of `cll-continuity`: a private-use stand-in for
@@ -78,7 +80,15 @@ pub fn count_receipts(
         Err(reason) => {
             result.refused = receipts
                 .iter()
-                .map(|r| (r.service_id.to_string(), format!("checkpoint: {reason}")))
+                .map(|r| {
+                    let out_of_order = Wire02Error(CLAIMS_OUT_OF_ORDER.into()).to_string();
+                    let why = if reason == out_of_order {
+                        format!("not counted: {CLAIMS_OUT_OF_ORDER}")
+                    } else {
+                        format!("checkpoint: {reason}")
+                    };
+                    (r.service_id.to_string(), why)
+                })
                 .collect();
             return Ok(result);
         }

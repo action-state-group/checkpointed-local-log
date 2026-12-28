@@ -19,7 +19,7 @@ from ..cbor import receipt_item, strip_unprotected
 from ..log import RejectedError
 from .sigprofile import ALG_ML_DSA_65, ALG_ML_DSA_87, TrustedKey, check_profile, key_fits_alg, raw_trusted_key
 from .witness import MAX_WITNESS_RESPONSE_BYTES, _check_receipt_rules
-from .wire02 import Wire02Checkpoint, Wire02Error, verify_wire02_checkpoint
+from .wire02 import CLAIMS_OUT_OF_ORDER, Wire02Checkpoint, Wire02Error, verify_wire02_checkpoint
 
 __all__ = [
     "CLL_CONTINUITY_LABEL",
@@ -105,7 +105,8 @@ def count_receipts(
         decoded = verify_wire02_checkpoint(checkpoint, producer_key, profile)
         cadence = _cadence(decoded, policy)
     except Wire02Error as exc:
-        return ContinuityResult(frozenset(), tuple((sid, f"checkpoint: {exc}") for sid, _ in receipts))
+        reason = f"not counted: {exc}" if str(exc) == CLAIMS_OUT_OF_ORDER else f"checkpoint: {exc}"
+        return ContinuityResult(frozenset(), tuple((sid, reason) for sid, _ in receipts))
     # The log entry is the statement with its unprotected header emptied: that
     # header is not signed and may grow after registration (#348).
     entry = hashlib.sha256(strip_unprotected(checkpoint)).hexdigest()
