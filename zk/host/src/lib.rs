@@ -99,6 +99,10 @@ pub fn prove(
 /// Verifies a receipt from public inputs only: the log identity, the two
 /// checkpoints and the predicate's digest. Accepts only a proof of this
 /// guest program whose journal is exactly those inputs with result `true`.
+///
+/// Dev mode is compiled out (`disable-dev-mode`): a fake receipt is refused,
+/// and if `RISC0_DEV_MODE` is set in the environment the zkVM panics instead
+/// of verifying.
 pub fn verify(
     receipt: &Receipt,
     log_id: &LogId,
@@ -113,6 +117,18 @@ pub fn verify(
         .journal
         .decode()
         .map_err(|e| Refused::Receipt(e.to_string()))?;
+    check_journal(&journal, log_id, c1, c2, predicate_digest)
+}
+
+/// The second half of [`verify`]: the journal of a verified receipt is
+/// exactly the public inputs the verifier holds, with result `true`.
+pub fn check_journal(
+    journal: &Journal,
+    log_id: &LogId,
+    c1: &Checkpoint,
+    c2: &Checkpoint,
+    predicate_digest: &Hash,
+) -> Result<(), Refused> {
     if &journal.log_id != log_id {
         return Err(Refused::LogId);
     }
