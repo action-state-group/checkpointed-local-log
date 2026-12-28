@@ -7,6 +7,12 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+## Python 0.24.0, TypeScript 0.18.0, Rust crate 0.19.0 and Go module 0.18.0 — 2026-12-27
+
+The verifiers refuse more than the previous release did: claims out of order, an
+empty `iss` or `sub`, a checkpoint in another encoding and a claim name that is
+not text.
+
 - **Go SQLite store: opening an unknown log ID on a SHA-384-only database
   returns `cll.ErrCorrupt`.** `sqlite.Open`, `sqlite.OpenUnvalidated`, and
   `sqlite.OpenWithHash` now verify that the expected `cll_*` or `cll384_*`

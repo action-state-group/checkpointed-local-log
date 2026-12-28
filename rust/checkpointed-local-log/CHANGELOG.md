@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.19.0 — 2026-12-27
+
 - **`verify_wire02_checkpoint` checks the key order of the claims** and refuses a map
   out of order with `claims out of order` when that is its only fault;
   `continuity::count_receipts` then gives each Receipt `not counted: claims out of order`.
