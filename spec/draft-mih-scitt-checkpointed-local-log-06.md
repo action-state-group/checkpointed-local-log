@@ -299,7 +299,7 @@ deterministically ({{Section 4.2.1 of RFC8949}}), with the following claims:
 | `prev_size` | uint | `log_size` of this log's previous checkpoint; 0 for the first |
 | `prev_commitment` | bstr | the previous checkpoint's `commitment`; zero-length for the first |
 | `consistency_proof` | bstr | the MMR profile consistency proof from `prev_size` to `log_size` ({{consistency}}); present if and only if 0 < `prev_size` < `log_size` |
-| `issued_at` | tstr | issuance time per {{RFC3339}} |
+| `issued_at` | tstr | issuance time per {{RFC3339}}, restricted as below |
 | `cadence` | uint | OPTIONAL: declared maximum seconds between checkpoints ({{constraints}}) |
 {: #claims-table title="Checkpoint claims"}
 
@@ -308,6 +308,24 @@ of the log's signing identity ({{signature}}), and the CWT_Claims of
 {{registration}}.
 Additional claims MAY be present; verifiers MUST ignore claims they do not
 understand.
+
+`issued_at` MUST be a `date-time` of {{Section 5.6 of RFC3339}} with an
+upper-case `T` and, where it is used, an upper-case `Z`, a `time-second` of
+00 to 59 (no leap second), and a year from 0000 to 9999 once converted to UTC.
+A verifier MUST reject a checkpoint with any other value as malformed.
+
+A producer, and anyone who adds to the unprotected header, MUST encode the
+outer tag, the COSE_Sign1 array, the lengths of its byte strings, both header
+maps, the payload and the CBOR that `consistency_proof` carries, each with
+everything nested in it, with definite lengths and in preferred serialization
+({{Section 4.1 of RFC8949}}): every integer, tag number, length and
+floating-point value in its shortest form. An integer that major type 0 or 1
+can carry is not written as a bignum, and a bignum has no leading zero byte
+({{Section 3.4.3 of RFC8949}}). The rule does not reach inside any other byte
+string, such as a Receipt carried in the unprotected header, whose contents
+follow their own specification. A verifier MUST reject a checkpoint that is not
+so encoded as malformed, even when its signature holds. The order of the keys
+in a header map is not restricted.
 
 Every CBOR map in a checkpoint MUST have only integer or text-string keys,
 and MUST NOT repeat a key. This applies to the protected and unprotected
@@ -466,10 +484,12 @@ A verifier holding a checkpoint and the public key of the log's signing
 identity MUST reject the checkpoint unless all of the following hold:
 
 1. The COSE_Sign1 signature verifies under {{signature}}, and the protected header carries
-   CWT_Claims with text-string `iss` and `sub` ({{registration}}).
+   CWT_Claims with non-empty text-string `iss` and `sub` ({{registration}}).
 2. `kind` is `"cll-checkpoint"`, and `log_size`, `prev_size`, `commitment`,
    `prev_commitment` and `issued_at` are present with the types of
-   {{claims-table}}, and every map in the checkpoint obeys the map key rule of {{checkpoint}}.
+   {{claims-table}}, `issued_at` has the form and the checkpoint the encoding
+   {{checkpoint}} requires, and every map in the checkpoint obeys the map key
+   rule of {{checkpoint}}.
 3. `log_size` and `prev_size` are complete MMR sizes, and `prev_size` is not
    greater than `log_size`.
 4. The length of `commitment` is N times the number of peaks of `log_size`,
@@ -552,8 +572,10 @@ example, one that embeds the log size) gives each checkpoint a new log
 identity, so a Transparency Service never finds a predecessor to check it
 against, and continuity is silently never enforced.
 
-A verifier MUST NOT reject a checkpoint for the characters in `iss` or `sub`,
-and compares them byte for byte, without normalization.
+`iss` and `sub` MUST each be a non-empty text string; a verifier rejects a
+checkpoint with an empty one as malformed. A verifier MUST NOT reject a
+checkpoint for the characters in them, and compares them byte for byte, without
+normalization.
 
 The checkpoint is registered as a Signed Statement per {{RFC9943}}. The
 interoperable transport for registering it is the registration endpoint of
@@ -1108,7 +1130,7 @@ generated with the Go standard library's ML-DSA without using any of the
 implementations, reproduce the key
 identifiers of {{RFC9964}} Appendix A, and cover ML-DSA-65 and ML-DSA-87,
 Ed25519 under -19 and -8, the CNSA 2.0 profile, and a negative case for each
-rejection rule. Under the CNSA 2.0 profile those vectors sign checkpoints
+signature rejection rule of -03. Under the CNSA 2.0 profile those vectors sign checkpoints
 of an MMR_SHA384 log, and they include checkpoints that mix the two hashes;
 the Go, Python and Rust implementations apply check 4 of {{checkpoint-checks}}
 with the profile's node value size to them. The MMR_SHA384 log, its inclusion and
@@ -1129,9 +1151,11 @@ The witness client of each of the four sends the `Checkpoint-Key` field of
 checkpoint's public key, and no field with an Ed25519 one. It sends the
 field on the registration request of a witness interface of their own, not on the registration endpoint of {{RFC10103}}; the Go and Rust
 clients for that endpoint send it too. A Transparency Service
-implementation applies the receiver checks of {{checkpoint-key}} and accepts
-the first key for a log identity it holds no state for. It keeps only the
-key's thumbprint and does not yet make the key available to Auditors.
+implementation applies the receiver checks of {{checkpoint-key}} on its own
+registration interface, accepting the first key for a log identity it holds
+no state for, and makes an ML-DSA key received there available to Auditors.
+It does not yet apply every rule of {{checkpoint-checks}}, {{registration}}
+and {{checkpoint-key}} to every checkpoint it registers.
 
 As of this revision, the released packages of all four append the leaf value
 of {{log-structure}} to a new MMR_SHA256 log in their memory, JSONL, SQLite,
@@ -1152,10 +1176,12 @@ leaf, so those vectors apply to this revision; their logs were built with
 the -02 leaf value, so their node values are not those of a log built as
 {{log-structure}} specifies.
 
-Each of the four also verifies, on a verify-only path, a checkpoint in the
-form specified here, and applies {{counting}} to Receipts, with Ed25519,
-ML-DSA-65 and ML-DSA-87 producer and Transparency Service keys. Until IANA
-assigns TBD1, each
+Each of the four also has a
+verify-only path that reads a checkpoint in the form specified here and
+applies {{counting}} to Receipts, with Ed25519, ML-DSA-65 and ML-DSA-87
+producer and Transparency Service keys. In Go, Rust and TypeScript that path
+reads checkpoints of MMR_SHA256 logs only and rejects those of an MMR_SHA384
+log. Until IANA assigns TBD1, each
 reads `cll-continuity` under the private-use label -65538, and each takes the service's log entry for a checkpoint to be the
 SHA-256 of the checkpoint's COSE_Sign1 statement with tag 18 kept, its unprotected
 header replaced by an empty map and its protected header, payload and signature
@@ -1165,6 +1191,10 @@ countersignature, does not change the entry
 of the vectors that this document leaves to the service. The four emit the
 checkpoint form specified here and still read the form of -01, so Receipts for
 the checkpoints they emit under the default profile are counted.
+
+Some verifiers of these implementations still refuse a checkpoint this
+document accepts: one whose `sub` differs from its `iss`, or one with no COSE
+content type header parameter.
 
 The test suite of each of the four runs all 48 `counting` cases and 3 `sets`
 cases of the known-answer vectors for {{receipt-requirements}} and
@@ -1401,13 +1431,18 @@ the MMR_SHA384 log.
 * {{signature}} requires strict Ed25519 verification for -19 and -8, and
   {{security}} gives the reason.
 
-* A verifier does not reject a checkpoint for the characters in `iss` or
-  `sub`, and compares them byte for byte.
+* `iss` and `sub` are non-empty, and a verifier does not reject a checkpoint
+  for the characters in them and compares them byte for byte.
 
 * A verifier that reads the form of -01 does so outside this document.
 
 * {{checkpoint}} states the size, nesting and item limits a verifier accepts
   and a producer keeps within.
+
+* {{checkpoint}} restricts `issued_at` to upper-case `T` and `Z` with no leap
+  second, and requires a producer, and anyone who adds to the unprotected
+  header, to encode a checkpoint with definite lengths and in preferred
+  serialization, and a verifier to reject one that is not.
 
 # Changes since -04
 {:removeinrfc="true"}

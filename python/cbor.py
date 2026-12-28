@@ -112,6 +112,7 @@ def _structure_walk(
     if major == 6:
         if not opaque and (depth != 0 or arg != top_tag):
             raise ValueError(f"CBOR tag {arg} is not allowed here")
+        check_minimal_bignum(arg, data, i)
         return _structure_walk(data, i, depth + 1, None, left, opaque, None, None, cose, shortest)
     # A string byte, array element or map entry takes at least one input byte.
     if arg > len(data) - i:
@@ -156,6 +157,17 @@ def _structure_walk(
         if value_opaque and not opaque and spans is not None:
             spans.append((value_start, i))
     return i
+
+
+def check_minimal_bignum(tag: int, data: bytes, i: int) -> None:
+    """Raise ``ValueError`` when the content of ``tag``, at ``data[i:]``, is a
+    bignum written wider than preferred serialization allows (RFC 8949 Section
+    3.4.3): one that major type 0 or 1 can carry, or one with a leading zero."""
+    if tag not in (2, 3) or i >= len(data) or data[i] >> 5 != 2:
+        return
+    _, length, start = _head(data, i)
+    if length is None or length <= 8 or data[start:start + 1] in (b"", b"\x00"):
+        raise ValueError("a CBOR bignum is not in its shortest form")
 
 
 def _head(data: bytes, i: int, shortest: bool = False) -> tuple[int, int | None, int]:

@@ -224,7 +224,7 @@ code applies that number.
   form (a CBOR array of peaks, a map-shaped proof) is not reported verified:
   one whose signature, claims and proof check out has the outcome
   `earlier-form`, and `verify_earlier_form_checkpoint_cose`
-  read it. It counts nothing here.
+  reads it. It counts nothing here.
 
 ## CLL storage backends
 

@@ -2,6 +2,39 @@
 
 ## Unreleased
 
+- **`verify_wire02_checkpoint` checks the key order of the claims** and refuses a map
+  out of order with `claims out of order` when that is its only fault;
+  `continuity::count_receipts` then gives each Receipt `not counted: claims out of order`.
+  Crate 0.2.0 (and 0.1.0) wrote claims in insertion order, in the earlier form, which
+  this verifier already refused. 0.2.1 fixed the order and 0.12.0 writes the current
+  form: update to 0.12.0 or later.
+- **Rust: a witnessed checkpoint record has Python's `entry_digest` (#478)**:
+  `WitnessRecord::canonical_json` wrote `ts_url` before `tree_size`. No released
+  program writes a stamp with witnesses in the old order, so none is read
+  specially. A program of yours that stored `entry_digest()` of a witnessed
+  record computes it again.
+- **An empty `iss` or `sub` is refused (#461)**: the wire-form verifiers reject
+  such a checkpoint as the outcome functions already did, and the Python and Rust
+  writers no longer sign such a COSE statement. Draft -06 says both are non-empty
+  text; a name of spaces stays allowed.
+  Give a new log a non-empty `log_id`. For an existing `capsule-emit` log with
+  an empty name, once that crate takes this version: a file ledger keeps signing
+  JSON checkpoints but writes no COSE statement, so none can be witnessed, until
+  it is loaded with a non-empty `log_id`. That starts a new log identity (`iss`
+  and `sub` together name a log): there is no continuity from the empty-named
+  checkpoints to the named ones, and the old ones stay malformed. Its records are
+  untouched. A store-backed
+  or SQL ledger already cannot continue such a log past its first checkpoint,
+  and renaming it does not help: keep the old history and start a new log.
+- **`verify_wire02_checkpoint` accepts an integer below -2^63 in a claim it does
+  not read (#468)**, as draft -06 requires.
+
+- **A checkpoint in another encoding is refused (#467).**
+  `verify_wire02_checkpoint` refuses a float that is not in its shortest form,
+  and every checkpoint reader refuses a bignum that an integer can carry or
+  that has a leading zero, as draft -06 requires (#455). No writer of ours
+  emits such a number.
+
 ## 0.18.0 — 2026-12-27
 
 **The -01 form is read here as section 4.4 of the draft in this repository at

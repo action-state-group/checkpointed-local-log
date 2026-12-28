@@ -43,14 +43,14 @@ CRATE = "checkpointed-local-log"
 # steps/<name>.setup.sh of loop gives them to its build_rust_driver.
 _LIBRARY = {CRATE: (None, "rust/checkpointed-local-log")}
 _BOOK = dict(_LIBRARY, **{
-    "evidencebook": ("evidencebook", "rust/evidencebook"),
+    "capsule-evidence-store": ("capsule-evidence-store", "rust/capsule-emit-store"),
     "agent-action-capsule": ("aac-rust", "rust/agent-action-capsule"),
     "evidence-request": ("evidence-request", "rust/evidence-request"),
 })
 LOOP_UNITS = {
     "loop/ledger-check": ("ledger-check.d", _LIBRARY, (CRATE,)),
-    "loop/02-book": ("02-book.d", _BOOK, ("evidencebook", CRATE)),
-    "loop/05-deal": ("05-deal.d", _BOOK, ("evidencebook", CRATE)),
+    "loop/02-book": ("02-book.d", _BOOK, ("capsule-evidence-store", CRATE)),
+    "loop/05-deal": ("05-deal.d", _BOOK, ("capsule-evidence-store", CRATE)),
 }
 UNITS = (*LOOP_UNITS, "actionstate/go", "actionstate/ts", "capsule-evidence/python")
 _fetched = set()

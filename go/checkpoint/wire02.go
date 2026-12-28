@@ -7,6 +7,7 @@ package checkpoint
 import (
 	"bytes"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"unicode/utf8"
 
@@ -51,6 +52,10 @@ const (
 	wire02MaxBytes  = 1 << 20
 	wire02SizeBound = 1 << 50 // MMR sizes are below this in every library
 )
+
+// ErrClaimsOutOfOrder is VerifyWire02's error for a checkpoint whose only fault
+// is the key order of its claims.
+var ErrClaimsOutOfOrder = errors.New("claims out of order")
 
 // VerifyWire02 checks statement against producer, the raw public key the
 // caller already trusts for the log: an Ed25519 (COSE -19 or -8), ML-DSA-65
@@ -122,8 +127,8 @@ func VerifyWire02(statement, producer []byte) (Wire02, error) {
 	}
 	issuer, issuerOK := cwt[uint64(1)].(string)
 	subject, subjectOK := cwt[uint64(2)].(string)
-	if !issuerOK || !subjectOK {
-		return out, fmt.Errorf("checkpoint CWT claims lack a text iss and sub")
+	if !issuerOK || !subjectOK || issuer == "" || subject == "" {
+		return out, fmt.Errorf("checkpoint CWT claims lack a non-empty text iss and sub")
 	}
 	known, opaque, err := wire02KnownClaims(payload)
 	if err != nil {
@@ -133,6 +138,11 @@ func VerifyWire02(statement, producer []byte) (Wire02, error) {
 	if err != nil {
 		return out, err
 	}
+	for name := range claims {
+		if _, ok := name.(string); !ok {
+			return out, fmt.Errorf("checkpoint payload claim name is not text")
+		}
+	}
 	// An unknown claim holding a tag or a simple value is kept as its encoded
 	// item: it is signed, and its tag is not interpreted.
 	for name, value := range opaque {
@@ -141,6 +151,13 @@ func VerifyWire02(statement, producer []byte) (Wire02, error) {
 	out = Wire02{Issuer: issuer, Subject: subject, Claims: claims, Digest: sha256.Sum256(sigStructure)}
 	if err := checkWire02Claims(&out); err != nil {
 		return Wire02{}, err
+	}
+	// Last, so that the error means key order is the only fault.
+	if _, err := claimEntries(payload, true); err != nil {
+		if _, other := claimEntries(payload, false); other != nil {
+			return Wire02{}, fmt.Errorf("checkpoint claims are not deterministically encoded: %w", other)
+		}
+		return Wire02{}, ErrClaimsOutOfOrder
 	}
 	return out, nil
 }
@@ -399,19 +416,19 @@ var wire02ClaimSet = map[string]bool{
 // A payload that is not a well-formed map is returned as it is, for wire02Map
 // to refuse.
 func wire02KnownClaims(payload []byte) ([]byte, map[any][]byte, error) {
-	if len(payload) == 0 || payload[0]>>5 != 5 || payload[0]&31 >= 23 {
+	head := strictReader{data: payload}
+	major, count, err := head.head()
+	if err != nil || major != 5 || count > wire02MaxItems {
 		return payload, nil, nil
 	}
-	count := int(payload[0] & 31)
-	rest := payload[1:]
-	left := uint64(wire02MaxItems) - uint64(count)
+	rest := head.data
+	left := wire02MaxItems - count
 	var kept []byte
-	n := 0
+	n := uint64(0)
 	opaque := map[any][]byte{}
 	seen := map[string]bool{}
 	for range count {
 		keyStart := rest
-		var err error
 		if len(rest) == 0 || rest[0]>>5 > 3 || rest[0]>>5 == 2 {
 			return payload, nil, nil
 		}
@@ -455,7 +472,18 @@ func wire02KnownClaims(payload []byte) ([]byte, map[any][]byte, error) {
 	if len(rest) != 0 {
 		return payload, nil, nil
 	}
-	return append([]byte{0xa0 + byte(n)}, kept...), opaque, nil
+	return append(mapHead(n), kept...), opaque, nil
+}
+
+// mapHead is the shortest head of a map of n entries, n at most wire02MaxItems.
+func mapHead(n uint64) []byte {
+	switch {
+	case n < 24:
+		return []byte{0xa0 | byte(n)}
+	case n < 1<<8:
+		return []byte{0xb8, byte(n)}
+	}
+	return []byte{0xb9, byte(n >> 8), byte(n)}
 }
 
 // wire02OpaqueKeys checks the map keys inside one item wire02Item has passed:

@@ -449,8 +449,8 @@ impl WitnessRecord {
             format!("\"entry_hash\":{}", json_str(&self.entry_hash)),
             format!("\"leaf_index\":{}", self.leaf_index),
             format!("\"receipt_b64\":{}", json_str(&self.receipt_b64)),
-            format!("\"ts_url\":{}", json_str(&self.ts_url)),
             format!("\"tree_size\":{}", self.tree_size),
+            format!("\"ts_url\":{}", json_str(&self.ts_url)),
         ];
         if self.is_stub {
             fields.insert(1, "\"is_stub\":true".to_string());
@@ -692,6 +692,11 @@ pub fn cut_checkpoint_legacy(
     cut(nodes, size, prev_size, log_id, timestamp, signer, true)
 }
 
+/// Draft -06: `iss` and `sub` are non-empty, and both are the log id.
+const EMPTY_LOG_ID: &str =
+    "the checkpoint log_id is empty: set a non-empty log_id (iss and sub are non-empty). \
+     A log named after an empty one is a new log identity, with no continuity from the empty-named checkpoints, which stay malformed";
+
 fn cut(
     nodes: &(impl LogNodeReader + ?Sized),
     size: u64,
@@ -701,6 +706,9 @@ fn cut(
     signer: &dyn CheckpointSigner,
     legacy: bool,
 ) -> Result<CutCheckpoint, CheckpointError> {
+    if log_id.is_empty() {
+        return Err(CheckpointError::Invalid(EMPTY_LOG_ID.into()));
+    }
     let hash = nodes.log_hash();
     let peak_hashes = |size: u64| -> Result<Vec<Vec<u8>>, CheckpointError> {
         if size > nodes.node_count() {
@@ -1318,6 +1326,9 @@ fn to_cose(
     cadence_seconds: Option<i64>,
     legacy: bool,
 ) -> Result<Vec<u8>, CheckpointError> {
+    if cp.log_id.is_empty() {
+        return Err(invalid(EMPTY_LOG_ID));
+    }
     // The signer's profile fixes the log hash: peaks of the other hash are
     // refused before anything is signed, as -05 check 4 refuses such a
     // statement (`commitment-length`), and so is an algorithm the profile
@@ -2316,7 +2327,7 @@ const MAX_CADENCE: u64 = (1 << 53) - 1;
 /// or text map keys in the order of RFC 8949 Section 4.2.1 (ascending by their
 /// encoded bytes, so none repeated), at most 16 levels and 10,000 array
 /// elements and map entries.
-fn claim_entries(payload: &[u8], ordered: bool) -> Option<Vec<(&str, &[u8])>> {
+pub(crate) fn claim_entries(payload: &[u8], ordered: bool) -> Option<Vec<(&str, &[u8])>> {
     if payload.first()? >> 5 != 5 {
         return None;
     }
@@ -2456,16 +2467,45 @@ impl<'a> Deterministic<'a> {
                 Some(())
             }
             // Tag content is one level deeper, as an array's elements are.
-            6 => self.opaque.then(|| self.item(depth + 1)).flatten(),
+            6 => (self.opaque && minimal_bignum(argument, &self.data[self.offset..]))
+                .then(|| self.item(depth + 1))
+                .flatten(),
             7 => (self.opaque || matches!(info, 20..=22)).then_some(()),
             _ => None,
         }
     }
 }
 
+/// Whether `data`, what follows the head of `tag`, is not a bignum written
+/// wider than preferred serialization allows (RFC 8949 Section 3.4.3): one
+/// that major type 0 or 1 can carry, or one with a leading zero.
+pub(crate) fn minimal_bignum(tag: u64, data: &[u8]) -> bool {
+    let Some((&initial, rest)) = data.split_first() else {
+        return true;
+    };
+    if !matches!(tag, 2 | 3) || initial >> 5 != 2 {
+        return true;
+    }
+    let info = initial & 31;
+    let width = match info {
+        0..=23 => 0,
+        24..=27 => 1usize << (info - 24),
+        _ => return false,
+    };
+    let Some(wide) = rest.get(..width) else {
+        return false;
+    };
+    let length = wide
+        .iter()
+        .fold(if width == 0 { u64::from(info) } else { 0 }, |sum, byte| {
+            (sum << 8) | u64::from(*byte)
+        });
+    length > 8 && rest.get(width).is_some_and(|first| *first != 0)
+}
+
 /// Whether no narrower float holds the same value, with 0x7e00 the one NaN
 /// (RFC 8949 Section 4.2.2).
-fn shortest_float(raw: &[u8]) -> bool {
+pub(crate) fn shortest_float(raw: &[u8]) -> bool {
     if let Ok(bytes) = <[u8; 2]>::try_from(raw) {
         let bits = u16::from_be_bytes(bytes);
         bits & 0x7c00 != 0x7c00 || bits & 0x03ff == 0 || bits == 0x7e00

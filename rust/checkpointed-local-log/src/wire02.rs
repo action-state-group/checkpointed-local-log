@@ -8,7 +8,7 @@
 use aws_lc_rs::signature::{UnparsedPublicKey, ML_DSA_65, ML_DSA_87};
 use sha2::{Digest, Sha256, Sha384};
 
-use crate::checkpoint::{is_issued_at, verify_ed25519, SignatureProfile};
+use crate::checkpoint::{claim_entries, is_issued_at, verify_ed25519, SignatureProfile};
 use crate::mmr::{leaf_count, verify_consistency_with, ConsistencyProof, Hash, LogHash};
 use crate::scrapi::{checkpoint_claims_item, checkpoint_item, ReceiptItem as Item};
 
@@ -93,6 +93,9 @@ pub struct Wire02Checkpoint {
     /// The `cadence` claim as signed, so its CBOR type is kept.
     pub(crate) cadence: Option<Item>,
 }
+
+/// The reason for a checkpoint whose only fault is the key order of its claims.
+pub(crate) const CLAIMS_OUT_OF_ORDER: &str = "claims out of order";
 
 fn fail<T>(reason: &str) -> Result<T, Wire02Error> {
     Err(Wire02Error(reason.into()))
@@ -258,10 +261,17 @@ pub fn verify_wire02_checkpoint_with_profile(
     else {
         return fail("CWT claims lack a text iss and sub");
     };
+    if iss.is_empty() || sub.is_empty() {
+        return fail("CWT claims lack a non-empty iss and sub");
+    }
 
     let Some(claims @ Item::Map(_)) = checkpoint_claims_item(payload) else {
         return fail("payload is not a map");
     };
+    if matches!(&claims, Item::Map(entries) if entries.iter().any(|(k, _)| !matches!(k, Item::Text(_))))
+    {
+        return fail("payload claim name is not text");
+    }
     if claims.get(&text("kind")) != Some(&text("cll-checkpoint")) {
         return fail("kind");
     }
@@ -348,6 +358,13 @@ pub fn verify_wire02_checkpoint_with_profile(
         ) {
             return fail("consistency_proof does not verify");
         }
+    }
+    // Last, so that the message means key order is the only fault.
+    if claim_entries(payload, true).is_none() {
+        return match claim_entries(payload, false) {
+            Some(_) => fail(CLAIMS_OUT_OF_ORDER),
+            None => fail("claims map is not deterministically encoded"),
+        };
     }
     Ok(Wire02Checkpoint {
         iss: iss.clone(),

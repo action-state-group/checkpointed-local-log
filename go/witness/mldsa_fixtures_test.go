@@ -141,7 +141,8 @@ func mldsaEncodings(t *testing.T, payload []byte) (string, []mldsaEncoding) {
 	}
 
 	add("unchanged", true, protected, payload, nil)
-	add("an unknown float claim", true, protected, claim([]byte{0xfb, 0x3f, 0xf8, 0, 0, 0, 0, 0, 0}), nil)
+	add("an unknown float claim", false, protected, claim([]byte{0xfb, 0x3f, 0xf8, 0, 0, 0, 0, 0, 0}), nil)
+	add("the same float claim in its shortest form", true, protected, claim([]byte{0xf9, 0x3e, 0x00}), nil)
 	add("the element limit", true, protected, claim(array(room)), nil)
 	add("over the element limit", false, protected, claim(array(room+1)), nil)
 	add("over the element limit across two arrays", false, protected, claim(append(append([]byte{0x82}, array(6000)...), array(6000)...)), nil)
@@ -160,7 +161,7 @@ func mldsaEncodings(t *testing.T, payload []byte) (string, []mldsaEncoding) {
 	claims["consistency_proof"] = append([]byte{0x84, 0x18}, proof[1:]...)
 	add("a non-shortest integer in the consistency proof", false, protected, canonical(t, claims), nil)
 	add("the undefined simple value in an unknown claim", true, protected, claim([]byte{0xf7}), nil)
-	add("an integer below -2^63", false, protected, claim([]byte{0x3b, 0x80, 0, 0, 0, 0, 0, 0, 0}), nil)
+	add("an integer below -2^63", true, protected, claim([]byte{0x3b, 0x80, 0, 0, 0, 0, 0, 0, 0}), nil)
 	add("an indefinite-length array", false, protected, claim([]byte{0x9f, 0xff}), nil)
 	add("a tag in an unknown claim", true, protected, claim([]byte{0xc1, 0x01}), nil)
 	add("a tag holding a non-shortest integer", false, protected, claim([]byte{0xc1, 0x18, 0x01}), nil)
@@ -168,7 +169,8 @@ func mldsaEncodings(t *testing.T, payload []byte) (string, []mldsaEncoding) {
 	add("a tag holding a repeated map key", false, protected, claim([]byte{0xd9, 0xff, 0xff, 0xa2, 0x61, 0x61, 0x00, 0x61, 0x61, 0x01}), nil)
 	add("a tag holding a tagged map key", false, protected, claim([]byte{0xd9, 0xff, 0xff, 0xa1, 0xd9, 0xd9, 0xf7, 0x00, 0x00}), nil)
 	add("a tag the decoder would validate", true, protected, claim([]byte{0xc0, 0x00}), nil)
-	add("a bignum tag holding nothing", true, protected, claim([]byte{0xc2, 0x40}), nil)
+	add("a bignum tag holding nothing", false, protected, claim([]byte{0xc2, 0x40}), nil)
+	add("the same number as an integer, not a bignum", true, protected, claim([]byte{0x00}), nil)
 	add("text that is not UTF-8 in an unknown claim", false, protected, claim([]byte{0x61, 0xff}), nil)
 	add("a tag holding text that is not UTF-8", false, protected, claim([]byte{0xc1, 0x61, 0xff}), nil)
 	add("a tag in a tag", true, protected, claim([]byte{0xc1, 0xc1, 0x00}), nil)

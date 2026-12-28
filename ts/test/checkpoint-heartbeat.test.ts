@@ -225,3 +225,19 @@ describe("heartbeat checkpoint (prev_size == log_size)", () => {
     ).rejects.toThrow(/invalid checkpoint sizes/);
   });
 });
+
+// Draft -06: iss and sub are non-empty, and both are the log id.
+it("signs no checkpoint for an empty log id", async () => {
+  const tree = await sevenEntryTree();
+  await expect(
+    signCheckpoint({
+      logId: "",
+      mmrSize: tree.size,
+      peaks: tree.peakHashes(),
+      previousSize: tree.size,
+      previousPeaks: tree.peakHashes(),
+      timestamp: "2026-12-01T12:00:00Z",
+      identity,
+    }),
+  ).rejects.toThrow(CllError);
+});

@@ -1,5 +1,7 @@
 # scripts/check.sh is the light check: lint, vet, format and the suites of the
-# trees the branch changes. scripts/check.sh --full runs everything locally.
+# trees changed since ASG_CHECK_BASE (asg-local-check sets it to the branch's
+# last pass), or against origin/main without one. scripts/check.sh --full runs
+# everything locally.
 #
 # Checks the light run leaves to pull_request jobs (workflow: job; the paths
 # that run it, besides the workflow file and this file). If a change should have

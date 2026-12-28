@@ -93,6 +93,13 @@ text. It is this repository's witness interface; draft -05 defines no witness.
   `claims_hex`. `pre02_cose_hex` is the same checkpoint in the -01 claims form (a CBOR array of peaks, a map-shaped consistency proof) with the pre-02 per-checkpoint `sub` `<log>#<size>`; each library's named read of the earlier form accepts it, its default verifier answers `earlier-form`, and no producer emits it. `reference_verifier.py` regenerates both byte-for-byte;
   `rust/checkpointed-local-log/tests/checkpoint_cose_vectors.rs` checks the Rust crate.
 
+- `encoding-vectors.json` is one well-signed Ed25519 checkpoint written in
+  other encodings (draft -06, "The Checkpoint"). Each is signed over the bytes
+  it holds. A checkpoint-outcome function answers `expected` with no key list;
+  a wire-form verifier, given `public_key_hex`, accepts exactly the `verified`
+  controls. `generate_encoding.py` writes the file; `--check` fails when it is
+  out of date.
+
 - `vectors.json` contains 2 cases: `checkpoint-first-2-leaves` (a log's
   first checkpoint, `prev_size=0`, no consistency proof) and
   `checkpoint-chained-2-to-7-leaves` (a second checkpoint chained from the
@@ -204,7 +211,7 @@ text. It is this repository's witness interface; draft -05 defines no witness.
 
   The unprotected header is not signed and its contents never change the
   verdict. Every library reads it as sent, as an unknown claim's value is read
-  (#294) but in any key order: a tag, a big integer, `undefined`, any simple
+  (#294) but in any key order: a tag, a big integer no integer can carry, `undefined`, any simple
   value, an integer past 64 bits and a `crit` that names a label it holds are
   accepted and ignored, and so are a label this verifier does not read, a
   receipts label (394) and a countersignature (11, draft -01 Witnessing). Still
@@ -234,7 +241,7 @@ text. It is this repository's witness interface; draft -05 defines no witness.
   | A member of `consistency_proof` besides `size_a`, `size_b`, `old_peaks`, `witness` and `new_peaks` | Ignored |
   | `prev_commitment` | Required, a byte string, empty for the first checkpoint: zero bytes, not an encoded empty array |
   | `consistency_proof` sizes and paths | `size_a` equals `prev_size` and `size_b` equals `log_size`; each path is an array, empty or not, never `null` |
-  | `iss`, `sub`, content type | Text strings. A content type that starts with U+FEFF is refused. `iss` and `sub` are refused for no character, and compared byte for byte (draft -06) |
+  | `iss`, `sub`, content type | Text strings, `iss` and `sub` non-empty. A content type that starts with U+FEFF is refused. `iss` and `sub` are refused for no character, and compared byte for byte (draft -06) |
   | COSE_Sign1 and commitment encoding | The tag, the array, each of its four items and the array a commitment holds have shortest-form heads |
   | `log_size`, `prev_size` | Below 2^50, the limit of these libraries' MMR code |
   | Protected header encoding, with or without a key list | Shortest integers, lengths and floats, definite lengths, no repeated label. A restriction of these libraries |

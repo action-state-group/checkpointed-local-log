@@ -8,7 +8,11 @@ import {
   decodeReceiptItem,
 } from "./cbor-strict.js";
 import { encode, rfc8949EncodeOptions } from "cborg";
-import { entryStatement, isRfc3339 } from "./checkpoint-verify.js";
+import {
+  claimsInOrder,
+  entryStatement,
+  isRfc3339,
+} from "./checkpoint-verify.js";
 import { sha256 } from "./sha256.js";
 import { keyAlgs, keyId, verifySignature } from "./signature.js";
 import { leafCount, rootFromPeaks, verifyConsistency } from "./mmr.js";
@@ -90,6 +94,9 @@ const mountains = (leaves: bigint): bigint[] => {
   return out;
 };
 
+/** The message of a checkpoint whose only fault is the key order of its claims. */
+export const CLAIMS_OUT_OF_ORDER = "claims out of order";
+
 /**
  * Check `statement` against `producerKey`, the raw public key the caller
  * already trusts for the log: Ed25519 (COSE -19 or -8), ML-DSA-65 (-49) or
@@ -159,11 +166,14 @@ export async function verifyWire02Checkpoint(
   const sub = cwt.get(2n);
   if (typeof iss !== "string" || typeof sub !== "string")
     fail("CWT claims lack a text iss and sub");
+  if (iss === "" || sub === "") fail("CWT claims lack a non-empty iss and sub");
 
   const claims = asMap(
     decode(payload, false, (key) => !READ_CLAIMS.has(key)),
     "payload",
   );
+  if (claims.entries.some(([name]) => typeof name !== "string"))
+    fail("payload claim name is not text");
   if (claims.get("kind") !== "cll-checkpoint") fail("kind");
   const logSize = uint(claims.get("log_size"), "log_size");
   const previousSize = uint(claims.get("prev_size"), "prev_size");
@@ -241,6 +251,10 @@ export async function verifyWire02Checkpoint(
     if (!(await verifyConsistency(mmrHash, oldRoot, newRoot, proof)))
       fail("consistency_proof does not verify");
   }
+  // Last, so that the message means key order is the only fault: the decode of
+  // the payload above already applied every other encoding rule, to the same
+  // claims (READ_CLAIMS), and threw.
+  if (!claimsInOrder(payload)) fail(CLAIMS_OUT_OF_ORDER);
   return {
     iss: iss as string,
     sub: sub as string,

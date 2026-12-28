@@ -15,7 +15,7 @@ commands); read it first. This file adds what an agent needs on top of it.
 | `python/` | PyPI `checkpointed-local-log`, import `cll` | Python 3.9 or later |
 | `rust/checkpointed-local-log/` | crate `checkpointed-local-log`, library `cll` | Rust stable (rustfmt, clippy), Python with `./python[dev]` installed |
 | `go/` | `github.com/action-state-group/checkpointed-local-log/go` | the Go version `go/go.mod` names |
-| `ts/` | npm `@action-state-group/cll` | Node.js 22 or later, Docker |
+| `ts/` | npm `@action-state-group/cll` | Node.js 22.18+, 24.11+ or 26+ (to build), Docker |
 | `spec/` | the Internet-Draft source | kramdown-rfc 1.7.43, xml2rfc 3.34.1 |
 
 The MySQL and PostgreSQL backend tests need a database. Go and TypeScript
@@ -59,7 +59,8 @@ compares built first; `scripts/check.sh` does that):
 
 `scripts/check.sh` is the light check: it runs lint, vet, format and the unit
 suites of the trees the branch changes (against the merge base with
-`origin/main`), plus the neutrality checks. It needs only the tools those trees
+`origin/main`, or since the commit `ASG_CHECK_BASE` names, when it is set to one
+the branch descends from), plus the neutrality checks. It needs only the tools those trees
 use, and a running Docker daemon for their database tests (the current docker
 context is used when `DOCKER_HOST` is unset).
 
@@ -92,6 +93,7 @@ python backend-conformance-vectors/generate.py --check
 python checkpoint-conformance-vectors/generate_ed25519.py --check
 python checkpoint-conformance-vectors/generate_receipts.py --check
 python checkpoint-conformance-vectors/generate_outcome.py --check
+python checkpoint-conformance-vectors/generate_encoding.py --check
 python mmr-profile-01-vectors/generate.py --check
 python mmr-sha384-vectors/generate.py --check
 python receipt-continuity-vectors/generate.py --check

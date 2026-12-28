@@ -38,11 +38,15 @@ Source = "https://github.com/action-state-group/checkpointed-local-log"
 cll = "cll.cli:main"
 
 [project.optional-dependencies]
-dev = ["pytest>=7.0", "pytest-xdist>=3.0", "ruff>=0.4,<0.16"]
+dev = ["pytest>=7.0", "pytest-xdist>=3.0", "ruff>=0.4,<0.18"]
 # cll.log.mysql: the MySQL 8 CLL backend.
 mysql = ["PyMySQL>=1.1"]
 # cll.log.postgres: the PostgreSQL CLL backend.
 postgres = ["psycopg[binary]>=3.1"]
+
+# The rules ruff checked by default before 0.16 widened its defaults.
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
 
 [tool.setuptools]
 packages = ["cll", "cll.checkpoint", "cll.ledger", "cll.log"]

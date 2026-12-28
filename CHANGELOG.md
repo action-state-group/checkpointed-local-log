@@ -7,6 +7,87 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+- **Go SQLite store: opening an unknown log ID on a SHA-384-only database
+  returns `cll.ErrCorrupt`.** `sqlite.Open`, `sqlite.OpenUnvalidated`, and
+  `sqlite.OpenWithHash` now verify that the expected `cll_*` or `cll384_*`
+  tables exist and report a missing table as `cll.ErrCorrupt`, matching MySQL
+  and PostgreSQL instead of returning a raw SQLite `no such table` error.
+- **The wire-form verifiers check the key order of the claims**: `verify_wire02_checkpoint`
+  (Python, Rust), `VerifyWire02` (Go) and `verifyWire02Checkpoint` (TypeScript) refuse a
+  claims map whose keys are not in deterministic order (RFC 8949 Section 4.2.1), at any
+  depth, with `claims out of order` when that is its only fault (Go: `ErrClaimsOutOfOrder`).
+  Counting Receipts counts none for such a checkpoint and gives each the reason
+  `not counted: claims out of order`. The Rust crate 0.2.0 (and 0.1.0) wrote claims in
+  insertion order; its checkpoints are of the earlier form, which these verifiers already
+  refused. Crate 0.2.1 fixed the order and 0.12.0 writes the current form: update to
+  0.12.0 or later.
+- **Python**: the `dev` extra allows ruff up to 0.17, and the lint rules are
+  named in `python/pyproject.toml`, so a newer ruff checks what an older one did.
+- **Dependencies**: the Go module now requires `github.com/fxamacker/cbor/v2`
+  2.10.0, `github.com/go-sql-driver/mysql` 1.11.0 and `modernc.org/sqlite`
+  1.64.0 or later, so a program that imports it gets at least those versions.
+  The published ranges of the Python, Rust and TypeScript packages are
+  unchanged. Building the TypeScript package from source (a git install
+  included) now needs Node.js 22.18 or later on 22, 24.11 or later on 24, or
+  26 or later, for tsup 9.
+- **Python exports the earlier-form names from `cll.checkpoint` (#464)**:
+  `EARLIER_FORM` and `EARLIER_FORM_SENTENCE`.
+- **Formal (#463)**: `collusion_bound` asks the two verifiers to count alike
+  only the services the second configures, and the README says that the status
+  rows cover a new registration. Thanks to Yash Saini (#465).
+- **Rust: a witnessed checkpoint record has Python's `entry_digest` (#478)**:
+  `WitnessRecord::canonical_json` wrote `ts_url` before `tree_size`. No released
+  program writes a stamp with witnesses in the old order, so none is read
+  specially. A program of yours that stored `entry_digest()` of a witnessed
+  record computes it again.
+- **An empty `iss` or `sub` is refused (#461)**: the wire-form verifiers reject
+  such a checkpoint as the outcome functions already did, and the Python and Rust
+  writers no longer sign such a COSE statement. Draft -06 says both are non-empty
+  text; a name of spaces stays allowed.
+  Give a new log a non-empty `log_id`. For an existing `capsule-emit` log with
+  an empty name, once that crate takes this version: a file ledger keeps signing
+  JSON checkpoints but writes no COSE statement, so none can be witnessed, until
+  it is loaded with a non-empty `log_id`. That starts a new log identity (`iss`
+  and `sub` together name a log): there is no continuity from the empty-named
+  checkpoints to the named ones, and the old ones stay malformed. Its records are
+  untouched. A store-backed
+  or SQL ledger already cannot continue such a log past its first checkpoint,
+  and renaming it does not help: keep the old history and start a new log.
+- **The wire-form verifiers refuse a claim name that is not text (#470)**, in all
+  four libraries, as draft -06 requires; integer keys in nested maps stay.
+- **Two valid checkpoints are no longer refused by the wire-form verifiers
+  (#468).** An integer below -2^63 in a claim the verifier does not read is
+  accepted (all four libraries; the ML-DSA fixture's case changes from refuse to
+  accept), and Go reads a claims map of 23 or more entries as the others do.
+  Draft -06 says a verifier MUST accept an otherwise valid checkpoint and ignore
+  claims it does not understand.
+
+- **A checkpoint in another encoding is refused (all four libraries, #467).**
+  The wire-form verifiers refuse a float that is not in its shortest form;
+  every reader refuses a bignum that an integer can carry or that has a leading
+  zero; Python refuses a `consistency_proof` that is not in its shortest form.
+  Four cases change from accept to refuse, each beside a control holding the
+  same number in its shortest form, which still passes:
+  - `outcome-vectors.json`, an unprotected header holding the bignum 1
+    (`c24101`); control: the integer 1.
+  - `outcome-vectors.json`, an unprotected header holding the bignum -2
+    (`c34101`); control: the integer -2.
+  - the ML-DSA fixture, "a bignum tag holding nothing" (`c240`, zero); control:
+    the integer 0.
+  - the ML-DSA fixture, "an unknown float claim" (1.5 as a double); control:
+    1.5 as a half.
+  Draft -06 requires it: a verifier MUST reject a checkpoint that is not in the
+  shortest encoding (#455). No writer of ours emits such a number.
+- **Go SQL stores: SHA-384 pending witnesses and PostgreSQL log-table `23505`
+  contention (#475).** Fixed `PendingWitnesses` and `PendingWitnessesFor` on
+  SHA-384 logs in `go/store/sqlite`, `go/store/mysql`, and `go/store/postgres`
+  (previously returned `cll.ErrCorrupt`), and fixed PostgreSQL unique-key
+  (`23505`) classification to match the log's exact eight tables (`cll_meta`,
+  `cll_entries`, `cll_nodes`, `cll_witnesses`, `cll384_meta`, `cll384_entries`,
+  `cll384_nodes`, `cll384_witnesses`) rather than `cll_*` prefixes, so
+  application tables such as `cll_orders` or `cll384_orders` keep the driver's
+  own error. Affected Go module releases: `go/v0.10.0` through `go/v0.17.0`.
+
 ## Python 0.23.0, TypeScript 0.17.0, Rust crate 0.18.0 and Go module 0.17.0 — 2026-12-27
 
 **The -01 form is read here as section 4.4 of the draft in this repository at

@@ -438,6 +438,12 @@ def checkpoint_to_cose(
     timestamp this module's verifier would not read, and a statement over its
     size limit.
     """
+    if not isinstance(cp.log_id, str) or not cp.log_id:
+        raise ValueError(
+            "checkpoint log_id is empty: set a non-empty log_id (iss and sub are non-empty). "
+            "A log named after an empty one is a new log identity, with no continuity from "
+            "the empty-named checkpoints, which stay malformed"
+        )
     if not isinstance(cp.timestamp, str) or not _is_issued_at(cp.timestamp):
         raise ValueError("checkpoint timestamp is not an RFC 3339 date-time")
     if 0 < cp.prev_size < cp.mmr_size and consistency_proof is None:
@@ -760,6 +766,7 @@ def _profile_proof_from_bytes(
         raise ValueError("consistency_proof claim is not a byte string")
     try:
         check_structure(bytes(raw))
+        check_strict(bytes(raw), ordered=False)
         content = cbor_loads(bytes(raw))
     except Exception as exc:  # noqa: BLE001 -- total verifier, never raises
         raise ValueError(f"consistency_proof claim is not valid CBOR: {exc}") from exc

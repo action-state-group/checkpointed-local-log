@@ -30,29 +30,37 @@ type Fixture struct {
 	// Rebind turns the ? placeholders below into the database's own; nil
 	// leaves them.
 	Rebind func(string) string
+	// Hash is the log hash of the logs created by Init; empty means SHA-256.
+	Hash cll.Hash
 }
 
 var at = time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
 
-func value(n byte) []byte { return bytes.Repeat([]byte{n}, cll.EntryBytes) }
-
-func input(n byte) cll.AppendInput { return cll.AppendInput{Value: value(n), AppendedAt: at} }
-
-func state() cll.State {
-	node := value('0')
-	return cll.State{Size: 1, IndexedSeq: 1, Nodes: [][]byte{node}, Checkpoint: &cll.CheckpointState{
-		Bytes: []byte("checkpoint-1"), Size: 1, IndexedSeq: 1, Peaks: [][]byte{node},
-	}}
-}
-
 // Run executes the checks.
 func Run(t *testing.T, fixture Fixture) {
 	t.Helper()
+	hash := fixture.Hash.Normalize()
+	width := hash.Width()
+	tablePrefix := "cll_"
+	idPrefix := ""
+	if hash == cll.HashSHA384 {
+		tablePrefix = "cll384_"
+		idPrefix = "sha384-"
+	}
+	id := func(name string) string { return idPrefix + name }
+	value := func(n byte) []byte { return bytes.Repeat([]byte{n}, width) }
+	input := func(n byte) cll.AppendInput { return cll.AppendInput{Value: value(n), AppendedAt: at} }
+	state := func() cll.State {
+		node := value('0')
+		return cll.State{Hash: hash.Canonical(), Size: 1, IndexedSeq: 1, Nodes: [][]byte{node}, Checkpoint: &cll.CheckpointState{
+			Bytes: []byte("checkpoint-1"), Size: 1, IndexedSeq: 1, Peaks: [][]byte{node},
+		}}
+	}
 	bind := fixture.Rebind
 	if bind == nil {
 		bind = func(query string) string { return query }
 	}
-	_, err := fixture.DB.ExecContext(t.Context(), "CREATE TABLE caller_rows (log_id VARCHAR(191) NOT NULL, n INTEGER NOT NULL)")
+	_, err := fixture.DB.ExecContext(t.Context(), "CREATE TABLE IF NOT EXISTS caller_rows (log_id VARCHAR(191) NOT NULL, n INTEGER NOT NULL)")
 	require.NoError(t, err)
 
 	open := func(t *testing.T, logID string) Store {
@@ -89,7 +97,7 @@ func Run(t *testing.T, fixture Fixture) {
 
 	for name, commit := range map[string]bool{"commit": true, "rollback": false} {
 		t.Run("application row, entry and checkpoint "+name, func(t *testing.T) {
-			logID := "together-" + name
+			logID := id("together-" + name)
 			store := open(t, logID)
 			tx := begin(t, store)
 			insertRow(t, tx, logID)
@@ -114,7 +122,7 @@ func Run(t *testing.T, fixture Fixture) {
 	}
 
 	t.Run("a failed operation leaves only rollback", func(t *testing.T) {
-		store := open(t, "doomed")
+		store := open(t, id("doomed"))
 		tx := begin(t, store)
 		_, err := tx.Append(t.Context(), input(1))
 		require.NoError(t, err)
@@ -127,7 +135,7 @@ func Run(t *testing.T, fixture Fixture) {
 	})
 
 	t.Run("a transaction the database ended writes nothing", func(t *testing.T) {
-		for logID, finish := range map[string]func(*testing.T, cll.Transaction) error{
+		for logName, finish := range map[string]func(*testing.T, cll.Transaction) error{
 			"ended-append": func(t *testing.T, tx cll.Transaction) error {
 				_, err := tx.Append(t.Context(), input(2))
 				return err
@@ -137,6 +145,7 @@ func Run(t *testing.T, fixture Fixture) {
 			},
 			"ended-commit": func(_ *testing.T, tx cll.Transaction) error { return tx.Commit() },
 		} {
+			logID := id(logName)
 			store := open(t, logID)
 			tx := begin(t, store)
 			insertRow(t, tx, logID)
@@ -155,7 +164,7 @@ func Run(t *testing.T, fixture Fixture) {
 	})
 
 	t.Run("the store refuses other work while a transaction is open", func(t *testing.T) {
-		store := open(t, "busy-handle")
+		store := open(t, id("busy-handle"))
 		tx := begin(t, store)
 		_, err := store.Append(t.Context(), input(1))
 		require.ErrorIs(t, err, cll.ErrInvalid)
@@ -182,7 +191,7 @@ func Run(t *testing.T, fixture Fixture) {
 	})
 
 	t.Run("cancelled contexts leave the store usable", func(t *testing.T) {
-		store := open(t, "cancelled")
+		store := open(t, id("cancelled"))
 		cancelled, cancel := context.WithCancel(t.Context())
 		cancel()
 		_, err := store.Begin(cancelled)
@@ -207,16 +216,17 @@ func Run(t *testing.T, fixture Fixture) {
 	})
 
 	t.Run("open without validation", func(t *testing.T) {
-		store := open(t, "unvalidated")
+		logID := id("unvalidated")
+		store := open(t, logID)
 		for _, n := range []byte{1, 2, 3} {
 			_, err := store.Append(t.Context(), input(n))
 			require.NoError(t, err)
 		}
-		_, err := fixture.DB.ExecContext(t.Context(), "UPDATE cll_entries SET appended_at='damaged' WHERE log_id='unvalidated' AND seq=2")
+		_, err := fixture.DB.ExecContext(t.Context(), bind("UPDATE "+tablePrefix+"entries SET appended_at='damaged' WHERE log_id=? AND seq=2"), logID)
 		require.NoError(t, err)
-		_, err = fixture.Open("unvalidated")
+		_, err = fixture.Open(logID)
 		require.ErrorIs(t, err, cll.ErrCorrupt)
-		skipping, err := fixture.OpenUnvalidated("unvalidated")
+		skipping, err := fixture.OpenUnvalidated(logID)
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, skipping.Close()) })
 		result, err := skipping.Append(t.Context(), input(4))
@@ -224,19 +234,20 @@ func Run(t *testing.T, fixture Fixture) {
 		require.Equal(t, uint64(4), result.Entry.Seq)
 		_, err = skipping.GetEntry(t.Context(), value(2))
 		require.ErrorIs(t, err, cll.ErrCorrupt)
-		_, err = fixture.OpenUnvalidated("no-such-log")
+		_, err = fixture.OpenUnvalidated(id("no-such-log"))
 		require.ErrorIs(t, err, cll.ErrCorrupt)
 	})
 
 	t.Run("a witness row that disagrees with its index is corrupt", func(t *testing.T) {
-		store := open(t, "witness-index")
+		logID := id("witness-index")
+		store := open(t, logID)
 		next := state()
 		witness := cll.WitnessState{WitnessID: "primary", CheckpointSize: 1, Checkpoint: []byte("checkpoint-1"), NextAttemptAt: at}
 		next.Witnesses = []cll.WitnessState{witness}
 		require.NoError(t, store.CommitCLL(t.Context(), 0, nil, next))
-		_, err := fixture.DB.ExecContext(t.Context(), "UPDATE cll_witnesses SET attempts=1 WHERE log_id='witness-index'")
+		_, err := fixture.DB.ExecContext(t.Context(), bind("UPDATE "+tablePrefix+"witnesses SET attempts=1 WHERE log_id=?"), logID)
 		require.NoError(t, err)
-		skipping, err := fixture.OpenUnvalidated("witness-index")
+		skipping, err := fixture.OpenUnvalidated(logID)
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, skipping.Close()) })
 		witness.Attempts = 1
@@ -244,10 +255,11 @@ func Run(t *testing.T, fixture Fixture) {
 	})
 
 	t.Run("a bad last sequence is corrupt", func(t *testing.T) {
-		require.NoError(t, fixture.Init("bad-last"))
-		_, err := fixture.DB.ExecContext(t.Context(), bind("INSERT INTO cll_entries(log_id,seq,value,appended_at) VALUES('bad-last',0,?,'2026-09-01T12:00:00.000Z')"), value(9))
+		logID := id("bad-last")
+		require.NoError(t, fixture.Init(logID))
+		_, err := fixture.DB.ExecContext(t.Context(), bind("INSERT INTO "+tablePrefix+"entries(log_id,seq,value,appended_at) VALUES(?,0,?,'2026-09-01T12:00:00.000Z')"), logID, value(9))
 		require.NoError(t, err)
-		store, err := fixture.OpenUnvalidated("bad-last")
+		store, err := fixture.OpenUnvalidated(logID)
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, store.Close()) })
 		_, err = store.Append(t.Context(), input(1))

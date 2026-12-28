@@ -61,7 +61,7 @@ describe.each([
 });
 
 it("accepts and refuses the shared encodings", async () => {
-  expect(doc.encodings).toHaveLength(85);
+  expect(doc.encodings).toHaveLength(87);
   for (const c of doc.encodings) {
     const verified = verifyWire02Checkpoint(
       unhex(c.cose_hex),
