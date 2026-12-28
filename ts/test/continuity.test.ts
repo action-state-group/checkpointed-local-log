@@ -159,6 +159,13 @@ describe("the current checkpoint wire form", () => {
     await expect(verifyWire02Checkpoint(statement, key)).rejects.toThrow(
       "claims out of order",
     );
+    // A second fault keeps its own reason.
+    const both = encodingVectors.cases.find(
+      (c) => c.name === "claims out of order and a wrong issued_at",
+    )!;
+    await expect(
+      verifyWire02Checkpoint(Buffer.from(both.statement_hex, "hex"), key),
+    ).rejects.toThrow("issued_at");
     const result = await countReceipts(
       statement,
       [{ serviceId: "ts-a", receipt: Uint8Array.of(0) }],

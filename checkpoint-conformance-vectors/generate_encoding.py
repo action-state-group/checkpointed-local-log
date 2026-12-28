@@ -218,6 +218,9 @@ def build() -> dict:
         "nested map out of order in an unknown claim": extra_claim({"b": 0, "a": 0}),
     }
     cases |= unordered
+    # A second fault keeps its own reason: order is named only when it is the only one.
+    cases["claims out of order and a wrong issued_at"] = statement(
+        payload=enc(dict(reversed(list(ordered({**claims, "issued_at": "yesterday"}).items())))))
     return {
         "format_version": 1,
         "note": "One well-signed checkpoint in other encodings. Every reader answers as `expected` says; "

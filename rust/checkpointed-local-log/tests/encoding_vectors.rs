@@ -84,4 +84,16 @@ fn a_checkpoint_with_claims_out_of_order_is_not_counted() {
             "not counted: claims out of order".to_string()
         )]
     );
+    // A second fault keeps its own reason.
+    let both = doc["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|case| case["name"] == "claims out of order and a wrong issued_at")
+        .unwrap();
+    let both = hex::decode(both["statement_hex"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        verify_wire02_checkpoint(&both, &key).unwrap_err().0,
+        "issued_at"
+    );
 }

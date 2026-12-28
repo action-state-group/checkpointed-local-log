@@ -13,7 +13,9 @@ TypeScript) and its drafts are documented here. The format follows
   depth, with `claims out of order` when that is its only fault (Go: `ErrClaimsOutOfOrder`).
   Counting Receipts counts none for such a checkpoint and gives each the reason
   `not counted: claims out of order`. The Rust crate 0.2.0 (and 0.1.0) wrote claims in
-  insertion order: update to 0.2.1 or later, and sign new checkpoints.
+  insertion order; its checkpoints are of the earlier form, which these verifiers already
+  refused. Crate 0.2.1 fixed the order and 0.12.0 writes the current form: update to
+  0.12.0 or later.
 - **Python**: the `dev` extra allows ruff up to 0.17, and the lint rules are
   named in `python/pyproject.toml`, so a newer ruff checks what an older one did.
 - **Dependencies**: the Go module now requires `github.com/fxamacker/cbor/v2`

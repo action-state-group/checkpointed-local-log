@@ -149,6 +149,10 @@ def test_claims_out_of_order_are_refused_and_not_counted():
         policy=ContinuityPolicy(allowance=0, max_cadence=0, default_cadence=0), producer_key=PRODUCER, now=0,
     )
     assert result.counted == frozenset() and result.refused == (("ts-a", "not counted: claims out of order"),)
+    vectors = json.loads((Path(__file__).parents[3] / "checkpoint-conformance-vectors" / "encoding-vectors.json").read_text())
+    case = next(c for c in vectors["cases"] if c["name"] == "claims out of order and a wrong issued_at")
+    with pytest.raises(Wire02Error, match="^issued_at$"):
+        verify_wire02_checkpoint(bytes.fromhex(case["statement_hex"]), bytes.fromhex(vectors["public_key_hex"]))
 
 
 @pytest.mark.parametrize("text", ["yesterday", "", "2026-02-30T00:00:00Z"])

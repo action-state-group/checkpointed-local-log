@@ -305,8 +305,14 @@ func TestClaimsOutOfOrderAreNotCounted(t *testing.T) {
 	key := unhex(t, doc.Key)
 	var statement []byte
 	for _, c := range doc.Cases {
-		if c.Name == "payload claims out of order" {
+		switch c.Name {
+		case "payload claims out of order":
 			statement = unhex(t, c.Statement)
+		case "claims out of order and a wrong issued_at":
+			// A second fault keeps its own reason.
+			_, other := checkpoint.VerifyWire02(unhex(t, c.Statement), key)
+			require.ErrorContains(t, other, "issued_at")
+			require.NotErrorIs(t, other, checkpoint.ErrClaimsOutOfOrder)
 		}
 	}
 	require.NotEmpty(t, statement)

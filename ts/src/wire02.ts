@@ -94,14 +94,14 @@ const mountains = (leaves: bigint): bigint[] => {
   return out;
 };
 
+/** The message of a checkpoint whose only fault is the key order of its claims. */
+export const CLAIMS_OUT_OF_ORDER = "claims out of order";
+
 /**
  * Check `statement` against `producerKey`, the raw public key the caller
  * already trusts for the log: Ed25519 (COSE -19 or -8), ML-DSA-65 (-49) or
  * ML-DSA-87 (-50), told apart by its length. Throws when a check fails.
  */
-/** The message of a checkpoint whose only fault is the key order of its claims. */
-export const CLAIMS_OUT_OF_ORDER = "claims out of order";
-
 export async function verifyWire02Checkpoint(
   statement: Uint8Array,
   producerKey: Uint8Array,
