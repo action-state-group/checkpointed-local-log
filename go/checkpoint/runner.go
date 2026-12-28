@@ -342,7 +342,7 @@ func (r *Runner) verifyCheckpoint(state cll.State, tree *mmr.Tree) (Record, erro
 		return Record{}, fmt.Errorf("%w: stored checkpoint peaks mismatch", cll.ErrCorrupt)
 	}
 	record, err := ParseRecordWith(tree.Hash(), checkpoint.Bytes)
-	if err != nil || record.LogID != r.config.LogID || record.MMRSize != checkpoint.Size || !samePeaks(record.NewPeaks, checkpoint.Peaks) {
+	if err != nil || record.Issuer != r.config.LogID || record.LogID != r.config.LogID || record.MMRSize != checkpoint.Size || !samePeaks(record.NewPeaks, checkpoint.Peaks) {
 		return Record{}, fmt.Errorf("%w: stored checkpoint metadata mismatch", cll.ErrCorrupt)
 	}
 	root, err := treeRootAt(tree, checkpoint.Size)

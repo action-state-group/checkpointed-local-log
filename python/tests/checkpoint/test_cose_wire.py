@@ -545,7 +545,7 @@ def test_content_type_is_cbor_shaped(signer: Ed25519TestSigner) -> None:
 
 
 def test_subject_is_constant_per_log_and_the_pre_02_form_still_verifies(signer: Ed25519TestSigner) -> None:
-    """CLL -02: sub is one value per log. The pre-02 "<log>#<size>" still verifies; anything else does not."""
+    """CLL -02: sub is one value per log. The pre-02 "<log>#<size>" names the same log; any other sub another."""
     store = MemoryNodeStore()
     _grow(store, 3, seed=1)
     cp = _checkpoint(
@@ -569,10 +569,16 @@ def test_subject_is_constant_per_log_and_the_pre_02_form_still_verifies(signer: 
 
     subjects["force"] = f"log-a#{cp.mmr_size}"
     assert verify_checkpoint_cose_offline(checkpoint_to_cose(cp, Capture(), peaks)).ok
-    for bad in ("log-b", f"log-a#{cp.mmr_size + 1}", ""):
-        subjects["force"] = bad
+    # Any other sub, another checkpoint's size included, is another log of the
+    # same issuer.
+    for other in ("log-b", f"log-a#{cp.mmr_size + 1}"):
+        subjects["force"] = other
         result = verify_checkpoint_cose_offline(checkpoint_to_cose(cp, Capture(), peaks))
-        assert not result.ok, bad
+        assert result.ok, other
+        assert (result.decoded.issuer, result.decoded.log_id) == ("log-a", f"log-a\x1f{other}")
+
+    subjects["force"] = ""
+    assert not verify_checkpoint_cose_offline(checkpoint_to_cose(cp, Capture(), peaks)).ok
 
 
 @pytest.mark.parametrize(

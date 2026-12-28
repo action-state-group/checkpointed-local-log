@@ -43,7 +43,14 @@ const guardedCrypto = (crypto: CheckpointCrypto): CheckpointCrypto => ({
 });
 
 export interface CheckpointMetadata {
+  /**
+   * The signed `iss` when the signed `sub` equals it (or has the pre-02 form),
+   * otherwise `iss`, U+001F and `sub`. No character is refused, so two logs can
+   * give one `logId`: compare `(issuer, logId)`.
+   */
   readonly logId: string;
+  /** The signed `iss`, whose trusted key signs every log of it. */
+  readonly issuer: string;
   readonly size: bigint;
   readonly peaks: readonly Uint8Array[];
   readonly previousSize: bigint;
@@ -582,8 +589,9 @@ function decodeCheckpointStatement(
   if (typeof cwt.get(1) !== "string" || typeof cwt.get(2) !== "string")
     return undefined;
   const [logId, subject] = cwtIdentity(items[0]);
-  // No iss is refused for its characters (draft -06); it has to name something.
-  if (logId === "") return undefined;
+  // Neither claim is refused for its characters (draft -06); each has to name
+  // something.
+  if (logId === "" || subject === "") return undefined;
 
   const decoded = decodeClaims(items[2], ordered);
   if (decoded?.claims.get("kind") !== "cll-checkpoint") return undefined;
@@ -800,7 +808,7 @@ async function checkpointClaimsHold(
   crypto: CheckpointCrypto,
   statement: NonNullable<ReturnType<typeof decodeCheckpointStatement>>,
 ): Promise<boolean> {
-  const { logId, subject, claims } = statement;
+  const { claims } = statement;
   const logSize = claims.get("log_size");
   const previousSize = claims.get("prev_size");
   const issuedAt = claims.get("issued_at");
@@ -812,13 +820,7 @@ async function checkpointClaimsHold(
     (previousSize as number) < 0 ||
     (previousSize as number) > (logSize as number) ||
     typeof issuedAt !== "string" ||
-    !isRfc3339(issuedAt) ||
-    // The pre-02 "<log>#<size>" form, which no ML-DSA checkpoint carries.
-    (subject !== logId &&
-      !(
-        ED25519_ALGORITHMS.includes(statement.alg) &&
-        subject === `${logId}#${logSize as number}`
-      ))
+    !isRfc3339(issuedAt)
   )
     return false;
   const logSizeBig = BigInt(logSize as number);
@@ -1267,11 +1269,19 @@ async function metadataOf(
   crypto: CheckpointCrypto,
   decoded: NonNullable<ReturnType<typeof decodeCheckpointStatement>>,
 ): Promise<CheckpointMetadata> {
-  const { claims, kid, logId } = decoded;
+  const { claims, kid, logId: issuer, subject, alg } = decoded;
+  // Writers sign sub equal to iss. Ed25519 checkpoints signed before -02 carry
+  // "<iss>#<size>", which names the same log. Any other sub is another log of
+  // the same issuer.
+  const sameLog =
+    subject === issuer ||
+    (ED25519_ALGORITHMS.includes(alg) &&
+      subject === `${issuer}#${claims.get("log_size") as number}`);
   const previousSize = BigInt(claims.get("prev_size") as number);
   const { peaks, previousPeaks } = claimPeaks(claims)!;
   return {
-    logId,
+    logId: sameLog ? issuer : `${issuer}\u001f${subject}`,
+    issuer,
     size: BigInt(claims.get("log_size") as number),
     peaks,
     previousSize,

@@ -419,7 +419,8 @@ where
             Some(decoded) if verified.ok => decoded,
             _ => return Err("signature mismatch"),
         };
-        if decoded.log_id != self.config.log_id
+        if decoded.issuer != self.config.log_id
+            || decoded.log_id != self.config.log_id
             || decoded.key_id != self.signer.key_id()
             || decoded.mmr_size != size
             || decoded.peaks != peaks

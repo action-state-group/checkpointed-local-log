@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **A checkpoint whose `sub` differs from its `iss` is accepted** as another log of the same
+  issuer (#493). Its log id is `iss`, U+001F and `sub`; a `sub` equal to `iss` (or the pre-02
+  `<iss>#<size>`) keeps the log id `iss`, as before. Decoded records also give the `issuer`,
+  whose trusted key signs every log of it. No character is refused, so compare
+  `(issuer, log id)`. A witness may key a `<iss>/logs/<N>` log by its `sub` alone: never
+  compare its key with this id without a mapping. An empty `sub` is still refused.
+  Breaking for code that builds a `DecodedCheckpointCose` by hand: it has a new field.
 - **`continuity::count_receipts_with_profile` (#489)** counts Receipts for a CNSA 2.0
   checkpoint over an MMR_SHA384 log; `count_receipts` behaves as before.
 - **A checkpoint with no content type is accepted** by every verifier, as draft -06 does.

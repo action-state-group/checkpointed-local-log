@@ -530,6 +530,11 @@ class DecodedCheckpointCose:
     cadence_invalid: bool = False
     #: The claims are in the draft -01 form, not the current one.
     earlier_form: bool = False
+    #: The signed ``iss``, whose trusted key signs every log of it. ``log_id``
+    #: is ``iss`` when ``sub`` equals it (or has the pre-02 form), otherwise
+    #: ``iss``, U+001F and ``sub``. No character is refused, so two logs can
+    #: give one ``log_id``: compare ``(issuer, log_id)``.
+    issuer: str = ""
 
     def to_checkpoint_record(self) -> CheckpointRecord:
         """Reconstruct a :class:`CheckpointRecord` from these fields --
@@ -852,6 +857,8 @@ def _decode_claims(
         raise ValueError(f"claims 'kind' is not {WIRE_KIND!r}")
     if not issuer:
         raise ValueError("statement carries no CWT issuer (log identity)")
+    if not subject:
+        raise ValueError("statement carries no CWT subject")
 
     mmr_size = claims.get("log_size")
     prev_size = claims.get("prev_size")
@@ -907,10 +914,11 @@ def _decode_claims(
     if not isinstance(issued_at, str) or not _is_issued_at(issued_at):
         raise ValueError("issued_at must be an RFC 3339 date-time")
 
-    # The log's own id is what -02 requires; "<log>#<size>" is the pre-02 form, still accepted
-    # so stored checkpoints keep verifying. ML-DSA checkpoints are newer than that form.
-    if subject != issuer and (ml_dsa or subject != f"{issuer}#{mmr_size}"):
-        raise ValueError("CWT subject must be the log id (or the pre-02 '<log>#<size>' with this checkpoint's size)")
+    # Writers sign sub equal to iss. Ed25519 checkpoints signed before -02 carry
+    # "<iss>#<size>", which names the same log. Any other sub is another log of
+    # the same issuer.
+    same_log = subject == issuer or (not ml_dsa and subject == f"{issuer}#{mmr_size}")
+    log_id = issuer if same_log else f"{issuer}\x1f{subject}"
 
     # A cadence never fails a checkpoint. Major type 0 is an unsigned integer;
     # a float, null or negative integer is not one.
@@ -954,7 +962,8 @@ def _decode_claims(
             )
 
     return DecodedCheckpointCose(
-        log_id=issuer,
+        log_id=log_id,
+        issuer=issuer,
         mmr_size=mmr_size,
         root=root,
         new_peak_hashes=new_peak_hashes,
@@ -1183,7 +1192,7 @@ def checkpoint_outcome(
         order_only = claims.reason == CLAIMS_NOT_DETERMINISTIC
         if not claims.ok and not order_only:
             return "malformed"
-        log_id = claims.decoded.log_id if claims.ok else _statement_log(cose)
+        issuer = claims.decoded.issuer if claims.ok else _statement_log(cose)
     except HashFailureError:
         raise
     except Exception:  # noqa: BLE001 -- a statement that cannot be read
@@ -1210,7 +1219,7 @@ def checkpoint_outcome(
         for key in trusted_keys
         if isinstance(key, TrustedKey)
         and key.fits()
-        and key.log_id == log_id
+        and key.log_id == issuer
         and key_fits_alg(key, alg, profile)
         and key.key_id(profile) == kid
     ]
@@ -1369,7 +1378,7 @@ def _verify_trusted(
             errors.append(f"COSE checkpoint signature profile: {code}")
             continue
         checked = _check_parsed(_verified_fields(cose_bytes, payload), kid, CoseCheckpointVerification(), profile)
-        statement_log = checked.decoded.log_id if checked.ok else _statement_log(cose_bytes)
+        statement_log = checked.decoded.issuer if checked.ok else _statement_log(cose_bytes)
         if (checked.ok or checked.reason) and statement_log != key.log_id:
             errors.append("the statement's log is not the log its trusted key is for")
             continue

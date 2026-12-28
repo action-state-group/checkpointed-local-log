@@ -76,9 +76,14 @@ func TestCheckpointSubjectIsConstantPerLog(t *testing.T) {
 	_, err = ParseRecord(legacy)
 	require.NoError(t, err)
 
-	// Any other sub is refused, including another checkpoint's size.
-	for _, bad := range []string{"other-log", "test-log#1", "test-log#", ""} {
-		_, err = ParseRecord(resign(t, private, second, bad))
-		require.Error(t, err, bad)
+	// Any other sub, another checkpoint's size included, is another log of the
+	// same issuer.
+	for _, other := range []string{"other-log", "test-log#1", "test-log#"} {
+		record, err := ParseRecord(resign(t, private, second, other))
+		require.NoError(t, err, other)
+		require.Equal(t, "test-log", record.Issuer)
+		require.Equal(t, "test-log\x1f"+other, record.LogID)
 	}
+	_, err = ParseRecord(resign(t, private, second, ""))
+	require.Error(t, err)
 }

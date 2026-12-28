@@ -327,7 +327,8 @@ class CheckpointRunner:
         """Whether a verified statement is this log's checkpoint of ``checkpoint``'s
         state, signed by a key the runner accepts."""
         return not (
-            decoded.log_id != self._log_id
+            decoded.issuer != self._log_id
+            or decoded.log_id != self._log_id
             or (
                 decoded.key_id != self._signer.key_id
                 if self._authorized_key_ids is None

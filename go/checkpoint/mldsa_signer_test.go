@@ -377,9 +377,9 @@ func TestNewMLDSASignerRefusesAZeroKey(t *testing.T) {
 	require.Error(t, err)
 }
 
-// The pre-02 "<log>#<size>" subject stays readable for Ed25519 history only;
-// an ML-DSA checkpoint carries the log id as its subject.
-func TestParseRecordRefusesTheLegacySubjectForMLDSA(t *testing.T) {
+// The pre-02 "<log>#<size>" subject names the log itself in Ed25519 history
+// only; on an ML-DSA checkpoint it is another log's subject.
+func TestParseRecordReadsTheLegacySubjectAsAnotherLogForMLDSA(t *testing.T) {
 	signer := newTestMLDSASigner(t, mldsa.MLDSA65(), ProfileDefault)
 	payload, peak := testPayload(t, signer.KeyID())
 	parsed, err := ParsePayload(payload)
@@ -396,8 +396,10 @@ func TestParseRecordRefusesTheLegacySubjectForMLDSA(t *testing.T) {
 	require.NoError(t, message.Sign(rand.Reader, nil, mldsaCOSESigner{private: signer.private, alg: cose.Algorithm(AlgMLDSA65)}))
 	encoded, err := message.MarshalCBOR()
 	require.NoError(t, err)
-	_, err = ParseRecord(encoded)
-	require.ErrorContains(t, err, "subject")
+	record, err := ParseRecord(encoded)
+	require.NoError(t, err)
+	require.Equal(t, parsed.LogID, record.Issuer)
+	require.Equal(t, parsed.LogID+"\x1f"+parsed.LogID+"#1", record.LogID)
 }
 
 // Under the CNSA 2.0 profile the log is MMR_SHA384 (48-byte node values,
