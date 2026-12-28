@@ -10,6 +10,7 @@ use coset::cbor::value::Value as Cbor;
 use coset::{CoseSign1, TaggedCborSerializable as _};
 use ed25519_dalek::{Signer as _, SigningKey};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 fn vectors() -> Value {
     let path = format!(
@@ -319,6 +320,25 @@ fn a_bad_map_key_is_named_in_the_error() {
         assert_eq!(
             verified.errors,
             ["statement has an indefinite length, a repeated map key or a map key that is not an integer or a text string"],
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn every_entry_hash_vector_is_the_signing_bodys() {
+    let doc = vectors();
+    let hashes = doc["entry_hashes"].as_object().unwrap();
+    assert!(!hashes.is_empty());
+    for (name, want) in hashes {
+        let statement = unhex(&doc["statements"][name.as_str()]);
+        let decoded = verify_checkpoint_cose_offline(&statement)
+            .decoded
+            .unwrap_or_else(|| panic!("{name}"));
+        let digest = decoded.to_checkpoint_record().digest();
+        assert_eq!(
+            hex::encode(Sha256::digest(hex::decode(digest).unwrap())),
+            want.as_str().unwrap(),
             "{name}"
         );
     }

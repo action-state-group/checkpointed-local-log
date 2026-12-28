@@ -188,7 +188,8 @@ Python's `json.dumps(sort_keys=True, separators=(",", ":"))` writes. The
   with no key list. `cadence` holds what the reader returns for that claim:
   its value, that it is present but invalid, or neither. `entry_hashes` holds
   the witness entry hash of statements whose `issued_at` a UTC re-formatting
-  would change (Go, Python and TypeScript derive it). The TypeScript browser
+  would change, and of the `log name` statements (Go, Python, Rust and
+  TypeScript derive it). The TypeScript browser
   entry takes Ed25519 keys only and reports a readable ML-DSA statement as
   `no-covering-key`. `generate_outcome.py` writes the file, signing most
   statements with a fixed seed and taking the others from
