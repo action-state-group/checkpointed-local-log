@@ -969,7 +969,9 @@ name = "cll-interval-checker"
 version = "0.0.0"
 dependencies = [
  "checkpointed-local-log",
+ "hex",
  "serde",
+ "serde_json",
  "sha2",
 ]
 
