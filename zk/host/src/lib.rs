@@ -32,9 +32,11 @@ fn env<'a>(
     predicate: &Predicate,
     records: &[Vec<u8>],
 ) -> Result<ExecutorEnv<'a>, String> {
+    let framed = checker::frame_records(records);
     ExecutorEnv::builder()
-        .write(&(log_id, c1, c2, predicate, records))
+        .write(&(log_id, c1, c2, predicate, framed.len() as u32))
         .map_err(|e| e.to_string())?
+        .write_slice(&framed)
         .build()
         .map_err(|e| e.to_string())
 }

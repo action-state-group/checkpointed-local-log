@@ -102,6 +102,37 @@ pub enum Error {
     PeakCount,
     /// Appending the records to `c1` does not give `c2`.
     NotAnExtension,
+    /// The private input is not a sequence of framed records.
+    Framing,
+}
+
+/// The records as one byte string, each as its length (four bytes,
+/// little-endian) and its bytes: how the prover hands them to the guest,
+/// which reads bytes far more cheaply than a decoded list.
+pub fn frame_records<R: AsRef<[u8]>>(records: &[R]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for record in records {
+        let record = record.as_ref();
+        out.extend_from_slice(&(record.len() as u32).to_le_bytes());
+        out.extend_from_slice(record);
+    }
+    out
+}
+
+/// The records of [`frame_records`], borrowed from `framed`.
+pub fn unframe_records(mut framed: &[u8]) -> Result<Vec<&[u8]>, Error> {
+    let mut records = Vec::new();
+    while !framed.is_empty() {
+        let (len, rest) = framed.split_first_chunk::<4>().ok_or(Error::Framing)?;
+        let len = u32::from_le_bytes(*len) as usize;
+        if rest.len() < len {
+            return Err(Error::Framing);
+        }
+        let (record, rest) = rest.split_at(len);
+        records.push(record);
+        framed = rest;
+    }
+    Ok(records)
 }
 
 /// The heights of the peaks of an MMR of `size` nodes, tallest first.
@@ -186,16 +217,17 @@ impl Frontier {
 /// Checks that appending the digests of `records` to `c1` gives `c2`, and
 /// returns the public inputs, `result` saying whether every record satisfies
 /// `predicate`. An error means there is nothing to prove.
-pub fn check(
+pub fn check<R: AsRef<[u8]>>(
     log_id: LogId,
     c1: Checkpoint,
     c2: Checkpoint,
     predicate: &Predicate,
-    records: &[Vec<u8>],
+    records: &[R],
 ) -> Result<Journal, Error> {
     let mut frontier = Frontier::open(&c1)?;
     let mut result = true;
     for record in records {
+        let record = record.as_ref();
         frontier.append(&record_digest(record));
         result &= predicate.eval(record);
     }
