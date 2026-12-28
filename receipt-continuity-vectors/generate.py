@@ -413,7 +413,8 @@ def parse_receipt(raw: bytes):
     return protected, c.decode(protected), proof, sig
 
 
-def count(cose: bytes, raw: bytes, service: str, now: int, policy: dict = POLICY) -> tuple[bool, str]:
+def count(cose: bytes, raw: bytes, service: str, now: int, policy: dict = POLICY,
+          claims: dict | None = None) -> tuple[bool, str]:
     """Whether a verifier relying on continuity counts this Receipt.
 
     This tests the continuity conditions only. It is not a general Receipt
@@ -422,11 +423,14 @@ def count(cose: bytes, raw: bytes, service: str, now: int, policy: dict = POLICY
     keys out of order. ``../checkpoint-conformance-vectors`` covers those
     rules."""
     # Receipts are counted only for a checkpoint that passes the checkpoint checks.
-    try:
-        _identity, claims = c.parse_and_verify_signature(cose, c.raw_public(c.signing_key(PRODUCER_SEED)))
-        c.check_claims(claims)
-    except c.CheckpointError as exc:
-        return False, "checkpoint-" + exc.code
+    # ``claims`` is given for a checkpoint already checked elsewhere (the CNSA 2.0
+    # ones, which cll02 cannot check).
+    if claims is None:
+        try:
+            _identity, claims = c.parse_and_verify_signature(cose, c.raw_public(c.signing_key(PRODUCER_SEED)))
+            c.check_claims(claims)
+        except c.CheckpointError as exc:
+            return False, "checkpoint-" + exc.code
     cadence = claims.get("cadence", policy["default_cadence"])
     if isinstance(cadence, bool) or not isinstance(cadence, int) or cadence < 0:
         return False, "cadence-not-uint"
@@ -740,6 +744,81 @@ def unprotected_header_cases(cps: dict[str, bytes]) -> list[dict]:
 
 # -- manifest ----------------------------------------------------------------------
 
+# The text every library gives a Receipt it does not count.
+LIBRARY_REASON = {
+    "iat-stale": "iat is stale",
+    "status-not-valid-for-prev-size": "cll-continuity status does not apply",
+    "checkpoint-digest-mismatch": "cll-continuity names another checkpoint",
+    "receipt-not-verified": "receipt does not verify",
+}
+
+
+def cnsa2_cases() -> list[dict]:
+    """Counting under the CNSA 2.0 profile: an ML-DSA-87 checkpoint over an
+    MMR_SHA384 log. The checkpoints are ../cll-03-signature-vectors', whose own
+    generator verifies them. Only the checkpoint follows the profile: the entry
+    a Receipt proves, and the digest it names, stay SHA-256."""
+    signature = json.loads((HERE.parent / "cll-03-signature-vectors" / "vectors.json").read_text())
+    vectors = {case["id"]: case for case in signature["cases"]}
+    iat = T0 + 3610
+    out = []
+
+    def receipt_for(cid: str, service: str, status: int, *, at: int = iat, named=None, entry=None) -> bytes:
+        cose = bytes.fromhex(vectors[cid]["cose_hex"])
+        header = protected_header(iat=at, continuity=[status, named or digest(cose)])
+        return receipt(service, header, [leaf_hash(entry or sha(entry_statement(cose)))], 0)
+
+    def case(case_id, why, cid, profile, receipts, *, refuses_checkpoint=False, expected):
+        cose = bytes.fromhex(vectors[cid]["cose_hex"])
+        claims = c.decode(split(cose)[1])
+        counted, refused = [], []
+        for service, raw in receipts:
+            if refuses_checkpoint:
+                refused.append([service, "checkpoint: "])
+                continue
+            ok, reason = count(cose, raw, service, iat + 600, claims=claims)
+            if ok:
+                counted.append(service)
+            else:
+                refused.append([service, LIBRARY_REASON[reason]])
+        if counted != expected:
+            raise SystemExit(f"{case_id}: reference verifier counts {counted}")
+        out.append({"id": case_id, "why": why, "profile": profile, "checkpoint_hex": hx(cose),
+                    "producer_key": vectors[cid]["key"]["pub"], "now": iat + 600,
+                    "receipts": [{"service": service, "receipt_hex": hx(raw)} for service, raw in receipts],
+                    "counted": counted, "refused": refused})
+
+    cp1, cp2 = "cnsa2-ml-dsa-87-cp1", "cnsa2-ml-dsa-87-cp2"
+    case("pos-first-checkpoint", "status 0 for the first checkpoint of an MMR_SHA384 log",
+         cp1, "cnsa2", [("ts-a", receipt_for(cp1, "ts-a", 0))], expected=["ts-a"])
+    case("pos-later-checkpoint", "a checkpoint with a consistency proof of 48-byte nodes, two services",
+         cp2, "cnsa2", [("ts-a", receipt_for(cp2, "ts-a", 1)), ("ts-b", receipt_for(cp2, "ts-b", 1))],
+         expected=["ts-a", "ts-b"])
+    case("one-of-two-stale", "only the fresh Receipt counts",
+         cp2, "cnsa2", [("ts-a", receipt_for(cp2, "ts-a", 1)),
+                        ("ts-b", receipt_for(cp2, "ts-b", 1, at=iat - 86400))], expected=["ts-a"])
+    case("neg-first-status-on-later-checkpoint", "status 0 although prev_size is not 0",
+         cp2, "cnsa2", [("ts-a", receipt_for(cp2, "ts-a", 0))], expected=[])
+    cose2 = bytes.fromhex(vectors[cp2]["cose_hex"])
+    protected, payload, _ = split(cose2)
+    sig_structure = c.cbor(["Signature1", protected, b"", payload])
+    case("neg-digest-sha384", "the assertion names a truncated SHA-384 of the Sig_structure, not its SHA-256",
+         cp2, "cnsa2", [("ts-a", receipt_for(cp2, "ts-a", 1, named=hashlib.sha384(sig_structure).digest()[:32]))],
+         expected=[])
+    case("neg-entry-sha384", "the service logged a truncated SHA-384 of the entry statement",
+         cp2, "cnsa2",
+         [("ts-a", receipt_for(cp2, "ts-a", 1, entry=hashlib.sha384(entry_statement(cose2)).digest()[:32]))],
+         expected=[])
+    case("neg-default-profile-refuses-cnsa2", "a verifier not applying the profile counts nothing",
+         cp2, "default", [("ts-a", receipt_for(cp2, "ts-a", 1))], refuses_checkpoint=True, expected=[])
+    plain = "ml-dsa-87-cp2"
+    case("pos-default-control", "the same producer algorithm over the MMR_SHA256 log, default profile",
+         plain, "default", [("ts-a", receipt_for(plain, "ts-a", 1))], expected=["ts-a"])
+    case("neg-cnsa2-profile-refuses-default", "a verifier applying the profile counts nothing for a SHA-256 log",
+         plain, "cnsa2", [("ts-a", receipt_for(plain, "ts-a", 1))], refuses_checkpoint=True, expected=[])
+    return out
+
+
 def manifest() -> dict:
     cps = load_checkpoints()
     pub = {name: hx(c.raw_public(c.signing_key(seed))) for name, seed in SERVICES.items()}
@@ -768,6 +847,7 @@ def manifest() -> dict:
         "counting": counting_cases(cps),
         "sets": set_cases(cps),
         "unprotected_header": unprotected_header_cases(cps),
+        "cnsa2_counting": cnsa2_cases(),
     }
 
 

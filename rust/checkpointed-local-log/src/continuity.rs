@@ -4,12 +4,13 @@ use std::collections::BTreeSet;
 
 use sha2::{Digest, Sha256};
 
+use crate::checkpoint::SignatureProfile;
 use crate::log::MAX_WITNESS_RESPONSE_BYTES;
 use crate::scrapi::{decode_receipt_parts_alg, InclusionProof, ReceiptItem as Item};
 use crate::wire02::Wire02Error;
 use crate::wire02::{
-    key_algs, sig_structure, verify_signature, verify_wire02_checkpoint, Wire02Checkpoint,
-    CLAIMS_OUT_OF_ORDER,
+    key_algs, sig_structure, verify_signature, verify_wire02_checkpoint_with_profile,
+    Wire02Checkpoint, CLAIMS_OUT_OF_ORDER,
 };
 
 /// The protected header label of `cll-continuity`: a private-use stand-in for
@@ -65,6 +66,29 @@ pub fn count_receipts(
     producer_key: &[u8],
     now: i64,
 ) -> Result<ContinuityResult, String> {
+    count_receipts_with_profile(
+        checkpoint,
+        receipts,
+        services,
+        policy,
+        producer_key,
+        now,
+        SignatureProfile::Default,
+    )
+}
+
+/// [`count_receipts`] with the checkpoint checked under `profile`
+/// ([`verify_wire02_checkpoint_with_profile`]). The profile does not change the
+/// Receipts: a service's entry and the digest it names are SHA-256.
+pub fn count_receipts_with_profile(
+    checkpoint: &[u8],
+    receipts: &[ContinuityReceipt<'_>],
+    services: &[ContinuityService],
+    policy: &ContinuityPolicy,
+    producer_key: &[u8],
+    now: i64,
+    profile: SignatureProfile,
+) -> Result<ContinuityResult, String> {
     if let Some(s) = services.iter().find(|s| key_algs(&s.public_key).is_none()) {
         return Err(format!(
             "service {} needs an Ed25519 or ML-DSA public key",
@@ -72,7 +96,7 @@ pub fn count_receipts(
         ));
     }
     let mut result = ContinuityResult::default();
-    let decoded = verify_wire02_checkpoint(checkpoint, producer_key)
+    let decoded = verify_wire02_checkpoint_with_profile(checkpoint, producer_key, profile)
         .map_err(|e| e.to_string())
         .and_then(|cp| cadence(&cp, policy).map(|cadence| (cp, cadence)));
     let (decoded, cadence) = match decoded {

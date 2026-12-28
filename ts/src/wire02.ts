@@ -13,22 +13,40 @@ import {
   entryStatement,
   isRfc3339,
 } from "./checkpoint-verify.js";
+import { sha384 } from "@noble/hashes/sha2.js";
 import { sha256 } from "./sha256.js";
-import { keyAlgs, keyId, verifySignature } from "./signature.js";
+import {
+  checkProfile,
+  keyAlgs,
+  keyId,
+  type SignatureProfile,
+  verifySignature,
+} from "./signature.js";
 import { leafCount, rootFromPeaks, verifyConsistency } from "./mmr.js";
 
 export const MAX_CHECKPOINT_BYTES = 1 << 20;
-const sha = (...parts: readonly Uint8Array[]): Uint8Array => {
+const join = (parts: readonly Uint8Array[]): Uint8Array => {
   const joined = new Uint8Array(parts.reduce((n, part) => n + part.length, 0));
   let at = 0;
   for (const part of parts) {
     joined.set(part, at);
     at += part.length;
   }
-  return sha256(joined);
+  return joined;
 };
-const mmrHash = (...parts: readonly Uint8Array[]): Promise<Uint8Array> =>
-  Promise.resolve(sha(...parts));
+/** The log hash of each profile, and its node width in bytes. */
+const LOG_HASH = {
+  default: {
+    width: 32,
+    hash: (...parts: readonly Uint8Array[]): Promise<Uint8Array> =>
+      Promise.resolve(sha256(join(parts))),
+  },
+  cnsa2: {
+    width: 48,
+    hash: (...parts: readonly Uint8Array[]): Promise<Uint8Array> =>
+      Promise.resolve(sha384(join(parts))),
+  },
+};
 const bytesEqual = (a: Uint8Array, b: Uint8Array): boolean =>
   a.length === b.length && a.every((byte, i) => byte === b[i]);
 
@@ -78,11 +96,11 @@ const uint = (value: CborValue | undefined, name: string): bigint =>
     ? value
     : fail(`${name} is not an unsigned integer`);
 
-const split = (commitment: Uint8Array): Uint8Array[] => {
-  if (commitment.length % 32 !== 0) fail("commitment length");
+const split = (commitment: Uint8Array, width: number): Uint8Array[] => {
+  if (commitment.length % width !== 0) fail("commitment length");
   const peaks: Uint8Array[] = [];
-  for (let i = 0; i < commitment.length; i += 32)
-    peaks.push(commitment.subarray(i, i + 32));
+  for (let i = 0; i < commitment.length; i += width)
+    peaks.push(commitment.subarray(i, i + width));
   return peaks;
 };
 
@@ -100,12 +118,19 @@ export const CLAIMS_OUT_OF_ORDER = "claims out of order";
 /**
  * Check `statement` against `producerKey`, the raw public key the caller
  * already trusts for the log: Ed25519 (COSE -19 or -8), ML-DSA-65 (-49) or
- * ML-DSA-87 (-50), told apart by its length. Throws when a check fails.
+ * ML-DSA-87 (-50), told apart by its length. Under `profile` `"cnsa2"` only an
+ * ML-DSA-87 key, a SHA-384 `kid` and an MMR_SHA384 log (48-byte commitment
+ * peaks and proof nodes) pass. Throws when a check fails.
  */
 export async function verifyWire02Checkpoint(
   statement: Uint8Array,
   producerKey: Uint8Array,
+  options: { readonly profile?: SignatureProfile } = {},
 ): Promise<Wire02Checkpoint> {
+  // Only an absent profile is the default: a null is refused, as Python does.
+  const profile = options.profile === undefined ? "default" : options.profile;
+  checkProfile(profile);
+  const { width, hash: mmrHash } = LOG_HASH[profile];
   const algs = keyAlgs(producerKey);
   if (algs === undefined) fail("producer key is not an Ed25519 or ML-DSA key");
   if (statement.length > MAX_CHECKPOINT_BYTES) fail("is too large");
@@ -131,7 +156,11 @@ export async function verifyWire02Checkpoint(
   asMap(unprotected!, "unprotected header");
   const headers = asMap(decode(protectedBytes), "protected header");
   const alg = headers.get(1n);
-  if (typeof alg !== "bigint" || !algs!.includes(alg))
+  if (
+    typeof alg !== "bigint" ||
+    !algs!.includes(alg) ||
+    (profile === "cnsa2" && alg !== -50n)
+  )
     fail("alg does not fit the trusted producer key");
   if (headers.has(2n)) {
     const crit = headers.get(2n);
@@ -151,7 +180,7 @@ export async function verifyWire02Checkpoint(
   if (
     !bytesEqual(
       bytes(headers.get(4n), "kid"),
-      keyId(producerKey, alg as bigint),
+      keyId(producerKey, alg as bigint, profile),
     )
   )
     fail("kid is not the trusted producer key");
@@ -192,8 +221,8 @@ export async function verifyWire02Checkpoint(
   if (leaves === undefined || previousLeaves === undefined)
     fail("size is not a complete MMR size");
   if (previousSize > logSize) fail("prev_size is greater than log_size");
-  const peaks = split(commitment);
-  const previousPeaks = split(previousCommitment);
+  const peaks = split(commitment, width);
+  const previousPeaks = split(previousCommitment, width);
   if (
     peaks.length !== mountains(leaves!).length ||
     previousPeaks.length !== mountains(previousLeaves!).length
@@ -219,7 +248,7 @@ export async function verifyWire02Checkpoint(
       if (!Array.isArray(value)) return fail("consistency_proof path");
       return (value as readonly CborValue[]).map((node) => {
         const out = bytes(node, "consistency_proof node");
-        return out.length === 32 ? out : fail("consistency_proof node");
+        return out.length === width ? out : fail("consistency_proof node");
       });
     };
     if (!Array.isArray(paths)) fail("consistency_proof paths");
@@ -248,7 +277,7 @@ export async function verifyWire02Checkpoint(
     };
     const oldRoot = await rootFromPeaks(mmrHash, previousPeaks);
     const newRoot = await rootFromPeaks(mmrHash, peaks);
-    if (!(await verifyConsistency(mmrHash, oldRoot, newRoot, proof)))
+    if (!(await verifyConsistency(mmrHash, oldRoot, newRoot, proof, width)))
       fail("consistency_proof does not verify");
   }
   // Last, so that the message means key order is the only fault: the decode of
@@ -263,6 +292,6 @@ export async function verifyWire02Checkpoint(
     commitment,
     previousCommitment,
     claims,
-    digest: sha(sigStructure),
+    digest: sha256(sigStructure),
   };
 }

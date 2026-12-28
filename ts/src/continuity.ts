@@ -4,7 +4,12 @@ import { CborMap } from "./cbor-strict.js";
 import { entryStatement } from "./checkpoint-verify.js";
 import { HashFailureError } from "./errors.js";
 import { verifyReceiptInclusion } from "./receipt.js";
-import { keyAlgs, verifySignature } from "./signature.js";
+import {
+  checkProfile,
+  keyAlgs,
+  type SignatureProfile,
+  verifySignature,
+} from "./signature.js";
 import { limits } from "./types.js";
 import {
   MAX_CHECKPOINT_BYTES,
@@ -123,9 +128,17 @@ export async function countReceipts(
     readonly policy: ContinuityPolicy;
     readonly producerKey: Uint8Array;
     readonly now: number;
+    /**
+     * How the checkpoint is checked (`verifyWire02Checkpoint`). It does not
+     * change the Receipts: a service's entry and digest are SHA-256.
+     */
+    readonly profile?: SignatureProfile;
   },
 ): Promise<ContinuityResult> {
   const { services, policy, producerKey } = options;
+  // Only an absent profile is the default: a null is refused, as Python does.
+  const profile = options.profile === undefined ? "default" : options.profile;
+  checkProfile(profile);
   const allowance = seconds(policy.allowance, "allowance");
   const maxCadence = seconds(policy.maxCadence, "maxCadence");
   const defaultCadence = seconds(policy.defaultCadence, "defaultCadence");
@@ -149,7 +162,7 @@ export async function countReceipts(
   let decoded: Wire02Checkpoint;
   let cadence: bigint;
   try {
-    decoded = await verifyWire02Checkpoint(statement, producerKey);
+    decoded = await verifyWire02Checkpoint(statement, producerKey, { profile });
     const claim = decoded.claims.has("cadence")
       ? decoded.claims.get("cadence")
       : defaultCadence;

@@ -169,3 +169,12 @@ originally. Under the entry convention above (the hash of the statement with its
 unprotected header emptied) the resubmitted envelope has the same entry, so
 the Receipt proves inclusion of that entry whichever unprotected header it
 carries.
+
+## `cnsa2_counting`
+
+Counting under the CNSA 2.0 profile: an ML-DSA-87 checkpoint over an MMR_SHA384
+log, taken from `../cll-03-signature-vectors`, with Receipts from the same
+services. Each case gives the `profile` the verifier applies, the services it
+counts and, for each Receipt it does not count, the start of the reason. Only the
+checkpoint follows the profile: the entry a Receipt proves and the digest it
+names are SHA-256.

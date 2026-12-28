@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **`continuity::count_receipts_with_profile` (#489)** counts Receipts for a CNSA 2.0
+  checkpoint over an MMR_SHA384 log; `count_receipts` behaves as before.
+
 ## 0.19.0 — 2026-12-27
 
 - **`verify_wire02_checkpoint` checks the key order of the claims** and refuses a map
