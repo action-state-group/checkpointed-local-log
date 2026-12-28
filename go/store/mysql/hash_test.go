@@ -250,3 +250,20 @@ func TestSHA384TwoWriterRace(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, uint64(2), retried.Entry.Seq)
 }
+
+// Opening an unknown log ID on a database that holds only a SHA-384 log
+// returns cll.ErrCorrupt.
+func TestUnknownLogInSHA384OnlyDatabaseIsCorrupt(t *testing.T) {
+	dsn, terminate := startMySQL(t)
+	t.Cleanup(terminate)
+	require.NoError(t, InitWithHash(t.Context(), dsn, "cnsa", cll.HashSHA384))
+
+	_, err := Open(t.Context(), dsn, "unknown")
+	require.ErrorIs(t, err, cll.ErrCorrupt)
+	_, err = OpenUnvalidated(t.Context(), dsn, "unknown")
+	require.ErrorIs(t, err, cll.ErrCorrupt)
+	_, err = OpenWithHash(t.Context(), dsn, "unknown", cll.HashSHA256)
+	require.ErrorIs(t, err, cll.ErrCorrupt)
+	_, err = OpenWithHash(t.Context(), dsn, "unknown", cll.HashSHA384)
+	require.ErrorIs(t, err, cll.ErrCorrupt)
+}
