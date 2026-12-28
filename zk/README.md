@@ -24,8 +24,12 @@ records added after C1, and C1's peaks are all that appending needs. By
 so there is one answer.
 
 As the Lean model says of `Target`, this does not show that a log stands
-behind C1. That C1 is a checkpoint of L is what the checkpoint's signature
-and its Receipts are for.
+behind C1, and nothing in the proof ties C1 or C2 to L: the log identity is
+copied to the journal, not checked. The verifier must take **both** C1 and
+C2 from signed checkpoints whose `iss` and `sub` are L, each checked as the
+draft's "Checking a Checkpoint" says, and with whatever Receipts it requires.
+A proof over checkpoints the verifier did not get that way says nothing
+about L.
 
 ## Public and private
 
@@ -33,10 +37,16 @@ and its Receipts are for.
 |---|---|
 | Public (the journal) | `(L, C1, C2, digest(P), result)`: the log identity (`iss`, `sub`); each checkpoint's `log_size` and the peaks of its `commitment`; the predicate's digest; the result |
 | Private | the records, and so the entries (their digests) |
-| What a verifier learns | the result, and from the two sizes how many entries were added |
+| What a verifier learns | the result; from the two sizes, how many entries were added; from a composite receipt, the number of segments of the execution, which grows with the total size of the records |
+
+A composite receipt holds one proof for each segment, so its size shows
+roughly how much the guest computed, and with the entry count known that
+says something about how long the records are. A succinct receipt is one
+proof of constant size and does not.
 
 The verifier also checks the image ID: the receipt is a proof of this guest
-program and no other.
+program and no other. The ID is the constant `IMAGE_ID` in
+`host/src/lib.rs`, the same for every verifier.
 
 ## Two ways to be refused
 
@@ -67,7 +77,7 @@ their own (`checker/tests/common/`).
 
 ## Build and test
 
-Rust, and the RISC Zero toolchain through `rzup`
+Rust, Docker, and the RISC Zero toolchain through `rzup`
 (<https://dev.risczero.com/api/zkvm/install>), at the versions the lockfiles
 hold:
 
@@ -77,10 +87,17 @@ rzup install r0vm 3.2.0
 rzup install cargo-risczero 3.2.0
 ```
 
+The guest is built in RISC Zero's Docker image, so that it has the same
+image ID wherever it is built; the first build pulls the image. A change to
+the guest or the checker changes the ID: `cargo run --release --example
+image_id` prints the value to put in `IMAGE_ID`, and `tests/verify.rs` fails
+until it is there.
+
 From `zk/`:
 
 ```sh
 cargo test -p cll-interval-checker                         # no zkVM needed
+cargo test --release -p cll-interval-proof --test verify   # the verifier's refusals, the image ID
 cargo test --release -p cll-interval-proof --test guest    # the guest, in the executor
 cargo test --release -p cll-interval-proof --test receipt -- --ignored   # real proofs, about a minute
 cargo run --release --example cycles                       # guest cycles, no proving
@@ -88,8 +105,14 @@ cargo run --release --example prove_interval 1000          # prove, verify, repo
 cargo run --release --example prove_interval 1000 succinct # the same, one constant-size proof
 ```
 
-CI (`.github/workflows/zk.yml`) runs the first two and the lints. It proves
-nothing.
+CI (`.github/workflows/zk.yml`) runs the first three and the lints, from
+the committed lockfiles. It proves nothing.
+
+The host builds `risc0-zkvm` without its default features. `bonsai` is off:
+with it, the prover sends the private records to a remote service whenever
+`BONSAI_API_URL` and `BONSAI_API_KEY` are set. Dev mode is compiled out
+(`disable-dev-mode`): with it, a verifier whose environment sets
+`RISC0_DEV_MODE` accepts receipts that prove nothing.
 
 ## What the tests cover
 
@@ -104,6 +127,10 @@ nothing.
   refusals. `vectors.rs` checks that the reference MMR builds the vectors'
   node values.
 - `checker/tests/framing.rs`: the framing of the private records.
+- `host/tests/verify.rs`: without proving, each comparison of the journal
+  with the public inputs, `result = false`, and a fake receipt with the right
+  image ID and journal, which is never accepted. Also that the build gives
+  the committed image ID.
 - `host/tests/guest.rs`: the guest in the zkVM executor commits the public
   inputs; a failing record gives `result = false`; a C2 that does not extend
   C1 and a withheld record stop the guest.
