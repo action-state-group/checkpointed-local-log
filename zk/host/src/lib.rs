@@ -33,7 +33,17 @@ fn env<'a>(
     records: &[Vec<u8>],
 ) -> Result<ExecutorEnv<'a>, String> {
     let framed = checker::frame_records(records);
-    ExecutorEnv::builder()
+    let mut builder = ExecutorEnv::builder();
+    // The execution is proved in segments of at most 2^n cycles. Smaller
+    // segments need less prover memory (a GPU with 8 GB cannot hold the
+    // default) and make a composite receipt larger.
+    if let Ok(po2) = std::env::var("CLL_ZK_SEGMENT_PO2") {
+        builder.segment_limit_po2(
+            po2.parse()
+                .map_err(|_| "CLL_ZK_SEGMENT_PO2 is not a number")?,
+        );
+    }
+    builder
         .write(&(log_id, c1, c2, predicate, framed.len() as u32))
         .map_err(|e| e.to_string())?
         .write_slice(&framed)
