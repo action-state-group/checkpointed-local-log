@@ -1192,6 +1192,10 @@ of the vectors that this document leaves to the service. The four emit the
 checkpoint form specified here and still read the form of -01, so Receipts for
 the checkpoints they emit under the default profile are counted.
 
+Some verifiers of these implementations still refuse a checkpoint this
+document accepts: one whose `sub` is not the log id, or one with no content
+type.
+
 The test suite of each of the four runs all 48 `counting` cases and 3 `sets`
 cases of the known-answer vectors for {{receipt-requirements}} and
 {{counting}} {{CLL-CONTINUITY-VECTORS}}. None of the four issues a Receipt, so
