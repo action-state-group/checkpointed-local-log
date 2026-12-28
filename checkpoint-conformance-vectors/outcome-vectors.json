@@ -7361,13 +7361,13 @@
    "name": "ml-dsa-65 pre-02 subject, no key list",
    "statement": "ml-dsa-65 pre-02 subject",
    "keys": null,
-   "expected": "malformed"
+   "expected": "no-covering-key"
   },
   {
    "name": "ml-dsa-65 pre-02 subject, empty key list",
    "statement": "ml-dsa-65 pre-02 subject",
    "keys": [],
-   "expected": "malformed"
+   "expected": "no-covering-key"
   },
   {
    "name": "ml-dsa-65 pre-02 subject, covering key",
@@ -7375,7 +7375,7 @@
    "keys": [
     "ml-dsa-65"
    ],
-   "expected": "malformed"
+   "expected": "signature-invalid"
   },
   {
    "name": "ed25519 iss and sub with a space and punctuation, no key list",

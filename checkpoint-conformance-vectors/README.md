@@ -250,7 +250,7 @@ Python's `json.dumps(sort_keys=True, separators=(",", ":"))` writes. The
   | A member of `consistency_proof` besides `size_a`, `size_b`, `old_peaks`, `witness` and `new_peaks` | Ignored |
   | `prev_commitment` | Required, a byte string, empty for the first checkpoint: zero bytes, not an encoded empty array |
   | `consistency_proof` sizes and paths | `size_a` equals `prev_size` and `size_b` equals `log_size`; each path is an array, empty or not, never `null` |
-  | `iss`, `sub`, content type | Text strings, `iss` and `sub` non-empty. The content type may be left out, unless `crit` names it; one that is stated is `application/cll-checkpoint+cbor`, so any other value (`null`, a number, a text starting with U+FEFF) is refused. `iss` and `sub` are refused for no character, and compared byte for byte (draft -06) |
+  | `iss`, `sub`, content type | Text strings, `iss` and `sub` non-empty. The content type may be left out, unless `crit` names it; one that is stated is `application/cll-checkpoint+cbor`, so any other value (`null`, a number, a text starting with U+FEFF) is refused. Refusing another stated content type, such as `application/cose`, is a restriction of these libraries (#493). `iss` and `sub` are refused for no character, and compared byte for byte (draft -06) |
   | COSE_Sign1 and commitment encoding | The tag, the array, each of its four items and the array a commitment holds have shortest-form heads |
   | `log_size`, `prev_size` | Below 2^50, the limit of these libraries' MMR code |
   | Protected header encoding, with or without a key list | Shortest integers, lengths and floats, definite lengths, no repeated label. A restriction of these libraries |
@@ -272,3 +272,20 @@ file, including offline COSE-wire verification of the chained case, and
 python-interop-tests`) for the witness-receipt boundary check -- no Rust
 scitt-cose verifier exists yet, so it drives that check by invoking this
 same `reference_verifier.py` as a subprocess.
+
+## Log id by `iss` and `sub`
+
+`log-key-vectors.json` (made and checked by `generate_log_key.py`) gives the log id
+and issuer of a checkpoint. A `sub` equal to `iss` (or the pre-02 `<iss>#<size>`) gives
+`iss`; every other `sub` gives `iss`, U+001F, `sub`. No character is refused, so two
+logs can give the same id: compare `(issuer, log id)`, which cannot. Each pair in
+`different_logs` is two logs. The id alone keeps apart the logs of one producer for a
+caller that does not read the issuer. A witness may key a `<iss>/logs/<N>` log by its
+`sub` alone, so never compare a witness's log key with this id without a mapping.
+
+JSON checkpoint records and the signing projection name a log by its log id alone, so
+they do not tell apart two logs of one id, which is possible only where an `iss` holds
+U+001F. A projection, or a receipt over it, of one matches the other only when one key
+signs both. The checks that link a checkpoint to its predecessor allow a change of key
+and do not tell them apart either: there only a trust policy that leaves out the other
+log's key does.

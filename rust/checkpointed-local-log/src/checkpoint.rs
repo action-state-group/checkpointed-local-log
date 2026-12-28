@@ -1436,7 +1436,12 @@ fn to_cose(
 
 #[derive(Debug, Clone)]
 pub struct DecodedCheckpointCose {
+    /// The signed `iss` when the signed `sub` equals it (or has the pre-02
+    /// form), otherwise `iss`, U+001F and `sub`. No character is refused, so
+    /// two logs can give one `log_id`: compare `(issuer, log_id)`.
     pub log_id: String,
+    /// The signed `iss`, whose trusted key signs every log of it.
+    pub issuer: String,
     pub mmr_size: u64,
     pub root: String,
     /// The peaks of `commitment` in a MMR_SHA256 log; empty in an
@@ -2821,18 +2826,22 @@ fn check_claims_with(
         }
     };
 
-    // The log's own id is what -02 requires; "<log>#<size>" is the pre-02 form, still accepted
-    // so stored checkpoints keep verifying. ML-DSA checkpoints are newer than
-    // that form.
-    let legacy_subject = is_ed25519(header_alg(sign1)).then(|| format!("{issuer}#{mmr_size}"));
-    if subject.as_deref() != Some(issuer.as_str())
-        && (legacy_subject.is_none() || subject != legacy_subject)
-    {
-        result.errors.push(format!(
-            "CWT subject {subject:?} must be the log id {issuer:?} (or the pre-02 \"<log>#<size>\" with this checkpoint's size)"
-        ));
+    // Writers sign sub equal to iss. Ed25519 checkpoints signed before -02
+    // carry "<iss>#<size>", which names the same log. Any other sub is another
+    // log of the same issuer.
+    let Some(subject) = subject.filter(|s| !s.is_empty()) else {
+        result
+            .errors
+            .push("statement carries no CWT subject".to_string());
         return result;
-    }
+    };
+    let same_log = subject == issuer
+        || (is_ed25519(header_alg(sign1)) && subject == format!("{issuer}#{mmr_size}"));
+    let log_id = if same_log {
+        issuer.clone()
+    } else {
+        format!("{issuer}\u{1f}{subject}")
+    };
 
     // A cadence never fails a checkpoint. Only major type 0 is an unsigned
     // integer; a float, null or negative integer is not one.
@@ -2890,7 +2899,8 @@ fn check_claims_with(
         }
     };
     let decoded = DecodedCheckpointCose {
-        log_id: issuer,
+        log_id,
+        issuer,
         mmr_size,
         root,
         new_peak_hashes: sha256_view(&new_peak_hashes),

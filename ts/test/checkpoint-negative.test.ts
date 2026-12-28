@@ -89,7 +89,7 @@ describe("checkpoint verifier negative boundaries", () => {
     expect(
       await verifyCheckpoint(
         authenticatedMutation(checkpoint, (headers) => {
-          (headers.get(15) as Map<number, unknown>).set(2, "wrong#1");
+          (headers.get(15) as Map<number, unknown>).set(2, "");
         }),
       ),
     ).toBe(false);

@@ -132,6 +132,17 @@ func validLogID(id string, read bool) bool {
 	return cll.ValidateIdentifier(id) == nil
 }
 
+// logIDOf names the log of a checkpoint from its signed iss and sub. Writers
+// sign sub equal to iss. Ed25519 checkpoints signed before -02 carry
+// "<iss>#<size>", which names the same log. Any other sub is another log of the
+// same issuer.
+func logIDOf(issuer, subject string, size uint64, isEdDSA bool) string {
+	if subject == issuer || (isEdDSA && subject == fmt.Sprintf("%s#%d", issuer, size)) {
+		return issuer
+	}
+	return issuer + "\x1f" + subject
+}
+
 // canonicalFields validates the payload and returns its signing projection.
 // allowEmpty admits the empty log (MMRSize 0), which only a statement read
 // from the wire can describe: signing a payload keeps refusing it, so Go
@@ -202,9 +213,14 @@ const wireKind = "cll-checkpoint"
 // unsigned integer up to 2^53-1: the checkpoint still reads, and a verifier
 // counting Receipts counts none for it. NewPeaks and PrevPeaks are the ordered commitment accumulators.
 type Record struct {
-	Version  uint64
-	Kind     string
-	LogID    string
+	Version uint64
+	Kind    string
+	// LogID names the log: the signed iss when the signed sub equals it (or has
+	// the pre-02 form), otherwise iss, U+001F and sub. No character is refused,
+	// so two logs can give one LogID: compare (Issuer, LogID).
+	LogID string
+	// Issuer is the signed iss, whose trusted key signs every log of it.
+	Issuer   string
 	MMRSize  uint64
 	Root     string
 	PrevSize uint64
@@ -402,26 +418,20 @@ func parseRecord(h mmr.Hash, data []byte, ordered bool) (Record, error) {
 	}
 	issuer, issuerOK := claims[cose.CWTClaimIssuer].(string)
 	subject, subjectOK := claims[cose.CWTClaimSubject].(string)
-	if !issuerOK || !subjectOK {
+	if !issuerOK || !subjectOK || issuer == "" || subject == "" {
 		return Record{}, fmt.Errorf("checkpoint CWT identity is invalid")
 	}
 	wire, newPeaks, prevPeaks, proof, err := readClaims(h, message.Payload, ordered)
 	if err != nil {
 		return Record{}, err
 	}
-	// -02 requires one `sub` per log, so the log's own id is what writers emit now. Checkpoints
-	// signed before that carry "<log>#<size>", which stays verifiable so stored history still reads.
-	// ML-DSA checkpoints are new in -03 and carry only the log id.
-	legacySubject := fmt.Sprintf("%s#%d", issuer, wire.LogSize)
-	if subject != issuer && (!isEdDSA || subject != legacySubject) {
-		return Record{}, fmt.Errorf("checkpoint CWT subject must be the log id (or the pre-02 \"<log>#<size>\" with this checkpoint's size)")
-	}
+	logID := logIDOf(issuer, subject, wire.LogSize, isEdDSA)
 	timestamp, ok := parseIssuedAt(wire.IssuedAt)
 	if !ok {
 		return Record{}, fmt.Errorf("checkpoint timestamp is not an RFC 3339 date-time")
 	}
 	record := Record{
-		Version: 1, Kind: "mmr_checkpoint", LogID: issuer, MMRSize: wire.LogSize,
+		Version: 1, Kind: "mmr_checkpoint", LogID: logID, Issuer: issuer, MMRSize: wire.LogSize,
 		Root: hex.EncodeToString(rootFromPeaks(h, newPeaks)), PrevSize: wire.PrevSize,
 		PrevRoot: hex.EncodeToString(rootFromPeaks(h, prevPeaks)), KeyID: hex.EncodeToString(kid), Alg: int64(algorithm),
 		Timestamp: timestamp, issuedAt: wire.IssuedAt, NewPeaks: clonePeaks(newPeaks), PrevPeaks: clonePeaks(prevPeaks),

@@ -212,7 +212,7 @@ fn with_subject(statement: &[u8], key: &SigningKey, subject: Option<&str>) -> Ve
 }
 
 #[test]
-fn cose_checkpoint_refuses_a_subject_other_than_the_log_or_its_own_pre_02_form() {
+fn cose_checkpoint_names_the_log_by_its_subject() {
     let doc = load("vectors.json");
     let pinned = load("cose-vectors.json");
     let seed: Hash = hex::decode(doc["signing_key_seed_hex"].as_str().unwrap())
@@ -231,9 +231,18 @@ fn cose_checkpoint_refuses_a_subject_other_than_the_log_or_its_own_pre_02_form()
     let own_old = format!("{log_id}#{size}");
     assert!(verify_checkpoint_cose_offline(&with_subject(&statement, &key, Some(&own_old))).ok);
 
-    // Anything else is refused: another log, another checkpoint's size, empty, or no sub at all.
+    // Any other sub, another checkpoint's size included, is another log of the
+    // same issuer.
     let other = format!("{log_id}#{}", size + 1);
-    for bad in [Some("other-log"), Some(other.as_str()), Some(""), None] {
+    for sub in ["other-log", other.as_str()] {
+        let result = verify_checkpoint_cose_offline(&with_subject(&statement, &key, Some(sub)));
+        let decoded = result.decoded.expect("another log verifies");
+        assert_eq!(decoded.issuer, log_id);
+        assert_eq!(decoded.log_id, format!("{log_id}\u{1f}{sub}"));
+    }
+
+    // Empty, or no sub at all, is refused.
+    for bad in [Some(""), None] {
         let result = verify_checkpoint_cose_offline(&with_subject(&statement, &key, bad));
         assert!(!result.ok, "{bad:?} must be refused");
     }

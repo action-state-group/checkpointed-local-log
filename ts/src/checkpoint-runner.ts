@@ -206,6 +206,7 @@ export class CheckpointRunner {
         );
       if (
         metadata === undefined ||
+        metadata.issuer !== this.options.logId ||
         metadata.logId !== this.options.logId ||
         metadata.size !== current.checkpointSize ||
         !samePeaks(metadata.peaks, current.checkpointPeaks) ||
