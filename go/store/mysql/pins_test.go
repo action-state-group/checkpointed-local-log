@@ -100,3 +100,26 @@ func TestSQLPins(t *testing.T) {
 		require.ErrorIs(t, err, sql.ErrNoRows)
 	})
 }
+
+// A never-opened Store value still rejects invalid read arguments with
+// cll.ErrInvalid instead of panicking.
+func TestZeroStoreInvalidArgs(t *testing.T) {
+	ctx := t.Context()
+	now := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
+	var s Store
+
+	_, err := s.GetEntry(ctx, []byte{1})
+	require.ErrorIs(t, err, cll.ErrInvalid)
+	_, err = s.ScanEntries(ctx, 0, 0)
+	require.ErrorIs(t, err, cll.ErrInvalid)
+	_, err = s.ScanEntries(ctx, cll.MaxPortableInteger+1, 1)
+	require.ErrorIs(t, err, cll.ErrInvalid)
+	_, err = s.GetWitness(ctx, "", 1)
+	require.ErrorIs(t, err, cll.ErrInvalid)
+	_, err = s.GetWitness(ctx, "primary", 0)
+	require.ErrorIs(t, err, cll.ErrInvalid)
+	_, err = s.PendingWitnesses(ctx, now, 0)
+	require.ErrorIs(t, err, cll.ErrInvalid)
+	_, err = s.PendingWitnessesFor(ctx, "", now, 1)
+	require.ErrorIs(t, err, cll.ErrInvalid)
+}

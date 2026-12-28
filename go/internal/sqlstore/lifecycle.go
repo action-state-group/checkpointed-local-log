@@ -88,6 +88,13 @@ type Base struct {
 	RunRead func(context.Context, func(Queryer) error) error
 }
 
+func (b *Base) classify(err error) error {
+	if b.Classify != nil {
+		return b.Classify(err)
+	}
+	return err
+}
+
 // WriteTx runs operation inside a sql.Tx guarded by Gate. When validate is
 // non-nil, it runs before BeginTx.
 func (b *Base) WriteTx(ctx context.Context, opts *sql.TxOptions, validate func() error, operation func(*sql.Tx) error) (err error) {
@@ -103,7 +110,7 @@ func (b *Base) WriteTx(ctx context.Context, opts *sql.TxOptions, validate func()
 	}
 	tx, err := b.DB.BeginTx(ctx, opts)
 	if err != nil {
-		return b.Classify(err)
+		return b.classify(err)
 	}
 	committed := false
 	defer func() {
@@ -112,10 +119,10 @@ func (b *Base) WriteTx(ctx context.Context, opts *sql.TxOptions, validate func()
 		}
 	}()
 	if err := operation(tx); err != nil {
-		return b.Classify(err)
+		return b.classify(err)
 	}
 	if err := tx.Commit(); err != nil {
-		return b.Classify(err)
+		return b.classify(err)
 	}
 	committed = true
 	return nil
@@ -171,7 +178,7 @@ func doRead[T any](ctx context.Context, b *Base, op func(Queryer) (T, error)) (r
 		return result, err
 	}
 	result, err = op(b.DB)
-	return result, b.Classify(err)
+	return result, b.classify(err)
 }
 
 // GetEntry loads the entry matching identity under the store's read path.
@@ -211,7 +218,7 @@ func (b *Base) LoadCLL(ctx context.Context) (result cll.State, err error) {
 	}
 	tx, err := b.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 	if err != nil {
-		return cll.State{}, b.Classify(err)
+		return cll.State{}, b.classify(err)
 	}
 	committed := false
 	defer func() {
@@ -221,10 +228,10 @@ func (b *Base) LoadCLL(ctx context.Context) (result cll.State, err error) {
 	}()
 	result, err = b.State.LoadState(ctx, tx, b.Ref, false)
 	if err != nil {
-		return cll.State{}, b.Classify(err)
+		return cll.State{}, b.classify(err)
 	}
 	if err = tx.Commit(); err != nil {
-		return result, b.Classify(err)
+		return result, b.classify(err)
 	}
 	committed = true
 	return result, nil
