@@ -1717,7 +1717,7 @@ Internet-Draft                     CLL                     December 2026
 
    Some verifiers of these implementations still refuse a checkpoint
    this document accepts: one whose sub differs from its iss, or one
-   with no content type.
+   with no COSE content type header parameter.
 
    The test suite of each of the four runs all 48 counting cases and 3
    sets cases of the known-answer vectors for Section 4.8 and

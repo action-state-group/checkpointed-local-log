@@ -1193,8 +1193,8 @@ checkpoint form specified here and still read the form of -01, so Receipts for
 the checkpoints they emit under the default profile are counted.
 
 Some verifiers of these implementations still refuse a checkpoint this
-document accepts: one whose `sub` differs from its `iss`, or one with no content
-type.
+document accepts: one whose `sub` differs from its `iss`, or one with no COSE
+content type header parameter.
 
 The test suite of each of the four runs all 48 `counting` cases and 3 `sets`
 cases of the known-answer vectors for {{receipt-requirements}} and
