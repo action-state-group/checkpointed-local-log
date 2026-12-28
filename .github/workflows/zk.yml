@@ -26,6 +26,11 @@ env:
   # and cargo-risczero match the risc0-zkvm crate in zk/Cargo.lock.
   RISC0_RUST: "1.97.0"
   RISC0_VERSION: "3.2.0"
+  # rzup 0.6.0 for x86-64 Linux. The URL names no version, so the digest is
+  # the pin: when RISC Zero replaces the binary this step fails until the
+  # new one is reviewed and its digest put here.
+  RZUP_URL: "https://artifacts.risczero.net/rzup/prod/Linux-X64/rzup"
+  RZUP_SHA256: "2cbb8081730ca42acac6818a279c7f218878b571a7f9ff76970f60688f54ddf5"
 
 jobs:
   test:
@@ -36,6 +41,8 @@ jobs:
         working-directory: zk
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Format
         run: |
@@ -49,7 +56,10 @@ jobs:
 
       - name: Install the RISC Zero toolchain
         run: |
-          curl -fsSL https://risczero.com/install | bash
+          mkdir -p "$HOME/.risc0/bin"
+          curl -fsSL "$RZUP_URL" -o "$HOME/.risc0/bin/rzup"
+          echo "$RZUP_SHA256  $HOME/.risc0/bin/rzup" | sha256sum --check
+          chmod +x "$HOME/.risc0/bin/rzup"
           echo "$HOME/.risc0/bin" >> "$GITHUB_PATH"
           "$HOME/.risc0/bin/rzup" install rust "$RISC0_RUST"
           "$HOME/.risc0/bin/rzup" install r0vm "$RISC0_VERSION"
