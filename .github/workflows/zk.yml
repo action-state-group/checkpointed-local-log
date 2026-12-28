@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: Apache-2.0
+# Builds and tests zk/: the interval checker, and the RISC Zero guest that
+# runs it, in the zkVM executor. Nothing is proved here: a proof of even a
+# small interval takes most of a minute of a many-core machine, and the
+# measured figures are in zk/README.md.
+name: ZK
+
+on:
+  push:
+    branches: [main]
+    paths: ["zk/**", "rust/checkpointed-local-log/**", "mmr-profile-01-vectors/**", ".github/workflows/zk.yml"]
+  pull_request:
+    paths: ["zk/**", "rust/checkpointed-local-log/**", "mmr-profile-01-vectors/**", ".github/workflows/zk.yml"]
+
+permissions:
+  contents: read
+
+# A newer push to a pull request cancels its older run; every other run gets
+# its own group, so it is never cancelled or replaced.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ startsWith(github.event_name, 'pull_request') }}
+
+env:
+  # The RISC Zero components, pinned as its documentation asks of CI. r0vm
+  # and cargo-risczero match the risc0-zkvm crate in zk/Cargo.lock.
+  RISC0_RUST: "1.97.0"
+  RISC0_VERSION: "3.2.0"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: zk
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Format
+        run: |
+          cargo fmt --all --check
+          (cd methods/guest && cargo fmt --check)
+
+      # The checker needs no zkVM: it is tested against the repository's MMR
+      # and the MMR profile -01 vectors.
+      - name: Checker tests
+        run: cargo test -p cll-interval-checker
+
+      - name: Install the RISC Zero toolchain
+        run: |
+          curl -fsSL https://risczero.com/install | bash
+          echo "$HOME/.risc0/bin" >> "$GITHUB_PATH"
+          "$HOME/.risc0/bin/rzup" install rust "$RISC0_RUST"
+          "$HOME/.risc0/bin/rzup" install r0vm "$RISC0_VERSION"
+          "$HOME/.risc0/bin/rzup" install cargo-risczero "$RISC0_VERSION"
+
+      # The guest is not built for the lint; the tests below build it.
+      - name: Clippy
+        run: RISC0_SKIP_BUILD=1 cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Guest tests in the executor
+        run: cargo test --release -p cll-interval-proof --test guest
