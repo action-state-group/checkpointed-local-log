@@ -97,8 +97,9 @@ func OpenWithHash(path, logID string, h cll.Hash) (*Store, error) {
 }
 
 // OpenUnvalidated is Open without the full validation of the stored state: it
-// checks only that the log's metadata exists. Operations still check the rows
-// they read, but a gap, or a bad row that none reads, goes unnoticed.
+// checks only the tables and that the log's metadata exists. Operations still
+// check the rows they read, but a gap, or a bad row that none reads, goes
+// unnoticed.
 func OpenUnvalidated(path, logID string) (*Store, error) {
 	return open(path, logID, "", false, false)
 }
@@ -194,10 +195,11 @@ func open(path, logID string, want cll.Hash, initialize, validate bool) (*Store,
 
 // checkSchema refuses a missing CLL table as cll.ErrCorrupt, matching MySQL
 // and PostgreSQL (including when opening an unknown log ID on a database that
-// holds only SHA-384 tables).
+// holds only SHA-384 tables). Table names are compared with lower(name)
+// because SQLite identifiers are ASCII case-insensitive.
 func checkSchema(ctx context.Context, db *sql.DB, ref sqlstore.LogRef) (resultErr error) {
 	tables := []string{ref.SQL("cll_meta"), ref.SQL("cll_entries"), ref.SQL("cll_nodes"), ref.SQL("cll_witnesses")}
-	rows, err := db.QueryContext(ctx, "SELECT name FROM sqlite_master WHERE type='table' AND name IN (?,?,?,?)",
+	rows, err := db.QueryContext(ctx, "SELECT lower(name) FROM sqlite_master WHERE type='table' AND lower(name) IN (?,?,?,?)",
 		tables[0], tables[1], tables[2], tables[3])
 	if err != nil {
 		return classify(err)
