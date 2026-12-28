@@ -7,6 +7,18 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+## Python 0.24.0, TypeScript 0.18.0, Rust crate 0.19.0 and Go module 0.18.0 — 2026-12-27
+
+The verifiers refuse more than the previous release did: claims out of order, an
+empty `iss` or `sub`, a checkpoint in another encoding and a claim name that is
+not text.
+
+Python: the published `capsule-evidence` 0.27.0 and the `bundle` extra of
+`agent-action-capsule` 0.28.0 require a version below 0.24, and
+`capsule-evidence-store` 0.0.11 one below 0.23, so an environment with any of
+them keeps an older version until they release with a higher bound
+(action-state-group/capsule-evidence#1424).
+
 - **Go SQLite store: opening an unknown log ID on a SHA-384-only database
   returns `cll.ErrCorrupt`.** `sqlite.Open`, `sqlite.OpenUnvalidated`, and
   `sqlite.OpenWithHash` now verify that the expected `cll_*` or `cll384_*`
