@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-# Builds and tests zk/: the interval checker, and the RISC Zero guest that
-# runs it, in the zkVM executor. Nothing is proved here: a proof of even a
+# Builds and tests zk/: the interval checker, the verifier's refusals, and
+# the RISC Zero guest that runs the checker, in the zkVM executor. The guest
+# is built in RISC Zero's Docker image and must come out with the image ID
+# committed in zk/host/src/lib.rs. Nothing is proved here: a proof of even a
 # small interval takes most of a minute of a many-core machine, and the
 # measured figures are in zk/README.md.
 name: ZK
@@ -8,9 +10,9 @@ name: ZK
 on:
   push:
     branches: [main]
-    paths: ["zk/**", "rust/checkpointed-local-log/**", "mmr-profile-01-vectors/**", ".github/workflows/zk.yml"]
+    paths: ["zk/**", "mmr-profile-01-vectors/**", ".github/workflows/zk.yml"]
   pull_request:
-    paths: ["zk/**", "rust/checkpointed-local-log/**", "mmr-profile-01-vectors/**", ".github/workflows/zk.yml"]
+    paths: ["zk/**", "mmr-profile-01-vectors/**", ".github/workflows/zk.yml"]
 
 permissions:
   contents: read
@@ -49,10 +51,10 @@ jobs:
           cargo fmt --all --check
           (cd methods/guest && cargo fmt --check)
 
-      # The checker needs no zkVM: it is tested against the repository's MMR
-      # and the MMR profile -01 vectors.
+      # The checker needs no zkVM: it is tested against the MMR profile -01
+      # vectors and against the tests' own reference MMR.
       - name: Checker tests
-        run: cargo test -p cll-interval-checker
+        run: cargo test --locked -p cll-interval-checker
 
       - name: Install the RISC Zero toolchain
         run: |
@@ -67,7 +69,12 @@ jobs:
 
       # The guest is not built for the lint; the tests below build it.
       - name: Clippy
-        run: RISC0_SKIP_BUILD=1 cargo clippy --workspace --all-targets -- -D warnings
+        run: RISC0_SKIP_BUILD=1 cargo clippy --locked --workspace --all-targets -- -D warnings
 
-      - name: Guest tests in the executor
-        run: cargo test --release -p cll-interval-proof --test guest
+      # Builds the guest in Docker from the committed lockfile. `verify`
+      # holds the test that the build gives the committed image ID, and the
+      # verifier's refusals; `guest` runs the guest in the executor.
+      - name: Verifier and guest tests
+        env:
+          RISC0_BUILD_LOCKED: "1"
+        run: cargo test --locked --release -p cll-interval-proof --test verify --test guest
