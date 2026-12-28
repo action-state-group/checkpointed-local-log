@@ -114,7 +114,11 @@ def _verified_checkpoint(checkpoint: bytes, keys=None, profile: str = "default")
 def _checkpoint_entry_hash(checkpoint: bytes, keys=None, profile: str = "default") -> str:
     """The witness log's entry hash for a verified checkpoint statement:
     SHA-256 of the checkpoint digest's bytes, under every profile. Raises
-    ``RejectedError`` if the statement does not verify."""
+    ``RejectedError`` if the statement does not verify.
+
+    The digest is over the record's signing body, ``json.dumps`` with sorted
+    keys, no spaces and ASCII only (``\\uxxxx`` for every other character):
+    the Go and TypeScript libraries write the same bytes."""
     record = _verified_checkpoint(checkpoint, keys, profile).to_checkpoint_record()
     # The body is built outside sha256: only the hash may become a HashFailureError.
     body = record.signing_body().encode()

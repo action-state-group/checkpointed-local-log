@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"math/bits"
 	"time"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/action-state-group/checkpointed-local-log/go/cll"
@@ -475,41 +476,95 @@ func (r Record) EntryHash() ([]byte, error) {
 	return entry[:], nil
 }
 
-// signedJSON is Payload().CanonicalJSON() with the issued_at text that was
-// signed. A caller that changed Timestamp gets the changed time.
+// signedJSON is the signing body in the entry hash's JSON text, with the
+// issued_at text that was signed. A caller that changed Timestamp gets the
+// changed time.
 func (r Record) signedJSON() ([]byte, error) {
-	fields, err := r.Payload().canonicalFields(true)
+	fields, err := r.signedFields()
 	if err != nil {
 		return nil, err
 	}
-	if signed, ok := parseIssuedAt(r.issuedAt); ok && signed.Equal(r.Timestamp) {
-		fields.Timestamp = r.issuedAt
-	}
-	return json.Marshal(fields)
+	return entryHashJSON(fields)
 }
 
-// utcJSON is Payload().CanonicalJSON() for a record read from the wire, which
-// may be the empty log that a payload being signed cannot be.
+// utcJSON is the signing body with issued_at in the UTC form this library
+// writes, for a record read from the wire, which may be the empty log that a
+// payload being signed cannot be.
 func (r Record) utcJSON() ([]byte, error) {
 	fields, err := r.Payload().canonicalFields(true)
 	if err != nil {
 		return nil, err
 	}
-	return json.Marshal(fields)
+	return entryHashJSON(fields)
+}
+
+// signedFields is the record's projection with issued_at as signed.
+func (r Record) signedFields() (canonicalProjection, error) {
+	fields, err := r.Payload().canonicalFields(true)
+	if err != nil {
+		return canonicalProjection{}, err
+	}
+	if signed, ok := parseIssuedAt(r.issuedAt); ok && signed.Equal(r.Timestamp) {
+		fields.Timestamp = r.issuedAt
+	}
+	return fields, nil
+}
+
+// entryHashJSON is the JSON text the entry hash is taken over, the same in every
+// library: keys sorted, no space between tokens, and ASCII only. A character
+// outside U+0020 to U+007E is escaped (\b, \t, \n, \f, \r, or \uxxxx for each
+// UTF-16 code unit); `&`, `<` and `>` are written as themselves. It is what
+// Python's json.dumps(sort_keys=True, separators=(",", ":")) writes.
+func entryHashJSON(fields canonicalProjection) ([]byte, error) {
+	var text bytes.Buffer
+	encoder := json.NewEncoder(&text)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(fields); err != nil {
+		return nil, err
+	}
+	// Encode writes the other ASCII escapes already, and every character of
+	// 0x7F and above is inside a string.
+	out := make([]byte, 0, text.Len())
+	for _, character := range string(bytes.TrimSuffix(text.Bytes(), []byte("\n"))) {
+		switch {
+		case character < 0x7f:
+			out = append(out, byte(character))
+		case character > 0xffff:
+			high, low := utf16.EncodeRune(character)
+			out = fmt.Appendf(out, `\u%04x\u%04x`, high, low)
+		default:
+			out = fmt.Appendf(out, `\u%04x`, character)
+		}
+	}
+	return out, nil
 }
 
 // matchPayload reports whether payload is this record's signing body, with
 // issued_at as signed or in the UTC form this library writes. That form holds
 // at most nanoseconds, so it also matches a signed time with more fraction
-// digits.
+// digits. The body may be in the entry hash's JSON text or as encoding/json
+// writes it, which differ only for a log name read from the wire.
 func (r Record) matchPayload(payload []byte) error {
-	for _, encode := range []func() ([]byte, error){r.signedJSON, r.utcJSON} {
-		body, err := encode()
-		if err != nil {
-			return err
-		}
-		if bytes.Equal(body, payload) {
-			return nil
+	signed, err := r.signedFields()
+	if err != nil {
+		return err
+	}
+	utc, err := r.Payload().canonicalFields(true)
+	if err != nil {
+		return err
+	}
+	for _, fields := range []canonicalProjection{signed, utc} {
+		for _, encode := range []func(canonicalProjection) ([]byte, error){
+			entryHashJSON,
+			func(f canonicalProjection) ([]byte, error) { return json.Marshal(f) },
+		} {
+			body, err := encode(fields)
+			if err != nil {
+				return err
+			}
+			if bytes.Equal(body, payload) {
+				return nil
+			}
 		}
 	}
 	return fmt.Errorf("checkpoint payload mismatch")

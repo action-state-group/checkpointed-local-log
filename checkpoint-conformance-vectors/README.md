@@ -71,7 +71,7 @@ still a peak). The bagged roots of `old_peaks` and `new_peaks` must be those of
 `prev_commitment` and `commitment`. A bagged root is the peaks folded from the
 right with sha256(right || left), as in
 [`../mmr-conformance-vectors/README.md`](../mmr-conformance-vectors/README.md);
-it is also the signing body's `root`. The eight statements of
+it is also the signing body's `root`. The statements of
 `outcome-vectors.json`'s `entry_hashes` have `log_size` 1, so their `root` is
 the one peak.
 
@@ -80,6 +80,14 @@ The witness entry hash (`entry_hashes`, and `entry_hash_hex` of
 `digest_hex`, that is SHA-256(SHA-256(signing body)); the signing body is the
 one under "Fixture and conventions", with `timestamp` the signed `issued_at`
 text. It is this repository's witness interface; draft -05 defines no witness.
+
+The signing body is one JSON text in every library: keys sorted, no space
+between tokens, and ASCII only. A character outside U+0020 to U+007E is escaped
+(`\b`, `\t`, `\n`, `\f`, `\r`, or `\uxxxx` in lowercase hex for each UTF-16 code
+unit, so a surrogate pair above U+FFFF, and `\u007f` for DEL); `"` and `\` take
+a backslash; `&`, `<`, `>` and `/` are written as themselves. It is what
+Python's `json.dumps(sort_keys=True, separators=(",", ":"))` writes. The
+`log name` cases of `entry_hashes` hold one such name each.
 
 ## Files and use
 
@@ -180,7 +188,8 @@ text. It is this repository's witness interface; draft -05 defines no witness.
   with no key list. `cadence` holds what the reader returns for that claim:
   its value, that it is present but invalid, or neither. `entry_hashes` holds
   the witness entry hash of statements whose `issued_at` a UTC re-formatting
-  would change (Go, Python and TypeScript derive it). The TypeScript browser
+  would change, and of the `log name` statements (Go, Python, Rust and
+  TypeScript derive it). The TypeScript browser
   entry takes Ed25519 keys only and reports a readable ML-DSA statement as
   `no-covering-key`. `generate_outcome.py` writes the file, signing most
   statements with a fixed seed and taking the others from

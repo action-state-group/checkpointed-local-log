@@ -85,6 +85,8 @@ database modules.
 
 ## Interoperability
 
-Checkpoint projection JSON uses an internal RFC 8785 integer-only canonicalizer.
+Checkpoint projection JSON uses an internal integer-only canonicalizer that
+writes ASCII only, as Python does (not RFC 8785 for other names); the exact form
+and its shared vector are in [`go/DESIGN.md`](../go/DESIGN.md).
 Checkpoint COSE, MMR hashing, consistency proofs, and witness receipt validation
 retain byte compatibility with the Go and Python reference implementations.

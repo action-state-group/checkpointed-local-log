@@ -620,6 +620,25 @@ def build() -> dict:
     ):
         statement = signed_claims(f"issued_at {text}", issued_at=text)
         entry_hashes[f"ed25519 issued_at {text}"] = _checkpoint_entry_hash(statement)
+    # The entry hash's JSON text is ASCII: everything outside printable ASCII is
+    # escaped (UTF-16 code units), and `&`, `<`, `>` are written as themselves.
+    # One log name per case, so a library that writes one differently fails it.
+    for label, name in (
+        ("with a non-ASCII letter", "caf\u00e9"),
+        ("above U+FFFF", "log-\U0001f600"),
+        ("with an ampersand", "a&b"),
+        ("with angle brackets", "<a>"),
+        ("with control characters", "a\x01\b\t\n\x0c\rb"),
+        ("with line separators", "a\u2028\u2029b"),
+        ("with DEL", "a\x7fb"),
+        ("with a quote and a backslash", 'a"b\\c'),
+    ):
+        statement = sign_minus_19(seed_19, name, deterministic(base))
+        key = f"ed25519 log name {label}"
+        # No key list only: the vectors' trusted key is bound to another name.
+        statements[key] = statement.hex()
+        case(key, "no key list", None, VERIFIED)
+        entry_hashes[key] = _checkpoint_entry_hash(statement)
     for text in (
         "yesterday",
         "",

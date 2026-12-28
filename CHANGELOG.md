@@ -7,6 +7,16 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+- **Go and TypeScript: the checkpoint entry hash is Python's for every log name
+  (#492).** For a name with a non-ASCII character or DEL (Go also `&`, `<` or
+  `>`), Go and TypeScript hashed a different JSON text than Python and
+  `agent-action-capsule`, so a genuine witness receipt over such a checkpoint was
+  refused. The JSON text is now ASCII, with `\uxxxx` for every other character.
+  Names of printable ASCII other than `&`, `<`, `>` hash as before. If you cache
+  entry hashes that Go or TypeScript computed for an affected name, compute them
+  again. A Receipt that binds the old hash is still refused: the checkpoint has to
+  be registered again.
+
 ## Python 0.24.0, TypeScript 0.18.0, Rust crate 0.19.0 and Go module 0.18.0 — 2026-12-27
 
 The verifiers refuse more than the previous release did: claims out of order, an

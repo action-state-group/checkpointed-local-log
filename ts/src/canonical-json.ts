@@ -18,6 +18,19 @@ function render(value: unknown): string {
     .join(",")}}`;
 }
 
-/** RFC 8785 bytes for the integer-only checkpoint projection. */
+/**
+ * The JSON text the entry hash is taken over, the same in every library: keys
+ * sorted, no space between tokens, and ASCII only. A character outside U+0020
+ * to U+007E is escaped (`\b`, `\t`, `\n`, `\f`, `\r`, or `\uxxxx` for each
+ * UTF-16 code unit); `&`, `<` and `>` are written as themselves. It is what
+ * Python's `json.dumps(sort_keys=True, separators=(",", ":"))` writes, and is
+ * RFC 8785 only for printable ASCII names.
+ */
 export const canonicalJson = (value: unknown): Uint8Array =>
-  encoder.encode(render(value));
+  encoder.encode(
+    render(value).replace(
+      // JSON.stringify escapes the control characters below U+0020 itself.
+      /[\u007f-\uffff]/g,
+      (unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`,
+    ),
+  );
