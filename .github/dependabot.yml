@@ -13,6 +13,14 @@ updates:
     directory: /rust
     schedule:
       interval: weekly
+  - package-ecosystem: cargo
+    directory: /zk
+    schedule:
+      interval: weekly
+  - package-ecosystem: cargo
+    directory: /zk/methods/guest
+    schedule:
+      interval: weekly
   - package-ecosystem: gomod
     directory: /go
     schedule:

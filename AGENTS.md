@@ -17,6 +17,7 @@ commands); read it first. This file adds what an agent needs on top of it.
 | `go/` | `github.com/action-state-group/checkpointed-local-log/go` | the Go version `go/go.mod` names |
 | `ts/` | npm `@action-state-group/cll` | Node.js 22.18+, 24.11+ or 26+ (to build), Docker |
 | `spec/` | the Internet-Draft source | kramdown-rfc 1.7.43, xml2rfc 3.34.1 |
+| `zk/` | the zero-knowledge proof over a log interval; three unpublished crates | Rust stable, the RISC Zero toolchain (`rzup`) at the versions `zk/README.md` names, Docker |
 
 The MySQL and PostgreSQL backend tests need a database. Go and TypeScript
 start `mysql:8.4` and `postgres:17` containers themselves through
@@ -171,7 +172,11 @@ The term-list checks print one fixed verdict and never the matched text.
   `rust/checkpointed-local-log/`), and all crates share `rust/Cargo.lock`.
   Add a Rust crate as another workspace member, never at `rust/` itself or
   outside it; its `.github/releases.json` entry names
-  `rust/<crate-name>/Cargo.toml` and `rust/Cargo.lock`.
+  `rust/<crate-name>/Cargo.toml` and `rust/Cargo.lock`. The one exception
+  is `zk/`: its own workspace with its own lockfiles (`zk/Cargo.lock`,
+  `zk/methods/guest/Cargo.lock`), because the zkVM guest needs a workspace
+  of its own and the RISC Zero dependency tree stays out of
+  `rust/Cargo.lock`. Its crates are not published.
 - Changelogs are edited directly; there are no changelog fragments. The
   root `CHANGELOG.md` records every package (new entries under
   `## Unreleased`), and the Rust crate also keeps

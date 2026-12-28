@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+[workspace]
+resolver = "2"
+members = ["checker", "methods", "host"]
+
+# Always optimize: building and running the guest takes much longer without.
+[profile.dev]
+opt-level = 3
+
+[profile.release]
+lto = true

@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: Apache-2.0
+# Builds and tests zk/: the interval checker, the verifier's refusals, and
+# the RISC Zero guest that runs the checker, in the zkVM executor. The guest
+# is built in RISC Zero's Docker image and must come out with the image ID
+# committed in zk/host/src/lib.rs. Nothing is proved here: a proof of even a
+# small interval takes most of a minute of a many-core machine, and the
+# measured figures are in zk/README.md.
+name: ZK
+
+on:
+  push:
+    branches: [main]
+    paths: ["zk/**", "mmr-profile-01-vectors/**", ".github/workflows/zk.yml"]
+  pull_request:
+    paths: ["zk/**", "mmr-profile-01-vectors/**", ".github/workflows/zk.yml"]
+
+permissions:
+  contents: read
+
+# A newer push to a pull request cancels its older run; every other run gets
+# its own group, so it is never cancelled or replaced.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ startsWith(github.event_name, 'pull_request') }}
+
+env:
+  # The RISC Zero components, pinned as its documentation asks of CI. r0vm
+  # and cargo-risczero match the risc0-zkvm crate in zk/Cargo.lock.
+  RISC0_RUST: "1.97.0"
+  RISC0_VERSION: "3.2.0"
+  # rzup 0.6.0 for x86-64 Linux. The URL names no version, so the digest is
+  # the pin: when RISC Zero replaces the binary this step fails until the
+  # new one is reviewed and its digest put here.
+  RZUP_URL: "https://artifacts.risczero.net/rzup/prod/Linux-X64/rzup"
+  RZUP_SHA256: "2cbb8081730ca42acac6818a279c7f218878b571a7f9ff76970f60688f54ddf5"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: zk
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Format
+        run: |
+          cargo fmt --all --check
+          (cd methods/guest && cargo fmt --check)
+
+      # The checker needs no zkVM: it is tested against the MMR profile -01
+      # vectors and against the tests' own reference MMR.
+      - name: Checker tests
+        run: cargo test --locked -p cll-interval-checker
+
+      - name: Install the RISC Zero toolchain
+        run: |
+          mkdir -p "$HOME/.risc0/bin"
+          curl -fsSL "$RZUP_URL" -o "$HOME/.risc0/bin/rzup"
+          echo "$RZUP_SHA256  $HOME/.risc0/bin/rzup" | sha256sum --check
+          chmod +x "$HOME/.risc0/bin/rzup"
+          echo "$HOME/.risc0/bin" >> "$GITHUB_PATH"
+          "$HOME/.risc0/bin/rzup" install rust "$RISC0_RUST"
+          "$HOME/.risc0/bin/rzup" install r0vm "$RISC0_VERSION"
+          "$HOME/.risc0/bin/rzup" install cargo-risczero "$RISC0_VERSION"
+
+      # The guest is not built for the lint; the tests below build it.
+      - name: Clippy
+        run: RISC0_SKIP_BUILD=1 cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      # Builds the guest in Docker from the committed lockfile. `verify`
+      # holds the test that the build gives the committed image ID, and the
+      # verifier's refusals; `guest` runs the guest in the executor.
+      - name: Verifier and guest tests
+        env:
+          RISC0_BUILD_LOCKED: "1"
+        run: cargo test --locked --release -p cll-interval-proof --test verify --test guest

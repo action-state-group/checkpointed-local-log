@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name = "cll-interval-proof"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Proves and verifies, in the RISC Zero zkVM, that every record added between two checkpoints of a log satisfies a predicate."
+
+[dependencies]
+cll-interval-checker = { path = "../checker" }
+cll-interval-methods = { path = "../methods" }
+# No default features. `bonsai` would have `default_prover()` send the private
+# records to a remote prover whenever BONSAI_API_URL and BONSAI_API_KEY are
+# set. `disable-dev-mode` makes `verify` refuse fake receipts even when
+# RISC0_DEV_MODE is set in the verifier's environment.
+risc0-zkvm = { version = "3.2.0", default-features = false, features = ["client", "disable-dev-mode"] }
+
+[dev-dependencies]
+# The reference MMR of ../checker/tests/common hashes with it.
+sha2 = "0.10"
+bincode = "1"
+
+[features]
+# Prove on an NVIDIA GPU.
+cuda = ["risc0-zkvm/cuda"]
