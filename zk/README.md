@@ -1,6 +1,9 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # A zero-knowledge proof over a log interval
 
+An experiment with a toy predicate, not for production use. It is not part of
+the draft, and none of its crates is published.
+
 Phase 2 of issue #271. A log owner proves, without revealing entries:
 
 > Between checkpoint C1 and checkpoint C2 of log L, the log grew by
@@ -43,6 +46,16 @@ A composite receipt holds one proof for each segment, so its size shows
 roughly how much the guest computed, and with the entry count known that
 says something about how long the records are. A succinct receipt is one
 proof of constant size and does not.
+
+That the receipt reveals nothing else about the records is RISC Zero's claim,
+not something this repository shows. RISC Zero states that it targets perfect
+zero-knowledge but has not written a mathematical proof of it, and urges
+those with critical privacy requirements to take caution; it also states that
+receipts not passed through its recursion prover leak the length of the
+execution ([security model](https://dev.risczero.com/api/security-model)).
+For private records, make succinct receipts (`prove(..., true)`; the
+`prove_interval` example makes a composite one unless it is given
+`succinct`).
 
 The verifier also checks the image ID: the receipt is a proof of this guest
 program and no other. The ID is the constant `IMAGE_ID` in
