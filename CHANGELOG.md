@@ -7,6 +7,8 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+- **Python**: the `dev` extra allows ruff up to 0.17, and the lint rules are
+  named in `python/pyproject.toml`, so a newer ruff checks what an older one did.
 - **Dependencies**: the Go module now requires `github.com/fxamacker/cbor/v2`
   2.10.0, `github.com/go-sql-driver/mysql` 1.11.0 and `modernc.org/sqlite`
   1.64.0 or later, so a program that imports it gets at least those versions.
