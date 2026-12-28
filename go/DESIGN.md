@@ -225,6 +225,21 @@ shapes. COSE byte equality alone is insufficient because the diagnostic JSON
 is not the COSE payload but is authenticated indirectly by witness entry-hash
 verification.
 
+The JSON text, the same in every library:
+
+```text
+{"key_id":K,"kind":"mmr_checkpoint","log_id":L,"mmr_size":N,"prev_root":P,"prev_size":M,"root":R,"timestamp":T,"v":1}
+```
+
+Keys sorted, no space between tokens, integers in decimal, ASCII only. In a
+string, `"` and `\` take a backslash; U+0008, U+0009, U+000A, U+000C and U+000D
+are `\b`, `\t`, `\n`, `\f` and `\r`; every other character outside U+0020 to
+U+007E is `\uxxxx` in lowercase hex, one for each UTF-16 code unit; everything
+else, `&`, `<`, `>` and `/` included, is written as itself. `T` is the signed
+`issued_at` text. The entry hash is SHA-256(SHA-256(that text)). The shared
+`log name` cases of `entry_hashes` in
+[`outcome-vectors.json`](../checkpoint-conformance-vectors/README.md) pin it.
+
 Only the latest checkpoint tuple is kept in CLL metadata. Each pending witness
 row retains the exact signed checkpoint bytes needed for delivery, so
 checkpoint history is not required by the backend. The checkpoint runner
