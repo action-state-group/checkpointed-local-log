@@ -1193,7 +1193,7 @@ checkpoint form specified here and still read the form of -01, so Receipts for
 the checkpoints they emit under the default profile are counted.
 
 Some verifiers of these implementations still refuse a checkpoint this
-document accepts: one whose `sub` is not the log id, or one with no content
+document accepts: one whose `sub` differs from its `iss`, or one with no content
 type.
 
 The test suite of each of the four runs all 48 `counting` cases and 3 `sets`
