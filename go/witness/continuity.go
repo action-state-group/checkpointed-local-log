@@ -4,6 +4,7 @@ package witness
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"math/bits"
 
@@ -78,7 +79,11 @@ func CountReceipts(statement []byte, receipts []ContinuityReceipt, services []Co
 	}
 	if err != nil {
 		for _, r := range receipts {
-			result.Refused = append(result.Refused, ContinuityRefusal{r.ServiceID, "checkpoint: " + err.Error()})
+			reason := "checkpoint: " + err.Error()
+			if errors.Is(err, checkpoint.ErrClaimsOutOfOrder) {
+				reason = "not counted: " + err.Error()
+			}
+			result.Refused = append(result.Refused, ContinuityRefusal{r.ServiceID, reason})
 		}
 		return result, nil
 	}

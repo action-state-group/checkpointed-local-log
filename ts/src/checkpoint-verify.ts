@@ -303,6 +303,16 @@ const decodeItem = (data: Uint8Array): unknown =>
     useMaps: true,
   }) as unknown;
 
+/** Whether a claims map that passed every other check also has its keys in order. */
+export function claimsInOrder(payload: Uint8Array): boolean {
+  try {
+    readStrictCbor(payload, true, false, true);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The claims of a deterministically encoded claims map with text keys. A claim
  * this library knows must have exactly its own encoding; the others are

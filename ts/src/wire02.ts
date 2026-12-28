@@ -8,7 +8,11 @@ import {
   decodeReceiptItem,
 } from "./cbor-strict.js";
 import { encode, rfc8949EncodeOptions } from "cborg";
-import { entryStatement, isRfc3339 } from "./checkpoint-verify.js";
+import {
+  claimsInOrder,
+  entryStatement,
+  isRfc3339,
+} from "./checkpoint-verify.js";
 import { sha256 } from "./sha256.js";
 import { keyAlgs, keyId, verifySignature } from "./signature.js";
 import { leafCount, rootFromPeaks, verifyConsistency } from "./mmr.js";
@@ -89,6 +93,9 @@ const mountains = (leaves: bigint): bigint[] => {
     if ((leaves & bit) !== 0n) out.push(bit);
   return out;
 };
+
+/** The message of a checkpoint whose only fault is the key order of its claims. */
+export const CLAIMS_OUT_OF_ORDER = "claims out of order";
 
 /**
  * Check `statement` against `producerKey`, the raw public key the caller
@@ -244,6 +251,10 @@ export async function verifyWire02Checkpoint(
     if (!(await verifyConsistency(mmrHash, oldRoot, newRoot, proof)))
       fail("consistency_proof does not verify");
   }
+  // Last, so that the message means key order is the only fault: the decode of
+  // the payload above already applied every other encoding rule, to the same
+  // claims (READ_CLAIMS), and threw.
+  if (!claimsInOrder(payload)) fail(CLAIMS_OUT_OF_ORDER);
   return {
     iss: iss as string,
     sub: sub as string,

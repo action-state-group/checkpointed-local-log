@@ -185,7 +185,9 @@ var (
 
 func marshal(t *testing.T, value any) []byte {
 	t.Helper()
-	out, err := cbor.Marshal(value)
+	mode, err := cbor.CoreDetEncOptions().EncMode()
+	require.NoError(t, err)
+	out, err := mode.Marshal(value)
 	require.NoError(t, err)
 	return out
 }
@@ -287,4 +289,38 @@ func TestWire02RefusesAnIssuedAtThatIsNotADate(t *testing.T) {
 		_, err := checkpoint.VerifyWire02(variant(t, v, func(c map[any]any) { c["issued_at"] = text }), producer)
 		assert.ErrorContains(t, err, "issued_at", text)
 	}
+}
+
+func TestClaimsOutOfOrderAreNotCounted(t *testing.T) {
+	raw, err := os.ReadFile("../../checkpoint-conformance-vectors/encoding-vectors.json")
+	require.NoError(t, err)
+	var doc struct {
+		Key   string `json:"public_key_hex"`
+		Cases []struct {
+			Name      string `json:"name"`
+			Statement string `json:"statement_hex"`
+		} `json:"cases"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &doc))
+	key := unhex(t, doc.Key)
+	var statement []byte
+	for _, c := range doc.Cases {
+		switch c.Name {
+		case "payload claims out of order":
+			statement = unhex(t, c.Statement)
+		case "claims out of order and a wrong issued_at":
+			// A second fault keeps its own reason.
+			_, other := checkpoint.VerifyWire02(unhex(t, c.Statement), key)
+			require.ErrorContains(t, other, "issued_at")
+			require.NotErrorIs(t, other, checkpoint.ErrClaimsOutOfOrder)
+		}
+	}
+	require.NotEmpty(t, statement)
+	_, err = checkpoint.VerifyWire02(statement, key)
+	require.ErrorIs(t, err, checkpoint.ErrClaimsOutOfOrder)
+	result, err := witness.CountReceipts(statement, []witness.ContinuityReceipt{{ServiceID: "ts-a", Receipt: []byte("r")}},
+		[]witness.ContinuityService{{ID: "ts-a", PublicKey: key}}, witness.ContinuityPolicy{}, key, 0)
+	require.NoError(t, err)
+	assert.Empty(t, result.Counted)
+	assert.Equal(t, []witness.ContinuityRefusal{{ServiceID: "ts-a", Reason: "not counted: claims out of order"}}, result.Refused)
 }

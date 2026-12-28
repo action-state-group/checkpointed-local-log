@@ -3,8 +3,9 @@
 encodings (draft-mih-scitt-checkpointed-local-log-06, "The Checkpoint").
 
 Each case is signed over the bytes it holds, so only its encoding is in
-question. A case is "malformed" when an encoding breaks the rule, and
-"verified" (a control) when it keeps it. Run with --check to verify the
+question. A case is "malformed" when an encoding breaks the rule,
+"claims-not-deterministic" when key order is its only fault, and "verified"
+(a control) when it keeps the rule. Run with --check to verify the
 committed file.
 """
 import argparse
@@ -211,13 +212,23 @@ def build() -> dict:
         "wide consistency proof head": with_proof(enc(Wide(tree))),
         "indefinite consistency proof": with_proof(enc(Indefinite(tree))),
     }
+    # A wire-form verifier refuses claims out of key order, at any depth.
+    unordered = {
+        "payload claims out of order": statement(payload=enc(dict(reversed(list(ordered(claims).items()))))),
+        "nested map out of order in an unknown claim": extra_claim({"b": 0, "a": 0}),
+    }
+    cases |= unordered
+    # A second fault keeps its own reason: order is named only when it is the only one.
+    cases["claims out of order and a wrong issued_at"] = statement(
+        payload=enc(dict(reversed(list(ordered({**claims, "issued_at": "yesterday"}).items())))))
     return {
         "format_version": 1,
         "note": "One well-signed checkpoint in other encodings. Every reader answers as `expected` says; "
         "a wire-form verifier accepts exactly the cases whose expected is `verified`.",
         "public_key_hex": PUBLIC.hex(),
         "cases": [
-            {"name": name, "expected": "verified" if name in controls else "malformed", "statement_hex": value}
+            {"name": name, "expected": "verified" if name in controls else
+             "claims-not-deterministic" if name in unordered else "malformed", "statement_hex": value}
             for name, value in cases.items()
         ],
     }

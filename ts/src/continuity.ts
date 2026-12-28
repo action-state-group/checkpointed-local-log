@@ -10,6 +10,7 @@ import {
   MAX_CHECKPOINT_BYTES,
   verifyWire02Checkpoint,
   type Wire02Checkpoint,
+  CLAIMS_OUT_OF_ORDER,
 } from "./wire02.js";
 
 /**
@@ -156,7 +157,10 @@ export async function countReceipts(
       throw new SyntaxError("cadence claim is not an unsigned integer");
     cadence = claim < maxCadence ? claim : maxCadence;
   } catch (error) {
-    const reason = `checkpoint: ${(error as Error).message}`;
+    const { message } = error as Error;
+    const reason = message.endsWith(CLAIMS_OUT_OF_ORDER)
+      ? `not counted: ${CLAIMS_OUT_OF_ORDER}`
+      : `checkpoint: ${message}`;
     return {
       counted,
       refused: receipts.map(({ serviceId }) => ({ serviceId, reason })),

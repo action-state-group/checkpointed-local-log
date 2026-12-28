@@ -209,7 +209,8 @@ fn wire02_ignores_an_unknown_float_claim() {
     let claims: Cbor =
         coset::cbor::de::from_reader(parts[2].as_bytes().unwrap().as_slice()).unwrap();
     let mut claims = claims.into_map().unwrap();
-    claims.push((Cbor::Text("x".into()), Cbor::Float(1.5)));
+    // The shortest name, so first in deterministic order.
+    claims.insert(0, (Cbor::Text("x".into()), Cbor::Float(1.5)));
     let mut payload = Vec::new();
     coset::cbor::ser::into_writer(&Cbor::Map(claims), &mut payload).unwrap();
     let mut signed = Vec::new();

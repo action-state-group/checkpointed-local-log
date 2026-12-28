@@ -2327,7 +2327,7 @@ const MAX_CADENCE: u64 = (1 << 53) - 1;
 /// or text map keys in the order of RFC 8949 Section 4.2.1 (ascending by their
 /// encoded bytes, so none repeated), at most 16 levels and 10,000 array
 /// elements and map entries.
-fn claim_entries(payload: &[u8], ordered: bool) -> Option<Vec<(&str, &[u8])>> {
+pub(crate) fn claim_entries(payload: &[u8], ordered: bool) -> Option<Vec<(&str, &[u8])>> {
     if payload.first()? >> 5 != 5 {
         return None;
     }
