@@ -109,13 +109,18 @@ pub enum Error {
 
 /// The records as one byte string, each as its length (four bytes,
 /// little-endian) and its bytes: how the prover hands them to the guest,
-/// which reads bytes far more cheaply than a decoded list. `None` when a
-/// record is too long for its four-byte length.
+/// which reads bytes far more cheaply than a decoded list. `None`, before
+/// anything is copied, when the framed records would not fit a four-byte
+/// length, which is how the guest is told their size.
 pub fn frame_records<R: AsRef<[u8]>>(records: &[R]) -> Option<Vec<u8>> {
-    let mut out = Vec::new();
+    let total = records.iter().try_fold(0usize, |sum, r| {
+        sum.checked_add(r.as_ref().len())?.checked_add(4)
+    })?;
+    u32::try_from(total).ok()?;
+    let mut out = Vec::with_capacity(total);
     for record in records {
         let record = record.as_ref();
-        out.extend_from_slice(&u32::try_from(record.len()).ok()?.to_le_bytes());
+        out.extend_from_slice(&(record.len() as u32).to_le_bytes());
         out.extend_from_slice(record);
     }
     Some(out)
