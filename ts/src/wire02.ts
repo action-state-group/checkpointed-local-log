@@ -127,7 +127,8 @@ export async function verifyWire02Checkpoint(
   producerKey: Uint8Array,
   options: { readonly profile?: SignatureProfile } = {},
 ): Promise<Wire02Checkpoint> {
-  const profile = options.profile ?? "default";
+  // Only an absent profile is the default: a null is refused, as Python does.
+  const profile = options.profile === undefined ? "default" : options.profile;
   checkProfile(profile);
   const { width, hash: mmrHash } = LOG_HASH[profile];
   const algs = keyAlgs(producerKey);

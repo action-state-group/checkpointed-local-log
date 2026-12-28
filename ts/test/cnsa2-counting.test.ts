@@ -89,8 +89,8 @@ describe("the CNSA 2.0 profile on the wire-form path", () => {
     if (c.expect === "valid") await expect(check).resolves.toBeDefined();
     else await expect(check).rejects.toThrow();
   });
-  it("refuses an unknown profile", async () => {
-    const other = "other" as SignatureProfile;
+  it.each(["other", null])("refuses the profile %s", async (value) => {
+    const other = value as SignatureProfile;
     const key = new Uint8Array(32);
     await expect(
       verifyWire02Checkpoint(key, key, { profile: other }),

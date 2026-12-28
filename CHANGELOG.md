@@ -22,7 +22,7 @@ TypeScript) and its drafts are documented here. The format follows
   `CountReceiptsWithProfile` (Go), `count_receipts_with_profile` (Rust),
   `verifyWire02Checkpoint` and `countReceipts` with `profile: "cnsa2"`
   (TypeScript), as Python already did. Calls that name no profile behave as
-  before. TypeScript's `verifyConsistency` takes the node width, 32 by default.
+  before.
 
 ## Python 0.24.0, TypeScript 0.18.0, Rust crate 0.19.0 and Go module 0.18.0 — 2026-12-27
 

@@ -136,7 +136,8 @@ export async function countReceipts(
   },
 ): Promise<ContinuityResult> {
   const { services, policy, producerKey } = options;
-  const profile = options.profile ?? "default";
+  // Only an absent profile is the default: a null is refused, as Python does.
+  const profile = options.profile === undefined ? "default" : options.profile;
   checkProfile(profile);
   const allowance = seconds(policy.allowance, "allowance");
   const maxCadence = seconds(policy.maxCadence, "maxCadence");
