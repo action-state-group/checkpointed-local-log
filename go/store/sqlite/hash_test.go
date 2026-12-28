@@ -148,10 +148,6 @@ func TestSHA384ContractAndCrossHandle(t *testing.T) {
 			OpenUnvalidated: func(logID string) (sqltxtest.Store, error) { return OpenUnvalidated(path, logID) },
 			DB:              db,
 			Hash:            cll.HashSHA384,
-			// Finding: on a SHA-384-only SQLite database (no cll_meta table),
-			// OpenUnvalidated for a missing log ID falls back to cll_meta and
-			// returns raw "no such table: cll_meta" rather than cll.ErrCorrupt.
-			MissingLogErrorSubstring: "no such table: cll_meta",
 		})
 	})
 }

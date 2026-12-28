@@ -177,6 +177,11 @@ func open(path, logID string, want cll.Hash, initialize, validate bool) (*Store,
 			return nil, closeOpenFailure(db, key, classify(err))
 		}
 	}
+	if !initialize {
+		if err := checkSchema(context.Background(), db, ref); err != nil {
+			return nil, closeOpenFailure(db, key, err)
+		}
+	}
 	check := validateOpenState
 	if !validate {
 		check = requireLog
@@ -185,6 +190,36 @@ func open(path, logID string, want cll.Hash, initialize, validate bool) (*Store,
 		return nil, closeOpenFailure(db, key, err)
 	}
 	return store, nil
+}
+
+// checkSchema refuses a missing CLL table as cll.ErrCorrupt, matching MySQL
+// and PostgreSQL (including when opening an unknown log ID on a database that
+// holds only SHA-384 tables).
+func checkSchema(ctx context.Context, db *sql.DB, ref sqlstore.LogRef) (resultErr error) {
+	tables := []string{ref.SQL("cll_meta"), ref.SQL("cll_entries"), ref.SQL("cll_nodes"), ref.SQL("cll_witnesses")}
+	rows, err := db.QueryContext(ctx, "SELECT name FROM sqlite_master WHERE type='table' AND name IN (?,?,?,?)",
+		tables[0], tables[1], tables[2], tables[3])
+	if err != nil {
+		return classify(err)
+	}
+	defer func() { resultErr = errors.Join(resultErr, rows.Close()) }()
+	found := map[string]bool{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return classify(err)
+		}
+		found[name] = true
+	}
+	if err := rows.Err(); err != nil {
+		return classify(err)
+	}
+	for _, name := range tables {
+		if !found[name] {
+			return fmt.Errorf("%w: missing table %s", cll.ErrCorrupt, name)
+		}
+	}
+	return nil
 }
 
 // hasLog reports whether the hash's metadata table exists and holds the log.
