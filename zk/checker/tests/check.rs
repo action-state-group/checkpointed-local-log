@@ -137,6 +137,13 @@ fn a_c1_that_is_no_checkpoint_is_refused() {
         check(log_id(), bad, c2, &allowed(), &records),
         Err(Error::InvalidSize)
     );
+    // The bound is on C2 as well.
+    let (c1, mut c2, records) = interval(5, 9);
+    c2.size = 1 << 50;
+    assert_eq!(
+        check(log_id(), c1, c2, &allowed(), &records),
+        Err(Error::InvalidSize)
+    );
 }
 
 #[test]

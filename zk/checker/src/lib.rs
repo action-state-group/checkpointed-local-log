@@ -97,7 +97,7 @@ pub fn record_digest(record: &[u8]) -> Hash {
 /// Why no proof exists for the inputs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
-    /// `c1.size` is not the size of any MMR, or is too large.
+    /// `c1.size` is not the size of any MMR, or a size is too large.
     InvalidSize,
     /// `c1` does not carry one peak for each peak of its size.
     PeakCount,
@@ -109,15 +109,16 @@ pub enum Error {
 
 /// The records as one byte string, each as its length (four bytes,
 /// little-endian) and its bytes: how the prover hands them to the guest,
-/// which reads bytes far more cheaply than a decoded list.
-pub fn frame_records<R: AsRef<[u8]>>(records: &[R]) -> Vec<u8> {
+/// which reads bytes far more cheaply than a decoded list. `None` when a
+/// record is too long for its four-byte length.
+pub fn frame_records<R: AsRef<[u8]>>(records: &[R]) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     for record in records {
         let record = record.as_ref();
-        out.extend_from_slice(&(record.len() as u32).to_le_bytes());
+        out.extend_from_slice(&u32::try_from(record.len()).ok()?.to_le_bytes());
         out.extend_from_slice(record);
     }
-    out
+    Some(out)
 }
 
 /// The records of [`frame_records`], borrowed from `framed`.
@@ -225,6 +226,10 @@ pub fn check<R: AsRef<[u8]>>(
     predicate: &Predicate,
     records: &[R],
 ) -> Result<Journal, Error> {
+    // The bound holds for both checkpoints, not only the one opened.
+    if c2.size >= MAX_MMR_SIZE {
+        return Err(Error::InvalidSize);
+    }
     let mut frontier = Frontier::open(&c1)?;
     let mut result = true;
     for record in records {

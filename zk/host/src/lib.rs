@@ -32,7 +32,9 @@ fn env<'a>(
     predicate: &Predicate,
     records: &[Vec<u8>],
 ) -> Result<ExecutorEnv<'a>, String> {
-    let framed = checker::frame_records(records);
+    let framed = checker::frame_records(records).ok_or("a record is longer than 4 GiB")?;
+    let framed_len =
+        u32::try_from(framed.len()).map_err(|_| "the records are longer than 4 GiB together")?;
     let mut builder = ExecutorEnv::builder();
     // The execution is proved in segments of at most 2^n cycles. Smaller
     // segments need less prover memory (a GPU with 8 GB cannot hold the
@@ -44,7 +46,7 @@ fn env<'a>(
         );
     }
     builder
-        .write(&(log_id, c1, c2, predicate, framed.len() as u32))
+        .write(&(log_id, c1, c2, predicate, framed_len))
         .map_err(|e| e.to_string())?
         .write_slice(&framed)
         .build()
