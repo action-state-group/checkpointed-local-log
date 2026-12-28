@@ -1179,9 +1179,9 @@ the -02 leaf value, so their node values are not those of a log built as
 Each of the four also has a
 verify-only path that reads a checkpoint in the form specified here and
 applies {{counting}} to Receipts, with Ed25519, ML-DSA-65 and ML-DSA-87
-producer and Transparency Service keys; that path does not yet apply every
-rule of {{checkpoint-checks}}. Until IANA
-assigns TBD1, each
+producer and Transparency Service keys. In Go, Rust and TypeScript that path
+reads checkpoints of MMR_SHA256 logs only and rejects those of an MMR_SHA384
+log. Until IANA assigns TBD1, each
 reads `cll-continuity` under the private-use label -65538, and each takes the service's log entry for a checkpoint to be the
 SHA-256 of the checkpoint's COSE_Sign1 statement with tag 18 kept, its unprotected
 header replaced by an empty map and its protected header, payload and signature
