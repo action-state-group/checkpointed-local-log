@@ -100,11 +100,11 @@ Table of Contents
    7.  What a CLL Does and Does Not Establish  . . . . . . . . . . .  28
    8.  Implementation Status . . . . . . . . . . . . . . . . . . . .  29
    9.  Security Considerations . . . . . . . . . . . . . . . . . . .  31
-   10. Privacy Considerations  . . . . . . . . . . . . . . . . . . .  34
-   11. IANA Considerations . . . . . . . . . . . . . . . . . . . . .  34
-     11.1.  COSE Header Parameter  . . . . . . . . . . . . . . . . .  34
+   10. Privacy Considerations  . . . . . . . . . . . . . . . . . . .  35
+   11. IANA Considerations . . . . . . . . . . . . . . . . . . . . .  35
+     11.1.  COSE Header Parameter  . . . . . . . . . . . . . . . . .  35
      11.2.  HTTP Field Name  . . . . . . . . . . . . . . . . . . . .  35
-     11.3.  Artifact Type Declaration for Payload Binding  . . . . .  35
+     11.3.  Artifact Type Declaration for Payload Binding  . . . . .  36
    12. References  . . . . . . . . . . . . . . . . . . . . . . . . .  36
 
 
@@ -116,14 +116,14 @@ Internet-Draft                     CLL                     December 2026
 
      12.1.  Normative References . . . . . . . . . . . . . . . . . .  36
      12.2.  Informative References . . . . . . . . . . . . . . . . .  38
-   Appendix A.  Changes since -05  . . . . . . . . . . . . . . . . .  39
+   Appendix A.  Changes since -05  . . . . . . . . . . . . . . . . .  40
    Appendix B.  Changes since -04  . . . . . . . . . . . . . . . . .  40
    Appendix C.  Changes since -03  . . . . . . . . . . . . . . . . .  41
    Appendix D.  Changes since -02  . . . . . . . . . . . . . . . . .  42
-   Appendix E.  Changes since -01  . . . . . . . . . . . . . . . . .  43
+   Appendix E.  Changes since -01  . . . . . . . . . . . . . . . . .  44
    Appendix F.  Changes since -00  . . . . . . . . . . . . . . . . .  45
    Acknowledgments . . . . . . . . . . . . . . . . . . . . . . . . .  45
-   Author's Address  . . . . . . . . . . . . . . . . . . . . . . . .  45
+   Author's Address  . . . . . . . . . . . . . . . . . . . . . . . .  46
 
 1.  Introduction
 
@@ -1663,17 +1663,17 @@ Internet-Draft                     CLL                     December 2026
    the field on the registration request of a witness interface of their
    own, not on the registration endpoint of [RFC10103]; the Go and Rust
    clients for that endpoint send it too.  A Transparency Service
-   implementation applies the receiver checks of Section 4.7 and accepts
-   the first key for a log identity it holds no state for.  It keeps
-   only the key's thumbprint and does not yet make the key available to
-   Auditors.
+   implementation applies the receiver checks of Section 4.7 on its own
+   registration interface, accepting the first key for a log identity it
+   holds no state for, and makes an ML-DSA key received there available
+   to Auditors.  It does not yet apply every rule of Section 4.4,
+   Section 4.6 and Section 4.7 to every checkpoint it registers.
 
    As of this revision, the released packages of all four append the
    leaf value of Section 3 to a new MMR_SHA256 log in their memory,
    JSONL, SQLite, MySQL and PostgreSQL stores, when the writer names no
    leaf format.  A caller can select the leaf value of -02 (SHA-
    256(0x00 || entry)) for such a log, and the checkpoint runner of each
-   continues a log in the leaf value of its first leaf.  A verification
 
 
 
@@ -1682,6 +1682,7 @@ Mih                       Expires 29 June 2027                 [Page 30]
 Internet-Draft                     CLL                     December 2026
 
 
+   continues a log in the leaf value of its first leaf.  A verification
    call that names no leaf format still checks the leaf value of -02 on
    an MMR_SHA256 log; a caller verifying a log built with the leaf value
    of Section 3 names that format.  All four emit the checkpoint wire
@@ -1696,16 +1697,17 @@ Internet-Draft                     CLL                     December 2026
    logs were built with the -02 leaf value, so their node values are not
    those of a log built as Section 3 specifies.
 
-   Each of the four also verifies, on a verify-only path, a checkpoint
-   in the form specified here, and applies Section 4.9 to Receipts, with
+   Each of the four also has a verify-only path that reads a checkpoint
+   in the form specified here and applies Section 4.9 to Receipts, with
    Ed25519, ML-DSA-65 and ML-DSA-87 producer and Transparency Service
-   keys.  Until IANA assigns TBD1, each reads cll-continuity under the
-   private-use label -65538, and each takes the service's log entry for
-   a checkpoint to be the SHA-256 of the checkpoint's COSE_Sign1
-   statement with tag 18 kept, its unprotected header replaced by an
-   empty map and its protected header, payload and signature as
-   received, so a header added after registration, such as a witness
-   countersignature, does not change the entry (Section 4.1 of
+   keys; that path does not yet apply every rule of Section 4.4.  Until
+   IANA assigns TBD1, each reads cll-continuity under the private-use
+   label -65538, and each takes the service's log entry for a checkpoint
+   to be the SHA-256 of the checkpoint's COSE_Sign1 statement with tag
+   18 kept, its unprotected header replaced by an empty map and its
+   protected header, payload and signature as received, so a header
+   added after registration, such as a witness countersignature, does
+   not change the entry (Section 4.1 of
    [I-D.ietf-scitt-receipts-mmr-profile]).  That is a convention of the
    vectors that this document leaves to the service.  The four emit the
    checkpoint form specified here and still read the form of -01, so
@@ -1726,10 +1728,8 @@ Internet-Draft                     CLL                     December 2026
    The security considerations of [I-D.ietf-scitt-receipts-mmr-profile]
    apply.
 
-   *Small-order Ed25519 keys.* A signature that verifies under a small-
-   order public key can be made without any private key.  A verifier
-   that does not apply the Ed25519 checks of Section 4.1 can therefore
-   accept a checkpoint that nobody signed.
+
+
 
 
 
@@ -1737,6 +1737,11 @@ Mih                       Expires 29 June 2027                 [Page 31]
 
 Internet-Draft                     CLL                     December 2026
 
+
+   *Small-order Ed25519 keys.* A signature that verifies under a small-
+   order public key can be made without any private key.  A verifier
+   that does not apply the Ed25519 checks of Section 4.1 can therefore
+   accept a checkpoint that nobody signed.
 
    *Leaf and interior values.* A CLL leaf pre-image is 73 bytes and an
    interior pre-image 72 bytes under MMR_SHA256 (105 and 104 under
@@ -1781,11 +1786,6 @@ Internet-Draft                     CLL                     December 2026
    treats the services of one operator as one service (Section 4.9).
    That bound holds only if the services counted as one keep one state
    per log identity between them.  Otherwise the grouping only stops one
-   operator from supplying several of the counted Receipts, and gives no
-   bound in operators.  This document gives a verifier no way to check
-   that services share that state.  The bound is zero unless 2q is
-   greater than n, and it says nothing about verifiers that rely on
-   different sets of services.  It does not protect a verifier that sees
 
 
 
@@ -1794,6 +1794,11 @@ Mih                       Expires 29 June 2027                 [Page 32]
 Internet-Draft                     CLL                     December 2026
 
 
+   operator from supplying several of the counted Receipts, and gives no
+   bound in operators.  This document gives a verifier no way to check
+   that services share that state.  The bound is zero unless 2q is
+   greater than n, and it says nothing about verifiers that rely on
+   different sets of services.  It does not protect a verifier that sees
    a log for the first time from being shown a fork, unless verifiers
    compare the (log_size, commitment) pairs they accepted; this document
    does not specify that exchange.
@@ -1823,6 +1828,28 @@ Internet-Draft                     CLL                     December 2026
    only log retains every registered checkpoint, which is part of the
    security function.
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Mih                       Expires 29 June 2027                 [Page 33]
+
+Internet-Draft                     CLL                     December 2026
+
+
    *Keys received at registration.* A Transparency Service whose
    Registration Policy authorizes the key received in the Checkpoint-Key
    field with a log identity's first registration (Section 4.7) binds
@@ -1839,16 +1866,6 @@ Internet-Draft                     CLL                     December 2026
    an impostor registered is not counted.  A service that must
    authenticate producers authorizes their keys by other means, such as
    its configuration.
-
-
-
-
-
-
-Mih                       Expires 29 June 2027                 [Page 33]
-
-Internet-Draft                     CLL                     December 2026
-
 
    *Signature algorithm.* A checkpoint signed with Ed25519 can be forged
    by an attacker able to compute discrete logarithms, which a
@@ -1876,6 +1893,19 @@ Internet-Draft                     CLL                     December 2026
    registered for the MMR profile in the future would need a profile
    naming it; this document does not define one.
 
+
+
+
+
+
+
+
+
+Mih                       Expires 29 June 2027                 [Page 34]
+
+Internet-Draft                     CLL                     December 2026
+
+
 10.  Privacy Considerations
 
    A checkpoint reveals the log's size and cadence and nothing else;
@@ -1898,13 +1928,6 @@ Internet-Draft                     CLL                     December 2026
 
    IANA is requested to register the following in the "COSE Header
    Parameters" registry [RFC9052]:
-
-
-
-Mih                       Expires 29 June 2027                 [Page 34]
-
-Internet-Draft                     CLL                     December 2026
-
 
    Name:  cll-continuity
 
@@ -1931,6 +1954,14 @@ Internet-Draft                     CLL                     December 2026
 
    Structured Type:  (none; the field is not a Structured Field)
 
+
+
+
+Mih                       Expires 29 June 2027                 [Page 35]
+
+Internet-Draft                     CLL                     December 2026
+
+
    Reference:  Section 4.7 of this document
 
    Comments:  the public key of an ML-DSA checkpoint, sent with its
@@ -1953,14 +1984,6 @@ Internet-Draft                     CLL                     December 2026
       checkpoint (Section 4.2 of this document): the accumulator at
       log_size, which [I-D.ietf-scitt-receipts-mmr-profile] names the
       detached payload of a Receipt of consistency.
-
-
-
-
-Mih                       Expires 29 June 2027                 [Page 35]
-
-Internet-Draft                     CLL                     December 2026
-
 
    Hash function and representation:  SHA-256; 64-character lowercase
       hexadecimal, as the as-transmitted registration fixes, for an
@@ -1987,6 +2010,14 @@ Internet-Draft                     CLL                     December 2026
               <https://datatracker.ietf.org/doc/html/draft-ietf-scitt-
               receipts-mmr-profile-01>.
 
+
+
+
+Mih                       Expires 29 June 2027                 [Page 36]
+
+Internet-Draft                     CLL                     December 2026
+
+
    [RFC2119]  Bradner, S., "Key words for use in RFCs to Indicate
               Requirement Levels", BCP 14, RFC 2119,
               DOI 10.17487/RFC2119, March 1997,
@@ -2010,14 +2041,6 @@ Internet-Draft                     CLL                     December 2026
               DOI 10.17487/RFC8032, January 2017,
               <https://www.rfc-editor.org/rfc/rfc8032>.
 
-
-
-
-Mih                       Expires 29 June 2027                 [Page 36]
-
-Internet-Draft                     CLL                     December 2026
-
-
    [RFC8174]  Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC
               2119 Key Words", BCP 14, RFC 8174, DOI 10.17487/RFC8174,
               May 2017, <https://www.rfc-editor.org/rfc/rfc8174>.
@@ -2039,6 +2062,17 @@ Internet-Draft                     CLL                     December 2026
    [RFC9053]  Schaad, J., "CBOR Object Signing and Encryption (COSE):
               Initial Algorithms", RFC 9053, DOI 10.17487/RFC9053,
               August 2022, <https://www.rfc-editor.org/rfc/rfc9053>.
+
+
+
+
+
+
+
+Mih                       Expires 29 June 2027                 [Page 37]
+
+Internet-Draft                     CLL                     December 2026
+
 
    [RFC9110]  Fielding, R., Ed., Nottingham, M., Ed., and J. Reschke,
               Ed., "HTTP Semantics", STD 97, RFC 9110,
@@ -2065,15 +2099,6 @@ Internet-Draft                     CLL                     December 2026
               Receipts", RFC 9942, DOI 10.17487/RFC9942, June 2026,
               <https://www.rfc-editor.org/rfc/rfc9942>.
 
-
-
-
-
-Mih                       Expires 29 June 2027                 [Page 37]
-
-Internet-Draft                     CLL                     December 2026
-
-
    [RFC9943]  Birkholz, H., Delignat-Lavaud, A., Fournet, C., Deshpande,
               Y., and S. Lasker, "An Architecture for Trustworthy and
               Transparent Digital Supply Chains", RFC 9943,
@@ -2097,6 +2122,13 @@ Internet-Draft                     CLL                     December 2026
               signature vectors", December 2026, <https://github.com/
               action-state-group/checkpointed-local-log/tree/main/cll-
               03-signature-vectors>.
+
+
+
+Mih                       Expires 29 June 2027                 [Page 38]
+
+Internet-Draft                     CLL                     December 2026
+
 
    [CLL-CONTINUITY-VECTORS]
               "Receipt continuity vectors for the checkpointed local
@@ -2122,14 +2154,6 @@ Internet-Draft                     CLL                     December 2026
               <https://datatracker.ietf.org/doc/html/draft-mih-scitt-
               agent-action-capsule-07>.
 
-
-
-
-Mih                       Expires 29 June 2027                 [Page 38]
-
-Internet-Draft                     CLL                     December 2026
-
-
    [I-D.mih-sokolov-scitt-payload-binding]
               Mih, S. and A. Sokolov, "Canonicalization Declaration for
               SCITT Signed Statements", Work in Progress, Internet-
@@ -2151,6 +2175,16 @@ Internet-Draft                     CLL                     December 2026
    [RFC9162]  Laurie, B., Messeri, E., and R. Stradling, "Certificate
               Transparency Version 2.0", RFC 9162, DOI 10.17487/RFC9162,
               December 2021, <https://www.rfc-editor.org/rfc/rfc9162>.
+
+
+
+
+
+
+Mih                       Expires 29 June 2027                 [Page 39]
+
+Internet-Draft                     CLL                     December 2026
+
 
 Appendix A.  Changes since -05
 
@@ -2174,17 +2208,6 @@ Appendix A.  Changes since -05
       unprotected header, to encode a checkpoint with definite lengths
       and in preferred serialization, and a verifier to reject one that
       is not.
-
-
-
-
-
-
-
-Mih                       Expires 29 June 2027                 [Page 39]
-
-Internet-Draft                     CLL                     December 2026
-
 
 Appendix B.  Changes since -04
 
@@ -2211,29 +2234,6 @@ Appendix B.  Changes since -04
       the HTTP Field Name Registry. -04 left the key's discovery
       entirely outside the document.
 
-   *  Section 4 states the map key rule for every map in the checkpoint:
-      the protected and unprotected header maps, the CWT_Claims map, the
-      payload and any map nested within them, an ignored claim's value
-      included, have only integer or text-string keys and repeat none;
-      the payload's own keys are text strings; check 2 of Section 4.4
-      includes the rule. -04 said only that the payload has text-string
-      keys.
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
@@ -2241,6 +2241,14 @@ Mih                       Expires 29 June 2027                 [Page 40]
 
 Internet-Draft                     CLL                     December 2026
 
+
+   *  Section 4 states the map key rule for every map in the checkpoint:
+      the protected and unprotected header maps, the CWT_Claims map, the
+      payload and any map nested within them, an ignored claim's value
+      included, have only integer or text-string keys and repeat none;
+      the payload's own keys are text strings; check 2 of Section 4.4
+      includes the rule. -04 said only that the payload has text-string
+      keys.
 
    *  The CNSA 2.0 profile of Section 4.1 uses MMR_SHA384, which
       [I-D.ietf-scitt-receipts-mmr-profile] registers, as the log's hash
@@ -2282,14 +2290,6 @@ Appendix C.  Changes since -03
       resubmission is part of the atomic step per log identity.  Any
       other checkpoint is checked against the held state as before.
 
-   *  Section 4.8: a Transparency Service applying a Consistency
-      Registration Policy MUST put a registration time (iat) in the
-      protected header of the Receipt, and a cll-continuity assertion
-      naming the checkpoint when it checked continuity or registered a
-      first checkpoint. -03 said a Receipt proves the time of
-      registration only if it carries a signed time claim, and left
-      continuity to knowledge of the service's policy.
-
 
 
 
@@ -2297,6 +2297,14 @@ Mih                       Expires 29 June 2027                 [Page 41]
 
 Internet-Draft                     CLL                     December 2026
 
+
+   *  Section 4.8: a Transparency Service applying a Consistency
+      Registration Policy MUST put a registration time (iat) in the
+      protected header of the Receipt, and a cll-continuity assertion
+      naming the checkpoint when it checked continuity or registered a
+      first checkpoint. -03 said a Receipt proves the time of
+      registration only if it carries a signed time claim, and left
+      continuity to knowledge of the service's policy.
 
    *  Section 4.9: which Receipts a verifier relying on continuity
       counts: one per Transparency Service known to apply the policy,
@@ -2336,6 +2344,16 @@ Appendix D.  Changes since -02
 
    Wire change (a break from -02 for producers and verifiers):
 
+
+
+
+
+
+Mih                       Expires 29 June 2027                 [Page 42]
+
+Internet-Draft                     CLL                     December 2026
+
+
    *  The leaf value is the leaf_value of
       [I-D.ietf-scitt-receipts-mmr-profile] -01 with entry-digest = the
       entry and empty ts-leaf-data: SHA-256(0x00 || pos || SHA-
@@ -2346,13 +2364,6 @@ Appendix D.  Changes since -02
       proof, the checkpoint claims and the checkpoint checks do not.  A
       log begun under -02 cannot be continued under -03 with leaves that
       verify under one rule.
-
-
-
-Mih                       Expires 29 June 2027                 [Page 42]
-
-Internet-Draft                     CLL                     December 2026
-
 
    *  Section 4.1 sets the checkpoint signature algorithms: a verifier
       MUST verify Ed25519 (-19, and -8 with an Ed25519 key), ML-DSA-65
@@ -2392,6 +2403,13 @@ Internet-Draft                     CLL                     December 2026
       [CLL-VECTORS] still exercise every check of Section 4.4; their
       node values are -02 node values.
 
+
+
+Mih                       Expires 29 June 2027                 [Page 43]
+
+Internet-Draft                     CLL                     December 2026
+
+
 Appendix E.  Changes since -01
 
    This section is to be removed before publishing as an RFC.
@@ -2402,14 +2420,6 @@ Appendix E.  Changes since -01
       concatenated in descending height order, the encoding the MMR
       profile's editors' copy specifies for the payload of a Receipt of
       consistency. -01 said "canonical-CBOR-encoded exactly as the
-
-
-
-Mih                       Expires 29 June 2027                 [Page 43]
-
-Internet-Draft                     CLL                     December 2026
-
-
       commitment object" of the profile, which no published revision of
       the profile defines.  A verifier reading -01 checkpoints sees a
       CBOR array of byte strings.
@@ -2448,16 +2458,6 @@ Internet-Draft                     CLL                     December 2026
    *  Aligned terminology with [RFC9943].  Removed the "Witness"
       definition.  The role is now a Transparency Service that registers
       checkpoints under a Consistency Registration Policy; added
-      Section 1.2.  Stated that a Receipt proves inclusion (and the time
-      of registration only if it carries a signed time claim), not
-      agreement, and carries no continuity meaning of its own.  Replaced
-      the multiple-witness text with registering the same checkpoint
-      with more than one Transparency Service (Section 6.3 of
-      [RFC9943]).
-
-
-
-
 
 
 
@@ -2465,6 +2465,13 @@ Mih                       Expires 29 June 2027                 [Page 44]
 
 Internet-Draft                     CLL                     December 2026
 
+
+      Section 1.2.  Stated that a Receipt proves inclusion (and the time
+      of registration only if it carries a signed time claim), not
+      agreement, and carries no continuity meaning of its own.  Replaced
+      the multiple-witness text with registering the same checkpoint
+      with more than one Transparency Service (Section 6.3 of
+      [RFC9943]).
 
    *  Removed the direct checkpoint countersignature form (RFC 9338),
       the "Stub Countersignatures — Future Work" section, and the IANA
@@ -2506,6 +2513,15 @@ Acknowledgments
    this document exists because that structure makes streaming local
    commitment practical.
 
+
+
+
+
+Mih                       Expires 29 June 2027                 [Page 45]
+
+Internet-Draft                     CLL                     December 2026
+
+
 Author's Address
 
    Steven Mih
@@ -2517,4 +2533,44 @@ Author's Address
 
 
 
-Mih                       Expires 29 June 2027                 [Page 45]
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Mih                       Expires 29 June 2027                 [Page 46]

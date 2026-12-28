@@ -1151,9 +1151,11 @@ The witness client of each of the four sends the `Checkpoint-Key` field of
 checkpoint's public key, and no field with an Ed25519 one. It sends the
 field on the registration request of a witness interface of their own, not on the registration endpoint of {{RFC10103}}; the Go and Rust
 clients for that endpoint send it too. A Transparency Service
-implementation applies the receiver checks of {{checkpoint-key}} and accepts
-the first key for a log identity it holds no state for. It keeps only the
-key's thumbprint and does not yet make the key available to Auditors.
+implementation applies the receiver checks of {{checkpoint-key}} on its own
+registration interface, accepting the first key for a log identity it holds
+no state for, and makes an ML-DSA key received there available to Auditors.
+It does not yet apply every rule of {{checkpoint-checks}}, {{registration}}
+and {{checkpoint-key}} to every checkpoint it registers.
 
 As of this revision, the released packages of all four append the leaf value
 of {{log-structure}} to a new MMR_SHA256 log in their memory, JSONL, SQLite,
@@ -1174,9 +1176,11 @@ leaf, so those vectors apply to this revision; their logs were built with
 the -02 leaf value, so their node values are not those of a log built as
 {{log-structure}} specifies.
 
-Each of the four also verifies, on a verify-only path, a checkpoint in the
-form specified here, and applies {{counting}} to Receipts, with Ed25519,
-ML-DSA-65 and ML-DSA-87 producer and Transparency Service keys. Until IANA
+Each of the four also has a
+verify-only path that reads a checkpoint in the form specified here and
+applies {{counting}} to Receipts, with Ed25519, ML-DSA-65 and ML-DSA-87
+producer and Transparency Service keys; that path does not yet apply every
+rule of {{checkpoint-checks}}. Until IANA
 assigns TBD1, each
 reads `cll-continuity` under the private-use label -65538, and each takes the service's log entry for a checkpoint to be the
 SHA-256 of the checkpoint's COSE_Sign1 statement with tag 18 kept, its unprotected
