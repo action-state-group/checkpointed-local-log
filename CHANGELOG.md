@@ -7,6 +7,8 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+- **Python exports the earlier-form names from `cll.checkpoint` (#464)**:
+  `EARLIER_FORM` and `EARLIER_FORM_SENTENCE`.
 - **Formal (#463)**: `collusion_bound` asks the two verifiers to count alike
   only the services the second configures, and the README says that the status
   rows cover a new registration. Thanks to Yash Saini (#465).

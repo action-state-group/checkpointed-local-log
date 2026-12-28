@@ -61,6 +61,8 @@ from .sigprofile import TrustedKey
 from .cose_wire import (
     CLL_CHECKPOINT_CONTENT_TYPE,
     CLAIMS_NOT_DETERMINISTIC,
+    EARLIER_FORM,
+    EARLIER_FORM_SENTENCE,
     WIRE_KIND,
     CoseCheckpointVerification,
     DecodedCheckpointCose,
@@ -113,6 +115,8 @@ __all__ = [
     "CLL_CHECKPOINT_CONTENT_TYPE",
     "CLAIMS_NOT_DETERMINISTIC",
     "WIRE_KIND",
+    "EARLIER_FORM",
+    "EARLIER_FORM_SENTENCE",
     "CoseCheckpointVerification",
     "DecodedCheckpointCose",
     "checkpoint_to_cose",

@@ -20,6 +20,14 @@ from cll.checkpoint.store import MemoryNodeStore
 from tests.checkpoint.test_cose_wire import _checkpoint, _grow, _peak_hashes, _root_hex
 
 
+def test_the_package_exports_the_earlier_form_names() -> None:
+    import cll.checkpoint as package
+
+    assert package.EARLIER_FORM == EARLIER_FORM
+    assert package.EARLIER_FORM_SENTENCE == EARLIER_FORM_SENTENCE
+    assert {"EARLIER_FORM", "EARLIER_FORM_SENTENCE"} <= set(package.__all__)
+
+
 def _grown(signer, *, legacy: bool, first: int = 3, more: int = 4):
     """A checkpoint whose log grew from a prior one, and its statement."""
     store = MemoryNodeStore()
