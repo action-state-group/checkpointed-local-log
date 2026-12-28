@@ -281,7 +281,9 @@ and issuer of a checkpoint. A `sub` equal to `iss` (or the pre-02 `<iss>#<size>`
 logs can give the same id: compare `(issuer, log id)`, which cannot. Each pair in
 `different_logs` is two logs. The id alone keeps apart the logs of one producer for a
 caller that does not read the issuer. A witness may key a `<iss>/logs/<N>` log by its
-`sub` alone, so never compare a witness's log key with this id without a mapping.
+`sub` alone, so never compare a witness's log key with this id without a mapping. These
+libraries therefore do not accept such a witness's Receipt for a `<iss>/logs/<N>`
+checkpoint.
 
 JSON checkpoint records and the signing projection name a log by its log id alone, so
 they do not tell apart two logs of one id, which is possible only where an `iss` holds
