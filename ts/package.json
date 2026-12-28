@@ -109,7 +109,7 @@
     "@types/pg": "8.23.1",
     "@vitest/browser-playwright": "5.1.2",
     "@vitest/coverage-v8": "5.1.2",
-    "better-sqlite3": "13.0.3",
+    "better-sqlite3": "13.2.0",
     "esbuild": "0.27.7",
     "fs-ext": "2.1.1",
     "mysql2": "3.24.3",
