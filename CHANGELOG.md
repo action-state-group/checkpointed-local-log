@@ -12,7 +12,8 @@ TypeScript) and its drafts are documented here. The format follows
   1.64.0 or later, so a program that imports it gets at least those versions.
   The published ranges of the Python, Rust and TypeScript packages are
   unchanged. Building the TypeScript package from source (a git install
-  included) now needs Node.js 22.18 or later, for tsup 9.
+  included) now needs Node.js 22.18 or later on 22, 24.11 or later on 24, or
+  26 or later, for tsup 9.
 - **Python exports the earlier-form names from `cll.checkpoint` (#464)**:
   `EARLIER_FORM` and `EARLIER_FORM_SENTENCE`.
 - **Formal (#463)**: `collusion_bound` asks the two verifiers to count alike
