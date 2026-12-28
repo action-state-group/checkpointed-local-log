@@ -399,7 +399,7 @@ def test_segment_verification_raises_when_the_hash_fails(tmp_path, monkeypatch):
 _RAW_HASH_ALLOWED = {
     "checkpoint/continuity.py": {"entry = hashlib.sha256(strip_unprotected(checkpoint)).hexdigest()"},
     "checkpoint/wire02.py": {
-        "return _check_claims(claims, iss, sub, hashlib.sha256(sig_structure).digest(), profile)"
+        "checked = _check_claims(claims, iss, sub, hashlib.sha256(sig_structure).digest(), profile)"
     },
     "ledger/store.py": {"sha256_of_segment=hashlib.sha256(segment_bytes).hexdigest(),"},
     "signing.py": {"return hmac.new(secret, message, hashlib.sha256).hexdigest()"},
