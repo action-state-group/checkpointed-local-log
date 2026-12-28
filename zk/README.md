@@ -59,10 +59,11 @@ match what it holds.
 | `methods/` | Builds the guest (`methods/guest/`), which runs `check` and commits the journal |
 | `host/` | `prove`, `verify` and `execute`; the examples and the zkVM tests |
 
-`zk/` is its own Cargo workspace with its own lockfile, outside `rust/`.
-The published crate `checkpointed-local-log` is used here only by tests, to
-build logs: it cannot run in the guest, and the RISC Zero dependency tree is
-kept out of `rust/Cargo.lock`.
+`zk/` is its own Cargo workspace with its own lockfile, outside `rust/`,
+which keeps the RISC Zero dependency tree out of `rust/Cargo.lock`. It does
+not depend on the crate `checkpointed-local-log`: that crate cannot run in
+the guest, and the tests build their logs with a small reference MMR of
+their own (`checker/tests/common/`).
 
 ## Build and test
 
@@ -97,9 +98,12 @@ nothing.
   empty ts-leaf-data (340 intervals). Those vectors are made from the MMR
   profile's own python and none of this repository's code. The log with
   ts-leaf-data, a C2 of another log and a dropped entry are refused.
-- `checker/tests/check.rs`: the checker against this repository's MMR
-  (`cll::mmr`) for every interval of up to 40 + 40 entries, a 1,000-entry
-  interval, and the refusals.
+- `checker/tests/check.rs`: the checker against the tests' reference MMR,
+  which keeps every node and shares no code with the checker, for every
+  interval of up to 40 + 40 entries, a 1,000-entry interval, and the
+  refusals. `vectors.rs` checks that the reference MMR builds the vectors'
+  node values.
+- `checker/tests/framing.rs`: the framing of the private records.
 - `host/tests/guest.rs`: the guest in the zkVM executor commits the public
   inputs; a failing record gives `result = false`; a C2 that does not extend
   C1 and a withheld record stop the guest.
@@ -135,7 +139,7 @@ prover's processes held about 9 GB at their peak.
 - **Composite or succinct.** A composite receipt holds one proof for each
   segment of the execution, so it grows with the interval and with smaller
   segments. A succinct receipt is one proof of constant size, for more
-  proving. An 8-entry interval gives 258,702 and 225,914 bytes.
+  proving. For 8 entries a succinct receipt is 225,914 bytes.
 - **GPU.** Build with `--features cuda`. With CUDA 13.5 the build of
   RISC Zero's Groth16 kernels stops on an `assert` in device code; it builds
   with `NVCC_APPEND_FLAGS=-DNDEBUG`. An 8 GB card runs out of memory at the
