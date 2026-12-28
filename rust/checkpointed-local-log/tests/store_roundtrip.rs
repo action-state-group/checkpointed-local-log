@@ -65,6 +65,24 @@ fn append_and_read_round_trip_preserves_field_shape() {
     assert!(file_lines[1].starts_with("{\"checkpoint_cose\":\"deadbeef\",\"key_id\":"));
 }
 
+// The field is a string a file or a caller sets, so one that is not hex must
+// still be written as one JSON string on one line (#479).
+#[test]
+fn a_non_hex_cose_value_is_escaped() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("checkpoints.jsonl");
+    let line = CheckpointLine {
+        record: sample_checkpoint(11),
+        checkpoint_cose_hex: Some("a\"b\\c\nd\u{e9}".to_string()),
+    };
+
+    append_checkpoint(&path, &line).unwrap();
+
+    let raw = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(raw.lines().count(), 1);
+    assert_eq!(read_checkpoints(&path).unwrap(), vec![line]);
+}
+
 #[test]
 fn malformed_line_is_a_typed_parse_error() {
     let dir = tempdir().unwrap();

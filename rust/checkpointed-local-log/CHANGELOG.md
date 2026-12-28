@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **`CheckpointLine` writes `checkpoint_cose` as an escaped JSON string (#479).** A value holding a
+  quote or a newline, from a hand-edited file or a caller, broke the line when written again. Hex,
+  which every writer here produces, is written as before.
 - **A checkpoint whose `sub` differs from its `iss` is accepted** as another log of the same
   issuer (#493). Its log id is `iss`, U+001F and `sub`; a `sub` equal to `iss` (or the pre-02
   `<iss>#<size>`) keeps the log id `iss`, as before. Decoded records also give the `issuer`,

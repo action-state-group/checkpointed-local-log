@@ -418,7 +418,7 @@ fn json_escape(s: &str) -> String {
     out
 }
 
-fn json_str(s: &str) -> String {
+pub(crate) fn json_str(s: &str) -> String {
     format!("\"{}\"", json_escape(s))
 }
 

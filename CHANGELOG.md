@@ -7,6 +7,9 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+- **Rust: `CheckpointLine` writes `checkpoint_cose` as an escaped JSON string (#479).** A value holding a
+  quote or a newline, from a hand-edited file or a caller, broke the line when written again. Hex,
+  which every writer here produces, is written as before.
 - **Dependencies.** Rust: `thiserror` 2, and newer `rustls`, `serde_json` and `flate2` in the lock
   file. TypeScript: `@noble/post-quantum` 0.8.1 (the ML-DSA signatures) and `@noble/hashes` 2.5.1.
   Go: `pgx` 5.14.0 (the PostgreSQL store). No API or format change.

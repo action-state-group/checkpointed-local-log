@@ -14,7 +14,7 @@
 //! No I/O policy, no cadence: this is a pure reader/writer over a path,
 //! nothing scheduled or cached.
 
-use crate::checkpoint::CheckpointRecord;
+use crate::checkpoint::{json_str, CheckpointRecord};
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::Path;
@@ -59,7 +59,7 @@ impl CheckpointLine {
                     .expect("CheckpointRecord::canonical_json always starts its object with the sorted key_id field");
                 let mut out = String::with_capacity(record_json.len() + cose_hex.len() + 24);
                 out.push_str(&record_json[..idx]);
-                out.push_str(&format!("\"checkpoint_cose\":\"{cose_hex}\","));
+                out.push_str(&format!("\"checkpoint_cose\":{},", json_str(cose_hex)));
                 out.push_str(&record_json[idx..]);
                 out
             }
