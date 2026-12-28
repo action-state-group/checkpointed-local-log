@@ -63,6 +63,14 @@ type ContinuityResult struct {
 // change what its Receipts bind. An error reports a service key that
 // is none of those.
 func CountReceipts(statement []byte, receipts []ContinuityReceipt, services []ContinuityService, policy ContinuityPolicy, producer []byte, now int64) (ContinuityResult, error) {
+	return CountReceiptsWithProfile(statement, receipts, services, policy, producer, now, checkpoint.ProfileDefault)
+}
+
+// CountReceiptsWithProfile is CountReceipts with the checkpoint checked under
+// profile (checkpoint.VerifyWire02WithProfile). The profile does not change the
+// Receipts: a service's entry and the digest it names are SHA-256. An unknown
+// profile is an error.
+func CountReceiptsWithProfile(statement []byte, receipts []ContinuityReceipt, services []ContinuityService, policy ContinuityPolicy, producer []byte, now int64, profile checkpoint.SignatureProfile) (ContinuityResult, error) {
 	result := ContinuityResult{Counted: map[string]bool{}}
 	keys := make([]checkpoint.TrustedKey, len(services))
 	for i, service := range services {
@@ -72,7 +80,10 @@ func CountReceipts(statement []byte, receipts []ContinuityReceipt, services []Co
 		}
 		keys[i] = key
 	}
-	decoded, err := checkpoint.VerifyWire02(statement, producer)
+	if profile != checkpoint.ProfileDefault && profile != checkpoint.ProfileCNSA2 {
+		return result, fmt.Errorf("unknown signature profile %d", profile)
+	}
+	decoded, err := checkpoint.VerifyWire02WithProfile(statement, producer, profile)
 	var cadence uint64
 	if err == nil {
 		cadence, err = continuityCadence(decoded, policy)

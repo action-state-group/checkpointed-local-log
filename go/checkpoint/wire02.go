@@ -60,8 +60,19 @@ var ErrClaimsOutOfOrder = errors.New("claims out of order")
 // VerifyWire02 checks statement against producer, the raw public key the
 // caller already trusts for the log: an Ed25519 (COSE -19 or -8), ML-DSA-65
 // (-49) or ML-DSA-87 (-50) key, told apart by its length (see RawTrustedKey).
+// It applies the default profile: a log hashed with SHA-256.
 func VerifyWire02(statement, producer []byte) (Wire02, error) {
+	return VerifyWire02WithProfile(statement, producer, ProfileDefault)
+}
+
+// VerifyWire02WithProfile is VerifyWire02 under profile. ProfileCNSA2 takes
+// ML-DSA-87 only, a SHA-384 key id, and a log hashed with SHA-384: 48 bytes
+// per commitment peak and consistency proof node.
+func VerifyWire02WithProfile(statement, producer []byte, profile SignatureProfile) (Wire02, error) {
 	var out Wire02
+	if profile != ProfileDefault && profile != ProfileCNSA2 {
+		return out, fmt.Errorf("unknown signature profile %d", profile)
+	}
 	key, err := RawTrustedKey(producer)
 	if err != nil {
 		return out, fmt.Errorf("producer key: %w", err)
@@ -101,13 +112,13 @@ func VerifyWire02(statement, producer []byte) (Wire02, error) {
 		return out, err
 	}
 	alg, ok := headers[uint64(1)].(int64)
-	if !ok || !key.Accepts(alg) {
+	if !ok || !acceptedAlg(alg, profile) || !keyFitsAlg(key, alg) {
 		return out, fmt.Errorf("checkpoint alg does not fit the trusted producer key")
 	}
 	if err := wire02Critical(headers); err != nil {
 		return out, err
 	}
-	wantKID, err := KeyID(key, ProfileDefault)
+	wantKID, err := KeyID(key, profile)
 	if err != nil {
 		return out, err
 	}
@@ -118,7 +129,7 @@ func VerifyWire02(statement, producer []byte) (Wire02, error) {
 	if err != nil {
 		return out, err
 	}
-	if !key.Verify(alg, sigStructure, signature) {
+	if len(signature) != SignatureLength(alg) || !verifyAlg(alg, key.Pub, sigStructure, signature) {
 		return out, fmt.Errorf("checkpoint signature does not verify")
 	}
 	cwt, ok := headers[uint64(15)].(map[any]any)
@@ -149,7 +160,7 @@ func VerifyWire02(statement, producer []byte) (Wire02, error) {
 		claims[name] = cbor.RawMessage(value)
 	}
 	out = Wire02{Issuer: issuer, Subject: subject, Claims: claims, Digest: sha256.Sum256(sigStructure)}
-	if err := checkWire02Claims(&out); err != nil {
+	if err := checkWire02Claims(&out, profile.Hash()); err != nil {
 		return Wire02{}, err
 	}
 	// Last, so that the error means key order is the only fault.
@@ -223,7 +234,7 @@ func wire02Critical(headers map[any]any) error {
 	return nil
 }
 
-func checkWire02Claims(cp *Wire02) error {
+func checkWire02Claims(cp *Wire02, h mmr.Hash) error {
 	claims := cp.Claims
 	if kind, _ := claims["kind"].(string); kind != wireKind {
 		return fmt.Errorf("checkpoint kind is invalid")
@@ -251,11 +262,11 @@ func checkWire02Claims(cp *Wire02) error {
 	if cp.LogSize >= wire02SizeBound || cp.PrevSize >= wire02SizeBound {
 		return fmt.Errorf("checkpoint size is too large")
 	}
-	newPeaks, err := splitPeaks(cp.Commitment)
+	newPeaks, err := splitPeaks(cp.Commitment, h.Size())
 	if err != nil {
 		return err
 	}
-	prevPeaks, err := splitPeaks(cp.PrevCommitment)
+	prevPeaks, err := splitPeaks(cp.PrevCommitment, h.Size())
 	if err != nil {
 		return err
 	}
@@ -282,16 +293,16 @@ func checkWire02Claims(cp *Wire02) error {
 	if !hasProof {
 		return fmt.Errorf("checkpoint consistency_proof is missing")
 	}
-	return checkWire02Consistency(proof, cp.PrevSize, cp.LogSize, prevPeaks, newPeaks)
+	return checkWire02Consistency(h, proof, cp.PrevSize, cp.LogSize, prevPeaks, newPeaks)
 }
 
-func splitPeaks(commitment []byte) ([][]byte, error) {
-	if len(commitment)%sha256.Size != 0 {
+func splitPeaks(commitment []byte, width int) ([][]byte, error) {
+	if len(commitment)%width != 0 {
 		return nil, fmt.Errorf("checkpoint commitment length is invalid")
 	}
-	peaks := make([][]byte, 0, len(commitment)/sha256.Size)
-	for i := 0; i < len(commitment); i += sha256.Size {
-		peaks = append(peaks, commitment[i:i+sha256.Size])
+	peaks := make([][]byte, 0, len(commitment)/width)
+	for i := 0; i < len(commitment); i += width {
+		peaks = append(peaks, commitment[i:i+width])
 	}
 	return peaks, nil
 }
@@ -362,12 +373,12 @@ func checkRightPeaks(right, newPeaks [][]byte, prevSize, logSize uint64) error {
 
 // checkWire02Consistency verifies the MMR profile's consistency proof,
 // [tree-size-1, tree-size-2, consistency-paths, right-peaks].
-func checkWire02Consistency(raw any, prevSize, logSize uint64, prevPeaks, newPeaks [][]byte) error {
+func checkWire02Consistency(h mmr.Hash, raw any, prevSize, logSize uint64, prevPeaks, newPeaks [][]byte) error {
 	data, ok := raw.([]byte)
 	if !ok {
 		return fmt.Errorf("checkpoint consistency_proof is not a byte string")
 	}
-	witness, right, err := parseWire02Proof(data, prevSize, logSize, sha256.Size)
+	witness, right, err := parseWire02Proof(data, prevSize, logSize, h.Size())
 	if err != nil {
 		return err
 	}
@@ -378,7 +389,7 @@ func checkWire02Consistency(raw any, prevSize, logSize uint64, prevPeaks, newPea
 		V: 1, Kind: "consistency", OldSize: prevSize, NewSize: logSize,
 		OldPeaks: prevPeaks, Witness: witness, NewPeaks: newPeaks,
 	}
-	if !mmr.VerifyConsistency(mmr.RootFromPeaks(prevPeaks), mmr.RootFromPeaks(newPeaks), proof) {
+	if !mmr.VerifyConsistencyWith(h, mmr.RootFromPeaksWith(h, prevPeaks), mmr.RootFromPeaksWith(h, newPeaks), proof) {
 		return fmt.Errorf("checkpoint consistency proof is invalid")
 	}
 	return nil

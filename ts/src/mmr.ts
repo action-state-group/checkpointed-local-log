@@ -582,8 +582,11 @@ export async function verifyConsistency(
   oldRoot: Uint8Array,
   newRoot: Uint8Array,
   proof: MmrConsistencyProof,
+  /** The length of a root, peak and witness node: 48 under a SHA-384 hash. */
+  nodeBytes = 32,
 ): Promise<boolean> {
   const hash = guardHash(platformHash);
+  const fits = (x: Uint8Array | undefined): boolean => x?.length === nodeBytes;
   const a = leafCount(proof.oldSize),
     b = leafCount(proof.newSize);
   if (
@@ -592,8 +595,8 @@ export async function verifyConsistency(
     proof.oldSize > proof.newSize ||
     proof.newSize >= MAX_MMR_SIZE ||
     proof.witness.length !== proof.oldPeaks.length ||
-    !allOk(proof.oldPeaks) ||
-    !allOk(proof.newPeaks)
+    !Array.from(proof.oldPeaks).every(fits) ||
+    !Array.from(proof.newPeaks).every(fits)
   )
     return false;
   if (
@@ -618,7 +621,7 @@ export async function verifyConsistency(
       k = 0;
     for (const step of steps) {
       const x = proof.witness[j]![k++];
-      if (!x || !ok(x)) return false;
+      if (!x || !fits(x)) return false;
       v = step.targetIsRight
         ? await parent(hash, x, v, step.parent)
         : await parent(hash, v, x, step.parent);

@@ -3,6 +3,7 @@
 // take, their key identifiers and signatures. A key's length gives its
 // algorithm: 32 bytes Ed25519, 1952 ML-DSA-65, 2592 ML-DSA-87. Used by the
 // Node and browser entries, so it reaches no Node built-in.
+import { sha384 } from "@noble/hashes/sha2.js";
 import { ml_dsa65, ml_dsa87 } from "@noble/post-quantum/ml-dsa.js";
 import { encode, rfc8949EncodeOptions } from "cborg";
 import { verifyEd25519 } from "./ed25519.js";
@@ -42,12 +43,30 @@ export function keyAlgs(publicKey: Uint8Array): readonly bigint[] | undefined {
 }
 
 /**
- * The `kid` of `publicKey` signing under `alg`: the raw Ed25519 key, or the
- * SHA-256 COSE Key Thumbprint (RFC 9679) of an ML-DSA key.
+ * How a current-form checkpoint is checked. `"cnsa2"` is CNSA 2.0: ML-DSA-87
+ * only, a SHA-384 `kid`, and a log hashed with SHA-384.
  */
-export function keyId(publicKey: Uint8Array, alg: bigint): Uint8Array {
+export type SignatureProfile = "default" | "cnsa2";
+
+/** Throws for any other value, which a caller without types can pass. */
+export function checkProfile(profile: SignatureProfile): void {
+  if (profile !== "default" && profile !== "cnsa2")
+    throw new TypeError("profile must be default or cnsa2");
+}
+
+/**
+ * The `kid` of `publicKey` signing under `alg`: the raw Ed25519 key, or the
+ * SHA-256 COSE Key Thumbprint (RFC 9679) of an ML-DSA key, SHA-384 under
+ * `"cnsa2"`.
+ */
+export function keyId(
+  publicKey: Uint8Array,
+  alg: bigint,
+  profile: SignatureProfile = "default",
+): Uint8Array {
   if (publicKey.length === 32) return publicKey;
-  return sha256(
+  const hash = profile === "cnsa2" ? sha384 : sha256;
+  return hash(
     encode(
       new Map<number, number | bigint | Uint8Array>([
         [1, 7],

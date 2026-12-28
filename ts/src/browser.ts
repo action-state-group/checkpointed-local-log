@@ -178,6 +178,7 @@ export { CHECKPOINT_CONTENT_TYPE } from "./checkpoint-verify.js";
 export { verifyEd25519 } from "./ed25519.js";
 export { verifyWire02Checkpoint } from "./wire02.js";
 export type { Wire02Checkpoint } from "./wire02.js";
+export type { SignatureProfile } from "./signature.js";
 export type {
   CheckpointMetadata,
   CheckpointOutcome,

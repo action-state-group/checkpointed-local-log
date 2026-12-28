@@ -209,3 +209,17 @@ def test_wire02_unprotected_header(case):
     else:
         with pytest.raises(Wire02Error):
             verify_wire02_checkpoint(statement, PRODUCER)
+
+
+@pytest.mark.parametrize("case", VECTORS["cnsa2_counting"], ids=lambda c: c["id"])
+def test_cnsa2_counting(case):
+    result = count_receipts(
+        bytes.fromhex(case["checkpoint_hex"]),
+        [(r["service"], bytes.fromhex(r["receipt_hex"])) for r in case["receipts"]],
+        services=SERVICES, policy=ContinuityPolicy(**VECTORS["policy"]),
+        producer_key=bytes.fromhex(case["producer_key"]), now=case["now"], profile=case["profile"],
+    )
+    assert sorted(result.counted) == case["counted"], result.refused
+    assert [service for service, _ in result.refused] == [service for service, _ in case["refused"]]
+    for (_, reason), (_, start) in zip(result.refused, case["refused"]):
+        assert reason.startswith(start), reason

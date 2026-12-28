@@ -161,10 +161,11 @@ code applies that number.
   ML-DSA checkpoint's `kid` is the key's SHA-256 COSE Key Thumbprint
   (RFC 9679). A service signs Receipts under COSE `-8` or `-19` (Ed25519),
   `-49` or `-50`, matching its key. The posted draft -03 does not
-  report this ML-DSA support; the posted -04 does. Receipts are counted for
-  default-profile checkpoints only: a CNSA 2.0 checkpoint, whose `kid` is a
-  SHA-384 thumbprint, verifies with `verify_wire02_checkpoint_with_profile`
-  but is not counted here.
+  report this ML-DSA support; the posted -04 does.
+- For a CNSA 2.0 checkpoint (ML-DSA-87, a SHA-384 `kid`, an MMR_SHA384 log)
+  call `verify_wire02_checkpoint_with_profile` or
+  `count_receipts_with_profile` with `SignatureProfile::Cnsa2`. The profile does
+  not change the Receipts: their entry and digest are SHA-256.
 - The checkpoint verifier takes at most 16 levels of CBOR nesting and 10,000
   array elements and map entries in each separately encoded object. These are
   this library's limits, not rules of the draft.
