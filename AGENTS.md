@@ -15,7 +15,7 @@ commands); read it first. This file adds what an agent needs on top of it.
 | `python/` | PyPI `checkpointed-local-log`, import `cll` | Python 3.9 or later |
 | `rust/checkpointed-local-log/` | crate `checkpointed-local-log`, library `cll` | Rust stable (rustfmt, clippy), Python with `./python[dev]` installed |
 | `go/` | `github.com/action-state-group/checkpointed-local-log/go` | the Go version `go/go.mod` names |
-| `ts/` | npm `@action-state-group/cll` | Node.js 22 or later, Docker |
+| `ts/` | npm `@action-state-group/cll` | Node.js 22.18+, 24.11+ or 26+ (to build), Docker |
 | `spec/` | the Internet-Draft source | kramdown-rfc 1.7.43, xml2rfc 3.34.1 |
 
 The MySQL and PostgreSQL backend tests need a database. Go and TypeScript
