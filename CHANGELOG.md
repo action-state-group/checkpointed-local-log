@@ -7,6 +7,9 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+- **Formal (#463)**: `collusion_bound` asks the two verifiers to count alike
+  only the services the second configures, and the README says that the status
+  rows cover a new registration. Thanks to Yash Saini (#465).
 - **Rust: a witnessed checkpoint record has Python's `entry_digest` (#478)**:
   `WitnessRecord::canonical_json` wrote `ts_url` before `tree_size`. No released
   program writes a stamp with witnesses in the old order, so none is read
