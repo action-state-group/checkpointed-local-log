@@ -7,6 +7,11 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+- **Rust: a witnessed checkpoint record has Python's `entry_digest` (#478)**:
+  `WitnessRecord::canonical_json` wrote `ts_url` before `tree_size`. No released
+  program writes a stamp with witnesses in the old order, so none is read
+  specially. A program of yours that stored `entry_digest()` of a witnessed
+  record computes it again.
 - **An empty `iss` or `sub` is refused (#461)**: the wire-form verifiers reject
   such a checkpoint as the outcome functions already did, and the Python and Rust
   writers no longer sign such a COSE statement. Draft -06 says both are non-empty
