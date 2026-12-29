@@ -69,6 +69,9 @@ struct Step {
     /// Witnesses that get this checkpoint pass's rows instead of the case's
     /// (a witness added later).
     witness_ids: Option<Vec<String>>,
+    /// The signing key of a pass that must be refused.
+    #[serde(rename = "signingKeySeed")]
+    signing_key_seed: Option<String>,
     #[serde(default)]
     limit: usize,
     #[serde(default)]
@@ -96,6 +99,8 @@ struct WireReceipt {
 
 #[derive(Deserialize)]
 struct Expect {
+    error: Option<String>,
+    #[serde(default)]
     result: Value,
 }
 
@@ -296,6 +301,27 @@ fn replay(document: &Document, case: &Case) {
                 continue;
             }
             "runCheckpoint" => {
+                if let Some(seed) = &step.signing_key_seed {
+                    let config = RunnerConfig {
+                        cadence_entries: case.config.cadence_entries,
+                        cadence_age: Duration::from_millis(case.config.cadence_age_ms),
+                        scan_limit: case.config.scan_limit,
+                        ..RunnerConfig::new(document.log_id.clone())
+                    };
+                    let error = CheckpointRunner::new(config, store.clone(), signing_key(seed))
+                        .unwrap()
+                        .run_once(time(&step.now))
+                        .err()
+                        .unwrap_or_else(|| panic!("{context}: accepted another key"));
+                    assert_eq!(
+                        error.code(),
+                        cll::log::ErrorCode::Corrupt,
+                        "{context}: {error}"
+                    );
+                    let expected = step.expect.as_ref().and_then(|e| e.error.as_deref());
+                    assert_eq!(expected, Some("corrupt"), "{context}");
+                    continue;
+                }
                 let named = step.witness_ids.clone().map(checkpoint_runner);
                 named
                     .as_ref()

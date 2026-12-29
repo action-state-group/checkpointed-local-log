@@ -1,3 +1,4 @@
+import { copyTrustedKeys, type TrustedKey } from "./signature.js";
 import { storedCheckpointMetadata } from "./trusted.js";
 import {
   signCheckpoint,
@@ -25,6 +26,12 @@ import {
 export interface CheckpointRunnerOptions {
   readonly logId: string;
   readonly identity: CheckpointSigningIdentity;
+  /**
+   * Keys this log signed with before (Go `RunnerConfig.PriorSigners`). A
+   * stored checkpoint signed by the identity or one of these is accepted; any
+   * other is refused as corrupt. A key of another log is a `TypeError`.
+   */
+  readonly priorKeys?: readonly TrustedKey[];
   readonly witnessIds?: readonly string[];
   readonly entryCadence?: number;
   readonly ageCadenceMs?: number;
@@ -58,6 +65,7 @@ export interface LeafFormatDefault {
 
 export class CheckpointRunner {
   private readonly witnessIds: readonly string[];
+  private readonly priorKeys: readonly TrustedKey[];
   private readonly entryCadence: number;
   private readonly ageCadenceMs: number;
   private readonly pollIntervalMs: number;
@@ -83,6 +91,9 @@ export class CheckpointRunner {
     if (this.witnessIds.length > limits.witnesses)
       throw new TypeError("too many witnesses");
     this.witnessIds.forEach(validateIdentifier);
+    this.priorKeys = copyTrustedKeys(options.priorKeys) ?? [];
+    if (this.priorKeys.some((key) => key.logId !== options.logId))
+      throw new TypeError("a prior key is for another log");
     this.entryCadence = options.entryCadence ?? 100;
     this.ageCadenceMs = options.ageCadenceMs ?? 15 * 60_000;
     this.pollIntervalMs = options.pollIntervalMs ?? 60_000;
@@ -194,13 +205,13 @@ export class CheckpointRunner {
       current.checkpointIndexedSeq !== undefined &&
       current.checkpointPeaks !== undefined
     ) {
-      const { identity, logId } = this.options;
-      const metadata = await storedCheckpointMetadata(
-        current.checkpoint,
-        "privateKey" in identity
-          ? undefined
-          : [{ logId, publicKey: identity.publicKey }],
-      );
+      const metadata = await storedCheckpointMetadata(current.checkpoint, [
+        {
+          logId: this.options.logId,
+          publicKey: this.options.identity.publicKey,
+        },
+        ...this.priorKeys,
+      ]);
       if (
         current.checkpointSize > current.size ||
         leafCount(current.checkpointSize) !== current.checkpointIndexedSeq
