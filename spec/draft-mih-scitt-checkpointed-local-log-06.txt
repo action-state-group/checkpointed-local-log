@@ -360,10 +360,11 @@ Internet-Draft                     CLL                     December 2026
    appends.  The number of entries at log size s is leaf_count(s - 1) (0
    when s is 0).
 
-   *MMR_SHA384.* MMR_SHA384 is registered by
-   [I-D.ietf-scitt-receipts-mmr-profile]: the same MMR with H = SHA-384
-   and a node value size of 48 bytes.  This document uses it unchanged
-   and makes no registration for it.
+   *MMR_SHA384.* MMR_SHA384 is the same MMR with H = SHA-384 and a node
+   value size of 48 bytes.  The posted version 01 of the profile
+   ([I-D.ietf-scitt-receipts-mmr-profile]) registers only MMR_SHA256;
+   the working group's current copy adds MMR_SHA384 for the next
+   version.  This document makes no registration for it.
 
    *One hash per log.* A log uses one hash for its lifetime
    (Section 12.4 of [I-D.ietf-scitt-receipts-mmr-profile]).  Its
@@ -382,7 +383,6 @@ Internet-Draft                     CLL                     December 2026
    payload is a CBOR map [RFC8949] whose keys are text strings, encoded
    deterministically (Section 4.2.1 of [RFC8949]), with the following
    claims:
-
 
 
 
@@ -1477,13 +1477,14 @@ Internet-Draft                     CLL                     December 2026
    3.  *The log operated as a Transparency Service.* A producer that
        wants every record registered as it is produced can operate (or
        delegate) its log as a Transparency Service whose verifiable data
-       structure is MMR_SHA256, or MMR_SHA384.  Its Receipts of
-       inclusion and of consistency then come directly from the MMR
-       profile, and checkpoints become unnecessary for that log; the
-       continuity a Consistency Registration Policy gave is then given
-       by Receipts of consistency verified from trusted state.  The
-       log's existing nodes need no conversion, since they were built
-       with the profile's algorithms from the start.
+       structure is MMR_SHA256, or MMR_SHA384 once that is registered
+       (Section 3).  Its Receipts of inclusion and of consistency then
+       come directly from the MMR profile, and checkpoints become
+       unnecessary for that log; the continuity a Consistency
+       Registration Policy gave is then given by Receipts of consistency
+       verified from trusted state.  The log's existing nodes need no
+       conversion, since they were built with the profile's algorithms
+       from the start.
 
    Each step keeps the leaf values, node values, and accumulators of the
    step before it, so a relying party's earlier verification remains
@@ -1493,19 +1494,18 @@ Internet-Draft                     CLL                     December 2026
 
    This document cites [I-D.ietf-scitt-receipts-mmr-profile] at -01, the
    working group revision that succeeds draft-bryce-cose-receipts-mmr-
-   profile.  Every part of the profile this document depends on is in
-   -01: the leaf value (Section 4), the inclusion proof with its
-   optional ts-leaf-data (Section 5), the detached payload of a Receipt
-   of consistency as the accumulator's node values concatenated in
-   descending height order (Section 7, the encoding Section 4.2 uses),
-   and consistent_roots with the exact proof shape checks step 8 of
-   Section 4.4 relies on (Section 8.1.1). -02 of this document followed
-   an editors' copy that predates the -01 leaf value; the change is
-   listed under "Changes since -02".  The checkpoint carries its tree
-   size in the signed payload, so it does not depend on the protected
-   tree-size-2 header of a Receipt of consistency.
-
-
+   profile.  Every part of the profile this document depends on, other
+   than a registration for MMR_SHA384 (Section 3), is in -01: the leaf
+   value (Section 4), the inclusion proof with its optional ts-leaf-data
+   (Section 5), the detached payload of a Receipt of consistency as the
+   accumulator's node values concatenated in descending height order
+   (Section 7, the encoding Section 4.2 uses), and consistent_roots with
+   the exact proof shape checks step 8 of Section 4.4 relies on
+   (Section 8.1.1). -02 of this document followed an editors' copy that
+   predates the -01 leaf value; the change is listed under "Changes
+   since -02".  The checkpoint carries its tree size in the signed
+   payload, so it does not depend on the protected tree-size-2 header of
+   a Receipt of consistency.
 
 
 
@@ -2228,12 +2228,12 @@ Appendix B.  Changes since -04
       includes the rule. -04 said only that the payload has text-string
       keys.
 
-   *  The CNSA 2.0 profile of Section 4.1 uses MMR_SHA384, which
-      [I-D.ietf-scitt-receipts-mmr-profile] registers, as the log's hash
-      (Section 3); this document makes no registration for it.  Entries,
-      node values and commitments of such a log are 48 bytes per value,
-      checks 4 and 8 of Section 4.4 use that size, and a log never mixes
-      the two hashes.  MMR_SHA256 stays the default, and every
+   *  The CNSA 2.0 profile of Section 4.1 uses MMR_SHA384 as the log's
+      hash (Section 3); this document makes no registration for it.
+      Entries, node values and commitments of such a log are 48 bytes
+      per value, checks 4 and 8 of Section 4.4 use that size, and a log
+      never mixes the two hashes.  MMR_SHA256 stays the default, and
+      every MMR_SHA256 checkpoint outside the CNSA 2.0 profile is
 
 
 
@@ -2242,16 +2242,15 @@ Mih                       Expires 29 June 2027                 [Page 40]
 Internet-Draft                     CLL                     December 2026
 
 
-      MMR_SHA256 checkpoint outside the CNSA 2.0 profile is unchanged.
-      The -04 statement that it defines checkpoints for MMR_SHA256 logs
-      only, and that under the CNSA 2.0 profile the log's node values
-      and commitment are SHA-256 values, is replaced: the CNSA 2.0
-      profile fixes SHA-384 as the log's hash, and every other log stays
-      SHA-256.  A CNSA 2.0 checkpoint over an MMR_SHA256 log, which -04
-      allowed, is rejected under this revision.  Such a log cannot
-      continue under the profile; the producer starts a new log.  The
-      payload-binding declaration covers MMR_SHA384 logs, with the same
-      SHA-256 digest.
+      unchanged.  The -04 statement that it defines checkpoints for
+      MMR_SHA256 logs only, and that under the CNSA 2.0 profile the
+      log's node values and commitment are SHA-256 values, is replaced:
+      the CNSA 2.0 profile fixes SHA-384 as the log's hash, and every
+      other log stays SHA-256.  A CNSA 2.0 checkpoint over an MMR_SHA256
+      log, which -04 allowed, is rejected under this revision.  Such a
+      log cannot continue under the profile; the producer starts a new
+      log.  The payload-binding declaration covers MMR_SHA384 logs, with
+      the same SHA-256 digest.
 
    *  Added MMR_SHA384 vectors [MMR-SHA384-VECTORS]; the checkpoint
       signature vectors [CLL03-SIG-VECTORS] sign CNSA 2.0 checkpoints
@@ -2289,6 +2288,7 @@ Appendix C.  Changes since -03
       with an assertion for the checkpoint presented and a registration
       time that is fresh against a capped cadence.  New security
       consideration on counted Receipts.
+
 
 
 

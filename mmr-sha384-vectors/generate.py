@@ -5,12 +5,12 @@
     python3 mmr-sha384-vectors/generate.py --check    # exit 1 if any committed byte differs
 
 MMR_SHA384 is the MMR of draft-ietf-scitt-receipts-mmr-profile-01 with H =
-SHA-384 (COSE algorithm -43) and 48-byte node values, as
-the MMR profile registers it; draft-mih-scitt-checkpointed-local-log-05 ("The
-Log Structure") uses it and makes no registration. IANA has not assigned its
-value in the COSE Verifiable Data Structure Algorithms registry, so the vectors
-carry the profile's TBD_3 (profile commit 4bfcd0134723404bf4ae7adc9caf32aa5610d492),
-not an integer.
+SHA-384 (COSE algorithm -43) and 48-byte node values;
+draft-mih-scitt-checkpointed-local-log-05 ("The Log Structure") uses it and
+makes no registration. The posted -01 registers only MMR_SHA256. The working
+group's copy adds MMR_SHA384 for the next version, so the vectors carry that
+copy's TBD_3 (profile commit 4bfcd0134723404bf4ae7adc9caf32aa5610d492), not an
+integer.
 
 Every value comes from the -01 python blocks as posted
 (``../mmr-profile-01-vectors/mmr01_profile.py``), loaded a second time with
