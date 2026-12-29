@@ -1494,18 +1494,18 @@ Internet-Draft                     CLL                     December 2026
 
    This document cites [I-D.ietf-scitt-receipts-mmr-profile] at -01, the
    working group revision that succeeds draft-bryce-cose-receipts-mmr-
-   profile.  Every part of the profile this document depends on, other
-   than a registration for MMR_SHA384 (Section 3), is in -01: the leaf
-   value (Section 4), the inclusion proof with its optional ts-leaf-data
-   (Section 5), the detached payload of a Receipt of consistency as the
-   accumulator's node values concatenated in descending height order
-   (Section 7, the encoding Section 4.2 uses), and consistent_roots with
-   the exact proof shape checks step 8 of Section 4.4 relies on
-   (Section 8.1.1). -02 of this document followed an editors' copy that
-   predates the -01 leaf value; the change is listed under "Changes
-   since -02".  The checkpoint carries its tree size in the signed
-   payload, so it does not depend on the protected tree-size-2 header of
-   a Receipt of consistency.
+   profile.  Every part of the profile this document depends on is in
+   -01: the leaf value (Section 4), the inclusion proof with its
+   optional ts-leaf-data (Section 5), the detached payload of a Receipt
+   of consistency as the accumulator's node values concatenated in
+   descending height order (Section 7, the encoding Section 4.2 uses),
+   and consistent_roots with the exact proof shape checks step 8 of
+   Section 4.4 relies on (Section 8.1.1). -02 of this document followed
+   an editors' copy that predates the -01 leaf value; the change is
+   listed under "Changes since -02".  The checkpoint carries its tree
+   size in the signed payload, so it does not depend on the protected
+   tree-size-2 header of a Receipt of consistency.
+
 
 
 

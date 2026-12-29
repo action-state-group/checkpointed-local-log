@@ -1025,8 +1025,7 @@ before it, so a relying party's earlier verification remains valid.
 
 This document cites {{I-D.ietf-scitt-receipts-mmr-profile}} at -01, the
 working group revision that succeeds draft-bryce-cose-receipts-mmr-profile.
-Every part of the profile this document depends on, other than a registration
-for MMR_SHA384 ({{log-structure}}), is in -01: the leaf value
+Every part of the profile this document depends on is in -01: the leaf value
 (Section 4), the inclusion proof with its optional ts-leaf-data (Section 5),
 the detached payload of a Receipt of consistency as the accumulator's node
 values concatenated in descending height order (Section 7, the encoding
