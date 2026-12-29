@@ -19,6 +19,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from cll.checkpoint.runner import CheckpointRunner, Ed25519CheckpointSigner
+from cll.checkpoint.sigprofile import TrustedKey
 from cll.checkpoint.witness import WitnessDeliveryRunner
 from cll.log import AppendInput, ContentionError, CorruptError, RejectedError, WitnessReceipt
 from cll.log.memory import MemoryStore
@@ -91,12 +92,16 @@ def _normalize(state) -> dict:
     return wire
 
 
+def _public(seed: str) -> bytes:
+    return Ed25519PrivateKey.from_private_bytes(bytes.fromhex(seed)).public_key().public_bytes_raw()
+
+
 def _replay(case: dict) -> None:
     signer = Ed25519CheckpointSigner(Ed25519PrivateKey.from_private_bytes(bytes.fromhex(VECTORS["signingKeySeed"])))
     config = case["config"]
     store = MemoryStore()
 
-    def checkpoint_runner(witness_ids, signer=signer) -> CheckpointRunner:
+    def checkpoint_runner(witness_ids, signer=signer, checkpoint_keys=None) -> CheckpointRunner:
         return CheckpointRunner(
             store,
             signer,
@@ -105,6 +110,7 @@ def _replay(case: dict) -> None:
             cadence_entries=config["cadenceEntries"],
             cadence_age=timedelta(milliseconds=config["cadenceAgeMs"]),
             scan_limit=config["scanLimit"],
+            checkpoint_keys=checkpoint_keys,
         )
 
     runner = checkpoint_runner(config.get("witnessIds") or ())
@@ -133,8 +139,17 @@ def _replay(case: dict) -> None:
                 other = Ed25519CheckpointSigner(
                     Ed25519PrivateKey.from_private_bytes(bytes.fromhex(step["signingKeySeed"]))
                 )
+                witnesses = case["config"].get("witnessIds") or []
+                prior = step.get("priorKeySeeds")
+                if prior:
+                    # Python takes every trusted key, the signer's included.
+                    keys = [
+                        TrustedKey(VECTORS["logId"], -8, _public(seed)) for seed in [step["signingKeySeed"], *prior]
+                    ]
+                    checkpoint_runner(witnesses, other, keys).run_once(parse_time(step["now"]))
+                    continue
                 with pytest.raises(CorruptError):
-                    checkpoint_runner(case["config"].get("witnessIds") or [], other).run_once(parse_time(step["now"]))
+                    checkpoint_runner(witnesses, other).run_once(parse_time(step["now"]))
                 assert step["expect"] == {"error": "corrupt"}, label
                 continue
             step_runner.run_once(parse_time(step["now"]))

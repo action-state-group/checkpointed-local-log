@@ -5,6 +5,7 @@
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
+use cll::checkpoint::TrustedKey;
 use cll::log::memory::MemoryStore;
 use cll::log::{wire, AppendInput, CheckpointStateStore, EntryStore, Timestamp};
 use cll::runner::{CheckpointRunner, RunnerConfig};
@@ -72,6 +73,9 @@ struct Step {
     /// The signing key of a pass that must be refused.
     #[serde(rename = "signingKeySeed")]
     signing_key_seed: Option<String>,
+    /// The log's earlier keys that pass is given; with them it must succeed.
+    #[serde(default, rename = "priorKeySeeds")]
+    prior_key_seeds: Vec<String>,
     #[serde(default)]
     limit: usize,
     #[serde(default)]
@@ -308,8 +312,25 @@ fn replay(document: &Document, case: &Case) {
                         scan_limit: case.config.scan_limit,
                         ..RunnerConfig::new(document.log_id.clone())
                     };
-                    let error = CheckpointRunner::new(config, store.clone(), signing_key(seed))
+                    let prior = step
+                        .prior_key_seeds
+                        .iter()
+                        .map(|seed| TrustedKey {
+                            log_id: document.log_id.clone(),
+                            public_key: signing_key(seed).verifying_key().to_bytes().to_vec(),
+                        })
+                        .collect();
+                    let runner = CheckpointRunner::new(config, store.clone(), signing_key(seed))
                         .unwrap()
+                        .with_prior_keys(prior)
+                        .unwrap();
+                    if !step.prior_key_seeds.is_empty() {
+                        runner
+                            .run_once(time(&step.now))
+                            .unwrap_or_else(|e| panic!("{context}: {e}"));
+                        continue;
+                    }
+                    let error = runner
                         .run_once(time(&step.now))
                         .err()
                         .unwrap_or_else(|| panic!("{context}: accepted another key"));
