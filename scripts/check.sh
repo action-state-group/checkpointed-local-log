@@ -624,12 +624,13 @@ select_changed() {
     # byte for byte; no tree's own suite shows that.
     case $path in
       go/checkpoint/* | go/mmr/* | go/internal/ed25519strict/* | go/test/interop/checkpoint/* | \
-        python/checkpoint/* | \
+        python/checkpoint/* | python/cbor.py | python/ed25519.py | \
         rust/checkpointed-local-log/src/checkpoint.rs | rust/checkpointed-local-log/src/mmr.rs | \
-        rust/checkpointed-local-log/src/wire02.rs | \
+        rust/checkpointed-local-log/src/wire02.rs | rust/checkpointed-local-log/src/scrapi.rs | \
         rust/checkpointed-local-log/examples/interop_checkpoint.rs | \
         ts/src/checkpoint*.ts | ts/src/signature.ts | ts/src/ed25519.ts | ts/src/mmr*.ts | \
-        ts/src/wire02.ts | ts/test/interop/* | \
+        ts/src/wire02.ts | ts/src/cbor-strict.ts | ts/src/canonical-json.ts | ts/src/sha256.ts | \
+        ts/test/interop/* | \
         .github/scripts/check_checkpoint_interop.sh) sel_interop=true ;;
     esac
   done < "$work/changed"

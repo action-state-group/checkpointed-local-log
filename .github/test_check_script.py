@@ -611,6 +611,9 @@ def light(tree: dict, **fake: str) -> subprocess.CompletedProcess:
         ("python/checkpoint/cose_wire.py", PYTHON + RUST + NODE + INTEROP),
         ("rust/checkpointed-local-log/src/checkpoint.rs", RUST + NODE + INTEROP),
         ("ts/src/checkpoint.ts", TS + INTEROP),
+        # The CBOR readers the checkpoint code decodes with.
+        ("python/cbor.py", PYTHON + RUST + NODE + INTEROP),
+        ("rust/checkpointed-local-log/src/scrapi.rs", RUST + NODE + INTEROP),
         (".github/scripts/check_checkpoint_interop.sh", ["tooling tests"] + NODE + INTEROP),
         ("ts/src/index.ts", TS),
         ("ts/test/testdata/runner-vectors.json", GO + TS),
