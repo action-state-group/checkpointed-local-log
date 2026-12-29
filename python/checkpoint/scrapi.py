@@ -250,7 +250,8 @@ class ScrapiClient:
         # waits for the request on another thread, up to the deadline.
         worker = threading.Thread(target=exchange, daemon=True)
         worker.start()
-        worker.join(remaining)
+        # Read the clock again: building the opener takes from the same budget.
+        worker.join(max(0.0, deadline - time.monotonic()))
         # A shut-down socket reads as an end of the answer, not as an error.
         if worker.is_alive() or time.monotonic() >= deadline:
             _shut_down(sockets)
