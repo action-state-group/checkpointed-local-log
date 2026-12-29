@@ -725,8 +725,9 @@ func (s *Ed25519Signer) SignCheckpointWithCadence(ctx context.Context, payload [
 // SignCheckpointLegacy signs a checkpoint in the draft -01 claim form: each
 // commitment is a CBOR array of the peaks and the consistency proof a map. It
 // is Python's checkpoint_to_cose(..., legacy=True), for a consumer that reads
-// only -01 (the AAC interop profiles v0 to v2). Only the claims differ from
-// SignCheckpoint; the checks, headers and signature are the same.
+// only -01 (the AAC interop profiles v0 to v2). The claims differ from
+// SignCheckpoint's, and the statement names EdDSA (-8) where that writes -19;
+// the checks are the same.
 func (s *Ed25519Signer) SignCheckpointLegacy(ctx context.Context, payload []byte, newPeaks, prevPeaks [][]byte, proof *mmr.ConsistencyProof) ([]byte, error) {
 	return s.signCheckpointForm(ctx, payload, newPeaks, prevPeaks, proof, nil, true)
 }
@@ -747,8 +748,21 @@ func (s *Ed25519Signer) signCheckpointForm(ctx context.Context, payload []byte, 
 	if err != nil {
 		return nil, err
 	}
-	return signCheckpointCOSEForm(ctx, s, payload, newPeaks, prevPeaks, proof, cadence, cose.AlgorithmEdDSA, s.public, signer, legacy)
+	// The -01 form is for a consumer that reads nothing newer: it keeps EdDSA.
+	if legacy {
+		return signCheckpointCOSEForm(ctx, s, payload, newPeaks, prevPeaks, proof, cadence, cose.AlgorithmEdDSA, s.public, signer, legacy)
+	}
+	return signCheckpointCOSEForm(ctx, s, payload, newPeaks, prevPeaks, proof, cadence, algorithmEd25519, s.public, ed25519COSESigner{signer}, legacy)
 }
+
+// algorithmEd25519 is the fully specified Ed25519 (-19, RFC 9864). go-cose
+// v1.3.0 knows Ed25519 only as EdDSA (-8), and its AlgorithmEd25519 is that.
+const algorithmEd25519 = cose.Algorithm(AlgEd25519)
+
+// ed25519COSESigner is go-cose's Ed25519 signer under the -19 identifier.
+type ed25519COSESigner struct{ cose.Signer }
+
+func (ed25519COSESigner) Algorithm() cose.Algorithm { return algorithmEd25519 }
 
 // signCheckpointCOSE builds, signs and self-verifies one checkpoint
 // COSE_Sign1 for a signer whose key_id is hex(kid). Ed25519Signer and

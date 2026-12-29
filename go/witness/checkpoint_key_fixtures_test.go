@@ -8,7 +8,6 @@ package witness_test
 // Regenerate with CLL_UPDATE_FIXTURES=1 go test ./witness -run TestGenerateCheckpointKeyFixtures.
 
 import (
-	"crypto/ed25519"
 	"crypto/mldsa"
 	"encoding/hex"
 	"encoding/json"
@@ -104,13 +103,20 @@ func TestGenerateCheckpointKeyFixtures(t *testing.T) {
 			Statements: statements(t, logID, signer),
 		})
 	}
-	private := ed25519.NewKeyFromSeed(make32(0x31))
-	signer, err := checkpoint.NewEd25519Signer(private)
+	// The Ed25519 log is kept as committed: its statements are signed under
+	// EdDSA (-8), as earlier releases wrote them, which no signer here writes
+	// any more, and the readers' -8 coverage rests on them.
+	committed, err := os.ReadFile(checkpointKeyFixtures)
 	require.NoError(t, err)
-	document.Logs = append(document.Logs, checkpointKeyLog{
-		Alg: checkpoint.AlgEdDSA, LogID: "key-header-ed25519", PublicKey: signer.KeyID(),
-		Statements: statements(t, "key-header-ed25519", signer),
-	})
+	var previous checkpointKeyDocument
+	require.NoError(t, json.Unmarshal(committed, &previous))
+	kept := len(document.Logs)
+	for _, log := range previous.Logs {
+		if log.Alg == checkpoint.AlgEdDSA {
+			document.Logs = append(document.Logs, log)
+		}
+	}
+	require.Len(t, document.Logs, kept+1)
 	raw, err := json.MarshalIndent(document, "", " ")
 	require.NoError(t, err)
 	raw = append(raw, '\n')

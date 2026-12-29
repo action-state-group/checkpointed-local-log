@@ -272,6 +272,6 @@ func TestEd25519SignerBytesAreStable(t *testing.T) {
 	cadence, err := signer.SignCheckpointWithCadence(t.Context(), payload, [][]byte{peak}, nil, nil, 250)
 	require.NoError(t, err)
 	plainSum, cadenceSum := sha256.Sum256(plain), sha256.Sum256(cadence)
-	require.Equal(t, "e198e473b6b5a84ea2e71a76d2766dc04a4253d88b16dca30a6b5d36644e7261", hex.EncodeToString(plainSum[:]))
-	require.Equal(t, "28e4869afc26a11f14f47f011442497238acca462686b55cebd16f3f55980656", hex.EncodeToString(cadenceSum[:]))
+	require.Equal(t, "b15f92af242d66ec147828797309ad624ecbe94ff388d9b9e3fd3ac854c1b879", hex.EncodeToString(plainSum[:]))
+	require.Equal(t, "06c2e46eb3aa09a2806c032023a5b122c891cd4f92034d694ce3dc354c78ce67", hex.EncodeToString(cadenceSum[:]))
 }

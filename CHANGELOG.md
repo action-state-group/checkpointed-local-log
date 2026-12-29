@@ -7,6 +7,23 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+- **Ed25519 signers write COSE algorithm -19, not -8 (#493).** Every library's own signer now names
+  Ed25519 as RFC 9864 fully specifies it, so new checkpoint statements differ byte for byte from
+  earlier ones; verifiers accept both, as before. The draft -01
+  form still carries -8 in every library (Go's `SignCheckpointLegacy`, Python's
+  `checkpoint_to_cose(legacy=True)` with `Ed25519CheckpointSigner`, Rust's
+  `checkpoint_to_cose_legacy`, TypeScript's `legacy: true`). A reader built on go-cose v1.3.0 alone refuses the new
+  statements (it has no verifier for -19, and its EdDSA verifier reports an algorithm mismatch); in
+  Go, read them with `github.com/action-state-group/checkpointed-local-log/go/checkpoint` (v0.10.0
+  or later):
+
+  ```go
+  record, err := checkpoint.ParseRecord(statement) // then check err
+  trusted, err := checkpoint.NewTrustedSigner(logID, checkpoint.TrustedKey{Kty: checkpoint.KeyTypeOKP, Crv: checkpoint.CurveEd25519, Pub: publicKey}, checkpoint.ProfileDefault) // then check err
+  err = record.VerifySignatureWith(trusted)
+  ```
+
+  In Rust a `CheckpointSigner` that does not override `algorithm()` now writes -19 too.
 - **TypeScript: the checkpoint runner refuses a stored checkpoint signed by another key (#528),**
   as Go's, Python's and Rust's runners do. Before, it accepted one signed by any Ed25519 key; it
   now reports `corrupt`. A log whose key changed names the earlier keys in `priorKeys`; so does a

@@ -153,12 +153,11 @@ pub trait CheckpointSigner {
     fn sign(&self, digest: &[u8]) -> Result<Signature, SignerError>;
     fn key_id(&self) -> String;
 
-    /// The COSE algorithm the signer signs with: [`ALG_EDDSA`] (the
-    /// default, so an Ed25519 signer written before ML-DSA keeps writing
-    /// the same statements), [`ALG_ED25519`], [`ALG_ML_DSA_65`] or
-    /// [`ALG_ML_DSA_87`].
+    /// The COSE algorithm the signer signs with: [`ALG_ED25519`] (the
+    /// default for an Ed25519 signer, RFC 9864), [`ALG_EDDSA`] (what
+    /// earlier releases wrote), [`ALG_ML_DSA_65`] or [`ALG_ML_DSA_87`].
     fn algorithm(&self) -> i64 {
-        ALG_EDDSA
+        ALG_ED25519
     }
 
     /// The raw public key: 32 bytes Ed25519, 1952 ML-DSA-65, 2592
@@ -1295,9 +1294,10 @@ pub fn checkpoint_to_cose_peaks(
 
 /// [`checkpoint_to_cose`] writing the draft -01 claim form: each commitment a
 /// CBOR array of peaks and the consistency proof a map, as Python's
-/// `checkpoint_to_cose(..., legacy=True)` does. Only the claims differ; the
-/// checks, headers and signature are the same. For a consumer that accepts
-/// only the -01 form (the AAC interop profiles v0 to v2).
+/// `checkpoint_to_cose(..., legacy=True)` does. The claims differ, and an
+/// Ed25519 statement names EdDSA (-8) where [`checkpoint_to_cose`] writes -19;
+/// the checks are the same. For a consumer that accepts only the -01 form (the
+/// AAC interop profiles v0 to v2).
 pub fn checkpoint_to_cose_legacy(
     cp: &CheckpointRecord,
     signer: &dyn CheckpointSigner,
@@ -1394,7 +1394,12 @@ fn to_cose(
     let kid_bytes = hex::decode(signer.key_id())
         .map_err(|e| invalid(format!("signer key_id is not valid hex: {e}")))?;
 
-    let alg = signer.algorithm();
+    // The -01 form's consumers read nothing newer than EdDSA (-8), which names
+    // the same Ed25519 signature.
+    let alg = match signer.algorithm() {
+        ALG_ED25519 if legacy => ALG_EDDSA,
+        alg => alg,
+    };
     let cose_alg = match alg {
         ALG_EDDSA => iana::Algorithm::EdDSA,
         ALG_ED25519 => iana::Algorithm::Ed25519,

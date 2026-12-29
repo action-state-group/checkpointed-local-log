@@ -256,7 +256,7 @@ func TestRunnerContinuesTheLogAcrossAKeyChange(t *testing.T) {
 	require.NoError(t, err)
 	oldRecord, err := checkpoint.ParseRecord(before.Checkpoint.Bytes)
 	require.NoError(t, err)
-	require.Equal(t, int64(-8), oldRecord.Alg)
+	require.Equal(t, int64(-19), oldRecord.Alg)
 
 	ml := mldsaSigner(t, mldsa.MLDSA65(), checkpoint.ProfileDefault)
 	edPublic, err := hex.DecodeString(ed.KeyID())

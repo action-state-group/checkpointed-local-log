@@ -106,7 +106,7 @@
         "tCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7s=",
         "x/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/g="
        ],
-       "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWKemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUEaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjA0WmlwcmV2X3NpemUAamNvbW1pdG1lbnRYQLQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7x/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hvcHJldl9jb21taXRtZW50QFhALJ1cg0tpkeyHRP4k3JniljL9HDaHnnC7X4VXvsVEJy78HSMohwbdhFMDXwcvSmZu2hz9reO93CHU0Id5RF00AQ==",
+       "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWKemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUEaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjA0WmlwcmV2X3NpemUAamNvbW1pdG1lbnRYQLQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7x/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hvcHJldl9jb21taXRtZW50QFhAV96hj8EeoQefDHY2KdJI/bLT7AbV3fy7HKvE/DJ899KAQjqEU+hMsTew+yR3F6YehW2Wu/f1IydwV8uJwCTkBQ==",
        "checkpointSize": "4",
        "checkpointIndexedSeq": "3",
        "checkpointPeaks": [
@@ -117,7 +117,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "4",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWKemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUEaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjA0WmlwcmV2X3NpemUAamNvbW1pdG1lbnRYQLQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7x/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hvcHJldl9jb21taXRtZW50QFhALJ1cg0tpkeyHRP4k3JniljL9HDaHnnC7X4VXvsVEJy78HSMohwbdhFMDXwcvSmZu2hz9reO93CHU0Id5RF00AQ==",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWKemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUEaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjA0WmlwcmV2X3NpemUAamNvbW1pdG1lbnRYQLQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7x/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hvcHJldl9jb21taXRtZW50QFhAV96hj8EeoQefDHY2KdJI/bLT7AbV3fy7HKvE/DJ899KAQjqEU+hMsTew+yR3F6YehW2Wu/f1IydwV8uJwCTkBQ==",
          "attempts": 0,
          "nextAttemptAt": "2026-10-01T12:00:04.000Z",
          "permanent": false,
@@ -128,7 +128,7 @@
         {
          "witnessId": "w-b",
          "checkpointSize": "4",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWKemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUEaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjA0WmlwcmV2X3NpemUAamNvbW1pdG1lbnRYQLQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7x/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hvcHJldl9jb21taXRtZW50QFhALJ1cg0tpkeyHRP4k3JniljL9HDaHnnC7X4VXvsVEJy78HSMohwbdhFMDXwcvSmZu2hz9reO93CHU0Id5RF00AQ==",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWKemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUEaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjA0WmlwcmV2X3NpemUAamNvbW1pdG1lbnRYQLQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7x/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hvcHJldl9jb21taXRtZW50QFhAV96hj8EeoQefDHY2KdJI/bLT7AbV3fy7HKvE/DJ899KAQjqEU+hMsTew+yR3F6YehW2Wu/f1IydwV8uJwCTkBQ==",
          "attempts": 0,
          "nextAttemptAt": "2026-10-01T12:00:04.000Z",
          "permanent": false,
@@ -156,7 +156,7 @@
         "tCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7s=",
         "x/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/g="
        ],
-       "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWKemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUEaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjA0WmlwcmV2X3NpemUAamNvbW1pdG1lbnRYQLQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7x/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hvcHJldl9jb21taXRtZW50QFhALJ1cg0tpkeyHRP4k3JniljL9HDaHnnC7X4VXvsVEJy78HSMohwbdhFMDXwcvSmZu2hz9reO93CHU0Id5RF00AQ==",
+       "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWKemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUEaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjA0WmlwcmV2X3NpemUAamNvbW1pdG1lbnRYQLQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7x/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hvcHJldl9jb21taXRtZW50QFhAV96hj8EeoQefDHY2KdJI/bLT7AbV3fy7HKvE/DJ899KAQjqEU+hMsTew+yR3F6YehW2Wu/f1IydwV8uJwCTkBQ==",
        "checkpointSize": "4",
        "checkpointIndexedSeq": "3",
        "checkpointPeaks": [
@@ -167,7 +167,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "4",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWKemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUEaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjA0WmlwcmV2X3NpemUAamNvbW1pdG1lbnRYQLQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7x/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hvcHJldl9jb21taXRtZW50QFhALJ1cg0tpkeyHRP4k3JniljL9HDaHnnC7X4VXvsVEJy78HSMohwbdhFMDXwcvSmZu2hz9reO93CHU0Id5RF00AQ==",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWKemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUEaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjA0WmlwcmV2X3NpemUAamNvbW1pdG1lbnRYQLQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7x/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hvcHJldl9jb21taXRtZW50QFhAV96hj8EeoQefDHY2KdJI/bLT7AbV3fy7HKvE/DJ899KAQjqEU+hMsTew+yR3F6YehW2Wu/f1IydwV8uJwCTkBQ==",
          "attempts": 0,
          "nextAttemptAt": "2026-10-01T12:00:04.000Z",
          "permanent": false,
@@ -178,7 +178,7 @@
         {
          "witnessId": "w-b",
          "checkpointSize": "4",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWKemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUEaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjA0WmlwcmV2X3NpemUAamNvbW1pdG1lbnRYQLQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7x/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hvcHJldl9jb21taXRtZW50QFhALJ1cg0tpkeyHRP4k3JniljL9HDaHnnC7X4VXvsVEJy78HSMohwbdhFMDXwcvSmZu2hz9reO93CHU0Id5RF00AQ==",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWKemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUEaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjA0WmlwcmV2X3NpemUAamNvbW1pdG1lbnRYQLQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7x/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hvcHJldl9jb21taXRtZW50QFhAV96hj8EeoQefDHY2KdJI/bLT7AbV3fy7HKvE/DJ899KAQjqEU+hMsTew+yR3F6YehW2Wu/f1IydwV8uJwCTkBQ==",
          "attempts": 0,
          "nextAttemptAt": "2026-10-01T12:00:04.000Z",
          "permanent": false,
@@ -227,7 +227,7 @@
         "XoA2GNe5nFuWoHJ0rNo2CqcPebnhKIH8A93m9PlmscQ=",
         "dsEqyykE66OZwx9m3hA7J7k9v6UaBDcS3/WBb2lwXIE="
        ],
-       "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWQGNp2RraW5kbmNsbC1jaGVja3BvaW50aGxvZ19zaXplCmlpc3N1ZWRfYXR2MjAyNi0xMC0wMVQxMjowMDowOS41WmlwcmV2X3NpemUEamNvbW1pdG1lbnRYQKXI6aItVxH26dt9vSRX63K90tyzmQgeKevsVY3coIVgdsEqyykE66OZwx9m3hA7J7k9v6UaBDcS3/WBb2lwXIFvcHJldl9jb21taXRtZW50WEC0Jr4AjliCe8cTGUc3/hHh4ATT8mfwzevOMBobOPxju8fzdVBVZTIaaR1hKN7PgPB9AB+XrD5dKTzD2wNEkCf4cWNvbnNpc3RlbmN5X3Byb29mWI+EBAqCgVgghIdHFrzv11fSvEFjxYyHuMOOv7SsbXt1iiE0KdBM+eyCWCCFaHIZxIgA1AOevhvXwk71EX2LchBNA6LUiCqlsOS7OlggtCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7uBWCB2wSrLKQTro5nDH2beEDsnuT2/pRoENxLf9YFvaXBcgVhAaheVCRAVwqaftr+7joKw3qxFFZKxeQBnLS1KXpOnV9VHzS0eQ3UZsJ2gHhNuMOHLqx4fImqYeq6oEElvHO9UCQ==",
+       "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWQGNp2RraW5kbmNsbC1jaGVja3BvaW50aGxvZ19zaXplCmlpc3N1ZWRfYXR2MjAyNi0xMC0wMVQxMjowMDowOS41WmlwcmV2X3NpemUEamNvbW1pdG1lbnRYQKXI6aItVxH26dt9vSRX63K90tyzmQgeKevsVY3coIVgdsEqyykE66OZwx9m3hA7J7k9v6UaBDcS3/WBb2lwXIFvcHJldl9jb21taXRtZW50WEC0Jr4AjliCe8cTGUc3/hHh4ATT8mfwzevOMBobOPxju8fzdVBVZTIaaR1hKN7PgPB9AB+XrD5dKTzD2wNEkCf4cWNvbnNpc3RlbmN5X3Byb29mWI+EBAqCgVgghIdHFrzv11fSvEFjxYyHuMOOv7SsbXt1iiE0KdBM+eyCWCCFaHIZxIgA1AOevhvXwk71EX2LchBNA6LUiCqlsOS7OlggtCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7uBWCB2wSrLKQTro5nDH2beEDsnuT2/pRoENxLf9YFvaXBcgVhA3poGyV6Lvg4CGxG9VzbD98VVNgTpOEXD7Q87quT+wesauAatV0YMf/+loTaktWOu3f8rsMpw44l22N51DN/+AQ==",
        "checkpointSize": "10",
        "checkpointIndexedSeq": "6",
        "checkpointPeaks": [
@@ -238,7 +238,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "4",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWKemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUEaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjA0WmlwcmV2X3NpemUAamNvbW1pdG1lbnRYQLQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7x/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hvcHJldl9jb21taXRtZW50QFhALJ1cg0tpkeyHRP4k3JniljL9HDaHnnC7X4VXvsVEJy78HSMohwbdhFMDXwcvSmZu2hz9reO93CHU0Id5RF00AQ==",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWKemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUEaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjA0WmlwcmV2X3NpemUAamNvbW1pdG1lbnRYQLQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7x/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hvcHJldl9jb21taXRtZW50QFhAV96hj8EeoQefDHY2KdJI/bLT7AbV3fy7HKvE/DJ899KAQjqEU+hMsTew+yR3F6YehW2Wu/f1IydwV8uJwCTkBQ==",
          "attempts": 0,
          "nextAttemptAt": "2026-10-01T12:00:04.000Z",
          "permanent": false,
@@ -249,7 +249,7 @@
         {
          "witnessId": "w-b",
          "checkpointSize": "4",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWKemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUEaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjA0WmlwcmV2X3NpemUAamNvbW1pdG1lbnRYQLQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7x/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hvcHJldl9jb21taXRtZW50QFhALJ1cg0tpkeyHRP4k3JniljL9HDaHnnC7X4VXvsVEJy78HSMohwbdhFMDXwcvSmZu2hz9reO93CHU0Id5RF00AQ==",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWKemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUEaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjA0WmlwcmV2X3NpemUAamNvbW1pdG1lbnRYQLQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7x/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hvcHJldl9jb21taXRtZW50QFhAV96hj8EeoQefDHY2KdJI/bLT7AbV3fy7HKvE/DJ899KAQjqEU+hMsTew+yR3F6YehW2Wu/f1IydwV8uJwCTkBQ==",
          "attempts": 0,
          "nextAttemptAt": "2026-10-01T12:00:04.000Z",
          "permanent": false,
@@ -260,7 +260,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "10",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWQGNp2RraW5kbmNsbC1jaGVja3BvaW50aGxvZ19zaXplCmlpc3N1ZWRfYXR2MjAyNi0xMC0wMVQxMjowMDowOS41WmlwcmV2X3NpemUEamNvbW1pdG1lbnRYQKXI6aItVxH26dt9vSRX63K90tyzmQgeKevsVY3coIVgdsEqyykE66OZwx9m3hA7J7k9v6UaBDcS3/WBb2lwXIFvcHJldl9jb21taXRtZW50WEC0Jr4AjliCe8cTGUc3/hHh4ATT8mfwzevOMBobOPxju8fzdVBVZTIaaR1hKN7PgPB9AB+XrD5dKTzD2wNEkCf4cWNvbnNpc3RlbmN5X3Byb29mWI+EBAqCgVgghIdHFrzv11fSvEFjxYyHuMOOv7SsbXt1iiE0KdBM+eyCWCCFaHIZxIgA1AOevhvXwk71EX2LchBNA6LUiCqlsOS7OlggtCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7uBWCB2wSrLKQTro5nDH2beEDsnuT2/pRoENxLf9YFvaXBcgVhAaheVCRAVwqaftr+7joKw3qxFFZKxeQBnLS1KXpOnV9VHzS0eQ3UZsJ2gHhNuMOHLqx4fImqYeq6oEElvHO9UCQ==",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWQGNp2RraW5kbmNsbC1jaGVja3BvaW50aGxvZ19zaXplCmlpc3N1ZWRfYXR2MjAyNi0xMC0wMVQxMjowMDowOS41WmlwcmV2X3NpemUEamNvbW1pdG1lbnRYQKXI6aItVxH26dt9vSRX63K90tyzmQgeKevsVY3coIVgdsEqyykE66OZwx9m3hA7J7k9v6UaBDcS3/WBb2lwXIFvcHJldl9jb21taXRtZW50WEC0Jr4AjliCe8cTGUc3/hHh4ATT8mfwzevOMBobOPxju8fzdVBVZTIaaR1hKN7PgPB9AB+XrD5dKTzD2wNEkCf4cWNvbnNpc3RlbmN5X3Byb29mWI+EBAqCgVgghIdHFrzv11fSvEFjxYyHuMOOv7SsbXt1iiE0KdBM+eyCWCCFaHIZxIgA1AOevhvXwk71EX2LchBNA6LUiCqlsOS7OlggtCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7uBWCB2wSrLKQTro5nDH2beEDsnuT2/pRoENxLf9YFvaXBcgVhA3poGyV6Lvg4CGxG9VzbD98VVNgTpOEXD7Q87quT+wesauAatV0YMf/+loTaktWOu3f8rsMpw44l22N51DN/+AQ==",
          "attempts": 0,
          "nextAttemptAt": "2026-10-01T12:00:09.500Z",
          "permanent": false,
@@ -271,7 +271,7 @@
         {
          "witnessId": "w-b",
          "checkpointSize": "10",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWQGNp2RraW5kbmNsbC1jaGVja3BvaW50aGxvZ19zaXplCmlpc3N1ZWRfYXR2MjAyNi0xMC0wMVQxMjowMDowOS41WmlwcmV2X3NpemUEamNvbW1pdG1lbnRYQKXI6aItVxH26dt9vSRX63K90tyzmQgeKevsVY3coIVgdsEqyykE66OZwx9m3hA7J7k9v6UaBDcS3/WBb2lwXIFvcHJldl9jb21taXRtZW50WEC0Jr4AjliCe8cTGUc3/hHh4ATT8mfwzevOMBobOPxju8fzdVBVZTIaaR1hKN7PgPB9AB+XrD5dKTzD2wNEkCf4cWNvbnNpc3RlbmN5X3Byb29mWI+EBAqCgVgghIdHFrzv11fSvEFjxYyHuMOOv7SsbXt1iiE0KdBM+eyCWCCFaHIZxIgA1AOevhvXwk71EX2LchBNA6LUiCqlsOS7OlggtCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7uBWCB2wSrLKQTro5nDH2beEDsnuT2/pRoENxLf9YFvaXBcgVhAaheVCRAVwqaftr+7joKw3qxFFZKxeQBnLS1KXpOnV9VHzS0eQ3UZsJ2gHhNuMOHLqx4fImqYeq6oEElvHO9UCQ==",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWQGNp2RraW5kbmNsbC1jaGVja3BvaW50aGxvZ19zaXplCmlpc3N1ZWRfYXR2MjAyNi0xMC0wMVQxMjowMDowOS41WmlwcmV2X3NpemUEamNvbW1pdG1lbnRYQKXI6aItVxH26dt9vSRX63K90tyzmQgeKevsVY3coIVgdsEqyykE66OZwx9m3hA7J7k9v6UaBDcS3/WBb2lwXIFvcHJldl9jb21taXRtZW50WEC0Jr4AjliCe8cTGUc3/hHh4ATT8mfwzevOMBobOPxju8fzdVBVZTIaaR1hKN7PgPB9AB+XrD5dKTzD2wNEkCf4cWNvbnNpc3RlbmN5X3Byb29mWI+EBAqCgVgghIdHFrzv11fSvEFjxYyHuMOOv7SsbXt1iiE0KdBM+eyCWCCFaHIZxIgA1AOevhvXwk71EX2LchBNA6LUiCqlsOS7OlggtCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7uBWCB2wSrLKQTro5nDH2beEDsnuT2/pRoENxLf9YFvaXBcgVhA3poGyV6Lvg4CGxG9VzbD98VVNgTpOEXD7Q87quT+wesauAatV0YMf/+loTaktWOu3f8rsMpw44l22N51DN/+AQ==",
          "attempts": 0,
          "nextAttemptAt": "2026-10-01T12:00:09.500Z",
          "permanent": false,
@@ -333,7 +333,7 @@
        "nodes": [
         "4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRQ="
        ],
-       "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAxOjAwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQLftl+37KgoSSiyBRHdTkpqAml03Ng6G8Yb2XNuruifCRrOdiqcQHiQtd8IIEN4tOQbdVSTQ7b0GZ3GfAu40OgQ=",
+       "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAxOjAwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQLfWVWLflRcJUuh25S7PSXUtxwF0t8bc5gHfyUFiGkFLrMa5mjPIsAnRo71Dov1pkSKwuRNVT1ukJLInqQwUXQw=",
        "checkpointSize": "1",
        "checkpointIndexedSeq": "1",
        "checkpointPeaks": [
@@ -364,7 +364,7 @@
         "tCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7s="
        ],
        "firstPendingAt": "2026-10-01T12:01:01.000Z",
-       "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAxOjAwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQLftl+37KgoSSiyBRHdTkpqAml03Ng6G8Yb2XNuruifCRrOdiqcQHiQtd8IIEN4tOQbdVSTQ7b0GZ3GfAu40OgQ=",
+       "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAxOjAwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQLfWVWLflRcJUuh25S7PSXUtxwF0t8bc5gHfyUFiGkFLrMa5mjPIsAnRo71Dov1pkSKwuRNVT1ukJLInqQwUXQw=",
        "checkpointSize": "1",
        "checkpointIndexedSeq": "1",
        "checkpointPeaks": [
@@ -389,7 +389,7 @@
         "q12qHjKJ0yx0tpuabJQfCAbC/XH7tylKnfLS99Dhui0=",
         "tCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7s="
        ],
-       "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAyOjAxWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQJ94tCQcKHHnOhfBxL+QJ0ZLmTP9sd5c5U7F2bfoW2ehzsQ6etZ9Ph3q1NgbmFOzmzjxDJMN0oZUkT3tbDnAOwc=",
+       "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAyOjAxWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQF1yrS/RQNVaEaPzwl+eN19fRY5uDQ20axNbKomqX1ZXylgT7QJGX07wj2E7U5OJ30qAGp2FkzySNZrWblCiRwg=",
        "checkpointSize": "3",
        "checkpointIndexedSeq": "2",
        "checkpointPeaks": [
@@ -456,7 +456,7 @@
         "q12qHjKJ0yx0tpuabJQfCAbC/XH7tylKnfLS99Dhui0=",
         "tCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7s="
        ],
-       "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudEBYQAMM+KTwUsn7GNzAbRfIYcZ0FQvdJXHh3253HbYJd0NbAo9uq71L0+DwCbHIPaWNzCMiOcfCHVU4KevxJgx+AwE=",
+       "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudEBYQPYoDQee8oFIYbEKO2OmEpn0jGv/rPiJIRDZTlUn+uPXOio7NrAkZ+kl8A02N0JSRQZ1jAFVAEYdhPqa9CdQfAs=",
        "checkpointSize": "3",
        "checkpointIndexedSeq": "2",
        "checkpointPeaks": [
@@ -485,7 +485,7 @@
         "hIdHFrzv11fSvEFjxYyHuMOOv7SsbXt1iiE0KdBM+ew=",
         "pcjpoi1XEfbp2329JFfrcr3S3LOZCB4p6+xVjdyghWA="
        ],
-       "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUHaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjExWmlwcmV2X3NpemUDamNvbW1pdG1lbnRYIKXI6aItVxH26dt9vSRX63K90tyzmQgeKevsVY3coIVgb3ByZXZfY29tbWl0bWVudFggtCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7txY29uc2lzdGVuY3lfcHJvb2ZYKIQDB4GBWCCEh0cWvO/XV9K8QWPFjIe4w46/tKxte3WKITQp0Ez57IBYQI5ZKLh76FA/vzd5A0tqbbH1pUSIDGnFSpOfdjmSeQiBZ0EDX2CuuKU7Vh2RZm7cESyT15lH0oAXfmwx0i06hAc=",
+       "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUHaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjExWmlwcmV2X3NpemUDamNvbW1pdG1lbnRYIKXI6aItVxH26dt9vSRX63K90tyzmQgeKevsVY3coIVgb3ByZXZfY29tbWl0bWVudFggtCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7txY29uc2lzdGVuY3lfcHJvb2ZYKIQDB4GBWCCEh0cWvO/XV9K8QWPFjIe4w46/tKxte3WKITQp0Ez57IBYQMsDuNf6APfydylYmYr9QHFe8afKG0YH+AHQskcn806X8D6YSIw6MpxStExG6fbbUk5CBJSq9iHf14SU+SM48Qg=",
        "checkpointSize": "7",
        "checkpointIndexedSeq": "4",
        "checkpointPeaks": [
@@ -516,7 +516,7 @@
         "j2OXk7TqWqSzizXMtO+PBwdg+qBWIa/uP8LMhkKs0/k="
        ],
        "firstPendingAt": "2026-10-01T12:00:04.000Z",
-       "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUHaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjExWmlwcmV2X3NpemUDamNvbW1pdG1lbnRYIKXI6aItVxH26dt9vSRX63K90tyzmQgeKevsVY3coIVgb3ByZXZfY29tbWl0bWVudFggtCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7txY29uc2lzdGVuY3lfcHJvb2ZYKIQDB4GBWCCEh0cWvO/XV9K8QWPFjIe4w46/tKxte3WKITQp0Ez57IBYQI5ZKLh76FA/vzd5A0tqbbH1pUSIDGnFSpOfdjmSeQiBZ0EDX2CuuKU7Vh2RZm7cESyT15lH0oAXfmwx0i06hAc=",
+       "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUHaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjExWmlwcmV2X3NpemUDamNvbW1pdG1lbnRYIKXI6aItVxH26dt9vSRX63K90tyzmQgeKevsVY3coIVgb3ByZXZfY29tbWl0bWVudFggtCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7txY29uc2lzdGVuY3lfcHJvb2ZYKIQDB4GBWCCEh0cWvO/XV9K8QWPFjIe4w46/tKxte3WKITQp0Ez57IBYQMsDuNf6APfydylYmYr9QHFe8afKG0YH+AHQskcn806X8D6YSIw6MpxStExG6fbbUk5CBJSq9iHf14SU+SM48Qg=",
        "checkpointSize": "7",
        "checkpointIndexedSeq": "4",
        "checkpointPeaks": [
@@ -599,7 +599,7 @@
         "q12qHjKJ0yx0tpuabJQfCAbC/XH7tylKnfLS99Dhui0=",
         "tCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7s="
        ],
-       "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudEBYQAMM+KTwUsn7GNzAbRfIYcZ0FQvdJXHh3253HbYJd0NbAo9uq71L0+DwCbHIPaWNzCMiOcfCHVU4KevxJgx+AwE=",
+       "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudEBYQPYoDQee8oFIYbEKO2OmEpn0jGv/rPiJIRDZTlUn+uPXOio7NrAkZ+kl8A02N0JSRQZ1jAFVAEYdhPqa9CdQfAs=",
        "checkpointSize": "3",
        "checkpointIndexedSeq": "2",
        "checkpointPeaks": [
@@ -609,7 +609,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "3",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudEBYQAMM+KTwUsn7GNzAbRfIYcZ0FQvdJXHh3253HbYJd0NbAo9uq71L0+DwCbHIPaWNzCMiOcfCHVU4KevxJgx+AwE=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudEBYQPYoDQee8oFIYbEKO2OmEpn0jGv/rPiJIRDZTlUn+uPXOio7NrAkZ+kl8A02N0JSRQZ1jAFVAEYdhPqa9CdQfAs=",
          "attempts": 1,
          "nextAttemptAt": "2026-10-01T12:00:10.000Z",
          "receipt": "cmVjZWlwdCB3LWE=",
@@ -625,7 +625,7 @@
         {
          "witnessId": "w-b",
          "checkpointSize": "3",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudEBYQAMM+KTwUsn7GNzAbRfIYcZ0FQvdJXHh3253HbYJd0NbAo9uq71L0+DwCbHIPaWNzCMiOcfCHVU4KevxJgx+AwE=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudEBYQPYoDQee8oFIYbEKO2OmEpn0jGv/rPiJIRDZTlUn+uPXOio7NrAkZ+kl8A02N0JSRQZ1jAFVAEYdhPqa9CdQfAs=",
          "attempts": 1,
          "nextAttemptAt": "2026-10-01T12:00:11.000Z",
          "permanent": false,
@@ -672,7 +672,7 @@
         "q12qHjKJ0yx0tpuabJQfCAbC/XH7tylKnfLS99Dhui0=",
         "tCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7s="
        ],
-       "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudEBYQAMM+KTwUsn7GNzAbRfIYcZ0FQvdJXHh3253HbYJd0NbAo9uq71L0+DwCbHIPaWNzCMiOcfCHVU4KevxJgx+AwE=",
+       "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudEBYQPYoDQee8oFIYbEKO2OmEpn0jGv/rPiJIRDZTlUn+uPXOio7NrAkZ+kl8A02N0JSRQZ1jAFVAEYdhPqa9CdQfAs=",
        "checkpointSize": "3",
        "checkpointIndexedSeq": "2",
        "checkpointPeaks": [
@@ -682,7 +682,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "3",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudEBYQAMM+KTwUsn7GNzAbRfIYcZ0FQvdJXHh3253HbYJd0NbAo9uq71L0+DwCbHIPaWNzCMiOcfCHVU4KevxJgx+AwE=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudEBYQPYoDQee8oFIYbEKO2OmEpn0jGv/rPiJIRDZTlUn+uPXOio7NrAkZ+kl8A02N0JSRQZ1jAFVAEYdhPqa9CdQfAs=",
          "attempts": 1,
          "nextAttemptAt": "2026-10-01T12:00:10.000Z",
          "receipt": "cmVjZWlwdCB3LWE=",
@@ -698,7 +698,7 @@
         {
          "witnessId": "w-b",
          "checkpointSize": "3",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudEBYQAMM+KTwUsn7GNzAbRfIYcZ0FQvdJXHh3253HbYJd0NbAo9uq71L0+DwCbHIPaWNzCMiOcfCHVU4KevxJgx+AwE=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudEBYQPYoDQee8oFIYbEKO2OmEpn0jGv/rPiJIRDZTlUn+uPXOio7NrAkZ+kl8A02N0JSRQZ1jAFVAEYdhPqa9CdQfAs=",
          "attempts": 2,
          "nextAttemptAt": "2026-10-01T12:00:13.000Z",
          "permanent": true,
@@ -786,7 +786,7 @@
         "q12qHjKJ0yx0tpuabJQfCAbC/XH7tylKnfLS99Dhui0=",
         "tCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7s="
        ],
-       "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudEBYQAMM+KTwUsn7GNzAbRfIYcZ0FQvdJXHh3253HbYJd0NbAo9uq71L0+DwCbHIPaWNzCMiOcfCHVU4KevxJgx+AwE=",
+       "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudEBYQPYoDQee8oFIYbEKO2OmEpn0jGv/rPiJIRDZTlUn+uPXOio7NrAkZ+kl8A02N0JSRQZ1jAFVAEYdhPqa9CdQfAs=",
        "checkpointSize": "3",
        "checkpointIndexedSeq": "2",
        "checkpointPeaks": [
@@ -796,7 +796,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "3",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudEBYQAMM+KTwUsn7GNzAbRfIYcZ0FQvdJXHh3253HbYJd0NbAo9uq71L0+DwCbHIPaWNzCMiOcfCHVU4KevxJgx+AwE=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudEBYQPYoDQee8oFIYbEKO2OmEpn0jGv/rPiJIRDZTlUn+uPXOio7NrAkZ+kl8A02N0JSRQZ1jAFVAEYdhPqa9CdQfAs=",
          "attempts": 1,
          "nextAttemptAt": "2026-10-01T12:00:11.000Z",
          "permanent": true,
@@ -858,7 +858,7 @@
        "nodes": [
         "4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRQ="
        ],
-       "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQEhO6Ck4TIxxM2KDSKf9r7iRNu/kT3hJAizAVmYnSy7pn5S+GoQMVw8S4j4nF3Ql3dIewYRGarHw+WuRk58jfgU=",
+       "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQLsLRgEf355EeAMkz6tjhoXX38TS09EPufmrIf/ZfewjsNmNfIdL9rbafmFGUTHqPFU8K+6AgPXW4+0f1MPRjws=",
        "checkpointSize": "1",
        "checkpointIndexedSeq": "1",
        "checkpointPeaks": [
@@ -868,7 +868,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "1",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQEhO6Ck4TIxxM2KDSKf9r7iRNu/kT3hJAizAVmYnSy7pn5S+GoQMVw8S4j4nF3Ql3dIewYRGarHw+WuRk58jfgU=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQLsLRgEf355EeAMkz6tjhoXX38TS09EPufmrIf/ZfewjsNmNfIdL9rbafmFGUTHqPFU8K+6AgPXW4+0f1MPRjws=",
          "attempts": 1,
          "nextAttemptAt": "2026-10-01T12:00:11.000Z",
          "permanent": false,
@@ -905,7 +905,7 @@
        "nodes": [
         "4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRQ="
        ],
-       "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQEhO6Ck4TIxxM2KDSKf9r7iRNu/kT3hJAizAVmYnSy7pn5S+GoQMVw8S4j4nF3Ql3dIewYRGarHw+WuRk58jfgU=",
+       "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQLsLRgEf355EeAMkz6tjhoXX38TS09EPufmrIf/ZfewjsNmNfIdL9rbafmFGUTHqPFU8K+6AgPXW4+0f1MPRjws=",
        "checkpointSize": "1",
        "checkpointIndexedSeq": "1",
        "checkpointPeaks": [
@@ -915,7 +915,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "1",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQEhO6Ck4TIxxM2KDSKf9r7iRNu/kT3hJAizAVmYnSy7pn5S+GoQMVw8S4j4nF3Ql3dIewYRGarHw+WuRk58jfgU=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQLsLRgEf355EeAMkz6tjhoXX38TS09EPufmrIf/ZfewjsNmNfIdL9rbafmFGUTHqPFU8K+6AgPXW4+0f1MPRjws=",
          "attempts": 2,
          "nextAttemptAt": "2026-10-01T12:00:13.000Z",
          "permanent": false,
@@ -952,7 +952,7 @@
        "nodes": [
         "4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRQ="
        ],
-       "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQEhO6Ck4TIxxM2KDSKf9r7iRNu/kT3hJAizAVmYnSy7pn5S+GoQMVw8S4j4nF3Ql3dIewYRGarHw+WuRk58jfgU=",
+       "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQLsLRgEf355EeAMkz6tjhoXX38TS09EPufmrIf/ZfewjsNmNfIdL9rbafmFGUTHqPFU8K+6AgPXW4+0f1MPRjws=",
        "checkpointSize": "1",
        "checkpointIndexedSeq": "1",
        "checkpointPeaks": [
@@ -962,7 +962,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "1",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQEhO6Ck4TIxxM2KDSKf9r7iRNu/kT3hJAizAVmYnSy7pn5S+GoQMVw8S4j4nF3Ql3dIewYRGarHw+WuRk58jfgU=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQLsLRgEf355EeAMkz6tjhoXX38TS09EPufmrIf/ZfewjsNmNfIdL9rbafmFGUTHqPFU8K+6AgPXW4+0f1MPRjws=",
          "attempts": 3,
          "nextAttemptAt": "2026-10-01T12:00:15.500Z",
          "permanent": false,
@@ -999,7 +999,7 @@
        "nodes": [
         "4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRQ="
        ],
-       "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQEhO6Ck4TIxxM2KDSKf9r7iRNu/kT3hJAizAVmYnSy7pn5S+GoQMVw8S4j4nF3Ql3dIewYRGarHw+WuRk58jfgU=",
+       "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQLsLRgEf355EeAMkz6tjhoXX38TS09EPufmrIf/ZfewjsNmNfIdL9rbafmFGUTHqPFU8K+6AgPXW4+0f1MPRjws=",
        "checkpointSize": "1",
        "checkpointIndexedSeq": "1",
        "checkpointPeaks": [
@@ -1009,7 +1009,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "1",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQEhO6Ck4TIxxM2KDSKf9r7iRNu/kT3hJAizAVmYnSy7pn5S+GoQMVw8S4j4nF3Ql3dIewYRGarHw+WuRk58jfgU=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQLsLRgEf355EeAMkz6tjhoXX38TS09EPufmrIf/ZfewjsNmNfIdL9rbafmFGUTHqPFU8K+6AgPXW4+0f1MPRjws=",
          "attempts": 4,
          "nextAttemptAt": "2026-10-01T12:00:18.000Z",
          "permanent": false,
@@ -1085,7 +1085,7 @@
         "q12qHjKJ0yx0tpuabJQfCAbC/XH7tylKnfLS99Dhui0=",
         "tCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7s="
        ],
-       "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQJsBt4jnvD2oi6YKAU7JtCVLTFqIunEz5thKvjkBoWzTGl956VLn68w1FputJot2zjHCaBzYjFFVYqqdtY10nw8=",
+       "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQNeE74cQqYlmWzeJcSDT9RMw9To4xOHubTVQTWZFzOChHvRCBNK9weX2pjXK/tGsivOo4rmQZzZCMm2UvU3vxwA=",
        "checkpointSize": "3",
        "checkpointIndexedSeq": "2",
        "checkpointPeaks": [
@@ -1095,7 +1095,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "1",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQEhO6Ck4TIxxM2KDSKf9r7iRNu/kT3hJAizAVmYnSy7pn5S+GoQMVw8S4j4nF3Ql3dIewYRGarHw+WuRk58jfgU=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQLsLRgEf355EeAMkz6tjhoXX38TS09EPufmrIf/ZfewjsNmNfIdL9rbafmFGUTHqPFU8K+6AgPXW4+0f1MPRjws=",
          "attempts": 1,
          "nextAttemptAt": "2026-10-01T12:00:13.000Z",
          "permanent": false,
@@ -1107,7 +1107,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "3",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQJsBt4jnvD2oi6YKAU7JtCVLTFqIunEz5thKvjkBoWzTGl956VLn68w1FputJot2zjHCaBzYjFFVYqqdtY10nw8=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQNeE74cQqYlmWzeJcSDT9RMw9To4xOHubTVQTWZFzOChHvRCBNK9weX2pjXK/tGsivOo4rmQZzZCMm2UvU3vxwA=",
          "attempts": 0,
          "nextAttemptAt": "2026-10-01T12:00:12.000Z",
          "permanent": false,
@@ -1166,7 +1166,7 @@
         "q12qHjKJ0yx0tpuabJQfCAbC/XH7tylKnfLS99Dhui0=",
         "tCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7s="
        ],
-       "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQJsBt4jnvD2oi6YKAU7JtCVLTFqIunEz5thKvjkBoWzTGl956VLn68w1FputJot2zjHCaBzYjFFVYqqdtY10nw8=",
+       "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQNeE74cQqYlmWzeJcSDT9RMw9To4xOHubTVQTWZFzOChHvRCBNK9weX2pjXK/tGsivOo4rmQZzZCMm2UvU3vxwA=",
        "checkpointSize": "3",
        "checkpointIndexedSeq": "2",
        "checkpointPeaks": [
@@ -1176,7 +1176,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "1",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQEhO6Ck4TIxxM2KDSKf9r7iRNu/kT3hJAizAVmYnSy7pn5S+GoQMVw8S4j4nF3Ql3dIewYRGarHw+WuRk58jfgU=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQLsLRgEf355EeAMkz6tjhoXX38TS09EPufmrIf/ZfewjsNmNfIdL9rbafmFGUTHqPFU8K+6AgPXW4+0f1MPRjws=",
          "attempts": 2,
          "nextAttemptAt": "2026-10-01T12:00:20.000Z",
          "receipt": "cmVjZWlwdCB3LWEgMQ==",
@@ -1192,7 +1192,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "3",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQJsBt4jnvD2oi6YKAU7JtCVLTFqIunEz5thKvjkBoWzTGl956VLn68w1FputJot2zjHCaBzYjFFVYqqdtY10nw8=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQNeE74cQqYlmWzeJcSDT9RMw9To4xOHubTVQTWZFzOChHvRCBNK9weX2pjXK/tGsivOo4rmQZzZCMm2UvU3vxwA=",
          "attempts": 1,
          "nextAttemptAt": "2026-10-01T12:00:20.000Z",
          "receipt": "cmVjZWlwdCB3LWEgMg==",
@@ -1272,7 +1272,7 @@
         "q12qHjKJ0yx0tpuabJQfCAbC/XH7tylKnfLS99Dhui0=",
         "tCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7s="
        ],
-       "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQJsBt4jnvD2oi6YKAU7JtCVLTFqIunEz5thKvjkBoWzTGl956VLn68w1FputJot2zjHCaBzYjFFVYqqdtY10nw8=",
+       "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQNeE74cQqYlmWzeJcSDT9RMw9To4xOHubTVQTWZFzOChHvRCBNK9weX2pjXK/tGsivOo4rmQZzZCMm2UvU3vxwA=",
        "checkpointSize": "3",
        "checkpointIndexedSeq": "2",
        "checkpointPeaks": [
@@ -1282,7 +1282,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "1",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQEhO6Ck4TIxxM2KDSKf9r7iRNu/kT3hJAizAVmYnSy7pn5S+GoQMVw8S4j4nF3Ql3dIewYRGarHw+WuRk58jfgU=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQLsLRgEf355EeAMkz6tjhoXX38TS09EPufmrIf/ZfewjsNmNfIdL9rbafmFGUTHqPFU8K+6AgPXW4+0f1MPRjws=",
          "attempts": 1,
          "nextAttemptAt": "2026-10-01T12:00:13.000Z",
          "permanent": false,
@@ -1294,7 +1294,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "3",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQJsBt4jnvD2oi6YKAU7JtCVLTFqIunEz5thKvjkBoWzTGl956VLn68w1FputJot2zjHCaBzYjFFVYqqdtY10nw8=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQNeE74cQqYlmWzeJcSDT9RMw9To4xOHubTVQTWZFzOChHvRCBNK9weX2pjXK/tGsivOo4rmQZzZCMm2UvU3vxwA=",
          "attempts": 0,
          "nextAttemptAt": "2026-10-01T12:00:12.000Z",
          "permanent": false,
@@ -1325,7 +1325,7 @@
         "q12qHjKJ0yx0tpuabJQfCAbC/XH7tylKnfLS99Dhui0=",
         "tCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7s="
        ],
-       "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQJsBt4jnvD2oi6YKAU7JtCVLTFqIunEz5thKvjkBoWzTGl956VLn68w1FputJot2zjHCaBzYjFFVYqqdtY10nw8=",
+       "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQNeE74cQqYlmWzeJcSDT9RMw9To4xOHubTVQTWZFzOChHvRCBNK9weX2pjXK/tGsivOo4rmQZzZCMm2UvU3vxwA=",
        "checkpointSize": "3",
        "checkpointIndexedSeq": "2",
        "checkpointPeaks": [
@@ -1335,7 +1335,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "1",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQEhO6Ck4TIxxM2KDSKf9r7iRNu/kT3hJAizAVmYnSy7pn5S+GoQMVw8S4j4nF3Ql3dIewYRGarHw+WuRk58jfgU=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQLsLRgEf355EeAMkz6tjhoXX38TS09EPufmrIf/ZfewjsNmNfIdL9rbafmFGUTHqPFU8K+6AgPXW4+0f1MPRjws=",
          "attempts": 1,
          "nextAttemptAt": "2026-10-01T12:00:13.000Z",
          "permanent": false,
@@ -1347,7 +1347,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "3",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQJsBt4jnvD2oi6YKAU7JtCVLTFqIunEz5thKvjkBoWzTGl956VLn68w1FputJot2zjHCaBzYjFFVYqqdtY10nw8=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQNeE74cQqYlmWzeJcSDT9RMw9To4xOHubTVQTWZFzOChHvRCBNK9weX2pjXK/tGsivOo4rmQZzZCMm2UvU3vxwA=",
          "attempts": 0,
          "nextAttemptAt": "2026-10-01T12:00:12.000Z",
          "permanent": false,
@@ -1406,7 +1406,7 @@
         "q12qHjKJ0yx0tpuabJQfCAbC/XH7tylKnfLS99Dhui0=",
         "tCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7s="
        ],
-       "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQJsBt4jnvD2oi6YKAU7JtCVLTFqIunEz5thKvjkBoWzTGl956VLn68w1FputJot2zjHCaBzYjFFVYqqdtY10nw8=",
+       "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQNeE74cQqYlmWzeJcSDT9RMw9To4xOHubTVQTWZFzOChHvRCBNK9weX2pjXK/tGsivOo4rmQZzZCMm2UvU3vxwA=",
        "checkpointSize": "3",
        "checkpointIndexedSeq": "2",
        "checkpointPeaks": [
@@ -1416,7 +1416,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "1",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQEhO6Ck4TIxxM2KDSKf9r7iRNu/kT3hJAizAVmYnSy7pn5S+GoQMVw8S4j4nF3Ql3dIewYRGarHw+WuRk58jfgU=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQLsLRgEf355EeAMkz6tjhoXX38TS09EPufmrIf/ZfewjsNmNfIdL9rbafmFGUTHqPFU8K+6AgPXW4+0f1MPRjws=",
          "attempts": 2,
          "nextAttemptAt": "2026-10-01T12:00:14.000Z",
          "receipt": "cmVjZWlwdCB3LWEgMQ==",
@@ -1432,7 +1432,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "3",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQJsBt4jnvD2oi6YKAU7JtCVLTFqIunEz5thKvjkBoWzTGl956VLn68w1FputJot2zjHCaBzYjFFVYqqdtY10nw8=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQNeE74cQqYlmWzeJcSDT9RMw9To4xOHubTVQTWZFzOChHvRCBNK9weX2pjXK/tGsivOo4rmQZzZCMm2UvU3vxwA=",
          "attempts": 1,
          "nextAttemptAt": "2026-10-01T12:00:14.000Z",
          "receipt": "cmVjZWlwdCB3LWEgMg==",
@@ -1559,7 +1559,7 @@
         "tCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7s=",
         "x/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/g="
        ],
-       "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWQEEp2RraW5kbmNsbC1jaGVja3BvaW50aGxvZ19zaXplBGlpc3N1ZWRfYXR0MjAyNi0xMC0wMVQxMjowMDoxNFppcHJldl9zaXplA2pjb21taXRtZW50WEC0Jr4AjliCe8cTGUc3/hHh4ATT8mfwzevOMBobOPxju8fzdVBVZTIaaR1hKN7PgPB9AB+XrD5dKTzD2wNEkCf4b3ByZXZfY29tbWl0bWVudFggtCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7txY29uc2lzdGVuY3lfcHJvb2ZYKIQDBIGAgVggx/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hYQNPDdJE57U3vFhMHtXuHgyKxiuamP9S+CUCiEuFeUhDdBaNlhwX4K9e4n7smiw3t6jxxD7fp19xXmbpHupG3yw4=",
+       "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWQEEp2RraW5kbmNsbC1jaGVja3BvaW50aGxvZ19zaXplBGlpc3N1ZWRfYXR0MjAyNi0xMC0wMVQxMjowMDoxNFppcHJldl9zaXplA2pjb21taXRtZW50WEC0Jr4AjliCe8cTGUc3/hHh4ATT8mfwzevOMBobOPxju8fzdVBVZTIaaR1hKN7PgPB9AB+XrD5dKTzD2wNEkCf4b3ByZXZfY29tbWl0bWVudFggtCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7txY29uc2lzdGVuY3lfcHJvb2ZYKIQDBIGAgVggx/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hYQCaxsTFFIHAa5Z+Cvr1AEszZ5P6sGF/deeFGIjD4/I0Ex0MLtDR7fMMiHHX6sJWybmS3Z8jY4bLMII5RTR6GagE=",
        "checkpointSize": "4",
        "checkpointIndexedSeq": "3",
        "checkpointPeaks": [
@@ -1570,7 +1570,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "1",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQEhO6Ck4TIxxM2KDSKf9r7iRNu/kT3hJAizAVmYnSy7pn5S+GoQMVw8S4j4nF3Ql3dIewYRGarHw+WuRk58jfgU=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQLsLRgEf355EeAMkz6tjhoXX38TS09EPufmrIf/ZfewjsNmNfIdL9rbafmFGUTHqPFU8K+6AgPXW4+0f1MPRjws=",
          "attempts": 1,
          "nextAttemptAt": "2026-10-01T12:00:15.000Z",
          "permanent": true,
@@ -1582,7 +1582,7 @@
         {
          "witnessId": "w-b",
          "checkpointSize": "1",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQEhO6Ck4TIxxM2KDSKf9r7iRNu/kT3hJAizAVmYnSy7pn5S+GoQMVw8S4j4nF3Ql3dIewYRGarHw+WuRk58jfgU=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQLsLRgEf355EeAMkz6tjhoXX38TS09EPufmrIf/ZfewjsNmNfIdL9rbafmFGUTHqPFU8K+6AgPXW4+0f1MPRjws=",
          "attempts": 1,
          "nextAttemptAt": "2026-10-01T12:00:14.000Z",
          "receipt": "cmVjZWlwdCB3LWIgMQ==",
@@ -1598,7 +1598,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "3",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQJsBt4jnvD2oi6YKAU7JtCVLTFqIunEz5thKvjkBoWzTGl956VLn68w1FputJot2zjHCaBzYjFFVYqqdtY10nw8=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQNeE74cQqYlmWzeJcSDT9RMw9To4xOHubTVQTWZFzOChHvRCBNK9weX2pjXK/tGsivOo4rmQZzZCMm2UvU3vxwA=",
          "attempts": 0,
          "nextAttemptAt": "2026-10-01T12:00:12.000Z",
          "permanent": false,
@@ -1609,7 +1609,7 @@
         {
          "witnessId": "w-b",
          "checkpointSize": "3",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQJsBt4jnvD2oi6YKAU7JtCVLTFqIunEz5thKvjkBoWzTGl956VLn68w1FputJot2zjHCaBzYjFFVYqqdtY10nw8=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQNeE74cQqYlmWzeJcSDT9RMw9To4xOHubTVQTWZFzOChHvRCBNK9weX2pjXK/tGsivOo4rmQZzZCMm2UvU3vxwA=",
          "attempts": 1,
          "nextAttemptAt": "2026-10-01T12:00:14.000Z",
          "receipt": "cmVjZWlwdCB3LWIgMg==",
@@ -1625,7 +1625,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "4",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWQEEp2RraW5kbmNsbC1jaGVja3BvaW50aGxvZ19zaXplBGlpc3N1ZWRfYXR0MjAyNi0xMC0wMVQxMjowMDoxNFppcHJldl9zaXplA2pjb21taXRtZW50WEC0Jr4AjliCe8cTGUc3/hHh4ATT8mfwzevOMBobOPxju8fzdVBVZTIaaR1hKN7PgPB9AB+XrD5dKTzD2wNEkCf4b3ByZXZfY29tbWl0bWVudFggtCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7txY29uc2lzdGVuY3lfcHJvb2ZYKIQDBIGAgVggx/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hYQNPDdJE57U3vFhMHtXuHgyKxiuamP9S+CUCiEuFeUhDdBaNlhwX4K9e4n7smiw3t6jxxD7fp19xXmbpHupG3yw4=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWQEEp2RraW5kbmNsbC1jaGVja3BvaW50aGxvZ19zaXplBGlpc3N1ZWRfYXR0MjAyNi0xMC0wMVQxMjowMDoxNFppcHJldl9zaXplA2pjb21taXRtZW50WEC0Jr4AjliCe8cTGUc3/hHh4ATT8mfwzevOMBobOPxju8fzdVBVZTIaaR1hKN7PgPB9AB+XrD5dKTzD2wNEkCf4b3ByZXZfY29tbWl0bWVudFggtCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7txY29uc2lzdGVuY3lfcHJvb2ZYKIQDBIGAgVggx/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hYQCaxsTFFIHAa5Z+Cvr1AEszZ5P6sGF/deeFGIjD4/I0Ex0MLtDR7fMMiHHX6sJWybmS3Z8jY4bLMII5RTR6GagE=",
          "attempts": 0,
          "nextAttemptAt": "2026-10-01T12:00:14.000Z",
          "permanent": false,
@@ -1636,7 +1636,7 @@
         {
          "witnessId": "w-b",
          "checkpointSize": "4",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWQEEp2RraW5kbmNsbC1jaGVja3BvaW50aGxvZ19zaXplBGlpc3N1ZWRfYXR0MjAyNi0xMC0wMVQxMjowMDoxNFppcHJldl9zaXplA2pjb21taXRtZW50WEC0Jr4AjliCe8cTGUc3/hHh4ATT8mfwzevOMBobOPxju8fzdVBVZTIaaR1hKN7PgPB9AB+XrD5dKTzD2wNEkCf4b3ByZXZfY29tbWl0bWVudFggtCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7txY29uc2lzdGVuY3lfcHJvb2ZYKIQDBIGAgVggx/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hYQNPDdJE57U3vFhMHtXuHgyKxiuamP9S+CUCiEuFeUhDdBaNlhwX4K9e4n7smiw3t6jxxD7fp19xXmbpHupG3yw4=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWQEEp2RraW5kbmNsbC1jaGVja3BvaW50aGxvZ19zaXplBGlpc3N1ZWRfYXR0MjAyNi0xMC0wMVQxMjowMDoxNFppcHJldl9zaXplA2pjb21taXRtZW50WEC0Jr4AjliCe8cTGUc3/hHh4ATT8mfwzevOMBobOPxju8fzdVBVZTIaaR1hKN7PgPB9AB+XrD5dKTzD2wNEkCf4b3ByZXZfY29tbWl0bWVudFggtCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7txY29uc2lzdGVuY3lfcHJvb2ZYKIQDBIGAgVggx/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hYQCaxsTFFIHAa5Z+Cvr1AEszZ5P6sGF/deeFGIjD4/I0Ex0MLtDR7fMMiHHX6sJWybmS3Z8jY4bLMII5RTR6GagE=",
          "attempts": 1,
          "nextAttemptAt": "2026-10-01T12:00:14.000Z",
          "receipt": "cmVjZWlwdCB3LWIgMw==",
@@ -1673,7 +1673,7 @@
         "tCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7s=",
         "x/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/g="
        ],
-       "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWQEEp2RraW5kbmNsbC1jaGVja3BvaW50aGxvZ19zaXplBGlpc3N1ZWRfYXR0MjAyNi0xMC0wMVQxMjowMDoxNFppcHJldl9zaXplA2pjb21taXRtZW50WEC0Jr4AjliCe8cTGUc3/hHh4ATT8mfwzevOMBobOPxju8fzdVBVZTIaaR1hKN7PgPB9AB+XrD5dKTzD2wNEkCf4b3ByZXZfY29tbWl0bWVudFggtCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7txY29uc2lzdGVuY3lfcHJvb2ZYKIQDBIGAgVggx/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hYQNPDdJE57U3vFhMHtXuHgyKxiuamP9S+CUCiEuFeUhDdBaNlhwX4K9e4n7smiw3t6jxxD7fp19xXmbpHupG3yw4=",
+       "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWQEEp2RraW5kbmNsbC1jaGVja3BvaW50aGxvZ19zaXplBGlpc3N1ZWRfYXR0MjAyNi0xMC0wMVQxMjowMDoxNFppcHJldl9zaXplA2pjb21taXRtZW50WEC0Jr4AjliCe8cTGUc3/hHh4ATT8mfwzevOMBobOPxju8fzdVBVZTIaaR1hKN7PgPB9AB+XrD5dKTzD2wNEkCf4b3ByZXZfY29tbWl0bWVudFggtCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7txY29uc2lzdGVuY3lfcHJvb2ZYKIQDBIGAgVggx/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hYQCaxsTFFIHAa5Z+Cvr1AEszZ5P6sGF/deeFGIjD4/I0Ex0MLtDR7fMMiHHX6sJWybmS3Z8jY4bLMII5RTR6GagE=",
        "checkpointSize": "4",
        "checkpointIndexedSeq": "3",
        "checkpointPeaks": [
@@ -1684,7 +1684,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "1",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQEhO6Ck4TIxxM2KDSKf9r7iRNu/kT3hJAizAVmYnSy7pn5S+GoQMVw8S4j4nF3Ql3dIewYRGarHw+WuRk58jfgU=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQLsLRgEf355EeAMkz6tjhoXX38TS09EPufmrIf/ZfewjsNmNfIdL9rbafmFGUTHqPFU8K+6AgPXW4+0f1MPRjws=",
          "attempts": 1,
          "nextAttemptAt": "2026-10-01T12:00:15.000Z",
          "permanent": true,
@@ -1696,7 +1696,7 @@
         {
          "witnessId": "w-b",
          "checkpointSize": "1",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQEhO6Ck4TIxxM2KDSKf9r7iRNu/kT3hJAizAVmYnSy7pn5S+GoQMVw8S4j4nF3Ql3dIewYRGarHw+WuRk58jfgU=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQLsLRgEf355EeAMkz6tjhoXX38TS09EPufmrIf/ZfewjsNmNfIdL9rbafmFGUTHqPFU8K+6AgPXW4+0f1MPRjws=",
          "attempts": 1,
          "nextAttemptAt": "2026-10-01T12:00:14.000Z",
          "receipt": "cmVjZWlwdCB3LWIgMQ==",
@@ -1712,7 +1712,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "3",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQJsBt4jnvD2oi6YKAU7JtCVLTFqIunEz5thKvjkBoWzTGl956VLn68w1FputJot2zjHCaBzYjFFVYqqdtY10nw8=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQNeE74cQqYlmWzeJcSDT9RMw9To4xOHubTVQTWZFzOChHvRCBNK9weX2pjXK/tGsivOo4rmQZzZCMm2UvU3vxwA=",
          "attempts": 0,
          "nextAttemptAt": "2026-10-01T12:00:12.000Z",
          "permanent": false,
@@ -1723,7 +1723,7 @@
         {
          "witnessId": "w-b",
          "checkpointSize": "3",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQJsBt4jnvD2oi6YKAU7JtCVLTFqIunEz5thKvjkBoWzTGl956VLn68w1FputJot2zjHCaBzYjFFVYqqdtY10nw8=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQNeE74cQqYlmWzeJcSDT9RMw9To4xOHubTVQTWZFzOChHvRCBNK9weX2pjXK/tGsivOo4rmQZzZCMm2UvU3vxwA=",
          "attempts": 1,
          "nextAttemptAt": "2026-10-01T12:00:14.000Z",
          "receipt": "cmVjZWlwdCB3LWIgMg==",
@@ -1739,7 +1739,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "4",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWQEEp2RraW5kbmNsbC1jaGVja3BvaW50aGxvZ19zaXplBGlpc3N1ZWRfYXR0MjAyNi0xMC0wMVQxMjowMDoxNFppcHJldl9zaXplA2pjb21taXRtZW50WEC0Jr4AjliCe8cTGUc3/hHh4ATT8mfwzevOMBobOPxju8fzdVBVZTIaaR1hKN7PgPB9AB+XrD5dKTzD2wNEkCf4b3ByZXZfY29tbWl0bWVudFggtCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7txY29uc2lzdGVuY3lfcHJvb2ZYKIQDBIGAgVggx/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hYQNPDdJE57U3vFhMHtXuHgyKxiuamP9S+CUCiEuFeUhDdBaNlhwX4K9e4n7smiw3t6jxxD7fp19xXmbpHupG3yw4=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWQEEp2RraW5kbmNsbC1jaGVja3BvaW50aGxvZ19zaXplBGlpc3N1ZWRfYXR0MjAyNi0xMC0wMVQxMjowMDoxNFppcHJldl9zaXplA2pjb21taXRtZW50WEC0Jr4AjliCe8cTGUc3/hHh4ATT8mfwzevOMBobOPxju8fzdVBVZTIaaR1hKN7PgPB9AB+XrD5dKTzD2wNEkCf4b3ByZXZfY29tbWl0bWVudFggtCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7txY29uc2lzdGVuY3lfcHJvb2ZYKIQDBIGAgVggx/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hYQCaxsTFFIHAa5Z+Cvr1AEszZ5P6sGF/deeFGIjD4/I0Ex0MLtDR7fMMiHHX6sJWybmS3Z8jY4bLMII5RTR6GagE=",
          "attempts": 0,
          "nextAttemptAt": "2026-10-01T12:00:14.000Z",
          "permanent": false,
@@ -1750,7 +1750,7 @@
         {
          "witnessId": "w-b",
          "checkpointSize": "4",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWQEEp2RraW5kbmNsbC1jaGVja3BvaW50aGxvZ19zaXplBGlpc3N1ZWRfYXR0MjAyNi0xMC0wMVQxMjowMDoxNFppcHJldl9zaXplA2pjb21taXRtZW50WEC0Jr4AjliCe8cTGUc3/hHh4ATT8mfwzevOMBobOPxju8fzdVBVZTIaaR1hKN7PgPB9AB+XrD5dKTzD2wNEkCf4b3ByZXZfY29tbWl0bWVudFggtCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7txY29uc2lzdGVuY3lfcHJvb2ZYKIQDBIGAgVggx/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hYQNPDdJE57U3vFhMHtXuHgyKxiuamP9S+CUCiEuFeUhDdBaNlhwX4K9e4n7smiw3t6jxxD7fp19xXmbpHupG3yw4=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWQEEp2RraW5kbmNsbC1jaGVja3BvaW50aGxvZ19zaXplBGlpc3N1ZWRfYXR0MjAyNi0xMC0wMVQxMjowMDoxNFppcHJldl9zaXplA2pjb21taXRtZW50WEC0Jr4AjliCe8cTGUc3/hHh4ATT8mfwzevOMBobOPxju8fzdVBVZTIaaR1hKN7PgPB9AB+XrD5dKTzD2wNEkCf4b3ByZXZfY29tbWl0bWVudFggtCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7txY29uc2lzdGVuY3lfcHJvb2ZYKIQDBIGAgVggx/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hYQCaxsTFFIHAa5Z+Cvr1AEszZ5P6sGF/deeFGIjD4/I0Ex0MLtDR7fMMiHHX6sJWybmS3Z8jY4bLMII5RTR6GagE=",
          "attempts": 1,
          "nextAttemptAt": "2026-10-01T12:00:14.000Z",
          "receipt": "cmVjZWlwdCB3LWIgMw==",
@@ -1869,7 +1869,7 @@
         "q12qHjKJ0yx0tpuabJQfCAbC/XH7tylKnfLS99Dhui0=",
         "tCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7s="
        ],
-       "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQJsBt4jnvD2oi6YKAU7JtCVLTFqIunEz5thKvjkBoWzTGl956VLn68w1FputJot2zjHCaBzYjFFVYqqdtY10nw8=",
+       "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQNeE74cQqYlmWzeJcSDT9RMw9To4xOHubTVQTWZFzOChHvRCBNK9weX2pjXK/tGsivOo4rmQZzZCMm2UvU3vxwA=",
        "checkpointSize": "3",
        "checkpointIndexedSeq": "2",
        "checkpointPeaks": [
@@ -1879,7 +1879,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "1",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQEhO6Ck4TIxxM2KDSKf9r7iRNu/kT3hJAizAVmYnSy7pn5S+GoQMVw8S4j4nF3Ql3dIewYRGarHw+WuRk58jfgU=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQLsLRgEf355EeAMkz6tjhoXX38TS09EPufmrIf/ZfewjsNmNfIdL9rbafmFGUTHqPFU8K+6AgPXW4+0f1MPRjws=",
          "attempts": 1,
          "nextAttemptAt": "2026-10-01T12:00:12.000Z",
          "receipt": "cmVjZWlwdCB3LWEgMQ==",
@@ -1895,7 +1895,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "3",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQJsBt4jnvD2oi6YKAU7JtCVLTFqIunEz5thKvjkBoWzTGl956VLn68w1FputJot2zjHCaBzYjFFVYqqdtY10nw8=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQNeE74cQqYlmWzeJcSDT9RMw9To4xOHubTVQTWZFzOChHvRCBNK9weX2pjXK/tGsivOo4rmQZzZCMm2UvU3vxwA=",
          "attempts": 1,
          "nextAttemptAt": "2026-10-01T12:00:12.000Z",
          "receipt": "cmVjZWlwdCB3LWEgMg==",
@@ -1911,7 +1911,7 @@
         {
          "witnessId": "w-b",
          "checkpointSize": "3",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQJsBt4jnvD2oi6YKAU7JtCVLTFqIunEz5thKvjkBoWzTGl956VLn68w1FputJot2zjHCaBzYjFFVYqqdtY10nw8=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQNeE74cQqYlmWzeJcSDT9RMw9To4xOHubTVQTWZFzOChHvRCBNK9weX2pjXK/tGsivOo4rmQZzZCMm2UvU3vxwA=",
          "attempts": 1,
          "nextAttemptAt": "2026-10-01T12:00:12.000Z",
          "receipt": "cmVjZWlwdCB3LWIgMg==",
@@ -2021,7 +2021,7 @@
         "q12qHjKJ0yx0tpuabJQfCAbC/XH7tylKnfLS99Dhui0=",
         "tCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7s="
        ],
-       "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQJsBt4jnvD2oi6YKAU7JtCVLTFqIunEz5thKvjkBoWzTGl956VLn68w1FputJot2zjHCaBzYjFFVYqqdtY10nw8=",
+       "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQNeE74cQqYlmWzeJcSDT9RMw9To4xOHubTVQTWZFzOChHvRCBNK9weX2pjXK/tGsivOo4rmQZzZCMm2UvU3vxwA=",
        "checkpointSize": "3",
        "checkpointIndexedSeq": "2",
        "checkpointPeaks": [
@@ -2031,7 +2031,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "1",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQEhO6Ck4TIxxM2KDSKf9r7iRNu/kT3hJAizAVmYnSy7pn5S+GoQMVw8S4j4nF3Ql3dIewYRGarHw+WuRk58jfgU=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQLsLRgEf355EeAMkz6tjhoXX38TS09EPufmrIf/ZfewjsNmNfIdL9rbafmFGUTHqPFU8K+6AgPXW4+0f1MPRjws=",
          "attempts": 1,
          "nextAttemptAt": "2026-10-01T12:00:12.000Z",
          "receipt": "cmVjZWlwdCB3LWEgMQ==",
@@ -2047,7 +2047,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "3",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQJsBt4jnvD2oi6YKAU7JtCVLTFqIunEz5thKvjkBoWzTGl956VLn68w1FputJot2zjHCaBzYjFFVYqqdtY10nw8=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQNeE74cQqYlmWzeJcSDT9RMw9To4xOHubTVQTWZFzOChHvRCBNK9weX2pjXK/tGsivOo4rmQZzZCMm2UvU3vxwA=",
          "attempts": 1,
          "nextAttemptAt": "2026-10-01T12:00:12.000Z",
          "receipt": "cmVjZWlwdCB3LWEgMg==",
@@ -2063,7 +2063,7 @@
         {
          "witnessId": "w-b",
          "checkpointSize": "3",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQJsBt4jnvD2oi6YKAU7JtCVLTFqIunEz5thKvjkBoWzTGl956VLn68w1FputJot2zjHCaBzYjFFVYqqdtY10nw8=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQNeE74cQqYlmWzeJcSDT9RMw9To4xOHubTVQTWZFzOChHvRCBNK9weX2pjXK/tGsivOo4rmQZzZCMm2UvU3vxwA=",
          "attempts": 1,
          "nextAttemptAt": "2026-10-01T12:00:13.000Z",
          "permanent": true,
@@ -2192,7 +2192,7 @@
         "tCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7s=",
         "x/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/g="
        ],
-       "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWQEEp2RraW5kbmNsbC1jaGVja3BvaW50aGxvZ19zaXplBGlpc3N1ZWRfYXR0MjAyNi0xMC0wMVQxMjowMDoxNFppcHJldl9zaXplA2pjb21taXRtZW50WEC0Jr4AjliCe8cTGUc3/hHh4ATT8mfwzevOMBobOPxju8fzdVBVZTIaaR1hKN7PgPB9AB+XrD5dKTzD2wNEkCf4b3ByZXZfY29tbWl0bWVudFggtCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7txY29uc2lzdGVuY3lfcHJvb2ZYKIQDBIGAgVggx/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hYQNPDdJE57U3vFhMHtXuHgyKxiuamP9S+CUCiEuFeUhDdBaNlhwX4K9e4n7smiw3t6jxxD7fp19xXmbpHupG3yw4=",
+       "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWQEEp2RraW5kbmNsbC1jaGVja3BvaW50aGxvZ19zaXplBGlpc3N1ZWRfYXR0MjAyNi0xMC0wMVQxMjowMDoxNFppcHJldl9zaXplA2pjb21taXRtZW50WEC0Jr4AjliCe8cTGUc3/hHh4ATT8mfwzevOMBobOPxju8fzdVBVZTIaaR1hKN7PgPB9AB+XrD5dKTzD2wNEkCf4b3ByZXZfY29tbWl0bWVudFggtCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7txY29uc2lzdGVuY3lfcHJvb2ZYKIQDBIGAgVggx/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hYQCaxsTFFIHAa5Z+Cvr1AEszZ5P6sGF/deeFGIjD4/I0Ex0MLtDR7fMMiHHX6sJWybmS3Z8jY4bLMII5RTR6GagE=",
        "checkpointSize": "4",
        "checkpointIndexedSeq": "3",
        "checkpointPeaks": [
@@ -2203,7 +2203,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "1",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQEhO6Ck4TIxxM2KDSKf9r7iRNu/kT3hJAizAVmYnSy7pn5S+GoQMVw8S4j4nF3Ql3dIewYRGarHw+WuRk58jfgU=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQLsLRgEf355EeAMkz6tjhoXX38TS09EPufmrIf/ZfewjsNmNfIdL9rbafmFGUTHqPFU8K+6AgPXW4+0f1MPRjws=",
          "attempts": 1,
          "nextAttemptAt": "2026-10-01T12:00:11.000Z",
          "permanent": true,
@@ -2215,7 +2215,7 @@
         {
          "witnessId": "w-b",
          "checkpointSize": "1",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQEhO6Ck4TIxxM2KDSKf9r7iRNu/kT3hJAizAVmYnSy7pn5S+GoQMVw8S4j4nF3Ql3dIewYRGarHw+WuRk58jfgU=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQLsLRgEf355EeAMkz6tjhoXX38TS09EPufmrIf/ZfewjsNmNfIdL9rbafmFGUTHqPFU8K+6AgPXW4+0f1MPRjws=",
          "attempts": 1,
          "nextAttemptAt": "2026-10-01T12:00:10.000Z",
          "receipt": "cmVjZWlwdCB3LWIgMQ==",
@@ -2231,7 +2231,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "3",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQJsBt4jnvD2oi6YKAU7JtCVLTFqIunEz5thKvjkBoWzTGl956VLn68w1FputJot2zjHCaBzYjFFVYqqdtY10nw8=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQNeE74cQqYlmWzeJcSDT9RMw9To4xOHubTVQTWZFzOChHvRCBNK9weX2pjXK/tGsivOo4rmQZzZCMm2UvU3vxwA=",
          "attempts": 0,
          "nextAttemptAt": "2026-10-01T12:00:12.000Z",
          "permanent": false,
@@ -2242,7 +2242,7 @@
         {
          "witnessId": "w-b",
          "checkpointSize": "3",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQJsBt4jnvD2oi6YKAU7JtCVLTFqIunEz5thKvjkBoWzTGl956VLn68w1FputJot2zjHCaBzYjFFVYqqdtY10nw8=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQNeE74cQqYlmWzeJcSDT9RMw9To4xOHubTVQTWZFzOChHvRCBNK9weX2pjXK/tGsivOo4rmQZzZCMm2UvU3vxwA=",
          "attempts": 1,
          "nextAttemptAt": "2026-10-01T12:00:14.000Z",
          "receipt": "cmVjZWlwdCB3LWIgMg==",
@@ -2258,7 +2258,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "4",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWQEEp2RraW5kbmNsbC1jaGVja3BvaW50aGxvZ19zaXplBGlpc3N1ZWRfYXR0MjAyNi0xMC0wMVQxMjowMDoxNFppcHJldl9zaXplA2pjb21taXRtZW50WEC0Jr4AjliCe8cTGUc3/hHh4ATT8mfwzevOMBobOPxju8fzdVBVZTIaaR1hKN7PgPB9AB+XrD5dKTzD2wNEkCf4b3ByZXZfY29tbWl0bWVudFggtCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7txY29uc2lzdGVuY3lfcHJvb2ZYKIQDBIGAgVggx/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hYQNPDdJE57U3vFhMHtXuHgyKxiuamP9S+CUCiEuFeUhDdBaNlhwX4K9e4n7smiw3t6jxxD7fp19xXmbpHupG3yw4=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWQEEp2RraW5kbmNsbC1jaGVja3BvaW50aGxvZ19zaXplBGlpc3N1ZWRfYXR0MjAyNi0xMC0wMVQxMjowMDoxNFppcHJldl9zaXplA2pjb21taXRtZW50WEC0Jr4AjliCe8cTGUc3/hHh4ATT8mfwzevOMBobOPxju8fzdVBVZTIaaR1hKN7PgPB9AB+XrD5dKTzD2wNEkCf4b3ByZXZfY29tbWl0bWVudFggtCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7txY29uc2lzdGVuY3lfcHJvb2ZYKIQDBIGAgVggx/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hYQCaxsTFFIHAa5Z+Cvr1AEszZ5P6sGF/deeFGIjD4/I0Ex0MLtDR7fMMiHHX6sJWybmS3Z8jY4bLMII5RTR6GagE=",
          "attempts": 0,
          "nextAttemptAt": "2026-10-01T12:00:14.000Z",
          "permanent": false,
@@ -2269,7 +2269,7 @@
         {
          "witnessId": "w-b",
          "checkpointSize": "4",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWQEEp2RraW5kbmNsbC1jaGVja3BvaW50aGxvZ19zaXplBGlpc3N1ZWRfYXR0MjAyNi0xMC0wMVQxMjowMDoxNFppcHJldl9zaXplA2pjb21taXRtZW50WEC0Jr4AjliCe8cTGUc3/hHh4ATT8mfwzevOMBobOPxju8fzdVBVZTIaaR1hKN7PgPB9AB+XrD5dKTzD2wNEkCf4b3ByZXZfY29tbWl0bWVudFggtCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7txY29uc2lzdGVuY3lfcHJvb2ZYKIQDBIGAgVggx/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hYQNPDdJE57U3vFhMHtXuHgyKxiuamP9S+CUCiEuFeUhDdBaNlhwX4K9e4n7smiw3t6jxxD7fp19xXmbpHupG3yw4=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWQEEp2RraW5kbmNsbC1jaGVja3BvaW50aGxvZ19zaXplBGlpc3N1ZWRfYXR0MjAyNi0xMC0wMVQxMjowMDoxNFppcHJldl9zaXplA2pjb21taXRtZW50WEC0Jr4AjliCe8cTGUc3/hHh4ATT8mfwzevOMBobOPxju8fzdVBVZTIaaR1hKN7PgPB9AB+XrD5dKTzD2wNEkCf4b3ByZXZfY29tbWl0bWVudFggtCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7txY29uc2lzdGVuY3lfcHJvb2ZYKIQDBIGAgVggx/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hYQCaxsTFFIHAa5Z+Cvr1AEszZ5P6sGF/deeFGIjD4/I0Ex0MLtDR7fMMiHHX6sJWybmS3Z8jY4bLMII5RTR6GagE=",
          "attempts": 0,
          "nextAttemptAt": "2026-10-01T12:00:14.000Z",
          "permanent": false,
@@ -2319,7 +2319,7 @@
         "tCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7s=",
         "x/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/g="
        ],
-       "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWQEEp2RraW5kbmNsbC1jaGVja3BvaW50aGxvZ19zaXplBGlpc3N1ZWRfYXR0MjAyNi0xMC0wMVQxMjowMDoxNFppcHJldl9zaXplA2pjb21taXRtZW50WEC0Jr4AjliCe8cTGUc3/hHh4ATT8mfwzevOMBobOPxju8fzdVBVZTIaaR1hKN7PgPB9AB+XrD5dKTzD2wNEkCf4b3ByZXZfY29tbWl0bWVudFggtCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7txY29uc2lzdGVuY3lfcHJvb2ZYKIQDBIGAgVggx/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hYQNPDdJE57U3vFhMHtXuHgyKxiuamP9S+CUCiEuFeUhDdBaNlhwX4K9e4n7smiw3t6jxxD7fp19xXmbpHupG3yw4=",
+       "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWQEEp2RraW5kbmNsbC1jaGVja3BvaW50aGxvZ19zaXplBGlpc3N1ZWRfYXR0MjAyNi0xMC0wMVQxMjowMDoxNFppcHJldl9zaXplA2pjb21taXRtZW50WEC0Jr4AjliCe8cTGUc3/hHh4ATT8mfwzevOMBobOPxju8fzdVBVZTIaaR1hKN7PgPB9AB+XrD5dKTzD2wNEkCf4b3ByZXZfY29tbWl0bWVudFggtCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7txY29uc2lzdGVuY3lfcHJvb2ZYKIQDBIGAgVggx/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hYQCaxsTFFIHAa5Z+Cvr1AEszZ5P6sGF/deeFGIjD4/I0Ex0MLtDR7fMMiHHX6sJWybmS3Z8jY4bLMII5RTR6GagE=",
        "checkpointSize": "4",
        "checkpointIndexedSeq": "3",
        "checkpointPeaks": [
@@ -2330,7 +2330,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "1",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQEhO6Ck4TIxxM2KDSKf9r7iRNu/kT3hJAizAVmYnSy7pn5S+GoQMVw8S4j4nF3Ql3dIewYRGarHw+WuRk58jfgU=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQLsLRgEf355EeAMkz6tjhoXX38TS09EPufmrIf/ZfewjsNmNfIdL9rbafmFGUTHqPFU8K+6AgPXW4+0f1MPRjws=",
          "attempts": 1,
          "nextAttemptAt": "2026-10-01T12:00:11.000Z",
          "permanent": true,
@@ -2342,7 +2342,7 @@
         {
          "witnessId": "w-b",
          "checkpointSize": "1",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQEhO6Ck4TIxxM2KDSKf9r7iRNu/kT3hJAizAVmYnSy7pn5S+GoQMVw8S4j4nF3Ql3dIewYRGarHw+WuRk58jfgU=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEwWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQLsLRgEf355EeAMkz6tjhoXX38TS09EPufmrIf/ZfewjsNmNfIdL9rbafmFGUTHqPFU8K+6AgPXW4+0f1MPRjws=",
          "attempts": 1,
          "nextAttemptAt": "2026-10-01T12:00:10.000Z",
          "receipt": "cmVjZWlwdCB3LWIgMQ==",
@@ -2358,7 +2358,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "3",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQJsBt4jnvD2oi6YKAU7JtCVLTFqIunEz5thKvjkBoWzTGl956VLn68w1FputJot2zjHCaBzYjFFVYqqdtY10nw8=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQNeE74cQqYlmWzeJcSDT9RMw9To4xOHubTVQTWZFzOChHvRCBNK9weX2pjXK/tGsivOo4rmQZzZCMm2UvU3vxwA=",
          "attempts": 0,
          "nextAttemptAt": "2026-10-01T12:00:12.000Z",
          "permanent": false,
@@ -2369,7 +2369,7 @@
         {
          "witnessId": "w-b",
          "checkpointSize": "3",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQJsBt4jnvD2oi6YKAU7JtCVLTFqIunEz5thKvjkBoWzTGl956VLn68w1FputJot2zjHCaBzYjFFVYqqdtY10nw8=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjEyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQNeE74cQqYlmWzeJcSDT9RMw9To4xOHubTVQTWZFzOChHvRCBNK9weX2pjXK/tGsivOo4rmQZzZCMm2UvU3vxwA=",
          "attempts": 1,
          "nextAttemptAt": "2026-10-01T12:00:14.000Z",
          "receipt": "cmVjZWlwdCB3LWIgMg==",
@@ -2385,7 +2385,7 @@
         {
          "witnessId": "w-a",
          "checkpointSize": "4",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWQEEp2RraW5kbmNsbC1jaGVja3BvaW50aGxvZ19zaXplBGlpc3N1ZWRfYXR0MjAyNi0xMC0wMVQxMjowMDoxNFppcHJldl9zaXplA2pjb21taXRtZW50WEC0Jr4AjliCe8cTGUc3/hHh4ATT8mfwzevOMBobOPxju8fzdVBVZTIaaR1hKN7PgPB9AB+XrD5dKTzD2wNEkCf4b3ByZXZfY29tbWl0bWVudFggtCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7txY29uc2lzdGVuY3lfcHJvb2ZYKIQDBIGAgVggx/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hYQNPDdJE57U3vFhMHtXuHgyKxiuamP9S+CUCiEuFeUhDdBaNlhwX4K9e4n7smiw3t6jxxD7fp19xXmbpHupG3yw4=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWQEEp2RraW5kbmNsbC1jaGVja3BvaW50aGxvZ19zaXplBGlpc3N1ZWRfYXR0MjAyNi0xMC0wMVQxMjowMDoxNFppcHJldl9zaXplA2pjb21taXRtZW50WEC0Jr4AjliCe8cTGUc3/hHh4ATT8mfwzevOMBobOPxju8fzdVBVZTIaaR1hKN7PgPB9AB+XrD5dKTzD2wNEkCf4b3ByZXZfY29tbWl0bWVudFggtCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7txY29uc2lzdGVuY3lfcHJvb2ZYKIQDBIGAgVggx/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hYQCaxsTFFIHAa5Z+Cvr1AEszZ5P6sGF/deeFGIjD4/I0Ex0MLtDR7fMMiHHX6sJWybmS3Z8jY4bLMII5RTR6GagE=",
          "attempts": 0,
          "nextAttemptAt": "2026-10-01T12:00:14.000Z",
          "permanent": false,
@@ -2396,7 +2396,7 @@
         {
          "witnessId": "w-b",
          "checkpointSize": "4",
-         "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWQEEp2RraW5kbmNsbC1jaGVja3BvaW50aGxvZ19zaXplBGlpc3N1ZWRfYXR0MjAyNi0xMC0wMVQxMjowMDoxNFppcHJldl9zaXplA2pjb21taXRtZW50WEC0Jr4AjliCe8cTGUc3/hHh4ATT8mfwzevOMBobOPxju8fzdVBVZTIaaR1hKN7PgPB9AB+XrD5dKTzD2wNEkCf4b3ByZXZfY29tbWl0bWVudFggtCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7txY29uc2lzdGVuY3lfcHJvb2ZYKIQDBIGAgVggx/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hYQNPDdJE57U3vFhMHtXuHgyKxiuamP9S+CUCiEuFeUhDdBaNlhwX4K9e4n7smiw3t6jxxD7fp19xXmbpHupG3yw4=",
+         "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWQEEp2RraW5kbmNsbC1jaGVja3BvaW50aGxvZ19zaXplBGlpc3N1ZWRfYXR0MjAyNi0xMC0wMVQxMjowMDoxNFppcHJldl9zaXplA2pjb21taXRtZW50WEC0Jr4AjliCe8cTGUc3/hHh4ATT8mfwzevOMBobOPxju8fzdVBVZTIaaR1hKN7PgPB9AB+XrD5dKTzD2wNEkCf4b3ByZXZfY29tbWl0bWVudFggtCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7txY29uc2lzdGVuY3lfcHJvb2ZYKIQDBIGAgVggx/N1UFVlMhppHWEo3s+A8H0AH5esPl0pPMPbA0SQJ/hYQCaxsTFFIHAa5Z+Cvr1AEszZ5P6sGF/deeFGIjD4/I0Ex0MLtDR7fMMiHHX6sJWybmS3Z8jY4bLMII5RTR6GagE=",
          "attempts": 1,
          "nextAttemptAt": "2026-10-01T12:00:15.000Z",
          "receipt": "cmVjZWlwdCB3LWIgMw==",
@@ -2445,7 +2445,7 @@
        "nodes": [
         "4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRQ="
        ],
-       "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjAxWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQKs57lQPgqZn0At59nCoUkUZ/xy1Q7LwAA1PMpm1JLGnBWTR6+onOFb6xcwZBNRKBteYchS8V6zosFTXiSI5eA4=",
+       "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjAxWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQEiTcjJ2Ddz9bx9Tv3mvEtBsxVTMuiAfAEOWzBPrLOX0vhlNhdZ3rd0VBPnQ3h0c9KqS0mFCv49t+lZvtHYpHAg=",
        "checkpointSize": "1",
        "checkpointIndexedSeq": "1",
        "checkpointPeaks": [
@@ -2477,7 +2477,7 @@
        "nodes": [
         "4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRQ="
        ],
-       "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjAxWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQKs57lQPgqZn0At59nCoUkUZ/xy1Q7LwAA1PMpm1JLGnBWTR6+onOFb6xcwZBNRKBteYchS8V6zosFTXiSI5eA4=",
+       "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjAxWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQEiTcjJ2Ddz9bx9Tv3mvEtBsxVTMuiAfAEOWzBPrLOX0vhlNhdZ3rd0VBPnQ3h0c9KqS0mFCv49t+lZvtHYpHAg=",
        "checkpointSize": "1",
        "checkpointIndexedSeq": "1",
        "checkpointPeaks": [
@@ -2519,7 +2519,7 @@
        "nodes": [
         "4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRQ="
        ],
-       "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjAxWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQKs57lQPgqZn0At59nCoUkUZ/xy1Q7LwAA1PMpm1JLGnBWTR6+onOFb6xcwZBNRKBteYchS8V6zosFTXiSI5eA4=",
+       "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjAxWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQEiTcjJ2Ddz9bx9Tv3mvEtBsxVTMuiAfAEOWzBPrLOX0vhlNhdZ3rd0VBPnQ3h0c9KqS0mFCv49t+lZvtHYpHAg=",
        "checkpointSize": "1",
        "checkpointIndexedSeq": "1",
        "checkpointPeaks": [
@@ -2553,7 +2553,7 @@
         "q12qHjKJ0yx0tpuabJQfCAbC/XH7tylKnfLS99Dhui0=",
         "tCa+AI5YgnvHExlHN/4R4eAE0/Jn8M3rzjAaGzj8Y7s="
        ],
-       "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCATmPYsbRpFfFG6aktfPb0vafypMhYhjciZfkFr0X2Tyg+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjAyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQM0LwR8SoexGVLwQtabTsNzLyc6DLr9fOYcIBzQS6Q1O0fPIs/ja/NqYAOpWRZKdkdlmOvY0CLVGah2tN2JauQw=",
+       "checkpoint": "0oRYaqQBMgN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCATmPYsbRpFfFG6aktfPb0vafypMhYhjciZfkFr0X2Tyg+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWOSnZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUDaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjAyWmlwcmV2X3NpemUBamNvbW1pdG1lbnRYILQmvgCOWIJ7xxMZRzf+EeHgBNPyZ/DN684wGhs4/GO7b3ByZXZfY29tbWl0bWVudFgg4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRRxY29uc2lzdGVuY3lfcHJvb2ZYKIQBA4GBWCCrXaoeMonTLHS2m5pslB8IBsL9cfu3KUqd8tL30OG6LYBYQApiX3M4SiVNjTpOB4V8pLL1BnGQokv1EmaAv+y6fEAizjx32Jcq/0iRdIP6uO7K9wdMNlGIb6Cf1bc+fxn7IwE=",
        "checkpointSize": "3",
        "checkpointIndexedSeq": "2",
        "checkpointPeaks": [

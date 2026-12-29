@@ -39,7 +39,7 @@ from ..log import (
 )
 from ..log.wire import normalize_time
 from . import core
-from .cose_wire import checkpoint_to_cose, _verify_either_form
+from .cose_wire import SIGNING_EARLIER_FORM, checkpoint_to_cose, _verify_either_form
 from .emit import CheckpointRecord
 from .sigprofile import ALG_ML_DSA_65, TrustedKey, accepted, check_profile, log_hash
 from .store import MemoryNodeStore
@@ -52,7 +52,8 @@ __all__ = [
     "checkpoint_timestamp",
 ]
 
-_COSE_ALG_EDDSA = -8
+_COSE_ALG_ED25519 = -19  # RFC 9864
+_COSE_ALG_EDDSA = -8  # the draft -01 form only
 
 
 class CheckpointSigner(Protocol):
@@ -87,7 +88,7 @@ class Ed25519CheckpointSigner:
         if not issuer or not subject:
             raise ValueError("iss and sub are non-empty")
         protected = cbor2.dumps(
-            {1: _COSE_ALG_EDDSA, 3: content_type, 4: self._public, 15: {1: issuer, 2: subject}},
+            {1: _COSE_ALG_EDDSA if SIGNING_EARLIER_FORM.get() else _COSE_ALG_ED25519, 3: content_type, 4: self._public, 15: {1: issuer, 2: subject}},
             canonical=True,
         )
         to_sign = cbor2.dumps(["Signature1", protected, b"", payload], canonical=True)

@@ -40,7 +40,7 @@ func resign(t *testing.T, private ed25519.PrivateKey, statement []byte, subject 
 	require.NoError(t, err)
 	message.Signature = nil
 	message.Headers.RawProtected = nil
-	require.NoError(t, message.Sign(rand.Reader, nil, signer))
+	require.NoError(t, message.Sign(rand.Reader, nil, ed25519COSESigner{signer}))
 	out, err := message.MarshalCBOR()
 	require.NoError(t, err)
 	return out

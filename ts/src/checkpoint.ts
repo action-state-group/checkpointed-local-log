@@ -63,7 +63,8 @@ export interface CheckpointInput {
   /**
    * Write the draft -01 claim form (each commitment a CBOR array of peaks, the
    * consistency proof a map) instead of the -04 form, as Python's
-   * `checkpoint_to_cose(..., legacy=True)` does. Only the claims differ.
+   * `checkpoint_to_cose(..., legacy=True)` does. The claims differ, and an
+   * Ed25519 statement names EdDSA (-8) instead of -19.
    */
   readonly legacy?: boolean;
 }
@@ -284,7 +285,9 @@ export async function signCheckpoint(
     await rootFromPeaks(input.previousPeaks),
   ).toString("hex");
   const timestamp = formatTime(input.timestamp);
-  const alg = mlDsa ? -49n : -8n;
+  // The -01 form's consumers read nothing newer than EdDSA (-8), which names
+  // the same Ed25519 signature.
+  const alg = mlDsa ? -49n : input.legacy ? -8n : -19n;
   const kid = coseKeyId(identity.publicKey, alg);
   const keyId = Buffer.from(kid).toString("hex");
   const projection = await checkpointProjection({

@@ -9,7 +9,7 @@ use cll::checkpoint::{
     checkpoint_outcome, checkpoint_to_cose, cut_checkpoint, try_sign_checkpoint_digest,
     verify_checkpoint_cose_offline, verify_checkpoint_cose_with_keys, CheckpointOutcome,
     CheckpointRecord, CheckpointSigner, MlDsaAlgorithm, MlDsaSigner, Signature, SignerError,
-    TrustedKey, ALG_ED25519, ALG_EDDSA, ALG_ML_DSA_65, ALG_ML_DSA_87,
+    TrustedKey, ALG_ED25519, ALG_ML_DSA_65, ALG_ML_DSA_87,
 };
 use cll::mmr::{add_leaf, leaf_hash, node_count, MemoryNodeStore};
 use cll::wire02::verify_wire02_checkpoint;
@@ -58,11 +58,11 @@ fn new_keys_are_ml_dsa_65() {
     );
 }
 
-/// Ed25519 signers keep writing EdDSA (-8) under their raw key.
+/// Ed25519 signers write Ed25519 (-19, RFC 9864) under their raw key.
 #[test]
-fn ed25519_signers_are_unchanged() {
+fn ed25519_signers_write_the_fully_specified_algorithm() {
     let key = SigningKey::from_bytes(&[7; 32]);
-    assert_eq!(key.algorithm(), ALG_EDDSA);
+    assert_eq!(key.algorithm(), ALG_ED25519);
     assert_eq!(key.public_key(), key.verifying_key().to_bytes());
     let (record, statement) = cut(&key);
     assert!(record.verify_signature_offline());

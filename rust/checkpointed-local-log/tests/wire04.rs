@@ -53,6 +53,15 @@ fn resign(statement: &[u8], payload: Vec<u8>) -> Vec<u8> {
         .unwrap()
 }
 
+/// `statement` naming EdDSA (-8), as the -01 writer does; its signature is
+/// left for `resign` to replace.
+fn as_eddsa(statement: &[u8]) -> Vec<u8> {
+    let mut sign1 = CoseSign1::from_tagged_slice(statement).unwrap();
+    sign1.protected.header.alg = Some(coset::Algorithm::Assigned(coset::iana::Algorithm::EdDSA));
+    sign1.protected.original_data = None;
+    sign1.to_tagged_vec().unwrap()
+}
+
 fn claims(statement: &[u8]) -> Vec<(CborValue, CborValue)> {
     let payload = CoseSign1::from_tagged_slice(statement)
         .unwrap()
@@ -489,7 +498,7 @@ fn the_legacy_writer_emits_01_claims_and_leaves_the_default_alone() {
                 Some(900),
             )
             .unwrap();
-            resign(&default, payload)
+            resign(&as_eddsa(&default), payload)
         };
         assert_eq!(legacy, rewritten);
     }

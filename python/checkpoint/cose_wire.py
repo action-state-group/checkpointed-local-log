@@ -128,6 +128,7 @@ from __future__ import annotations
 
 import base64
 import re
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Sequence
 
@@ -175,6 +176,10 @@ __all__ = [
 #: Pending IANA media-type registration -- same "pinned now, exact value
 #: confirmed against the registered type later" posture as the #107
 #: producer-envelope profile's ``CAPSULE_ID_MEDIA_TYPE``.
+# Set while checkpoint_to_cose asks for the draft -01 form, whose consumers read
+# nothing newer: the library's Ed25519 signer then names EdDSA (-8), not -19.
+SIGNING_EARLIER_FORM: ContextVar[bool] = ContextVar("cll_signing_earlier_form", default=False)
+
 CLL_CHECKPOINT_CONTENT_TYPE = "application/cll-checkpoint+cbor"
 
 #: An optional witness request header: the ML-DSA public key of the statement
@@ -343,7 +348,8 @@ def encode_checkpoint_claims(
     ``[tree-size-1, tree-size-2, consistency-paths, right-peaks]``. ``legacy``
     writes the -01 form instead (a CBOR array of peaks and a map-shaped proof),
     which :func:`verify_checkpoint_cose_offline` still reads: it exists to build
-    the -01 statements that stored logs and vectors hold.
+    the -01 statements that stored logs and vectors hold. In that form
+    ``Ed25519CheckpointSigner`` names EdDSA (-8), not -19.
     """
     if consistency_proof is not None and (
         consistency_proof.size_a != cp.prev_size or consistency_proof.size_b != cp.mmr_size
@@ -484,12 +490,17 @@ def checkpoint_to_cose(
         )
     # -02: `sub` is one value per log, never per checkpoint.
     subject = cp.log_id
-    statement = sign_cose_statement(
-        payload,
-        content_type=CLL_CHECKPOINT_CONTENT_TYPE,
-        issuer=cp.log_id,
-        subject=subject,
-    )
+    # The signer itself signs, so its own rules and state apply to either form.
+    form = SIGNING_EARLIER_FORM.set(legacy)
+    try:
+        statement = sign_cose_statement(
+            payload,
+            content_type=CLL_CHECKPOINT_CONTENT_TYPE,
+            issuer=cp.log_id,
+            subject=subject,
+        )
+    finally:
+        SIGNING_EARLIER_FORM.reset(form)
     if len(statement) > MAX_STATEMENT_BYTES:
         raise ValueError(f"checkpoint statement is larger than {MAX_STATEMENT_BYTES} bytes")
     return statement
