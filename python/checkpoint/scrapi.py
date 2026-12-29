@@ -231,13 +231,18 @@ class ScrapiClient:
             url, data=body, method="GET" if body is None else "POST", headers={"Accept": _CONTENT_TYPE, **headers}
         )
         sockets: list = []
-        opener = urllib.request.build_opener(_NoRedirect, _Http(sockets, deadline), _Https(sockets, deadline))
         outcome: list = []
 
         def exchange() -> None:
             try:
+                # Building the opener reads the system's proxy and certificate
+                # settings, on the request's own budget.
+                opener = urllib.request.build_opener(_NoRedirect, _Http(sockets, deadline), _Https(sockets, deadline))
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    return
                 try:
-                    response = opener.open(request, timeout=remaining)
+                    response = opener.open(request, timeout=left)
                 except urllib.error.HTTPError as exc:
                     response = exc
                 with response:
@@ -250,7 +255,6 @@ class ScrapiClient:
         # waits for the request on another thread, up to the deadline.
         worker = threading.Thread(target=exchange, daemon=True)
         worker.start()
-        # Read the clock again: building the opener takes from the same budget.
         worker.join(max(0.0, deadline - time.monotonic()))
         # A shut-down socket reads as an end of the answer, not as an error.
         if worker.is_alive() or time.monotonic() >= deadline:

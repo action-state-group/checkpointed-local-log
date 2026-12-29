@@ -7,6 +7,7 @@ import hashlib
 import http.client
 import threading
 import time
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import cbor2
@@ -180,6 +181,24 @@ def test_nothing_is_sent_over_a_connection_opened_after_the_deadline(service, mo
     started = time.monotonic()
     with pytest.raises(ContentionError, match="timed out"):
         ScrapiClient(service.url, timeout=0.1).submit(statement)
+    assert time.monotonic() - started < 0.28
+    time.sleep(0.4)
+    assert service.seen == []
+
+
+def test_a_slow_opener_takes_from_the_same_budget(service, monkeypatch):
+    build = urllib.request.build_opener
+
+    def slow_build(*handlers):
+        time.sleep(0.3)
+        return build(*handlers)
+
+    monkeypatch.setattr(urllib.request, "build_opener", slow_build)
+    statement = _cose(Ed25519Signer())
+    client = ScrapiClient(service.url, timeout=0.1)
+    started = time.monotonic()
+    with pytest.raises(ContentionError, match="timed out"):
+        client.submit(statement)
     assert time.monotonic() - started < 0.28
     time.sleep(0.4)
     assert service.seen == []
