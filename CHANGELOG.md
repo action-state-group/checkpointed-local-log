@@ -20,7 +20,6 @@ TypeScript) and its drafts are documented here. The format follows
   of the first checkpoint that verifies; a checkpoint of another log in its queue stays retryable
   and is not sent. A runner needs a queue of one log (its own store, or a view of one); it takes
   the log again after a restart.
-  and is not sent. A host that delivers several logs through one store needs a runner for each.
 - **Rust: `CheckpointLine` writes `checkpoint_cose` as an escaped JSON string (#479).** A value holding a
   quote or a newline, from a hand-edited file or a caller, broke the line when written again. Hex,
   which every writer here produces, is written as before.
