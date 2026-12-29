@@ -66,6 +66,12 @@ export class CheckpointRunner {
   private readonly newLogLeafFormat: LeafFormat;
   private readonly wake = new WakeSignal();
   private running = false;
+  // `ConstructorParameters` reads the last overload: the Ed25519 options.
+  public constructor(
+    store: CheckpointStore,
+    options: CheckpointRunnerOptions | MlDsa65CheckpointRunnerOptions,
+  );
+  public constructor(store: CheckpointStore, options: CheckpointRunnerOptions);
   public constructor(
     private readonly store: CheckpointStore,
     private readonly options:

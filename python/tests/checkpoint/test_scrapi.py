@@ -133,21 +133,20 @@ def test_entry_statement_never_decodes_the_unprotected_header():
     assert entry_statement(marked) == statement
 
 
-def test_a_trickling_answer_ends_at_the_timeout():
-    stop = threading.Event()
+@pytest.mark.parametrize("slow", ["body", "headers"])
+def test_a_trickling_answer_ends_at_the_timeout_and_is_let_go(slow):
+    stop, let_go = threading.Event(), threading.Event()
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
             self.rfile.read(int(self.headers["Content-Length"]))
-            self.send_response(201)
-            self.send_header("Content-Length", "1000")
-            self.end_headers()
-            while not stop.wait(0.05):
-                try:
+            start = b"HTTP/1.1 201 Created\r\nContent-Length: 1000\r\n\r\n" if slow == "body" else b"HTTP/1.1 201 "
+            try:
+                self.wfile.write(start)
+                while not stop.wait(0.05):
                     self.wfile.write(b"x")
-                    self.wfile.flush()
-                except OSError:
-                    return
+            except OSError:
+                let_go.set()
 
         def log_message(self, *args):
             pass
@@ -160,6 +159,8 @@ def test_a_trickling_answer_ends_at_the_timeout():
         with pytest.raises(ContentionError, match="timed out"):
             client.submit(_cose(Ed25519Signer()))
         assert time.monotonic() - started < 5
+        # The client shut its end, so the service's writes fail.
+        assert let_go.wait(5)
     finally:
         stop.set()
         httpd.shutdown()

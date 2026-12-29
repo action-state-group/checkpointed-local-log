@@ -211,6 +211,14 @@ export async function checkpointProjection(input: CheckpointProjectionInput) {
   };
 }
 
+// The Ed25519 signature is the last overload, so that
+// `Parameters<typeof signCheckpoint>[0]` stays `CheckpointInput`.
+export function signCheckpoint(
+  input: SignCheckpointInput,
+): Promise<SignedCheckpoint>;
+export function signCheckpoint(
+  input: CheckpointInput,
+): Promise<SignedCheckpoint>;
 export async function signCheckpoint(
   input: SignCheckpointInput,
 ): Promise<SignedCheckpoint> {

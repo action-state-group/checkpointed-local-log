@@ -5,6 +5,7 @@ does."""
 from __future__ import annotations
 
 import http.client
+import socket
 import threading
 import time
 import urllib.error
@@ -99,6 +100,43 @@ def _receipt_position(receipt: bytes) -> tuple[int, int]:
     return positions[0]
 
 
+def _tracked(connection: type, sockets: list) -> type:
+    """``connection`` adding each socket it opens to ``sockets``."""
+
+    class Tracked(connection):
+        def connect(self) -> None:
+            super().connect()
+            sockets.append(self.sock)
+
+    return Tracked
+
+
+class _Http(urllib.request.HTTPHandler):
+    def __init__(self, sockets: list) -> None:
+        super().__init__()
+        self._connection = _tracked(http.client.HTTPConnection, sockets)
+
+    def http_open(self, request):
+        return self.do_open(self._connection, request)
+
+
+class _Https(urllib.request.HTTPSHandler):
+    def __init__(self, sockets: list) -> None:
+        super().__init__()
+        self._connection = _tracked(http.client.HTTPSConnection, sockets)
+
+    def https_open(self, request):
+        return self.do_open(self._connection, request)
+
+
+def _shut_down(sockets: list) -> None:
+    for sock in sockets:
+        try:
+            sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+
 class ScrapiClient:
     """Registers checkpoints with the Transparency Service at ``base_url``.
 
@@ -147,7 +185,6 @@ class ScrapiClient:
         self._max_bytes = max_response_bytes
         self._max_polls = max_polls
         self._poll_interval = poll_interval
-        self._opener = urllib.request.build_opener(_NoRedirect)
 
     def submit(self, checkpoint: bytes) -> WitnessReceipt:
         _verified_checkpoint(checkpoint, self._checkpoint_keys, self._profile)
@@ -180,51 +217,38 @@ class ScrapiClient:
 
     def _send(self, url: str, body: bytes | None, headers: dict, deadline: float) -> tuple[int, str, bytes]:
         """One request and its bounded response, given up at ``deadline``. A
-        socket timeout bounds one read only, so a service that trickles its
-        answer is waited for on another thread, which stops at its next read."""
-        outcome: list = []
-
-        def run() -> None:
-            try:
-                outcome.append(self._exchange(url, body, headers, deadline))
-            except BaseException as exc:  # handed to the caller below
-                outcome.append(exc)
-
-        worker = threading.Thread(target=run, daemon=True)
-        worker.start()
-        worker.join(max(0.0, deadline - time.monotonic()))
-        if not outcome:
-            raise ContentionError("SCRAPI registration timed out")
-        if isinstance(outcome[0], BaseException):
-            raise outcome[0]
-        return outcome[0]
-
-    def _exchange(self, url: str, body: bytes | None, headers: dict, deadline: float) -> tuple[int, str, bytes]:
+        socket timeout bounds one read only, so the connection is shut down at
+        the deadline: a service that trickles its answer holds nothing open."""
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise ContentionError("SCRAPI registration timed out")
         request = urllib.request.Request(
             url, data=body, method="GET" if body is None else "POST", headers={"Accept": _CONTENT_TYPE, **headers}
         )
+        sockets: list = []
+        opener = urllib.request.build_opener(_NoRedirect, _Http(sockets), _Https(sockets))
+        timer = threading.Timer(remaining, _shut_down, (sockets,))
+        timer.daemon = True
+        timer.start()
+        failure = None
         try:
             try:
-                response = self._opener.open(request, timeout=remaining)
+                response = opener.open(request, timeout=remaining)
             except urllib.error.HTTPError as exc:
                 response = exc
             with response:
                 status = response.code
                 location = response.headers.get("Location", "")
-                raw = bytearray()
-                while len(raw) <= self._max_bytes and time.monotonic() < deadline:
-                    chunk = response.read1(self._max_bytes + 1 - len(raw))
-                    if not chunk:
-                        break
-                    raw += chunk
-                if time.monotonic() >= deadline:
-                    raise ContentionError("SCRAPI registration timed out")
-                raw = bytes(raw)
-        except (OSError, http.client.HTTPException) as exc:
-            raise ContentionError(f"SCRAPI request failed: {exc}") from exc
+                raw = response.read(self._max_bytes + 1)
+        except (OSError, ValueError, http.client.HTTPException) as exc:
+            failure = exc
+        finally:
+            timer.cancel()
+        # A shut-down socket reads as an end of the answer, not as an error.
+        if time.monotonic() >= deadline:
+            raise ContentionError("SCRAPI registration timed out")
+        if failure is not None:
+            raise ContentionError(f"SCRAPI request failed: {failure}") from failure
         if len(raw) > self._max_bytes:
             raise RejectedError(f"witness response exceeds {self._max_bytes} bytes")
         return status, location, raw

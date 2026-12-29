@@ -9,10 +9,11 @@ import {
   MemoryStore,
   ScrapiClient,
   signCheckpoint,
+  type SignCheckpointInput,
 } from "../src/index.js";
 
 const peaks = [new Uint8Array(32).fill(1)];
-type Identity = Parameters<typeof signCheckpoint>[0]["identity"];
+type Identity = SignCheckpointInput["identity"];
 const statement = async (
   identity: Identity = createCheckpointIdentity(new Uint8Array(32).fill(7)),
 ): Promise<Uint8Array> =>
@@ -139,6 +140,11 @@ describe("ML-DSA-65 identity", () => {
     // An old caller still reads the private key off the public input type.
     const input = { identity: plain } as Pick<CheckpointInput, "identity">;
     expect(input.identity.privateKey.asymmetricKeyType).toBe("ed25519");
+    // And off the types derived from the signatures, checked by tsc.
+    const signed: Parameters<typeof signCheckpoint>[0]["identity"] = plain;
+    const run: ConstructorParameters<typeof CheckpointRunner>[1]["identity"] =
+      plain;
+    expect(signed.privateKey).toBe(run.privateKey);
   });
 
   it("signs with the kid the shared vectors give its key", async () => {
