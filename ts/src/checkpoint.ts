@@ -284,7 +284,9 @@ export async function signCheckpoint(
     await rootFromPeaks(input.previousPeaks),
   ).toString("hex");
   const timestamp = formatTime(input.timestamp);
-  const alg = mlDsa ? -49n : -19n;
+  // The -01 form's consumers read nothing newer than EdDSA (-8), which names
+  // the same Ed25519 signature.
+  const alg = mlDsa ? -49n : input.legacy ? -8n : -19n;
   const kid = coseKeyId(identity.publicKey, alg);
   const keyId = Buffer.from(kid).toString("hex");
   const projection = await checkpointProjection({

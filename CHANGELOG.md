@@ -10,8 +10,9 @@ TypeScript) and its drafts are documented here. The format follows
 - **Ed25519 signers write COSE algorithm -19, not -8 (#493).** Every library's own signer now names
   Ed25519 as RFC 9864 fully specifies it, so new checkpoint statements differ byte for byte from
   earlier ones; verifiers accept both, as before. The draft -01
-  form still carries -8 (Go's `SignCheckpointLegacy`, Python's `checkpoint_to_cose(legacy=True)`
-  with `Ed25519CheckpointSigner`). A reader built on go-cose v1.3.0 alone refuses the new
+  form still carries -8 in every library (Go's `SignCheckpointLegacy`, Python's
+  `checkpoint_to_cose(legacy=True)` with `Ed25519CheckpointSigner`, Rust's
+  `checkpoint_to_cose_legacy`, TypeScript's `legacy: true`). A reader built on go-cose v1.3.0 alone refuses the new
   statements (it has no verifier for -19, and its EdDSA verifier reports an algorithm mismatch); in
   Go, read them with `github.com/action-state-group/checkpointed-local-log/go/checkpoint` (v0.10.0
   or later):

@@ -1393,7 +1393,12 @@ fn to_cose(
     let kid_bytes = hex::decode(signer.key_id())
         .map_err(|e| invalid(format!("signer key_id is not valid hex: {e}")))?;
 
-    let alg = signer.algorithm();
+    // The -01 form's consumers read nothing newer than EdDSA (-8), which names
+    // the same Ed25519 signature.
+    let alg = match signer.algorithm() {
+        ALG_ED25519 if legacy => ALG_EDDSA,
+        alg => alg,
+    };
     let cose_alg = match alg {
         ALG_EDDSA => iana::Algorithm::EdDSA,
         ALG_ED25519 => iana::Algorithm::Ed25519,
