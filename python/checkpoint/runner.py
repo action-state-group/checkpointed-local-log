@@ -19,7 +19,6 @@ with the same key, log and time.
 """
 from __future__ import annotations
 
-import copy
 import threading
 from datetime import datetime, timedelta, timezone
 from typing import Protocol
@@ -40,7 +39,7 @@ from ..log import (
 )
 from ..log.wire import normalize_time
 from . import core
-from .cose_wire import checkpoint_to_cose, _verify_either_form
+from .cose_wire import SIGNING_EARLIER_FORM, checkpoint_to_cose, _verify_either_form
 from .emit import CheckpointRecord
 from .sigprofile import ALG_ML_DSA_65, TrustedKey, accepted, check_profile, log_hash
 from .store import MemoryNodeStore
@@ -84,20 +83,12 @@ class Ed25519CheckpointSigner:
         self._private_key = private_key
         self._public = private_key.public_key().public_bytes_raw()
         self.key_id = self._public.hex()
-        self._alg = _COSE_ALG_ED25519
-
-    def earlier_form_signer(self) -> "Ed25519CheckpointSigner":
-        """This signer under EdDSA (-8), which ``checkpoint_to_cose`` uses
-        for the draft -01 form: its consumers read nothing newer."""
-        signer = copy.copy(self)  # keeps a subclass and what it overrides
-        signer._alg = _COSE_ALG_EDDSA
-        return signer
 
     def sign_cose_statement(self, payload: bytes, *, content_type: str, issuer: str, subject: str) -> bytes:
         if not issuer or not subject:
             raise ValueError("iss and sub are non-empty")
         protected = cbor2.dumps(
-            {1: self._alg, 3: content_type, 4: self._public, 15: {1: issuer, 2: subject}},
+            {1: _COSE_ALG_EDDSA if SIGNING_EARLIER_FORM.get() else _COSE_ALG_ED25519, 3: content_type, 4: self._public, 15: {1: issuer, 2: subject}},
             canonical=True,
         )
         to_sign = cbor2.dumps(["Signature1", protected, b"", payload], canonical=True)

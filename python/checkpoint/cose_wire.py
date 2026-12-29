@@ -128,6 +128,7 @@ from __future__ import annotations
 
 import base64
 import re
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Sequence
 
@@ -175,6 +176,10 @@ __all__ = [
 #: Pending IANA media-type registration -- same "pinned now, exact value
 #: confirmed against the registered type later" posture as the #107
 #: producer-envelope profile's ``CAPSULE_ID_MEDIA_TYPE``.
+# Set while checkpoint_to_cose asks for the draft -01 form, whose consumers read
+# nothing newer: the library's Ed25519 signer then names EdDSA (-8), not -19.
+SIGNING_EARLIER_FORM: ContextVar[bool] = ContextVar("cll_signing_earlier_form", default=False)
+
 CLL_CHECKPOINT_CONTENT_TYPE = "application/cll-checkpoint+cbor"
 
 #: An optional witness request header: the ML-DSA public key of the statement
@@ -474,12 +479,6 @@ def checkpoint_to_cose(
     )
     payload = cbor2.dumps(claims, canonical=True)
 
-    if legacy:
-        # A signer that names a fully specified algorithm offers the one the
-        # -01 form's consumers know.
-        earlier = getattr(signer, "earlier_form_signer", None)
-        if callable(earlier):
-            signer = earlier()
     sign_cose_statement = getattr(signer, "sign_cose_statement", None)
     if not callable(sign_cose_statement):
         raise TypeError(
@@ -490,12 +489,17 @@ def checkpoint_to_cose(
         )
     # -02: `sub` is one value per log, never per checkpoint.
     subject = cp.log_id
-    statement = sign_cose_statement(
-        payload,
-        content_type=CLL_CHECKPOINT_CONTENT_TYPE,
-        issuer=cp.log_id,
-        subject=subject,
-    )
+    # The signer itself signs, so its own rules and state apply to either form.
+    form = SIGNING_EARLIER_FORM.set(legacy)
+    try:
+        statement = sign_cose_statement(
+            payload,
+            content_type=CLL_CHECKPOINT_CONTENT_TYPE,
+            issuer=cp.log_id,
+            subject=subject,
+        )
+    finally:
+        SIGNING_EARLIER_FORM.reset(form)
     if len(statement) > MAX_STATEMENT_BYTES:
         raise ValueError(f"checkpoint statement is larger than {MAX_STATEMENT_BYTES} bytes")
     return statement
