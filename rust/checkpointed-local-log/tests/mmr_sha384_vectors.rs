@@ -3,7 +3,10 @@
 //! consistency proof of it verified; a SHA-256 accumulator never verifies in
 //! its place.
 
-use cll::mmr::{verify_consistency_with, verify_inclusion_with, LeafFormat, LogHash, LogNodes};
+use cll::mmr::{
+    pos_to_leaf_index, verify_consistency_with, verify_inclusion_with, LeafFormat, LogHash,
+    LogNodes,
+};
 use serde_json::Value;
 
 fn vectors() -> Value {
@@ -217,7 +220,9 @@ fn an_empty_path_does_not_take_a_supplied_leaf_value() {
 /// `index` does not. With no path the included value is the leaf value itself.
 #[test]
 fn the_supplied_leaf_negatives_are_refused() {
-    let vectors = vectors();
+    let (vectors, tree) = built();
+    let size = tree.size();
+    let root = LogHash::Sha384.root_from_peaks(&tree.peaks_at(size).unwrap());
     let mut seen = 0;
     for case in vectors["negatives"].as_array().unwrap() {
         if case["entry_digest"].is_null() {
@@ -242,6 +247,22 @@ fn the_supplied_leaf_negatives_are_refused() {
         assert!(accumulator.contains(&bytes(&case["leaf_value"])), "{id}");
         let leaf = LogHash::Sha384.entry_leaf(index, &bytes(&case["entry_digest"]));
         assert!(!accumulator.contains(&leaf), "{id}");
+        // The library refuses the same claim: the entry at the leaf the case's
+        // node index names, with the proof of leaf 20, which has no path.
+        let mut proof = tree.inclusion_proof(20, size).unwrap();
+        proof.leaf_index = pos_to_leaf_index(index).unwrap();
+        assert!(
+            !verify_inclusion_with(
+                LogHash::Sha384,
+                LeafFormat::Mmr01,
+                &root,
+                size,
+                proof.leaf_index,
+                &bytes(&case["entry_digest"]),
+                &proof,
+            ),
+            "{id}"
+        );
         assert_eq!(case["expect"], "inclusion-mismatch", "{id}");
     }
     assert_eq!(seen, 2);

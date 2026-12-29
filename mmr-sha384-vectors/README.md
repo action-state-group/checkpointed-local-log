@@ -84,6 +84,6 @@ presenter supplies, and reaches the accumulator. Index 38 is a peak, so its
 path is empty and `included_root` returns the value it is given: a verifier
 that takes the supplied one accepts both.
 
-The Go, Python and Rust tests read these two cases. The TypeScript library has
-no SHA-384 logs and reads none of these vectors; its test of the same property
-uses the SHA-256 log.
+The Go, Python and Rust tests read these two cases. The TypeScript library
+builds and persists no SHA-384 log, and its tests read none of these vectors;
+its test of the same property uses the SHA-256 log.
