@@ -13,8 +13,8 @@ TypeScript) and its drafts are documented here. The format follows
   All four libraries have a test that they compute it.
 
 - **Draft -06 (`spec/`)** no longer says that the MMR profile it cites registers MMR_SHA384: the
-  posted -01 registers only MMR_SHA256, and the working group's current copy adds MMR_SHA384 for
-  the next version.
+  posted -01 registers only MMR_SHA256, and the working group's current copy adds MMR_SHA384, which
+  no posted version carries yet.
 
 - **A witness delivery runner sends one log's checkpoints (#516).** It takes the `(issuer, log id)`
   of the first checkpoint that verifies; a checkpoint of another log in its queue stays retryable
