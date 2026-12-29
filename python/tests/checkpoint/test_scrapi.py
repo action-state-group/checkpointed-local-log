@@ -176,7 +176,10 @@ def test_nothing_is_sent_over_a_connection_opened_after_the_deadline(service, mo
         connect(self)
 
     monkeypatch.setattr(http.client.HTTPConnection, "connect", slow_connect)
+    statement = _cose(Ed25519Signer())
+    started = time.monotonic()
     with pytest.raises(ContentionError, match="timed out"):
-        ScrapiClient(service.url, timeout=0.1).submit(_cose(Ed25519Signer()))
-    time.sleep(0.2)
+        ScrapiClient(service.url, timeout=0.1).submit(statement)
+    assert time.monotonic() - started < 0.28
+    time.sleep(0.4)
     assert service.seen == []

@@ -102,8 +102,8 @@ def _receipt_position(receipt: bytes) -> tuple[int, int]:
 
 def _tracked(connection: type, sockets: list, deadline: float) -> type:
     """``connection`` adding each socket it opens to ``sockets``, and sending
-    nothing over one that opened after ``deadline``: the timer that shuts the
-    sockets down has then already run."""
+    nothing over one that opened after ``deadline``, when the caller has
+    already given up and shut the others down."""
 
     class Tracked(connection):
         def connect(self) -> None:
@@ -221,9 +221,9 @@ class ScrapiClient:
         return WitnessReceipt(raw, sha256(entry).hex(), None, leaf_index, tree_size)
 
     def _send(self, url: str, body: bytes | None, headers: dict, deadline: float) -> tuple[int, str, bytes]:
-        """One request and its bounded response, given up at ``deadline``. A
-        socket timeout bounds one read only, so the connection is shut down at
-        the deadline: a service that trickles its answer holds nothing open."""
+        """One request and its bounded response, given up at ``deadline``, when
+        its connection is shut down: a service that trickles its answer holds
+        nothing open."""
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise ContentionError("SCRAPI registration timed out")
@@ -232,31 +232,37 @@ class ScrapiClient:
         )
         sockets: list = []
         opener = urllib.request.build_opener(_NoRedirect, _Http(sockets, deadline), _Https(sockets, deadline))
-        timer = threading.Timer(remaining, _shut_down, (sockets,))
-        timer.daemon = True
-        timer.start()
-        failure = None
-        try:
+        outcome: list = []
+
+        def exchange() -> None:
             try:
-                response = opener.open(request, timeout=remaining)
-            except urllib.error.HTTPError as exc:
-                response = exc
-            with response:
-                status = response.code
-                location = response.headers.get("Location", "")
-                raw = response.read(self._max_bytes + 1)
-        except (OSError, ValueError, http.client.HTTPException) as exc:
-            failure = exc
-        finally:
-            timer.cancel()
+                try:
+                    response = opener.open(request, timeout=remaining)
+                except urllib.error.HTTPError as exc:
+                    response = exc
+                with response:
+                    location = response.headers.get("Location", "")
+                    outcome.append((response.code, location, response.read(self._max_bytes + 1)))
+            except BaseException as exc:  # raised on the caller's thread below
+                outcome.append(exc)
+
+        # A socket timeout bounds one read and no name lookup, so the caller
+        # waits for the request on another thread, up to the deadline.
+        worker = threading.Thread(target=exchange, daemon=True)
+        worker.start()
+        worker.join(remaining)
         # A shut-down socket reads as an end of the answer, not as an error.
-        if time.monotonic() >= deadline:
+        if worker.is_alive() or time.monotonic() >= deadline:
+            _shut_down(sockets)
             raise ContentionError("SCRAPI registration timed out")
-        if failure is not None:
-            raise ContentionError(f"SCRAPI request failed: {failure}") from failure
-        if len(raw) > self._max_bytes:
+        answer = outcome[0]
+        if isinstance(answer, (OSError, ValueError, http.client.HTTPException)):
+            raise ContentionError(f"SCRAPI request failed: {answer}") from answer
+        if isinstance(answer, BaseException):
+            raise answer
+        if len(answer[2]) > self._max_bytes:
             raise RejectedError(f"witness response exceeds {self._max_bytes} bytes")
-        return status, location, raw
+        return answer
 
     def _resolve(self, current: str, location: str) -> str:
         """A ``Location`` read against the request that returned it, refused if
