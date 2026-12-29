@@ -20,7 +20,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from cll.checkpoint.runner import CheckpointRunner, Ed25519CheckpointSigner
 from cll.checkpoint.witness import WitnessDeliveryRunner
-from cll.log import AppendInput, ContentionError, RejectedError, WitnessReceipt
+from cll.log import AppendInput, ContentionError, CorruptError, RejectedError, WitnessReceipt
 from cll.log.memory import MemoryStore
 from cll.log.wire import parse_time, state_to_wire
 
@@ -96,7 +96,7 @@ def _replay(case: dict) -> None:
     config = case["config"]
     store = MemoryStore()
 
-    def checkpoint_runner(witness_ids) -> CheckpointRunner:
+    def checkpoint_runner(witness_ids, signer=signer) -> CheckpointRunner:
         return CheckpointRunner(
             store,
             signer,
@@ -129,6 +129,14 @@ def _replay(case: dict) -> None:
             # A checkpoint runner keeps no state between passes: a step that
             # names witnesses (one added later) gets a fresh one over the store.
             step_runner = checkpoint_runner(step["witnessIds"]) if "witnessIds" in step else runner
+            if "signingKeySeed" in step:
+                other = Ed25519CheckpointSigner(
+                    Ed25519PrivateKey.from_private_bytes(bytes.fromhex(step["signingKeySeed"]))
+                )
+                with pytest.raises(CorruptError):
+                    checkpoint_runner(case["config"].get("witnessIds") or [], other).run_once(parse_time(step["now"]))
+                assert step["expect"] == {"error": "corrupt"}, label
+                continue
             step_runner.run_once(parse_time(step["now"]))
         elif op == "deliverWitnesses":
             script.load(step)

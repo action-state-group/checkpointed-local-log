@@ -37,7 +37,8 @@ type Step = {
   witnessIds?: string[];
   submit?: Record<string, Outcome[]>;
   verify?: Record<string, boolean[]>;
-  expect?: { result: unknown };
+  signingKeySeed?: string;
+  expect?: { result?: unknown; error?: string };
 };
 type Case = {
   name: string;
@@ -87,12 +88,13 @@ async function replay(item: Case): Promise<void> {
   let now = new Date(0);
   const witnessIds = item.config.witnessIds ?? [];
   // A step may name its own witnesses (one added after an earlier checkpoint).
-  const runnerFor = (ids: string[]): CheckpointRunner =>
+  const runnerFor = (
+    ids: string[],
+    seed = vectors.signingKeySeed,
+  ): CheckpointRunner =>
     new CheckpointRunner(store, {
       logId: vectors.logId,
-      identity: createCheckpointIdentity(
-        Buffer.from(vectors.signingKeySeed, "hex"),
-      ),
+      identity: createCheckpointIdentity(Buffer.from(seed, "hex")),
       witnessIds: ids,
       entryCadence: item.config.cadenceEntries,
       ageCadenceMs: item.config.cadenceAgeMs,
@@ -150,6 +152,14 @@ async function replay(item: Case): Promise<void> {
         break;
       case "runCheckpoint":
         now = new Date(step.now!);
+        if (step.signingKeySeed !== undefined) {
+          await expect(
+            runnerFor(witnessIds, step.signingKeySeed).runOnce(),
+            label,
+          ).rejects.toMatchObject({ code: "corrupt" });
+          expect(step.expect, label).toEqual({ error: "corrupt" });
+          break;
+        }
         await runnerFor(step.witnessIds ?? witnessIds).runOnce();
         break;
       case "deliverWitnesses": {

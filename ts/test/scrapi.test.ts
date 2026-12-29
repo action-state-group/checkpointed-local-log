@@ -7,6 +7,7 @@ import {
   createCheckpointIdentity,
   createMlDsa65CheckpointIdentity,
   MemoryStore,
+  MmrTree,
   ScrapiClient,
   signCheckpoint,
   type SignCheckpointInput,
@@ -177,5 +178,99 @@ describe("ML-DSA-65 identity", () => {
       });
       expect((await runner.runOnce())?.keyId).toHaveLength(64);
     }
+  });
+});
+
+describe("runner keys", () => {
+  const logId = "log-a";
+  const key = (byte: number) =>
+    createCheckpointIdentity(new Uint8Array(32).fill(byte));
+  const entry = (byte: number) => ({
+    value: new Uint8Array(32).fill(byte),
+    appendedAt: new Date(),
+  });
+
+  it("continues under a new key only when given the old one", async () => {
+    const store = new MemoryStore();
+    const options = { logId, entryCadence: 1 };
+    await store.append(entry(1));
+    await new CheckpointRunner(store, {
+      ...options,
+      identity: key(7),
+    }).runOnce();
+    await store.append(entry(2));
+    const another = new CheckpointRunner(store, {
+      ...options,
+      identity: key(9),
+    });
+    await expect(another.runOnce()).rejects.toMatchObject({ code: "corrupt" });
+    const mlDsa = new CheckpointRunner(store, {
+      ...options,
+      identity: createMlDsa65CheckpointIdentity(new Uint8Array(32)),
+    });
+    await expect(mlDsa.runOnce()).rejects.toMatchObject({ code: "corrupt" });
+    const signed = await new CheckpointRunner(store, {
+      ...options,
+      identity: key(9),
+      priorKeys: [{ logId, publicKey: key(7).publicKey }],
+    }).runOnce();
+    expect(signed?.previousSize).toBe(1n);
+  });
+
+  it("reloads a stored earlier-form checkpoint under its key only", async () => {
+    const store = new MemoryStore();
+    const tree = new MmrTree([], { leafFormat: "cll-02" });
+    const first = entry(1);
+    await store.append(first);
+    await tree.append(first.value);
+    const old = await signCheckpoint({
+      logId,
+      mmrSize: tree.size,
+      peaks: tree.peakHashes(),
+      previousSize: 0n,
+      previousPeaks: [],
+      timestamp: "2026-10-01T00:00:00Z",
+      identity: key(7),
+      legacy: true,
+    });
+    await store.commitCll(0n, undefined, {
+      size: tree.size,
+      nodes: tree.nodes(),
+      indexedSeq: 1n,
+      checkpoint: old.cose,
+      checkpointSize: tree.size,
+      checkpointIndexedSeq: 1n,
+      checkpointPeaks: tree.peakHashes(),
+      witnesses: [],
+    });
+    // Its own identity reloads it, with nothing new configured.
+    await expect(
+      new CheckpointRunner(store, { logId, identity: key(7) }).runOnce(),
+    ).resolves.toBeUndefined();
+    await store.append(entry(2));
+    const options = { logId, entryCadence: 1, leafFormat: "cll-02" as const };
+    const priorKeys = [{ logId, publicKey: key(7).publicKey }];
+    const another = new CheckpointRunner(store, {
+      ...options,
+      identity: key(9),
+    });
+    await expect(another.runOnce()).rejects.toMatchObject({ code: "corrupt" });
+    const signed = await new CheckpointRunner(store, {
+      ...options,
+      identity: createMlDsa65CheckpointIdentity(new Uint8Array(32)),
+      priorKeys,
+    }).runOnce();
+    expect(signed?.previousSize).toBe(1n);
+  });
+
+  it("refuses a prior key of another log", () => {
+    expect(
+      () =>
+        new CheckpointRunner(new MemoryStore(), {
+          logId,
+          identity: key(7),
+          priorKeys: [{ logId: "log-b", publicKey: key(8).publicKey }],
+        }),
+    ).toThrow(TypeError);
   });
 });

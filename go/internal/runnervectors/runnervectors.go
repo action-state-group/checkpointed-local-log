@@ -71,15 +71,18 @@ type Config struct {
 // later); deliverWitnesses is one delivery pass whose
 // witnesses answer from Submit and Verify, in order; loadCll reads the state.
 type Step struct {
-	Op         string               `json:"op"`
-	Value      string               `json:"value,omitempty"`
-	AppendedAt string               `json:"appendedAt,omitempty"`
-	Now        string               `json:"now,omitempty"`
-	WitnessIDs []string             `json:"witnessIds,omitempty"`
-	Limit      int                  `json:"limit,omitempty"`
-	Submit     map[string][]Outcome `json:"submit,omitempty"`
-	Verify     map[string][]bool    `json:"verify,omitempty"`
-	Expect     *Expect              `json:"expect,omitempty"`
+	Op         string   `json:"op"`
+	Value      string   `json:"value,omitempty"`
+	AppendedAt string   `json:"appendedAt,omitempty"`
+	Now        string   `json:"now,omitempty"`
+	WitnessIDs []string `json:"witnessIds,omitempty"`
+	// SigningKeySeed makes this checkpoint pass one by a runner with another
+	// signing key and no prior keys, which refuses the stored checkpoint.
+	SigningKeySeed string               `json:"signingKeySeed,omitempty"`
+	Limit          int                  `json:"limit,omitempty"`
+	Submit         map[string][]Outcome `json:"submit,omitempty"`
+	Verify         map[string][]bool    `json:"verify,omitempty"`
+	Expect         *Expect              `json:"expect,omitempty"`
 }
 
 // Outcome is a scripted witness answer: a receipt, or an error that is
@@ -100,7 +103,9 @@ type Receipt struct {
 
 // Expect is a step's expected result.
 type Expect struct {
-	Result json.RawMessage `json:"result"`
+	Result json.RawMessage `json:"result,omitempty"`
+	// Error is the class of the step's refusal: "corrupt".
+	Error string `json:"error,omitempty"`
 }
 
 // Build runs every scenario with the Go runners and returns the document with
@@ -119,7 +124,7 @@ func Build() (Document, error) {
 			"stop-after-retryable": "a retryable failure ends that witness's delivery pass",
 			"chain-order":          "a checkpoint is released to a witness only once the witness's row for its prev_size has a receipt, or when it has no such row",
 		},
-		Cases: scenarios(),
+		Cases: append(scenarios(), otherSigningKey()),
 	}
 	for index := range document.Cases {
 		if err := run(context.Background(), document, &document.Cases[index], true); err != nil {
@@ -127,6 +132,20 @@ func Build() (Document, error) {
 		}
 	}
 	return document, nil
+}
+
+// otherSigningKey is the case of a stored checkpoint that another key signed:
+// a pass by a runner that was not given that key changes nothing.
+func otherSigningKey() Case {
+	other := checkpointStep(2 * time.Second)
+	other.SigningKeySeed = hex.EncodeToString(bytes.Repeat([]byte{0x08}, ed25519.SeedSize))
+	return Case{
+		Name: "checkpoint/another-signing-key",
+		Description: "A runner whose signing key did not sign the stored checkpoint, and which is given no prior key, " +
+			"refuses the state as corrupt and writes nothing.",
+		Config: Config{CadenceEntries: 1, CadenceAgeMs: 60_000, ScanLimit: 10, WitnessIDs: []string{}, BaseBackoffMs: 1000, MaxBackoffMs: 8000},
+		Steps:  []Step{appendStep(1, 0), checkpointStep(time.Second), load(), appendStep(2, time.Second), other, load()},
+	}
 }
 
 // Replay runs every case of document with the Go runners and returns the
@@ -210,6 +229,12 @@ func run(ctx context.Context, document Document, item *Case, record bool) error 
 			if err != nil {
 				return err
 			}
+			if step.SigningKeySeed != "" {
+				if err := refusedUnderKey(ctx, config, store, step, now, record); err != nil {
+					return fmt.Errorf("step %d: %w", index, err)
+				}
+				continue
+			}
 			stepRunner, err := runnerFor(step.WitnessIDs)
 			if err != nil {
 				return err
@@ -280,6 +305,32 @@ func Normalize(state cll.State) (backend.WireState, error) {
 		}
 	}
 	return wire, nil
+}
+
+// refusedUnderKey runs the pass of a step that names its own signing key and
+// checks that it is refused.
+func refusedUnderKey(ctx context.Context, config checkpoint.RunnerConfig, store cll.CheckpointStore, step *Step, now time.Time, record bool) error {
+	seed, err := hex.DecodeString(step.SigningKeySeed)
+	if err != nil || len(seed) != ed25519.SeedSize {
+		return fmt.Errorf("invalid signing key seed")
+	}
+	signer, err := checkpoint.NewEd25519Signer(ed25519.NewKeyFromSeed(seed))
+	if err != nil {
+		return err
+	}
+	runner, err := checkpoint.NewRunner(config, store, signer)
+	if err != nil {
+		return err
+	}
+	if _, err := runner.RunOnce(ctx, now); !errors.Is(err, cll.ErrCorrupt) {
+		return fmt.Errorf("want a corrupt refusal, got %v", err)
+	}
+	if record {
+		step.Expect = &Expect{Error: "corrupt"}
+	} else if step.Expect == nil || step.Expect.Error != "corrupt" {
+		return fmt.Errorf("the case does not expect the refusal")
+	}
+	return nil
 }
 
 func jsonEqual(left, right []byte) bool {

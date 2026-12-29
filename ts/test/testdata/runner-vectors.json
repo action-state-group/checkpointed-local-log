@@ -2414,6 +2414,80 @@
      }
     }
    ]
+  },
+  {
+   "name": "checkpoint/another-signing-key",
+   "description": "A runner whose signing key did not sign the stored checkpoint, and which is given no prior key, refuses the state as corrupt and writes nothing.",
+   "config": {
+    "cadenceEntries": 1,
+    "cadenceAgeMs": 60000,
+    "scanLimit": 10,
+    "witnessIds": [],
+    "baseBackoffMs": 1000,
+    "maxBackoffMs": 8000
+   },
+   "steps": [
+    {
+     "op": "append",
+     "value": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+     "appendedAt": "2026-10-01T12:00:00.000Z"
+    },
+    {
+     "op": "runCheckpoint",
+     "now": "2026-10-01T12:00:01.000Z"
+    },
+    {
+     "op": "loadCll",
+     "expect": {
+      "result": {
+       "size": "1",
+       "indexedSeq": "1",
+       "nodes": [
+        "4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRQ="
+       ],
+       "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjAxWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQKs57lQPgqZn0At59nCoUkUZ/xy1Q7LwAA1PMpm1JLGnBWTR6+onOFb6xcwZBNRKBteYchS8V6zosFTXiSI5eA4=",
+       "checkpointSize": "1",
+       "checkpointIndexedSeq": "1",
+       "checkpointPeaks": [
+        "4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRQ="
+       ],
+       "witnesses": []
+      }
+     }
+    },
+    {
+     "op": "append",
+     "value": "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
+     "appendedAt": "2026-10-01T12:00:01.000Z"
+    },
+    {
+     "op": "runCheckpoint",
+     "now": "2026-10-01T12:00:02.000Z",
+     "signingKeySeed": "0808080808080808080808080808080808080808080808080808080808080808",
+     "expect": {
+      "error": "corrupt"
+     }
+    },
+    {
+     "op": "loadCll",
+     "expect": {
+      "result": {
+       "size": "1",
+       "indexedSeq": "1",
+       "nodes": [
+        "4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRQ="
+       ],
+       "checkpoint": "0oRYaqQBJwN4H2FwcGxpY2F0aW9uL2NsbC1jaGVja3BvaW50K2Nib3IEWCDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLA+iAW5ydW5uZXItdmVjdG9ycwJucnVubmVyLXZlY3RvcnOgWIemZGtpbmRuY2xsLWNoZWNrcG9pbnRobG9nX3NpemUBaWlzc3VlZF9hdHQyMDI2LTEwLTAxVDEyOjAwOjAxWmlwcmV2X3NpemUAamNvbW1pdG1lbnRYIOFm1Z+/0g1cxuAnxzdwumOX4gptaao9DnPlv12vZpEUb3ByZXZfY29tbWl0bWVudEBYQKs57lQPgqZn0At59nCoUkUZ/xy1Q7LwAA1PMpm1JLGnBWTR6+onOFb6xcwZBNRKBteYchS8V6zosFTXiSI5eA4=",
+       "checkpointSize": "1",
+       "checkpointIndexedSeq": "1",
+       "checkpointPeaks": [
+        "4WbVn7/SDVzG4CfHN3C6Y5fiCm1pqj0Oc+W/Xa9mkRQ="
+       ],
+       "witnesses": []
+      }
+     }
+    }
+   ]
   }
  ]
 }
