@@ -53,6 +53,7 @@ __all__ = [
 ]
 
 _COSE_ALG_ED25519 = -19  # RFC 9864
+_COSE_ALG_EDDSA = -8  # the draft -01 form only
 
 
 class CheckpointSigner(Protocol):
@@ -82,12 +83,20 @@ class Ed25519CheckpointSigner:
         self._private_key = private_key
         self._public = private_key.public_key().public_bytes_raw()
         self.key_id = self._public.hex()
+        self._alg = _COSE_ALG_ED25519
+
+    def earlier_form_signer(self) -> "Ed25519CheckpointSigner":
+        """This signer under EdDSA (-8), which ``checkpoint_to_cose`` uses
+        for the draft -01 form: its consumers read nothing newer."""
+        signer = Ed25519CheckpointSigner(self._private_key)
+        signer._alg = _COSE_ALG_EDDSA
+        return signer
 
     def sign_cose_statement(self, payload: bytes, *, content_type: str, issuer: str, subject: str) -> bytes:
         if not issuer or not subject:
             raise ValueError("iss and sub are non-empty")
         protected = cbor2.dumps(
-            {1: _COSE_ALG_ED25519, 3: content_type, 4: self._public, 15: {1: issuer, 2: subject}},
+            {1: self._alg, 3: content_type, 4: self._public, 15: {1: issuer, 2: subject}},
             canonical=True,
         )
         to_sign = cbor2.dumps(["Signature1", protected, b"", payload], canonical=True)

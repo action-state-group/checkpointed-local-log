@@ -601,3 +601,26 @@ def test_the_signer_refuses_what_the_verifier_would(signer: Ed25519TestSigner, t
     )
     with pytest.raises(ValueError, match=why):
         checkpoint_to_cose(cp, signer, _peak_hashes(store, store.size()))
+
+
+def test_the_library_signer_writes_ed25519_and_keeps_eddsa_for_the_earlier_form():
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    from cll.checkpoint.runner import Ed25519CheckpointSigner
+
+    signer = Ed25519CheckpointSigner(Ed25519PrivateKey.from_private_bytes(bytes([7]) * 32))
+    store = MemoryNodeStore()
+    mmr_core.add_leaf(store, bytes(32))
+    peak_hashes = [store.node(p) for p in mmr_core.peaks(store.size())]
+    cp = _checkpoint(
+        log_id="log-a", mmr_size=store.size(), root_hex=mmr_core.root_from_peaks(peak_hashes).hex(),
+        key_id=signer.key_id,
+    )
+
+    def alg(statement: bytes) -> int:
+        return cbor2.loads(cbor2.loads(statement).value[0])[1]
+
+    assert alg(checkpoint_to_cose(cp, signer, peak_hashes)) == -19
+    assert alg(checkpoint_to_cose(cp, signer, peak_hashes, legacy=True)) == -8
+    # The signer itself is left as it was.
+    assert alg(checkpoint_to_cose(cp, signer, peak_hashes)) == -19

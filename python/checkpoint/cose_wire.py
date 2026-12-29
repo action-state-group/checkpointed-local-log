@@ -474,6 +474,12 @@ def checkpoint_to_cose(
     )
     payload = cbor2.dumps(claims, canonical=True)
 
+    if legacy:
+        # A signer that names a fully specified algorithm offers the one the
+        # -01 form's consumers know.
+        earlier = getattr(signer, "earlier_form_signer", None)
+        if callable(earlier):
+            signer = earlier()
     sign_cose_statement = getattr(signer, "sign_cose_statement", None)
     if not callable(sign_cose_statement):
         raise TypeError(
