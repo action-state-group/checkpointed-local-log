@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { encode, rfc8949EncodeOptions, Tagged } from "cborg";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -130,6 +131,22 @@ describe("SCRAPI client", () => {
 });
 
 describe("ML-DSA-65 identity", () => {
+  it("signs with the kid the shared vectors give its key", async () => {
+    const vectors = JSON.parse(
+      readFileSync(
+        new URL("../../cll-03-signature-vectors/vectors.json", import.meta.url),
+        "utf8",
+      ),
+    ) as { rfc9964_kids: { alg: number; seed: string; kid: string }[] };
+    const vector = vectors.rfc9964_kids.find((v) => Number(v.alg) === -49)!;
+    const identity = createMlDsa65CheckpointIdentity(
+      Buffer.from(vector.seed, "hex"),
+    );
+    expect(Buffer.from(await statement(identity)).toString("hex")).toContain(
+      vector.kid,
+    );
+  });
+
   it("signs, and its runner reloads what it signed", async () => {
     const store = new MemoryStore();
     const runner = new CheckpointRunner(store, {
