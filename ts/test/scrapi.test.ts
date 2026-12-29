@@ -243,6 +243,10 @@ describe("runner keys", () => {
       checkpointPeaks: tree.peakHashes(),
       witnesses: [],
     });
+    // Its own identity reloads it, with nothing new configured.
+    await expect(
+      new CheckpointRunner(store, { logId, identity: key(7) }).runOnce(),
+    ).resolves.toBeUndefined();
     await store.append(entry(2));
     const options = { logId, entryCadence: 1, leafFormat: "cll-02" as const };
     const priorKeys = [{ logId, publicKey: key(7).publicKey }];
