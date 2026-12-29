@@ -19,6 +19,7 @@ with the same key, log and time.
 """
 from __future__ import annotations
 
+import copy
 import threading
 from datetime import datetime, timedelta, timezone
 from typing import Protocol
@@ -88,7 +89,7 @@ class Ed25519CheckpointSigner:
     def earlier_form_signer(self) -> "Ed25519CheckpointSigner":
         """This signer under EdDSA (-8), which ``checkpoint_to_cose`` uses
         for the draft -01 form: its consumers read nothing newer."""
-        signer = Ed25519CheckpointSigner(self._private_key)
+        signer = copy.copy(self)  # keeps a subclass and what it overrides
         signer._alg = _COSE_ALG_EDDSA
         return signer
 

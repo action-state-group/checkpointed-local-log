@@ -624,3 +624,10 @@ def test_the_library_signer_writes_ed25519_and_keeps_eddsa_for_the_earlier_form(
     assert alg(checkpoint_to_cose(cp, signer, peak_hashes, legacy=True)) == -8
     # The signer itself is left as it was.
     assert alg(checkpoint_to_cose(cp, signer, peak_hashes)) == -19
+    # A subclass signs the earlier form itself too: its refusals still apply.
+    class Refusing(Ed25519CheckpointSigner):
+        def sign_cose_statement(self, payload, **kwargs):
+            raise PermissionError("not for this log")
+
+    with pytest.raises(PermissionError):
+        checkpoint_to_cose(cp, Refusing(Ed25519PrivateKey.generate()), peak_hashes, legacy=True)
