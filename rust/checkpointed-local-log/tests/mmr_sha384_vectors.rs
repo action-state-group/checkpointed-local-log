@@ -211,3 +211,38 @@ fn an_empty_path_does_not_take_a_supplied_leaf_value() {
     assert!(!verify(20, &leaf));
     assert!((0..20).all(|index| !verify(index, &entry)));
 }
+
+/// The vectors' two negatives with an empty path: the supplied `leaf_value`
+/// reaches the accumulator, and the one computed from `entry_digest` and
+/// `index` does not. With no path the included value is the leaf value itself.
+#[test]
+fn the_supplied_leaf_negatives_are_refused() {
+    let vectors = vectors();
+    let mut seen = 0;
+    for case in vectors["negatives"].as_array().unwrap() {
+        if case["entry_digest"].is_null() {
+            continue;
+        }
+        seen += 1;
+        let id = case["id"].as_str().unwrap();
+        let index = case["index"].as_u64().unwrap();
+        // `[index, []]`: the proof has no path.
+        let content = bytes(&case["inclusion_proof_content"]);
+        assert_eq!(
+            (content[0], content[content.len() - 1]),
+            (0x82, 0x80),
+            "{id}"
+        );
+        let accumulator: Vec<Vec<u8>> = case["trusted_accumulator"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(bytes)
+            .collect();
+        assert!(accumulator.contains(&bytes(&case["leaf_value"])), "{id}");
+        let leaf = LogHash::Sha384.entry_leaf(index, &bytes(&case["entry_digest"]));
+        assert!(!accumulator.contains(&leaf), "{id}");
+        assert_eq!(case["expect"], "inclusion-mismatch", "{id}");
+    }
+    assert_eq!(seen, 2);
+}
