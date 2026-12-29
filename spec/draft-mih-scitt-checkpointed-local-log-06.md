@@ -272,7 +272,12 @@ The log size is always a complete MMR size: `add_leaf_hash` returns one after
 every append, and a checkpoint is only ever taken between appends. The
 number of entries at log size `s` is `leaf_count(s - 1)` (0 when `s` is 0).
 
-**MMR_SHA384.** MMR_SHA384 is registered by {{I-D.ietf-scitt-receipts-mmr-profile}}: the same MMR with H = SHA-384 and a node value size of 48 bytes. This document uses it unchanged and makes no registration for it.
+**MMR_SHA384.** MMR_SHA384 is the same MMR with H = SHA-384 and a node value
+size of 48 bytes. The posted -01 of
+{{I-D.ietf-scitt-receipts-mmr-profile}} registers only MMR_SHA256; the working
+group's editors' copy adds MMR_SHA384, and no posted version carries it yet.
+This document makes no registration for it. A checkpoint carries no identifier
+of the hash, so this document needs no number for it.
 
 **One hash per log.** A log uses one hash for its lifetime
 ({{Section 12.4 of I-D.ietf-scitt-receipts-mmr-profile}}). Its entries, node
@@ -1007,7 +1012,7 @@ without losing what the local log already proved:
 3. **The log operated as a Transparency Service.** A producer that wants
    every record registered as it is produced can operate (or delegate) its
    log as a Transparency Service whose verifiable data structure is
-   MMR_SHA256, or MMR_SHA384. Its Receipts of inclusion and
+   MMR_SHA256, or MMR_SHA384 once that is registered ({{log-structure}}). Its Receipts of inclusion and
    of consistency then come directly from the MMR profile, and checkpoints become unnecessary for
    that log; the continuity a Consistency Registration Policy gave is then
    given by Receipts of consistency verified from trusted state. The log's
@@ -1021,7 +1026,9 @@ before it, so a relying party's earlier verification remains valid.
 
 This document cites {{I-D.ietf-scitt-receipts-mmr-profile}} at -01, the
 working group revision that succeeds draft-bryce-cose-receipts-mmr-profile.
-Every part of the profile this document depends on is in -01: the leaf value
+Every part of the profile this document depends on is in -01, except
+MMR_SHA384, which the CNSA 2.0 profile uses and -01 does not yet define
+({{log-structure}}). Those parts in -01 are the leaf value
 (Section 4), the inclusion proof with its optional ts-leaf-data (Section 5),
 the detached payload of a Receipt of consistency as the accumulator's node
 values concatenated in descending height order (Section 7, the encoding
@@ -1428,6 +1435,9 @@ the MMR_SHA384 log.
 # Changes since -05
 {:removeinrfc="true"}
 
+* -05 said that the MMR profile registers MMR_SHA384; its posted -01 does not,
+  and {{log-structure}} now says so.
+
 * {{signature}} requires strict Ed25519 verification for -19 and -8, and
   {{security}} gives the reason.
 
@@ -1474,8 +1484,7 @@ the MMR_SHA384 log.
   check 2 of {{checkpoint-checks}} includes the rule. -04 said only that the
   payload has text-string keys.
 
-* The CNSA 2.0 profile of {{signature}} uses MMR_SHA384, which
-  {{I-D.ietf-scitt-receipts-mmr-profile}} registers, as the log's hash
+* The CNSA 2.0 profile of {{signature}} uses MMR_SHA384 as the log's hash
   ({{log-structure}}); this document makes no registration for it. Entries,
   node values and commitments of such a log are 48 bytes per value, checks 4
   and 8 of {{checkpoint-checks}} use that size, and a log never mixes the two

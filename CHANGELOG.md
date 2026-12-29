@@ -12,11 +12,14 @@ TypeScript) and its drafts are documented here. The format follows
   `leaf_value` a presenter supplies: a verifier that does not compute the leaf value accepts both.
   All four libraries have a test that they compute it.
 
+- **Draft -06 (`spec/`)** no longer says that the MMR profile it cites registers MMR_SHA384: the
+  posted -01 registers only MMR_SHA256, and the working group's current copy adds MMR_SHA384 for
+  the next version.
+
 - **A witness delivery runner sends one log's checkpoints (#516).** It takes the `(issuer, log id)`
   of the first checkpoint that verifies; a checkpoint of another log in its queue stays retryable
   and is not sent. A runner needs a queue of one log (its own store, or a view of one); it takes
   the log again after a restart.
-  and is not sent. A host that delivers several logs through one store needs a runner for each.
 - **Rust: `CheckpointLine` writes `checkpoint_cose` as an escaped JSON string (#479).** A value holding a
   quote or a newline, from a hand-edited file or a caller, broke the line when written again. Hex,
   which every writer here produces, is written as before.
