@@ -1,0 +1,148 @@
+import { encode, rfc8949EncodeOptions, Tagged } from "cborg";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  CheckpointRunner,
+  createCheckpointIdentity,
+  createMlDsa65CheckpointIdentity,
+  MemoryStore,
+  ScrapiClient,
+  signCheckpoint,
+} from "../src/index.js";
+
+const peaks = [new Uint8Array(32).fill(1)];
+type Identity = Parameters<typeof signCheckpoint>[0]["identity"];
+const statement = async (
+  identity: Identity = createCheckpointIdentity(new Uint8Array(32).fill(7)),
+): Promise<Uint8Array> =>
+  (
+    await signCheckpoint({
+      logId: "log-a",
+      mmrSize: 1n,
+      peaks,
+      previousSize: 0n,
+      previousPeaks: [],
+      timestamp: "2026-10-01T00:00:00Z",
+      identity,
+    })
+  ).cose;
+
+const receipt = (index = 2, path = 1, alg = -7): Uint8Array => {
+  const proof = encode(
+    [3, index, Array.from({ length: path }, () => new Uint8Array(32))],
+    rfc8949EncodeOptions,
+  );
+  const protectedBytes = encode(
+    new Map([
+      [1, alg],
+      [395, 1],
+    ]),
+    rfc8949EncodeOptions,
+  );
+  return encode(
+    new Tagged(18, [
+      protectedBytes,
+      new Map([[396, new Map([[-1, [proof]]])]]),
+      null,
+      new Uint8Array([1]),
+    ]),
+    rfc8949EncodeOptions,
+  );
+};
+
+type Reply = readonly [number, (string | undefined)?, Uint8Array?];
+const answers = (...replies: Reply[]) => {
+  const fetch = vi.fn(async (_url: URL, _init: RequestInit) => {
+    const [status, location, body] = replies.shift()!;
+    return new Response(status === 204 ? null : Uint8Array.from(body ?? []), {
+      status,
+      headers: location ? { location } : {},
+    });
+  });
+  vi.stubGlobal("fetch", fetch);
+  return fetch;
+};
+const client = (options = {}) =>
+  new ScrapiClient("ts", new URL("https://ts.example/api/"), {
+    pollIntervalMs: 0,
+    ...options,
+  });
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("SCRAPI client", () => {
+  it("posts the statement to /entries and reads the Receipt", async () => {
+    const cose = await statement();
+    const fetch = answers([201, undefined, receipt()]);
+    const got = await client().submit(cose);
+    expect(got).toMatchObject({ leafIndex: 2, treeSize: 3 });
+    expect(got.entryHashScheme).toBeUndefined();
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(url.href).toBe("https://ts.example/api/entries");
+    expect(Buffer.from(init.body as Uint8Array).equals(cose)).toBe(true);
+  });
+
+  it("follows the Location until the Receipt is there", async () => {
+    const identity = createMlDsa65CheckpointIdentity(new Uint8Array(32));
+    const fetch = answers(
+      [202, "/api/op"],
+      [204],
+      [303, "/api/entries/1"],
+      [200, undefined, receipt()],
+    );
+    const trustedKeys = [{ logId: "log-a", publicKey: identity.publicKey }];
+    await client({ trustedKeys }).submit(await statement(identity));
+    expect(fetch.mock.calls.map(([url]) => url.pathname)).toEqual([
+      "/api/entries",
+      "/api/op",
+      "/api/op",
+      "/api/entries/1",
+    ]);
+    expect(fetch.mock.calls[0]![1].headers).toHaveProperty("Checkpoint-Key");
+  });
+
+  it.each([
+    ["another origin", [202, "https://else.example/op"], "rejected"],
+    ["no Location", [202], "rejected"],
+    ["204 to the POST", [204], "rejected"],
+    ["refused", [400], "rejected"],
+    ["busy", [429], "contention"],
+    ["failing", [503], "contention"],
+    ["no receipt", [201], "rejected"],
+    ["receipt alg", [201, undefined, receipt(2, 1, -49)], "rejected"],
+    ["proof path", [201, undefined, receipt(2, 2)], "rejected"],
+    ["proof index", [201, undefined, receipt(3)], "rejected"],
+  ] satisfies [string, Reply, string][])(
+    "refuses an answer: %s",
+    async (_name, reply, code) => {
+      answers(reply);
+      await expect(client().submit(await statement())).rejects.toMatchObject({
+        code,
+      });
+    },
+  );
+
+  it("gives up after the poll budget", async () => {
+    answers([202, "/api/op"], [202, "/api/op"], [202, "/api/op"]);
+    await expect(
+      client({ maxPolls: 2 }).submit(await statement()),
+    ).rejects.toMatchObject({ code: "contention" });
+  });
+});
+
+describe("ML-DSA-65 identity", () => {
+  it("signs, and its runner reloads what it signed", async () => {
+    const store = new MemoryStore();
+    const runner = new CheckpointRunner(store, {
+      logId: "log-a",
+      identity: createMlDsa65CheckpointIdentity(new Uint8Array(32).fill(9)),
+      entryCadence: 1,
+    });
+    for (const byte of [1, 2]) {
+      await store.append({
+        value: new Uint8Array(32).fill(byte),
+        appendedAt: new Date(),
+      });
+      expect((await runner.runOnce())?.keyId).toHaveLength(64);
+    }
+  });
+});

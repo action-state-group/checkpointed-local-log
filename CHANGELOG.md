@@ -7,6 +7,11 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+- **Python and TypeScript: ML-DSA-65 signers (#493).** `MlDsa65CheckpointSigner` and
+  `createMlDsa65CheckpointIdentity` sign with the algorithm draft -06 recommends; their runners
+  check the stored checkpoint under that key. Ed25519 signing is unchanged.
+- **Python and TypeScript: a `POST /entries` client (#493).** `cll.checkpoint.scrapi.ScrapiClient`
+  and `ScrapiClient` register a checkpoint over SCRAPI, as Go's and Rust's do.
 - **Rust: a checkpoint runner continues a log under a new key or algorithm (#493).**
   `CheckpointRunner::with_prior_keys` names the keys the log signed with before.
 - **Vectors: a supplied leaf value does not stand for the entry (#521).** `mmr-sha384-vectors` has

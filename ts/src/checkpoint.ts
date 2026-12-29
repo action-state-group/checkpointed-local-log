@@ -1,3 +1,5 @@
+import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
+import { keyId as coseKeyId } from "./signature.js";
 import {
   createHash,
   createPrivateKey,
@@ -31,6 +33,7 @@ import {
   limits,
   validateIdentifier,
   type CheckpointSigningIdentity,
+  type MlDsa65SigningIdentity,
 } from "./types.js";
 
 export {
@@ -54,7 +57,7 @@ export interface CheckpointInput {
   readonly previousSize: bigint;
   readonly previousPeaks: readonly Uint8Array[];
   readonly timestamp: Date | string;
-  readonly identity: CheckpointSigningIdentity;
+  readonly identity: CheckpointSigningIdentity | MlDsa65SigningIdentity;
   readonly consistencyProof?: ConsistencyProof;
   readonly cadence?: number;
   /**
@@ -109,6 +112,16 @@ export function createCheckpointIdentity(
     privateKey,
     publicKey: Uint8Array.from(der.subarray(der.length - 32)),
   });
+}
+
+/** Create an ML-DSA-65 checkpoint signer from a 32-byte seed. */
+export function createMlDsa65CheckpointIdentity(
+  seed: Uint8Array,
+): MlDsa65SigningIdentity {
+  if (seed.length !== 32)
+    throw new TypeError("ML-DSA-65 seed must be 32 bytes");
+  const { secretKey, publicKey } = ml_dsa65.keygen(seed);
+  return Object.freeze({ secretKey, publicKey });
 }
 
 const taggedSign1 = (items: unknown[]): Uint8Array =>
@@ -215,7 +228,9 @@ export async function signCheckpoint(
     input.previousPeaks.length !== peakCount(input.previousSize)
   )
     throw new CllError("invalid", "invalid checkpoint sizes");
-  if (input.identity.publicKey.length !== 32)
+  const identity = input.identity;
+  const mlDsa = "secretKey" in identity;
+  if (identity.publicKey.length !== (mlDsa ? 1952 : 32))
     throw new CllError("invalid", "invalid checkpoint identity");
   if (input.previousSize === 0n && input.consistencyProof !== undefined)
     throw new CllError(
@@ -255,7 +270,9 @@ export async function signCheckpoint(
     await rootFromPeaks(input.previousPeaks),
   ).toString("hex");
   const timestamp = formatTime(input.timestamp);
-  const keyId = Buffer.from(input.identity.publicKey).toString("hex");
+  const alg = mlDsa ? -49n : -8n;
+  const kid = coseKeyId(identity.publicKey, alg);
+  const keyId = Buffer.from(kid).toString("hex");
   const projection = await checkpointProjection({
     logId: input.logId,
     mmrSize: input.mmrSize,
@@ -286,9 +303,9 @@ export async function signCheckpoint(
   const payload = encodeCanonical(claims);
   const protectedBytes = encodeCanonical(
     new Map<unknown, unknown>([
-      [1, -8],
+      [1, Number(alg)],
       [3, "application/cll-checkpoint+cbor"],
-      [4, input.identity.publicKey],
+      [4, kid],
       [
         15,
         new Map([
@@ -304,7 +321,10 @@ export async function signCheckpoint(
     new Uint8Array(),
     payload,
   ]);
-  const signature = edSign(null, sigStructure, input.identity.privateKey);
+  const signature =
+    "secretKey" in identity
+      ? ml_dsa65.sign(sigStructure, identity.secretKey)
+      : edSign(null, sigStructure, identity.privateKey);
   const cose = taggedSign1([protectedBytes, new Map(), payload, signature]);
   if (cose.length > limits.checkpointPayload)
     throw new CllError("invalid", "signed checkpoint is too large");

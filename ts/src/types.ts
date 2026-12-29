@@ -43,6 +43,16 @@ export interface CheckpointSigningIdentity {
   readonly publicKey: Uint8Array;
 }
 
+/**
+ * An ML-DSA-65 checkpoint signer, the algorithm draft -06 recommends
+ * (`createMlDsa65CheckpointIdentity`). Its `kid` is the public key's SHA-256
+ * COSE Key Thumbprint, so a verifier needs `publicKey` as a trusted key.
+ */
+export interface MlDsa65SigningIdentity {
+  readonly secretKey: Uint8Array;
+  readonly publicKey: Uint8Array;
+}
+
 /** A witness's tip: a tree size (0 allowed) and its root as lowercase hex. */
 export interface WitnessTip {
   readonly size: bigint;

@@ -18,12 +18,17 @@ import {
   type CllState,
   type CheckpointSigningIdentity,
   type CheckpointStore,
+  type MlDsa65SigningIdentity,
   type WitnessState,
 } from "./types.js";
 
 export interface CheckpointRunnerOptions {
   readonly logId: string;
-  readonly identity: CheckpointSigningIdentity;
+  /**
+   * The signer. With an ML-DSA-65 identity the runner checks the stored
+   * checkpoint under that key.
+   */
+  readonly identity: CheckpointSigningIdentity | MlDsa65SigningIdentity;
   readonly witnessIds?: readonly string[];
   readonly entryCadence?: number;
   readonly ageCadenceMs?: number;
@@ -179,7 +184,13 @@ export class CheckpointRunner {
       current.checkpointIndexedSeq !== undefined &&
       current.checkpointPeaks !== undefined
     ) {
-      const metadata = await storedCheckpointMetadata(current.checkpoint);
+      const { identity, logId } = this.options;
+      const metadata = await storedCheckpointMetadata(
+        current.checkpoint,
+        "secretKey" in identity
+          ? [{ logId, publicKey: identity.publicKey }]
+          : undefined,
+      );
       if (
         current.checkpointSize > current.size ||
         leafCount(current.checkpointSize) !== current.checkpointIndexedSeq
