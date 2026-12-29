@@ -160,7 +160,7 @@ async function replay(item: Case): Promise<void> {
       case "runCheckpoint":
         now = new Date(step.now!);
         if (step.signingKeySeed !== undefined) {
-          if (step.priorKeySeeds !== undefined) {
+          if (step.priorKeySeeds?.length) {
             await runnerFor(
               witnessIds,
               step.signingKeySeed,
