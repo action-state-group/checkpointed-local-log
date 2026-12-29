@@ -247,22 +247,29 @@ fn the_supplied_leaf_negatives_are_refused() {
         assert!(accumulator.contains(&bytes(&case["leaf_value"])), "{id}");
         let leaf = LogHash::Sha384.entry_leaf(index, &bytes(&case["entry_digest"]));
         assert!(!accumulator.contains(&leaf), "{id}");
-        // The library refuses the same claim: the entry at the leaf the case's
-        // node index names, with the proof of leaf 20, which has no path.
-        let mut proof = tree.inclusion_proof(20, size).unwrap();
-        proof.leaf_index = pos_to_leaf_index(index).unwrap();
-        assert!(
-            !verify_inclusion_with(
-                LogHash::Sha384,
-                LeafFormat::Mmr01,
-                &root,
-                size,
-                proof.leaf_index,
-                &bytes(&case["entry_digest"]),
-                &proof,
-            ),
-            "{id}"
-        );
+        // Where the case's node index is a leaf (38), the library refuses the
+        // same entry there, with the proof of that leaf, which has no path.
+        // Index 37 is an interior node: the library's proofs name leaves only.
+        match pos_to_leaf_index(index) {
+            Ok(leaf_index) => {
+                assert_eq!(leaf_index, 20, "{id}");
+                let proof = tree.inclusion_proof(leaf_index, size).unwrap();
+                assert!(proof.witness.is_empty(), "{id}");
+                assert!(
+                    !verify_inclusion_with(
+                        LogHash::Sha384,
+                        LeafFormat::Mmr01,
+                        &root,
+                        size,
+                        leaf_index,
+                        &bytes(&case["entry_digest"]),
+                        &proof,
+                    ),
+                    "{id}"
+                );
+            }
+            Err(_) => assert_eq!(index, 37, "{id}"),
+        }
         assert_eq!(case["expect"], "inclusion-mismatch", "{id}");
     }
     assert_eq!(seen, 2);
