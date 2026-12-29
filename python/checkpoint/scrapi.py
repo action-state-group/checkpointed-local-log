@@ -100,30 +100,35 @@ def _receipt_position(receipt: bytes) -> tuple[int, int]:
     return positions[0]
 
 
-def _tracked(connection: type, sockets: list) -> type:
-    """``connection`` adding each socket it opens to ``sockets``."""
+def _tracked(connection: type, sockets: list, deadline: float) -> type:
+    """``connection`` adding each socket it opens to ``sockets``, and sending
+    nothing over one that opened after ``deadline``: the timer that shuts the
+    sockets down has then already run."""
 
     class Tracked(connection):
         def connect(self) -> None:
             super().connect()
             sockets.append(self.sock)
+            if time.monotonic() >= deadline:
+                self.close()
+                raise socket.timeout("connected after the deadline")
 
     return Tracked
 
 
 class _Http(urllib.request.HTTPHandler):
-    def __init__(self, sockets: list) -> None:
+    def __init__(self, sockets: list, deadline: float) -> None:
         super().__init__()
-        self._connection = _tracked(http.client.HTTPConnection, sockets)
+        self._connection = _tracked(http.client.HTTPConnection, sockets, deadline)
 
     def http_open(self, request):
         return self.do_open(self._connection, request)
 
 
 class _Https(urllib.request.HTTPSHandler):
-    def __init__(self, sockets: list) -> None:
+    def __init__(self, sockets: list, deadline: float) -> None:
         super().__init__()
-        self._connection = _tracked(http.client.HTTPSConnection, sockets)
+        self._connection = _tracked(http.client.HTTPSConnection, sockets, deadline)
 
     def https_open(self, request):
         return self.do_open(self._connection, request)
@@ -226,7 +231,7 @@ class ScrapiClient:
             url, data=body, method="GET" if body is None else "POST", headers={"Accept": _CONTENT_TYPE, **headers}
         )
         sockets: list = []
-        opener = urllib.request.build_opener(_NoRedirect, _Http(sockets), _Https(sockets))
+        opener = urllib.request.build_opener(_NoRedirect, _Http(sockets, deadline), _Https(sockets, deadline))
         timer = threading.Timer(remaining, _shut_down, (sockets,))
         timer.daemon = True
         timer.start()

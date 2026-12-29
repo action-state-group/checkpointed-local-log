@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -165,3 +166,17 @@ def test_a_trickling_answer_ends_at_the_timeout_and_is_let_go(slow):
         stop.set()
         httpd.shutdown()
         httpd.server_close()
+
+
+def test_nothing_is_sent_over_a_connection_opened_after_the_deadline(service, monkeypatch):
+    connect = http.client.HTTPConnection.connect
+
+    def slow_connect(self):
+        time.sleep(0.3)
+        connect(self)
+
+    monkeypatch.setattr(http.client.HTTPConnection, "connect", slow_connect)
+    with pytest.raises(ContentionError, match="timed out"):
+        ScrapiClient(service.url, timeout=0.1).submit(_cose(Ed25519Signer()))
+    time.sleep(0.2)
+    assert service.seen == []
