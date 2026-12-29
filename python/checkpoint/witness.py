@@ -369,6 +369,9 @@ class WitnessDeliveryRunner:
     and drawn uniformly below that when ``jitter`` is set. A row of a witness
     whose predecessor row (its ``prev_size``) has no receipt, permanent or not,
     is held, so a permanent row stops all later checkpoints for that witness.
+    A queue holds one log: the runner takes the ``(issuer, log id)`` of the
+    first checkpoint that verifies, and a checkpoint of another log stays
+    retryable and is not sent.
     ``checkpoint_keys`` (default ``None``) verifies each stored checkpoint under
     those :class:`~cll.checkpoint.sigprofile.TrustedKey` values, and ``profile``
     (default ``"default"``; ``"cnsa2"`` for CNSA 2.0, anything else
@@ -414,6 +417,17 @@ class WitnessDeliveryRunner:
         self._jitter = jitter
         self._lock = threading.Lock()
         self._wake = threading.Event()
+        # The (issuer, log id) of the queue: that of the first checkpoint that
+        # verified. A queue holds one log.
+        self._log: tuple | None = None
+        self._log_lock = threading.Lock()
+
+    def _same_log(self, decoded) -> bool:
+        log = (decoded.issuer, decoded.log_id)
+        with self._log_lock:
+            if self._log is None:
+                self._log = log
+            return self._log == log
 
     def notify(self) -> None:
         """Wake a running ``run`` loop without blocking the caller."""
@@ -468,7 +482,7 @@ class WitnessDeliveryRunner:
         if client is None or verifier is None:
             raise InvalidError(f"no configured client and verifier for witness {item.witness_id!r}")
         try:
-            prev_size = _verified_checkpoint(item.checkpoint, self._checkpoint_keys, self._profile).prev_size
+            decoded = _verified_checkpoint(item.checkpoint, self._checkpoint_keys, self._profile)
         except _UNCHECKED as exc:
             # No configured key covers it, or SHA-256 failed: correcting that and
             # restarting delivers it.
@@ -477,6 +491,12 @@ class WitnessDeliveryRunner:
         except RejectedError:
             self._fail(now, item, True, "stored checkpoint failed verification")
             return False, False
+        if not self._same_log(decoded):
+            # Retryable: the row is left for the host to move, and nothing is
+            # lost if the runner took the wrong log as its own.
+            self._fail(now, item, False, "stored checkpoint is of another log than this runner's queue")
+            return False, False
+        prev_size = decoded.prev_size
         if prev_size > 0:
             predecessor = self._store.get_witness(item.witness_id, prev_size)
             if predecessor is not None and predecessor.receipt is None:

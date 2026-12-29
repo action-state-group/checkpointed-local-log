@@ -42,7 +42,10 @@ func DefaultDeliveryConfig() DeliveryConfig {
 	return DeliveryConfig{PollInterval: time.Minute, BaseBackoff: time.Second, MaxBackoff: time.Hour, Jitter: true}
 }
 
-// DeliveryRunner delivers pending checkpoints independently per witness.
+// DeliveryRunner delivers pending checkpoints independently per witness. Its
+// store holds one log's queue: the runner takes the (issuer, log ID) of the
+// first checkpoint that verifies, and a checkpoint of another log stays
+// retryable and is not sent.
 type DeliveryRunner struct {
 	config    DeliveryConfig
 	store     cll.WitnessStateStore
@@ -50,6 +53,21 @@ type DeliveryRunner struct {
 	verifiers map[string]Verifier
 	notify    chan struct{}
 	mu        sync.Mutex
+	// The (issuer, log ID) of the queue: that of the first checkpoint that
+	// verified. A queue holds one log.
+	logMu sync.Mutex
+	log   *[2]string
+}
+
+// sameLog reports whether record is of the log this runner's queue holds.
+func (r *DeliveryRunner) sameLog(record checkpoint.Record) bool {
+	r.logMu.Lock()
+	defer r.logMu.Unlock()
+	log := [2]string{record.Issuer, record.LogID}
+	if r.log == nil {
+		r.log = &log
+	}
+	return *r.log == log
 }
 
 // NewDeliveryRunner validates dependencies without starting background work.
@@ -180,6 +198,12 @@ func (r *DeliveryRunner) deliver(ctx context.Context, now time.Time, id string, 
 		untrusted := errors.Is(err, ErrSignerNotTrusted)
 		next := failedWitness(item, now, !untrusted, "stored checkpoint failed verification: "+err.Error(), r.backoff(item.Attempts))
 		return false, untrusted, r.store.CommitWitness(ctx, item.Attempts, next)
+	}
+	if !r.sameLog(record) {
+		// Retryable: the row is left for the host to move, and nothing is lost
+		// if the runner took the wrong log as its own.
+		next := failedWitness(item, now, false, "stored checkpoint is of another log than this runner's queue", r.backoff(item.Attempts))
+		return false, false, r.store.CommitWitness(ctx, item.Attempts, next)
 	}
 	if record.PrevSize > 0 {
 		predecessor, err := r.store.GetWitness(ctx, id, record.PrevSize)

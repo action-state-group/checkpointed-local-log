@@ -1,5 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HttpWitnessClient, CllError, limits } from "../src/index.js";
+import {
+  HttpWitnessClient,
+  CllError,
+  limits,
+  createCheckpointIdentity,
+  MemoryStore,
+  MmrTree,
+  signCheckpoint,
+  WitnessDeliveryRunner,
+  type WitnessState,
+} from "../src/index.js";
 
 const client = () =>
   new HttpWitnessClient("anchor", new URL("https://anchor.example"), 1_000);
@@ -128,5 +138,76 @@ describe("capsule-anchor HTTP client", () => {
       code: "rejected",
       message,
     } satisfies Partial<CllError>);
+  });
+});
+
+describe("one log per queue (#516)", () => {
+  it("does not send a checkpoint of another log, and keeps it retryable", async () => {
+    const rows: WitnessState[] = [];
+    // The first row is for a witness with no client, so it does not name the
+    // queue's log; the second log-a row is under another key.
+    for (const [logId, entries, witnessId] of [
+      ["log-b", 1, "gone"],
+      ["log-a", 2, "w"],
+      ["log-b", 3, "w"],
+      ["log-a", 4, "w"],
+    ] as const) {
+      const tree = new MmrTree();
+      for (let i = 1; i <= entries; i += 1)
+        await tree.append(new Uint8Array(32).fill(i));
+      const signed = await signCheckpoint({
+        logId,
+        mmrSize: tree.size,
+        peaks: tree.peakHashes(),
+        previousSize: 0n,
+        previousPeaks: [],
+        timestamp: "2026-09-01T12:00:00Z",
+        identity: createCheckpointIdentity(new Uint8Array(32).fill(entries)),
+      });
+      rows.push({
+        witnessId,
+        checkpointSize: tree.size,
+        checkpoint: signed.cose,
+        attempts: 0,
+        nextAttemptAt: new Date(0),
+        permanent: false,
+      });
+    }
+    const store = new MemoryStore();
+    const queue = (witnesses: WitnessState[]) =>
+      store.commitCll(0n, undefined, {
+        size: 0n,
+        nodes: [],
+        indexedSeq: 0n,
+        witnesses,
+      });
+    // The unconfigured witness's row is alone for the first pass, so it is
+    // read before any row of the configured one.
+    await queue(rows.slice(0, 1));
+    let sent = 0;
+    const runner = new WitnessDeliveryRunner(
+      store,
+      new Map([
+        [
+          "w",
+          {
+            id: "w",
+            submit: async () => {
+              sent += 1;
+              return { bytes: Uint8Array.of(1) };
+            },
+          },
+        ],
+      ]),
+      { verifiers: new Map([["w", { verify: async () => true }]]) },
+    );
+    expect(await runner.runOnce()).toBe(0);
+    await queue(rows.slice(1));
+    expect(await runner.runOnce()).toBe(2);
+    expect(sent).toBe(2);
+    const other = (await store.getWitness("w", rows[2]!.checkpointSize))!;
+    expect(other.receipt).toBeUndefined();
+    expect(other.permanent).toBe(false);
+    expect(other.lastError).toContain("another log");
   });
 });
