@@ -348,7 +348,8 @@ def encode_checkpoint_claims(
     ``[tree-size-1, tree-size-2, consistency-paths, right-peaks]``. ``legacy``
     writes the -01 form instead (a CBOR array of peaks and a map-shaped proof),
     which :func:`verify_checkpoint_cose_offline` still reads: it exists to build
-    the -01 statements that stored logs and vectors hold.
+    the -01 statements that stored logs and vectors hold. In that form
+    ``Ed25519CheckpointSigner`` names EdDSA (-8), not -19.
     """
     if consistency_proof is not None and (
         consistency_proof.size_a != cp.prev_size or consistency_proof.size_b != cp.mmr_size

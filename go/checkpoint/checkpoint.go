@@ -725,8 +725,9 @@ func (s *Ed25519Signer) SignCheckpointWithCadence(ctx context.Context, payload [
 // SignCheckpointLegacy signs a checkpoint in the draft -01 claim form: each
 // commitment is a CBOR array of the peaks and the consistency proof a map. It
 // is Python's checkpoint_to_cose(..., legacy=True), for a consumer that reads
-// only -01 (the AAC interop profiles v0 to v2). Only the claims differ from
-// SignCheckpoint; the checks, headers and signature are the same.
+// only -01 (the AAC interop profiles v0 to v2). The claims differ from
+// SignCheckpoint's, and the statement names EdDSA (-8) where that writes -19;
+// the checks are the same.
 func (s *Ed25519Signer) SignCheckpointLegacy(ctx context.Context, payload []byte, newPeaks, prevPeaks [][]byte, proof *mmr.ConsistencyProof) ([]byte, error) {
 	return s.signCheckpointForm(ctx, payload, newPeaks, prevPeaks, proof, nil, true)
 }

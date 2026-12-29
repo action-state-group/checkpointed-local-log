@@ -1294,9 +1294,10 @@ pub fn checkpoint_to_cose_peaks(
 
 /// [`checkpoint_to_cose`] writing the draft -01 claim form: each commitment a
 /// CBOR array of peaks and the consistency proof a map, as Python's
-/// `checkpoint_to_cose(..., legacy=True)` does. Only the claims differ; the
-/// checks, headers and signature are the same. For a consumer that accepts
-/// only the -01 form (the AAC interop profiles v0 to v2).
+/// `checkpoint_to_cose(..., legacy=True)` does. The claims differ, and an
+/// Ed25519 statement names EdDSA (-8) where [`checkpoint_to_cose`] writes -19;
+/// the checks are the same. For a consumer that accepts only the -01 form (the
+/// AAC interop profiles v0 to v2).
 pub fn checkpoint_to_cose_legacy(
     cp: &CheckpointRecord,
     signer: &dyn CheckpointSigner,

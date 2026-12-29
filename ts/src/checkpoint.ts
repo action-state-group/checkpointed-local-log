@@ -63,7 +63,8 @@ export interface CheckpointInput {
   /**
    * Write the draft -01 claim form (each commitment a CBOR array of peaks, the
    * consistency proof a map) instead of the -04 form, as Python's
-   * `checkpoint_to_cose(..., legacy=True)` does. Only the claims differ.
+   * `checkpoint_to_cose(..., legacy=True)` does. The claims differ, and an
+   * Ed25519 statement names EdDSA (-8) instead of -19.
    */
   readonly legacy?: boolean;
 }
