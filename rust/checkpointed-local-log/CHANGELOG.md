@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **`CheckpointRunner::with_prior_keys` continues a log under a new key or algorithm (#493).** A
+  stored checkpoint signed under one of them is accepted; new ones are signed by the runner's
+  signer. Before, the runner reported such a log as corrupt.
 - **A witness delivery runner sends one log's checkpoints (#516).** It takes the `(issuer, log id)`
   of the first checkpoint that verifies; a checkpoint of another log in its queue stays retryable
   and is not sent. A runner needs a queue of one log (its own store, or a view of one); it takes

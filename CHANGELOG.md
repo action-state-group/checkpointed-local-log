@@ -7,6 +7,8 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+- **Rust: a checkpoint runner continues a log under a new key or algorithm (#493).**
+  `CheckpointRunner::with_prior_keys` names the keys the log signed with before.
 - **Vectors: a supplied leaf value does not stand for the entry (#521).** `mmr-sha384-vectors` has
   two more inclusion negatives with an empty path, each giving `entry_digest` beside the
   `leaf_value` a presenter supplies: a verifier that does not compute the leaf value accepts both.
