@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Ed25519 signers write COSE algorithm -19, not -8 (#493).** The default of
+  `CheckpointSigner::algorithm()` is `ALG_ED25519`; a signer that must keep writing -8 returns
+  `ALG_EDDSA`. New statements differ byte for byte from earlier ones; verifiers accept both.
 - **`CheckpointRunner::with_prior_keys` continues a log under a new key or algorithm (#493).** A
   stored checkpoint signed under one of them is accepted; new ones are signed by the runner's
   signer. Before, the runner reported such a log as corrupt.

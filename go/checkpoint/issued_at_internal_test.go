@@ -49,7 +49,7 @@ func TestBothSignersVerifyAndHashIssuedAtAsSigned(t *testing.T) {
 		signer Signer
 		cose   cose.Signer
 	}{
-		"ed25519": {edSigner, edCOSE},
+		"ed25519": {edSigner, ed25519COSESigner{edCOSE}},
 		"ml-dsa":  {ml, mldsaCOSESigner{private: ml.private, alg: cose.Algorithm(ml.alg)}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -133,7 +133,7 @@ func TestRunnerReadsAStoredCheckpointWithIssuedAtAsSigned(t *testing.T) {
 		state, err := store.LoadCLL(t.Context())
 		require.NoError(t, err)
 		require.NotNil(t, state.Checkpoint)
-		state.Checkpoint.Bytes = resignIssuedAt(t, state.Checkpoint.Bytes, edCOSE, text)
+		state.Checkpoint.Bytes = resignIssuedAt(t, state.Checkpoint.Bytes, ed25519COSESigner{edCOSE}, text)
 
 		rewritten := memory.New()
 		_, err = rewritten.Append(t.Context(), entry)

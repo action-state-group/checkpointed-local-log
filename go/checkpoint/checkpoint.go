@@ -747,8 +747,21 @@ func (s *Ed25519Signer) signCheckpointForm(ctx context.Context, payload []byte, 
 	if err != nil {
 		return nil, err
 	}
-	return signCheckpointCOSEForm(ctx, s, payload, newPeaks, prevPeaks, proof, cadence, cose.AlgorithmEdDSA, s.public, signer, legacy)
+	// The -01 form is for a consumer that reads nothing newer: it keeps EdDSA.
+	if legacy {
+		return signCheckpointCOSEForm(ctx, s, payload, newPeaks, prevPeaks, proof, cadence, cose.AlgorithmEdDSA, s.public, signer, legacy)
+	}
+	return signCheckpointCOSEForm(ctx, s, payload, newPeaks, prevPeaks, proof, cadence, algorithmEd25519, s.public, ed25519COSESigner{signer}, legacy)
 }
+
+// algorithmEd25519 is the fully specified Ed25519 (-19, RFC 9864). go-cose
+// v1.3.0 knows Ed25519 only as EdDSA (-8), and its AlgorithmEd25519 is that.
+const algorithmEd25519 = cose.Algorithm(AlgEd25519)
+
+// ed25519COSESigner is go-cose's Ed25519 signer under the -19 identifier.
+type ed25519COSESigner struct{ cose.Signer }
+
+func (ed25519COSESigner) Algorithm() cose.Algorithm { return algorithmEd25519 }
 
 // signCheckpointCOSE builds, signs and self-verifies one checkpoint
 // COSE_Sign1 for a signer whose key_id is hex(kid). Ed25519Signer and

@@ -284,7 +284,7 @@ export async function signCheckpoint(
     await rootFromPeaks(input.previousPeaks),
   ).toString("hex");
   const timestamp = formatTime(input.timestamp);
-  const alg = mlDsa ? -49n : -8n;
+  const alg = mlDsa ? -49n : -19n;
   const kid = coseKeyId(identity.publicKey, alg);
   const keyId = Buffer.from(kid).toString("hex");
   const projection = await checkpointProjection({

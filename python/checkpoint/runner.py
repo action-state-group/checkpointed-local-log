@@ -52,7 +52,7 @@ __all__ = [
     "checkpoint_timestamp",
 ]
 
-_COSE_ALG_EDDSA = -8
+_COSE_ALG_ED25519 = -19  # RFC 9864
 
 
 class CheckpointSigner(Protocol):
@@ -87,7 +87,7 @@ class Ed25519CheckpointSigner:
         if not issuer or not subject:
             raise ValueError("iss and sub are non-empty")
         protected = cbor2.dumps(
-            {1: _COSE_ALG_EDDSA, 3: content_type, 4: self._public, 15: {1: issuer, 2: subject}},
+            {1: _COSE_ALG_ED25519, 3: content_type, 4: self._public, 15: {1: issuer, 2: subject}},
             canonical=True,
         )
         to_sign = cbor2.dumps(["Signature1", protected, b"", payload], canonical=True)

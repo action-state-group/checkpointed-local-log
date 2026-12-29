@@ -153,12 +153,11 @@ pub trait CheckpointSigner {
     fn sign(&self, digest: &[u8]) -> Result<Signature, SignerError>;
     fn key_id(&self) -> String;
 
-    /// The COSE algorithm the signer signs with: [`ALG_EDDSA`] (the
-    /// default, so an Ed25519 signer written before ML-DSA keeps writing
-    /// the same statements), [`ALG_ED25519`], [`ALG_ML_DSA_65`] or
-    /// [`ALG_ML_DSA_87`].
+    /// The COSE algorithm the signer signs with: [`ALG_ED25519`] (the
+    /// default for an Ed25519 signer, RFC 9864), [`ALG_EDDSA`] (what
+    /// earlier releases wrote), [`ALG_ML_DSA_65`] or [`ALG_ML_DSA_87`].
     fn algorithm(&self) -> i64 {
-        ALG_EDDSA
+        ALG_ED25519
     }
 
     /// The raw public key: 32 bytes Ed25519, 1952 ML-DSA-65, 2592
