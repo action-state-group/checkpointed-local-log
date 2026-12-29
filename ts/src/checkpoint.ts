@@ -57,7 +57,7 @@ export interface CheckpointInput {
   readonly previousSize: bigint;
   readonly previousPeaks: readonly Uint8Array[];
   readonly timestamp: Date | string;
-  readonly identity: CheckpointSigningIdentity | MlDsa65SigningIdentity;
+  readonly identity: CheckpointSigningIdentity;
   readonly consistencyProof?: ConsistencyProof;
   readonly cadence?: number;
   /**
@@ -67,6 +67,10 @@ export interface CheckpointInput {
    */
   readonly legacy?: boolean;
 }
+/** `CheckpointInput` whose signer may be an ML-DSA-65 identity. */
+export type SignCheckpointInput = Omit<CheckpointInput, "identity"> & {
+  readonly identity: CheckpointSigningIdentity | MlDsa65SigningIdentity;
+};
 export interface SignedCheckpoint {
   readonly json: Uint8Array;
   readonly cose: Uint8Array;
@@ -208,7 +212,7 @@ export async function checkpointProjection(input: CheckpointProjectionInput) {
 }
 
 export async function signCheckpoint(
-  input: CheckpointInput,
+  input: SignCheckpointInput,
 ): Promise<SignedCheckpoint> {
   validateIdentifier(input.logId);
   if (
@@ -229,7 +233,9 @@ export async function signCheckpoint(
   )
     throw new CllError("invalid", "invalid checkpoint sizes");
   const identity = input.identity;
-  const mlDsa = "secretKey" in identity;
+  // An Ed25519 identity is told by its privateKey: a caller's object may carry
+  // other properties too.
+  const mlDsa = !("privateKey" in identity);
   if (identity.publicKey.length !== (mlDsa ? 1952 : 32))
     throw new CllError("invalid", "invalid checkpoint identity");
   if (input.previousSize === 0n && input.consistencyProof !== undefined)
@@ -322,9 +328,9 @@ export async function signCheckpoint(
     payload,
   ]);
   const signature =
-    "secretKey" in identity
-      ? ml_dsa65.sign(sigStructure, identity.secretKey)
-      : edSign(null, sigStructure, identity.privateKey);
+    "privateKey" in identity
+      ? edSign(null, sigStructure, identity.privateKey)
+      : ml_dsa65.sign(sigStructure, identity.secretKey);
   const cose = taggedSign1([protectedBytes, new Map(), payload, signature]);
   if (cose.length > limits.checkpointPayload)
     throw new CllError("invalid", "signed checkpoint is too large");

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { encode, rfc8949EncodeOptions, Tagged } from "cborg";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  type CheckpointInput,
   CheckpointRunner,
   createCheckpointIdentity,
   createMlDsa65CheckpointIdentity,
@@ -131,6 +132,15 @@ describe("SCRAPI client", () => {
 });
 
 describe("ML-DSA-65 identity", () => {
+  it("leaves an Ed25519 identity with extra properties alone", async () => {
+    const plain = createCheckpointIdentity(new Uint8Array(32).fill(7));
+    const extended = { ...plain, secretKey: new Uint8Array(1) };
+    expect(await statement(extended)).toEqual(await statement(plain));
+    // An old caller still reads the private key off the public input type.
+    const input = { identity: plain } as Pick<CheckpointInput, "identity">;
+    expect(input.identity.privateKey.asymmetricKeyType).toBe("ed25519");
+  });
+
   it("signs with the kid the shared vectors give its key", async () => {
     const vectors = JSON.parse(
       readFileSync(

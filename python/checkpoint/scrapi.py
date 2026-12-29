@@ -5,6 +5,7 @@ does."""
 from __future__ import annotations
 
 import http.client
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -12,7 +13,7 @@ import urllib.request
 from collections.abc import Mapping
 
 from ..log import MAX_PORTABLE_INTEGER, MAX_WITNESS_RESPONSE_BYTES, ContentionError, InvalidError, RejectedError, WitnessReceipt
-from .cose_wire import checkpoint_key_header
+from .cose_wire import _read, checkpoint_key_header
 from .errors import sha256
 from .sigprofile import check_profile
 from .witness import _check_receipt_rules, _NoRedirect, _verified_checkpoint
@@ -28,14 +29,11 @@ _RECEIPT_ALGS = (-7, -8, -19)
 def entry_statement(statement: bytes) -> bytes:
     """``statement`` with its unprotected header emptied: the entry a
     Transparency Service registers. That header is not signed, so neither the
-    service's leaf nor the Receipt may depend on it."""
-    import cbor2
-
-    outer = cbor2.loads(statement)
-    if not isinstance(outer, cbor2.CBORTag) or outer.tag != 18 or len(outer.value) != 4:
-        raise RejectedError("signed checkpoint is not a tagged COSE_Sign1")
-    protected, _, payload, signature = outer.value
-    return cbor2.dumps(cbor2.CBORTag(18, [protected, {}, payload, signature]), canonical=True)
+    service's leaf nor the Receipt may depend on it, and it is never decoded."""
+    try:
+        return _read(statement)
+    except ValueError as exc:
+        raise RejectedError(f"signed checkpoint is not a tagged COSE_Sign1: {exc}") from None
 
 
 def _path_length(size: int, index: int) -> int:
@@ -181,6 +179,27 @@ class ScrapiClient:
         return WitnessReceipt(raw, sha256(entry).hex(), None, leaf_index, tree_size)
 
     def _send(self, url: str, body: bytes | None, headers: dict, deadline: float) -> tuple[int, str, bytes]:
+        """One request and its bounded response, given up at ``deadline``. A
+        socket timeout bounds one read only, so a service that trickles its
+        answer is waited for on another thread, which stops at its next read."""
+        outcome: list = []
+
+        def run() -> None:
+            try:
+                outcome.append(self._exchange(url, body, headers, deadline))
+            except BaseException as exc:  # handed to the caller below
+                outcome.append(exc)
+
+        worker = threading.Thread(target=run, daemon=True)
+        worker.start()
+        worker.join(max(0.0, deadline - time.monotonic()))
+        if not outcome:
+            raise ContentionError("SCRAPI registration timed out")
+        if isinstance(outcome[0], BaseException):
+            raise outcome[0]
+        return outcome[0]
+
+    def _exchange(self, url: str, body: bytes | None, headers: dict, deadline: float) -> tuple[int, str, bytes]:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise ContentionError("SCRAPI registration timed out")
@@ -195,7 +214,15 @@ class ScrapiClient:
             with response:
                 status = response.code
                 location = response.headers.get("Location", "")
-                raw = response.read(self._max_bytes + 1)
+                raw = bytearray()
+                while len(raw) <= self._max_bytes and time.monotonic() < deadline:
+                    chunk = response.read1(self._max_bytes + 1 - len(raw))
+                    if not chunk:
+                        break
+                    raw += chunk
+                if time.monotonic() >= deadline:
+                    raise ContentionError("SCRAPI registration timed out")
+                raw = bytes(raw)
         except (OSError, http.client.HTTPException) as exc:
             raise ContentionError(f"SCRAPI request failed: {exc}") from exc
         if len(raw) > self._max_bytes:

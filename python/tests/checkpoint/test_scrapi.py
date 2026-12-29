@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import cbor2
@@ -121,3 +122,45 @@ def test_sends_nothing_for_a_checkpoint_that_does_not_verify(service):
     with pytest.raises(RejectedError):
         ScrapiClient(service.url).submit(bytes(statement))
     assert service.seen == []
+
+
+def test_entry_statement_never_decodes_the_unprotected_header():
+    statement = _cose(Ed25519Signer())
+    parts = list(cbor2.loads(statement).value)
+    # Tag 0 over text that is no date: a decoder that acted on it would fail.
+    parts[1] = {1000: cbor2.CBORTag(0, "opaque")}
+    marked = cbor2.dumps(cbor2.CBORTag(18, parts), canonical=True)
+    assert entry_statement(marked) == statement
+
+
+def test_a_trickling_answer_ends_at_the_timeout():
+    stop = threading.Event()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(201)
+            self.send_header("Content-Length", "1000")
+            self.end_headers()
+            while not stop.wait(0.05):
+                try:
+                    self.wfile.write(b"x")
+                    self.wfile.flush()
+                except OSError:
+                    return
+
+        def log_message(self, *args):
+            pass
+
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        started = time.monotonic()
+        client = ScrapiClient(f"http://127.0.0.1:{httpd.server_port}", timeout=0.5)
+        with pytest.raises(ContentionError, match="timed out"):
+            client.submit(_cose(Ed25519Signer()))
+        assert time.monotonic() - started < 5
+    finally:
+        stop.set()
+        httpd.shutdown()
+        httpd.server_close()
