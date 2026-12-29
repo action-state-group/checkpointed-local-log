@@ -23,7 +23,9 @@ TypeScript) and its drafts are documented here. The format follows
   err = record.VerifySignatureWith(trusted)
   ```
 
-  In Rust a `CheckpointSigner` that does not override `algorithm()` now writes -19 too.
+  In Python only the library's `Ed25519CheckpointSigner` switches: a signer class of your own,
+  with its own `sign_cose_statement`, names the number itself. In Rust a `CheckpointSigner` that
+  does not override `algorithm()` now writes -19 too.
 - **TypeScript: the checkpoint runner refuses a stored checkpoint signed by another key (#528),**
   as Go's, Python's and Rust's runners do. Before, it accepted one signed by any Ed25519 key; it
   now reports `corrupt`. A log whose key changed names the earlier keys in `priorKeys`; so does a
