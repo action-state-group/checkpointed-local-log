@@ -35,6 +35,13 @@ type sha384Vectors struct {
 			Accumulator1 []string `json:"accumulator_1"`
 		} `json:"consistency"`
 	} `json:"log"`
+	Negatives []struct {
+		ID          string   `json:"id"`
+		Index       uint64   `json:"index"`
+		EntryDigest string   `json:"entry_digest"`
+		LeafValue   string   `json:"leaf_value"`
+		Accumulator []string `json:"trusted_accumulator"`
+	} `json:"negatives"`
 }
 
 func unhexAll(t *testing.T, in []string) [][]byte {
@@ -208,4 +215,45 @@ func TestZeroTreeIsSHA256(t *testing.T) {
 	require.Equal(t, SHA256, tree.Hash())
 	_, err = tree.Append(bytes.Repeat([]byte{1}, 48))
 	require.Error(t, err)
+}
+
+// Leaf 20 of 21 is a peak by itself (node 38): its proof has no path, so only
+// computing the leaf value from the entry and the index refuses a wrong one.
+func TestSHA384AnEmptyPathDoesNotTakeASuppliedLeafValue(t *testing.T) {
+	v := loadSHA384Vectors(t)
+	seen := 0
+	for _, c := range v.Negatives {
+		if c.EntryDigest == "" {
+			continue
+		}
+		seen++
+		supplied, err := IncludedPeakWith(SHA384, c.Index, mustDecode(t, c.LeafValue), nil)
+		require.NoError(t, err)
+		require.Contains(t, c.Accumulator, hex.EncodeToString(supplied), c.ID)
+		leaf, err := LeafValueWith(SHA384, c.Index, nil, mustDecode(t, c.EntryDigest))
+		require.NoError(t, err)
+		peak, err := IncludedPeakWith(SHA384, c.Index, leaf, nil)
+		require.NoError(t, err)
+		require.NotContains(t, c.Accumulator, hex.EncodeToString(peak), c.ID)
+	}
+	require.Equal(t, 2, seen)
+
+	tree, err := NewWithHash(SHA384, unhexAll(t, v.Log.Nodes))
+	require.NoError(t, err)
+	root, err := tree.Root()
+	require.NoError(t, err)
+	proof, err := tree.InclusionProof(20, v.Log.MMRSize)
+	require.NoError(t, err)
+	require.Empty(t, proof.Witness)
+	verify := func(index uint64, value string) bool {
+		claimed := proof
+		claimed.LeafIndex = index
+		return VerifyInclusionWith(SHA384, LeafFormatMMR01, root, v.Log.MMRSize, index, mustDecode(t, value), claimed)
+	}
+	entry := v.Log.Leaves[20].EntryDigest
+	require.True(t, verify(20, entry))
+	require.False(t, verify(20, v.Log.Leaves[20].LeafValue))
+	for index := uint64(0); index < 20; index++ {
+		require.False(t, verify(index, entry), "index %d", index)
+	}
 }

@@ -182,3 +182,32 @@ fn a_sha256_accumulator_never_verifies_as_sha384() {
     }
     assert_eq!(seen, 2);
 }
+
+/// Leaf 20 of 21 is a peak by itself (node 38): its proof has no path, so only
+/// computing the leaf value from the entry and the index refuses a wrong one.
+#[test]
+fn an_empty_path_does_not_take_a_supplied_leaf_value() {
+    let (vectors, tree) = built();
+    let size = tree.size();
+    let root = LogHash::Sha384.root_from_peaks(&tree.peaks_at(size).unwrap());
+    let proof = tree.inclusion_proof(20, size).unwrap();
+    assert!(proof.witness.is_empty());
+    let entry = bytes(&vectors["log"]["leaves"][20]["entry_digest"]);
+    let leaf = bytes(&vectors["log"]["leaves"][20]["leaf_value"]);
+    let verify = |index: u64, value: &[u8]| {
+        let mut claimed = proof.clone();
+        claimed.leaf_index = index;
+        verify_inclusion_with(
+            LogHash::Sha384,
+            LeafFormat::Mmr01,
+            &root,
+            size,
+            index,
+            value,
+            &claimed,
+        )
+    };
+    assert!(verify(20, &entry));
+    assert!(!verify(20, &leaf));
+    assert!((0..20).all(|index| !verify(index, &entry)));
+}

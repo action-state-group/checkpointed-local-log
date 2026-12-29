@@ -730,6 +730,38 @@
     "7a05814a625f762ff8975a7cf8a36787f5b05c6a6487c23630922bfd0bd3f3f08a71500643e96ed46a325ab911c87178"
    ],
    "expect": "inclusion-mismatch"
+  },
+  {
+   "id": "fail-sha384-supplied-leaf-wrong-entry",
+   "description": "Index 38, empty path: the supplied leaf value is not that of the entry digest given.",
+   "kind": "inclusion",
+   "hash": "SHA-384",
+   "index": 38,
+   "leaf_value": "7a05814a625f762ff8975a7cf8a36787f5b05c6a6487c23630922bfd0bd3f3f08a71500643e96ed46a325ab911c87178",
+   "inclusion_proof_content": "82182680",
+   "trusted_accumulator": [
+    "d476960fb7b8c15f6d9cf8ead58361eb7123ce75408f34caf0a8b50eeb0d63bec9238df081ca1b0582017b6930873d7f",
+    "3407e4ec5c6b3c23c71678b79248da6fe505a0ac84deb3244b213fd4b6253cbe16ebf8ebeba3dd1d5c7d87be344ec7ca",
+    "7a05814a625f762ff8975a7cf8a36787f5b05c6a6487c23630922bfd0bd3f3f08a71500643e96ed46a325ab911c87178"
+   ],
+   "expect": "inclusion-mismatch",
+   "entry_digest": "7c2db09d310ece0b36d50c86e4c3e6641684948cd6fc03262b0d0ed91a6cfbc3cd5affd396c1f85fd0a109b103364b19"
+  },
+  {
+   "id": "fail-sha384-supplied-leaf-wrong-index",
+   "description": "Leaf 20's entry digest and leaf value claimed at index 37, with an empty path.",
+   "kind": "inclusion",
+   "hash": "SHA-384",
+   "index": 37,
+   "leaf_value": "7a05814a625f762ff8975a7cf8a36787f5b05c6a6487c23630922bfd0bd3f3f08a71500643e96ed46a325ab911c87178",
+   "inclusion_proof_content": "82182580",
+   "trusted_accumulator": [
+    "d476960fb7b8c15f6d9cf8ead58361eb7123ce75408f34caf0a8b50eeb0d63bec9238df081ca1b0582017b6930873d7f",
+    "3407e4ec5c6b3c23c71678b79248da6fe505a0ac84deb3244b213fd4b6253cbe16ebf8ebeba3dd1d5c7d87be344ec7ca",
+    "7a05814a625f762ff8975a7cf8a36787f5b05c6a6487c23630922bfd0bd3f3f08a71500643e96ed46a325ab911c87178"
+   ],
+   "expect": "inclusion-mismatch",
+   "entry_digest": "918044b4c8b9d9e7de7d40bd197972792f31157060ea46d9a5fc7076eb06788501d3a84ad1a8e745c8cdfaf5d8da41a0"
   }
  ]
 }

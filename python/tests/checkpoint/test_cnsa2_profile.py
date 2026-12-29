@@ -177,11 +177,29 @@ def test_consistency_vectors(case):
         _check_consistency(bytes.fromhex(case["consistency_proof_content"]), size_1, size_2, old, b"".join(ACC))
 
 
+def test_an_empty_path_does_not_let_a_supplied_leaf_value_stand_for_the_entry():
+    """Leaf 20 of 21 is a peak by itself (node 38): its proof has no path."""
+    size = MMR["log"]["mmr_size"]
+    root = _root(size)
+    proof = core.inclusion_proof(_Reader(), 20, size)
+    entry, leaf = (bytes.fromhex(MMR["log"]["leaves"][20][k]) for k in ("entry_digest", "leaf_value"))
+
+    def verify(leaf_index, value):
+        claimed = dataclasses.replace(proof, leaf_index=leaf_index)
+        return core.verify_inclusion(root, size, leaf_index, value, claimed, "sha384", leaf_format="mmr-profile-01")
+
+    assert not proof.witness and verify(20, entry)
+    assert not verify(20, leaf)  # computed from the value given, not taken as the leaf
+    assert not any(verify(other, entry) for other in range(20))
+
+
 @pytest.mark.parametrize("case", MMR["negatives"], ids=lambda c: c["id"])
 def test_the_mixed_hash_negatives_are_refused(case):
     if case["kind"] == "inclusion":
         trusted = [bytes.fromhex(a) for a in case["trusted_accumulator"]]
         leaf = bytes.fromhex(case["leaf_value"])
+        if "entry_digest" in case:  # the verifier computes the leaf value itself
+            leaf = profile01.leaf_value(case["index"], b"", bytes.fromhex(case["entry_digest"]), "sha384")
         try:
             _, path, _ = profile01.decode_inclusion_proof(bytes.fromhex(case["inclusion_proof_content"]), "sha384")
             if len(leaf) != 48 or any(len(a) != 48 for a in trusted):

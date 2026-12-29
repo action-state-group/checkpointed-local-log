@@ -75,3 +75,11 @@ the proof reaches the trusted accumulator (`inclusion-mismatch`,
 | `fail-sha256-leaf-under-sha384` | node-size |
 | `fail-sha256-inclusion-proof-under-sha384` | node-size |
 | `fail-sha384-tampered-leaf` | inclusion-mismatch |
+| `fail-sha384-supplied-leaf-wrong-entry` | inclusion-mismatch |
+| `fail-sha384-supplied-leaf-wrong-index` | inclusion-mismatch |
+
+The last two carry `entry_digest`. A check of such a case computes the leaf
+value from `entry_digest` and `index`; the `leaf_value` beside it is what a
+presenter supplies, and reaches the accumulator. Index 38 is a peak, so its
+path is empty and `included_root` returns the value it is given: a verifier
+that takes the supplied one accepts both.
