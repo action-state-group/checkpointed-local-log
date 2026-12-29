@@ -38,6 +38,7 @@ type Step = {
   submit?: Record<string, Outcome[]>;
   verify?: Record<string, boolean[]>;
   signingKeySeed?: string;
+  priorKeySeeds?: string[];
   expect?: { result?: unknown; error?: string };
 };
 type Case = {
@@ -91,11 +92,17 @@ async function replay(item: Case): Promise<void> {
   const runnerFor = (
     ids: string[],
     seed = vectors.signingKeySeed,
+    priorSeeds: string[] = [],
   ): CheckpointRunner =>
     new CheckpointRunner(store, {
       logId: vectors.logId,
       identity: createCheckpointIdentity(Buffer.from(seed, "hex")),
       witnessIds: ids,
+      priorKeys: priorSeeds.map((prior) => ({
+        logId: vectors.logId,
+        publicKey: createCheckpointIdentity(Buffer.from(prior, "hex"))
+          .publicKey,
+      })),
       entryCadence: item.config.cadenceEntries,
       ageCadenceMs: item.config.cadenceAgeMs,
       scanLimit: item.config.scanLimit,
@@ -153,6 +160,14 @@ async function replay(item: Case): Promise<void> {
       case "runCheckpoint":
         now = new Date(step.now!);
         if (step.signingKeySeed !== undefined) {
+          if (step.priorKeySeeds !== undefined) {
+            await runnerFor(
+              witnessIds,
+              step.signingKeySeed,
+              step.priorKeySeeds,
+            ).runOnce();
+            break;
+          }
           await expect(
             runnerFor(witnessIds, step.signingKeySeed).runOnce(),
             label,

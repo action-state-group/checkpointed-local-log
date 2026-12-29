@@ -31,7 +31,7 @@ run in order against one fresh, empty backend:
 | op | Meaning |
 |---|---|
 | `append` | Append `value` at `appendedAt` to the entry log |
-| `runCheckpoint` | One checkpoint runner pass at `now`. With `witnessIds`, that pass gives its checkpoint rows to those witnesses instead of the case's (a witness added later). With `signingKeySeed`, the pass is one by a runner with that key and no prior key, and `expect.error` is the refusal: `corrupt` |
+| `runCheckpoint` | One checkpoint runner pass at `now`. With `witnessIds`, that pass gives its checkpoint rows to those witnesses instead of the case's (a witness added later). With `signingKeySeed`, the pass is one by a runner with that key: given `priorKeySeeds` as the log's earlier keys it continues the log, and without them `expect.error` is the refusal, `corrupt` |
 | `deliverWitnesses` | One delivery pass at `now` over at most `limit` due rows per witness. Each witness answers its submits from `submit` and its receipt checks from `verify`, in order; every scripted answer must be used. `expect.result` is the number of rows that received a verified receipt |
 | `loadCll` | Read the state; `expect.result` is the backend contract's portable state |
 
