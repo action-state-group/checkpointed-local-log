@@ -41,10 +41,16 @@ from ..log.wire import normalize_time
 from . import core
 from .cose_wire import checkpoint_to_cose, _verify_either_form
 from .emit import CheckpointRecord
-from .sigprofile import TrustedKey, accepted, check_profile, log_hash
+from .sigprofile import ALG_ML_DSA_65, TrustedKey, accepted, check_profile, log_hash
 from .store import MemoryNodeStore
 
-__all__ = ["CheckpointSigner", "CheckpointRunner", "Ed25519CheckpointSigner", "checkpoint_timestamp"]
+__all__ = [
+    "CheckpointSigner",
+    "CheckpointRunner",
+    "Ed25519CheckpointSigner",
+    "MlDsa65CheckpointSigner",
+    "checkpoint_timestamp",
+]
 
 _COSE_ALG_EDDSA = -8
 
@@ -82,6 +88,39 @@ class Ed25519CheckpointSigner:
             raise ValueError("iss and sub are non-empty")
         protected = cbor2.dumps(
             {1: _COSE_ALG_EDDSA, 3: content_type, 4: self._public, 15: {1: issuer, 2: subject}},
+            canonical=True,
+        )
+        to_sign = cbor2.dumps(["Signature1", protected, b"", payload], canonical=True)
+        signature = self._private_key.sign(to_sign)
+        return cbor2.dumps(cbor2.CBORTag(18, [protected, {}, payload, signature]), canonical=True)
+
+
+class MlDsa65CheckpointSigner:
+    """Signs checkpoint statements with an in-memory ML-DSA-65 key (-49), the
+    algorithm draft -06 recommends. The ``kid``, and ``key_id``, is the key's
+    SHA-256 COSE Key Thumbprint. A verifier needs the public key itself:
+    :meth:`trusted_key`. A runner given this signer and no
+    ``checkpoint_keys`` trusts that key."""
+
+    def __init__(self, private_key) -> None:
+        from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
+
+        if not isinstance(private_key, MLDSA65PrivateKey):
+            raise TypeError("an MLDSA65PrivateKey is required")
+        self._private_key = private_key
+        self.public_key = private_key.public_key().public_bytes_raw()
+        self._kid = self.trusted_key("-").key_id()
+        self.key_id = self._kid.hex()
+
+    def trusted_key(self, log_id: str) -> TrustedKey:
+        """This signer's public key, trusted for ``log_id``."""
+        return TrustedKey(log_id, ALG_ML_DSA_65, self.public_key)
+
+    def sign_cose_statement(self, payload: bytes, *, content_type: str, issuer: str, subject: str) -> bytes:
+        if not issuer or not subject:
+            raise ValueError("iss and sub are non-empty")
+        protected = cbor2.dumps(
+            {1: ALG_ML_DSA_65, 3: content_type, 4: self._kid, 15: {1: issuer, 2: subject}},
             canonical=True,
         )
         to_sign = cbor2.dumps(["Signature1", protected, b"", payload], canonical=True)
@@ -200,6 +239,8 @@ class CheckpointRunner:
         if len(set(witness_ids)) != len(witness_ids):
             raise InvalidError("duplicate witness ID")
         authorized = None
+        if checkpoint_keys is None and isinstance(signer, MlDsa65CheckpointSigner):
+            checkpoint_keys = (signer.trusted_key(log_id),)
         if checkpoint_keys is not None:
             checkpoint_keys = tuple(checkpoint_keys)  # once: a generator would be spent by the check below
             authorized = frozenset(

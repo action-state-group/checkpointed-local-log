@@ -18,6 +18,7 @@ import {
   type CllState,
   type CheckpointSigningIdentity,
   type CheckpointStore,
+  type MlDsa65SigningIdentity,
   type WitnessState,
 } from "./types.js";
 
@@ -38,6 +39,12 @@ export interface CheckpointRunnerOptions {
    */
   readonly leafFormat?: LeafFormat;
 }
+/** `CheckpointRunnerOptions` with an ML-DSA-65 signer, whose stored
+ * checkpoint the runner checks under that key. */
+export type MlDsa65CheckpointRunnerOptions = Omit<
+  CheckpointRunnerOptions,
+  "identity"
+> & { readonly identity: MlDsa65SigningIdentity };
 /**
  * A store that declares `defaultsToMmr01` gets the mmr-profile-01 leaf for a
  * new log whose runner names no format: no older release can mix leaf formats
@@ -59,9 +66,17 @@ export class CheckpointRunner {
   private readonly newLogLeafFormat: LeafFormat;
   private readonly wake = new WakeSignal();
   private running = false;
+  // `ConstructorParameters` reads the last overload: the Ed25519 options.
+  public constructor(
+    store: CheckpointStore,
+    options: CheckpointRunnerOptions | MlDsa65CheckpointRunnerOptions,
+  );
+  public constructor(store: CheckpointStore, options: CheckpointRunnerOptions);
   public constructor(
     private readonly store: CheckpointStore,
-    private readonly options: CheckpointRunnerOptions,
+    private readonly options:
+      | CheckpointRunnerOptions
+      | MlDsa65CheckpointRunnerOptions,
   ) {
     validateIdentifier(options.logId);
     this.witnessIds = [...(options.witnessIds ?? [])];
@@ -179,7 +194,13 @@ export class CheckpointRunner {
       current.checkpointIndexedSeq !== undefined &&
       current.checkpointPeaks !== undefined
     ) {
-      const metadata = await storedCheckpointMetadata(current.checkpoint);
+      const { identity, logId } = this.options;
+      const metadata = await storedCheckpointMetadata(
+        current.checkpoint,
+        "privateKey" in identity
+          ? undefined
+          : [{ logId, publicKey: identity.publicKey }],
+      );
       if (
         current.checkpointSize > current.size ||
         leafCount(current.checkpointSize) !== current.checkpointIndexedSeq

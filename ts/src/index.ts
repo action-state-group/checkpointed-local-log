@@ -5,6 +5,7 @@ export * from "./mmr-node.js";
 export * from "./profile01.js";
 export * from "./checkpoint.js";
 export * from "./witness.js";
+export * from "./scrapi.js";
 export type { SignatureProfile, TrustedKey } from "./signature.js";
 export { verifyEd25519 } from "./ed25519.js";
 export { UntrustedCheckpointError } from "./trusted.js";

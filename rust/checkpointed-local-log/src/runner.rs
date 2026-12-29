@@ -198,6 +198,7 @@ pub struct CheckpointRunner<B: ?Sized, S> {
     config: RunnerConfig,
     store: Arc<B>,
     signer: S,
+    prior_keys: Vec<TrustedKey>,
     legacy_claims: bool,
     lock: Mutex<()>,
     wake: Wake,
@@ -217,10 +218,24 @@ where
             config,
             store,
             signer,
+            prior_keys: Vec::new(),
             legacy_claims: false,
             lock: Mutex::new(()),
             wake: Wake::default(),
         })
+    }
+
+    /// Also accepts a stored checkpoint signed under one of `keys`, the keys
+    /// this log signed with before (Go `RunnerConfig.PriorSigners`), so a
+    /// log that moved to a new key or algorithm continues from the checkpoint
+    /// the old key signed. New checkpoints are signed by the runner's signer
+    /// alone. A key whose `log_id` is not this runner's is `invalid`.
+    pub fn with_prior_keys(mut self, keys: Vec<TrustedKey>) -> Result<Self> {
+        if keys.iter().any(|key| key.log_id != self.config.log_id) {
+            return Err(Error::invalid("a prior key is for another log"));
+        }
+        self.prior_keys = keys;
+        Ok(self)
     }
 
     /// Signs this log's checkpoints in the draft -01 claim form
@@ -396,32 +411,40 @@ where
         if expected != checkpoint.peaks {
             return Err(Error::corrupt("stored checkpoint peaks mismatch"));
         }
-        self.check_statement(&checkpoint.bytes, checkpoint.size, &expected)
-            .map_err(|reason| Error::corrupt(format!("stored checkpoint {reason}")))
+        self.check_statement(
+            &checkpoint.bytes,
+            checkpoint.size,
+            &expected,
+            &self.prior_keys,
+        )
+        .map_err(|reason| Error::corrupt(format!("stored checkpoint {reason}")))
     }
 
-    /// Checks that `statement` verifies under this runner's signer key and
-    /// profile for its log (Ed25519 or ML-DSA) and is its checkpoint of
+    /// Checks that `statement` verifies under this runner's signer key, or
+    /// one of `prior`, and for its log (Ed25519 or ML-DSA) and is its checkpoint of
     /// `peaks` at `size`.
     fn check_statement(
         &self,
         statement: &[u8],
         size: u64,
         peaks: &[Vec<u8>],
+        prior: &[TrustedKey],
     ) -> std::result::Result<(), &'static str> {
         let key = TrustedKey {
             log_id: self.config.log_id.clone(),
             public_key: self.signer.public_key(),
         };
         let profile = self.signer.profile();
-        let verified = verify_either_form(statement, &[key], profile);
+        let mut keys = vec![key];
+        keys.extend_from_slice(prior);
+        let verified = verify_either_form(statement, &keys, profile);
         let decoded = match verified.decoded {
             Some(decoded) if verified.ok => decoded,
             _ => return Err("signature mismatch"),
         };
         if decoded.issuer != self.config.log_id
             || decoded.log_id != self.config.log_id
-            || decoded.key_id != self.signer.key_id()
+            || (prior.is_empty() && decoded.key_id != self.signer.key_id())
             || decoded.mmr_size != size
             || decoded.peaks != peaks
             || decoded.root != hex::encode(profile.log_hash().root_from_peaks(peaks))
@@ -534,7 +557,7 @@ where
         .map_err(|e| Error::with_source(ErrorCode::Corrupt, "checkpoint cut", e))?;
         let statement = cut.statement.map_err(sign_error)?;
         // As in Go, a statement that does not verify is never committed.
-        self.check_statement(&statement, size, &peaks)
+        self.check_statement(&statement, size, &peaks, &[])
             .map_err(|reason| Error::invalid(format!("newly signed checkpoint {reason}")))?;
         Ok(statement)
     }
@@ -902,6 +925,63 @@ mod tests {
             );
             assert_corrupt(state, config(), key());
         }
+    }
+
+    /// A log that moves to a new key or algorithm continues (draft -06,
+    /// "Changing the signing key or algorithm").
+    #[test]
+    fn a_runner_continues_a_log_under_a_new_key_when_given_the_old_one() {
+        use crate::checkpoint::{verify_checkpoint_cose_with_keys, MlDsaAlgorithm, MlDsaSigner};
+        let new = || MlDsaSigner::from_seed(MlDsaAlgorithm::MlDsa65, &[9; 32]).unwrap();
+        let old = TrustedKey {
+            log_id: "unit-log".into(),
+            public_key: key().verifying_key().to_bytes().to_vec(),
+        };
+        let store = checkpointed_store();
+        let before = store.load_cll().unwrap();
+        let before_size = before.checkpoint.as_ref().unwrap().size;
+
+        // Without the old key the stored checkpoint is not this runner's.
+        assert_corrupt(before.clone(), config(), new());
+        // Nor with a key that did not sign it.
+        let other = TrustedKey {
+            public_key: SigningKey::from_bytes(&[8; 32])
+                .verifying_key()
+                .to_bytes()
+                .to_vec(),
+            ..old.clone()
+        };
+        let wrong = CheckpointRunner::new(config(), store.clone(), new())
+            .unwrap()
+            .with_prior_keys(vec![other])
+            .unwrap();
+        let error = wrong.run_once(at("2026-10-01T12:01:00.000Z")).unwrap_err();
+        assert_eq!(error.code(), ErrorCode::Corrupt, "{error}");
+
+        let runner = CheckpointRunner::new(config(), store.clone(), new())
+            .unwrap()
+            .with_prior_keys(vec![old.clone()])
+            .unwrap();
+        append(&store, 3, "2026-10-01T12:00:03.000Z");
+        append(&store, 4, "2026-10-01T12:00:04.000Z");
+        runner.catch_up(at("2026-10-01T12:00:05.000Z")).unwrap();
+        let state = store.load_cll().unwrap();
+        let bytes = &state.checkpoint.as_ref().unwrap().bytes;
+        let verified = verify_checkpoint_cose_with_keys(bytes, &[new().trusted_key("unit-log")]);
+        assert!(verified.ok, "{:?}", verified.errors);
+        assert_eq!(verified.decoded.unwrap().prev_size, before_size);
+
+        // A key of another log is not one of this log's prior keys.
+        let foreign = TrustedKey {
+            log_id: "other-log".into(),
+            ..old
+        };
+        let error = CheckpointRunner::new(config(), store, new())
+            .unwrap()
+            .with_prior_keys(vec![foreign])
+            .err()
+            .unwrap();
+        assert_eq!(error.code(), ErrorCode::Invalid, "{error}");
     }
 
     #[test]
