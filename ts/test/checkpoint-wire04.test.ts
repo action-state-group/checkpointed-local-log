@@ -77,10 +77,17 @@ const pkcs8 = Buffer.concat([
 const resign = (
   cose: Uint8Array,
   edit: (claims: Map<string, unknown>) => void,
+  alg?: number,
 ): Uint8Array => {
-  const [protectedBytes, , payload] = decode(cose.subarray(1), {
+  const [signed, , payload] = decode(cose.subarray(1), {
     useMaps: true,
   }) as [Uint8Array, unknown, Uint8Array];
+  let protectedBytes = signed;
+  if (alg !== undefined) {
+    const header = decode(signed, { useMaps: true }) as Map<number, unknown>;
+    header.set(1, alg);
+    protectedBytes = canonical(header);
+  }
   const claims = decode(payload, { useMaps: true }) as Map<string, unknown>;
   edit(claims);
   const changed = canonical(claims);
@@ -102,8 +109,8 @@ const resign = (
 };
 
 /** The same checkpoint in the draft -01 claim form. */
-const asDraft01 = (cose: Uint8Array): Uint8Array =>
-  resign(cose, (claims) => {
+const asDraft01 = (cose: Uint8Array): Uint8Array => {
+  const rewrite = (claims: Map<string, unknown>) => {
     for (const name of ["commitment", "prev_commitment"]) {
       const bytes = claims.get(name) as Uint8Array;
       const peaks: Uint8Array[] = [];
@@ -133,7 +140,10 @@ const asDraft01 = (cose: Uint8Array): Uint8Array =>
         ["new_peaks", newPeaks],
       ]),
     );
-  });
+  };
+  // The -01 form names EdDSA (-8), not -19.
+  return resign(cose, rewrite, -8);
+};
 
 describe("draft -04 checkpoint claims", () => {
   it.each([
