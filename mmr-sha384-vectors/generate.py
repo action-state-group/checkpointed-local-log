@@ -233,7 +233,25 @@ def build() -> dict:
     add_i("fail-sha384-tampered-leaf",
           "Leaf 0's SHA-384 leaf value with a bit flipped: sizes are right, the hash is not.",
           0, bytes([leaf0[0] ^ 1]) + leaf0[1:], path0, acc)
-    want = {"fail-sha384-tampered-path": "consistency-mismatch", "fail-sha384-tampered-leaf": "inclusion-mismatch"}
+    # Index 38 is a peak: its path is empty, and included_root returns whatever
+    # value it is given. A verifier that takes the supplied leaf_value accepts
+    # both of these; one that computes it from entry_digest and index does not.
+    def add_supplied(cid, desc, i, entry):
+        supplied = db.get(38)
+        assert verify_inclusion("SHA-384", i, supplied, [], acc) == "valid"
+        add_i(cid, desc, i, supplied, [], acc)
+        neg[-1]["entry_digest"] = hx(entry)
+        neg[-1]["expect"] = verify_inclusion("SHA-384", i, P384.leaf_value(i, b"", entry), [], acc)
+
+    add_supplied("fail-sha384-supplied-leaf-wrong-entry",
+                 "Index 38, empty path: the supplied leaf value is not that of the entry digest given.",
+                 38, d384[0])
+    add_supplied("fail-sha384-supplied-leaf-wrong-index",
+                 "Leaf 20's entry digest and leaf value claimed at index 37, with an empty path.",
+                 37, d384[20])
+    want = {"fail-sha384-tampered-path": "consistency-mismatch", "fail-sha384-tampered-leaf": "inclusion-mismatch",
+            "fail-sha384-supplied-leaf-wrong-entry": "inclusion-mismatch",
+            "fail-sha384-supplied-leaf-wrong-index": "inclusion-mismatch"}
     for c in neg:
         assert c["expect"] == want.get(c["id"], "node-size"), c["id"]
 

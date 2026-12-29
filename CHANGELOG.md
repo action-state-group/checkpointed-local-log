@@ -7,6 +7,11 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+- **Vectors: a supplied leaf value does not stand for the entry (#521).** `mmr-sha384-vectors` has
+  two more inclusion negatives with an empty path, each giving `entry_digest` beside the
+  `leaf_value` a presenter supplies: a verifier that does not compute the leaf value accepts both.
+  All four libraries have a test that they compute it.
+
 - **A witness delivery runner sends one log's checkpoints (#516).** It takes the `(issuer, log id)`
   of the first checkpoint that verifies; a checkpoint of another log in its queue stays retryable
   and is not sent. A runner needs a queue of one log (its own store, or a view of one); it takes

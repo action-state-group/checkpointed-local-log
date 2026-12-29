@@ -88,6 +88,32 @@ describe.each([
       ).toBe(c.leaf_value);
   });
 
+  // Leaf 20 of 21 is a peak by itself (node 38): its proof has no path, so only
+  // computing the leaf value from the entry and the index refuses a wrong one.
+  it("an empty path does not take a supplied leaf value", async () => {
+    const log = v.logs.find((l) => l.name === "wg-mmr39")!;
+    const tree = await build(m, log);
+    const root = await tree.root();
+    const proof = await m.inclusionProof(tree, 20n);
+    expect(proof.witness).toEqual([]);
+    // No path: the proof is the peaks to the left, bagged nearest first.
+    const bag = [...proof.peaks_left].reverse().map(bytes);
+    const entry = bytes(log.leaves[20]!.entry_digest);
+    const verify = (index: bigint, value: Uint8Array) =>
+      m.verifyInclusionValue(
+        root,
+        tree.size,
+        index,
+        value,
+        bag,
+        "mmr-profile-01",
+      );
+    expect(await verify(20n, entry)).toBe(true);
+    expect(await verify(20n, bytes(log.leaves[20]!.leaf_value))).toBe(false);
+    for (let index = 0n; index < 20n; index++)
+      expect(await verify(index, entry)).toBe(false);
+  });
+
   it.each(v.logs.map((log) => [log.name, log] as const))(
     "%s: nodes, peaks and accumulator",
     async (_name, log) => {
