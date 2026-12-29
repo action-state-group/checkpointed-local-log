@@ -9,7 +9,8 @@ TypeScript) and its drafts are documented here. The format follows
 
 - **TypeScript: the checkpoint runner refuses a stored checkpoint signed by another key (#528),**
   as Go's, Python's and Rust's runners do. Before, it accepted one signed by any Ed25519 key; it
-  now reports `corrupt`. A log whose key changed names the earlier keys in `priorKeys`.
+  now reports `corrupt`. A log whose key changed names the earlier keys in `priorKeys`; so does a
+  log moving from Ed25519 to ML-DSA-65, which the runner otherwise reports as `corrupt`.
 - **Python and TypeScript: ML-DSA-65 signers (#493).** `MlDsa65CheckpointSigner` and
   `createMlDsa65CheckpointIdentity` sign with the algorithm draft -06 recommends; their runners
   check the stored checkpoint under that key. Ed25519 signing is unchanged.

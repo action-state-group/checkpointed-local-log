@@ -71,18 +71,18 @@ type Config struct {
 // later); deliverWitnesses is one delivery pass whose
 // witnesses answer from Submit and Verify, in order; loadCll reads the state.
 type Step struct {
-	Op         string               `json:"op"`
-	Value      string               `json:"value,omitempty"`
-	AppendedAt string               `json:"appendedAt,omitempty"`
-	Now        string               `json:"now,omitempty"`
-	WitnessIDs []string             `json:"witnessIds,omitempty"`
+	Op         string   `json:"op"`
+	Value      string   `json:"value,omitempty"`
+	AppendedAt string   `json:"appendedAt,omitempty"`
+	Now        string   `json:"now,omitempty"`
+	WitnessIDs []string `json:"witnessIds,omitempty"`
 	// SigningKeySeed makes this checkpoint pass one by a runner with another
 	// signing key and no prior keys, which refuses the stored checkpoint.
-	SigningKeySeed string `json:"signingKeySeed,omitempty"`
-	Limit      int                  `json:"limit,omitempty"`
-	Submit     map[string][]Outcome `json:"submit,omitempty"`
-	Verify     map[string][]bool    `json:"verify,omitempty"`
-	Expect     *Expect              `json:"expect,omitempty"`
+	SigningKeySeed string               `json:"signingKeySeed,omitempty"`
+	Limit          int                  `json:"limit,omitempty"`
+	Submit         map[string][]Outcome `json:"submit,omitempty"`
+	Verify         map[string][]bool    `json:"verify,omitempty"`
+	Expect         *Expect              `json:"expect,omitempty"`
 }
 
 // Outcome is a scripted witness answer: a receipt, or an error that is
@@ -144,7 +144,7 @@ func otherSigningKey() Case {
 		Description: "A runner whose signing key did not sign the stored checkpoint, and which is given no prior key, " +
 			"refuses the state as corrupt and writes nothing.",
 		Config: Config{CadenceEntries: 1, CadenceAgeMs: 60_000, ScanLimit: 10, WitnessIDs: []string{}, BaseBackoffMs: 1000, MaxBackoffMs: 8000},
-		Steps: []Step{appendStep(1, 0), checkpointStep(time.Second), load(), appendStep(2, time.Second), other, load()},
+		Steps:  []Step{appendStep(1, 0), checkpointStep(time.Second), load(), appendStep(2, time.Second), other, load()},
 	}
 }
 
