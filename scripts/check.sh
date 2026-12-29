@@ -6,8 +6,10 @@
 #                             ASG_CHECK_BASE (default: the merge base with
 #                             origin/main), uncommitted and untracked files
 #                             included. A changed tree runs its whole lint
-#                             and unit suite. Everything else runs on the pull
-#                             request; .asg-local-check names the jobs.
+#                             and unit suite. A change to checkpoint code also
+#                             runs same-revision interoperability, which needs
+#                             all four toolchains. Everything else runs on the
+#                             pull request; .asg-local-check names the jobs.
 #   scripts/check.sh --full   everything: Go, TypeScript (Node.js 22 and 24),
 #                             Python 3.12 and 3.9, Rust, the storage interlock,
 #                             same-revision interoperability, the research
@@ -15,7 +17,8 @@
 #
 # Needs Go, npm, Rust (stable, rustfmt, clippy), Python 3.12 (and 3.9 for
 # --full) found by `uv python find` or as python3.12/python3.9, and a running
-# Docker daemon; the light run needs only what the changed trees use. Starting
+# Docker daemon; the light run needs only what the changed trees use (all four
+# toolchains for a checkpoint change). Starting
 # a container also needs perl, for the run's lock. With
 # DOCKER_HOST unset, the current docker context's endpoint is used, and for a
 # Colima socket testcontainers is pointed at /var/run/docker.sock inside it.
@@ -575,7 +578,7 @@ summarize() {
 }
 
 # --- Light selection ---------------------------------------------------------
-sel_go=false sel_ts=false sel_python=false sel_rust=false sel_vectors=false sel_tooling=false
+sel_go=false sel_ts=false sel_python=false sel_rust=false sel_vectors=false sel_tooling=false sel_interop=false
 # Sets the sel_* flags from every path that differs from ASG_CHECK_BASE
 # (asg-local-check sets it to this branch's last commit that passed), or from the
 # merge base with origin/main when it is unset or empty. A rename counts at both
@@ -617,6 +620,18 @@ select_changed() {
       .github/scripts/use-node-headers.sh | .github/scripts/check-native-addons.sh) sel_ts=true ;;
       .github/* | scripts/*) sel_tooling=true ;;
     esac
+    # What one library writes or signs in a checkpoint, the others must read
+    # byte for byte; no tree's own suite shows that.
+    case $path in
+      go/checkpoint/* | go/mmr/* | go/internal/ed25519strict/* | go/test/interop/checkpoint/* | \
+        python/checkpoint/* | \
+        rust/checkpointed-local-log/src/checkpoint.rs | rust/checkpointed-local-log/src/mmr.rs | \
+        rust/checkpointed-local-log/src/wire02.rs | \
+        rust/checkpointed-local-log/examples/interop_checkpoint.rs | \
+        ts/src/checkpoint*.ts | ts/src/signature.ts | ts/src/ed25519.ts | ts/src/mmr*.ts | \
+        ts/src/wire02.ts | ts/test/interop/* | \
+        .github/scripts/check_checkpoint_interop.sh) sel_interop=true ;;
+    esac
   done < "$work/changed"
 }
 
@@ -656,11 +671,16 @@ resolve_node24() {
   dir=$(node_dir 24) && export PATH="$dir:$PATH" && node -v
 }
 light_run() {
-  if $sel_ts; then step "node.js 24" resolve_node24; fi
+  if $sel_ts || $sel_interop; then step "node.js 24" resolve_node24; fi
   if $sel_go; then group go light_go_group; fi
   if $sel_ts; then group ts light_ts_group; fi
   if $sel_python || $sel_rust; then group python-rust light_python_rust_group; fi
   wait_groups
+  if $sel_interop; then
+    # The TypeScript group installs ts/node_modules when it runs.
+    $sel_ts || step "ts: npm ci" ts_install
+    step "same-revision interoperability" interop
+  fi
   if $sel_vectors; then step "research vectors" research_vectors; fi
   # The Python suite already ran these.
   if $sel_tooling && ! $sel_python; then step "tooling tests" tooling_tests; fi
