@@ -61,8 +61,9 @@ compares built first; `scripts/check.sh` does that):
 `scripts/check.sh` is the light check: it runs lint, vet, format and the unit
 suites of the trees the branch changes (against the merge base with
 `origin/main`, or since the commit `ASG_CHECK_BASE` names, when it is set to one
-the branch descends from), plus the neutrality checks. It needs only the tools those trees
-use, and a running Docker daemon for their database tests (the current docker
+the branch descends from), the checkpoint interoperability script when a
+library's checkpoint code changes, plus the neutrality checks. It needs only the tools those trees
+use (all four toolchains for a checkpoint code change), and a running Docker daemon for their database tests (the current docker
 context is used when `DOCKER_HOST` is unset).
 
 `scripts/check.sh --full` runs everything locally, including the storage

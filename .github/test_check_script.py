@@ -587,6 +587,9 @@ GO = ["go: quality", "go: unit tests", "go: race tests"]
 TS = ["node.js 24", "ts: npm ci", "ts: quality", "ts: unit and build", "ts: browser", "ts: mysql", "ts: package smoke"]
 PYTHON = ["python 3.12: test"]
 RUST = ["rust: test", "rust: cross-language vectors"]
+INTEROP = ["same-revision interoperability"]
+# For a tree other than ts/, what interop needs of TypeScript first.
+NODE = ["node.js 24", "ts: npm ci"]
 
 
 def light(tree: dict, **fake: str) -> subprocess.CompletedProcess:
@@ -602,7 +605,16 @@ def light(tree: dict, **fake: str) -> subprocess.CompletedProcess:
     [
         ("", []),
         ("README.md docs/x.md spec/a.md", []),
-        ("go/mmr/tree.go", GO),
+        ("go/store/cadence.go", GO),
+        ("go/mmr/tree.go", GO + NODE + INTEROP),
+        ("go/checkpoint/checkpoint.go", GO + NODE + INTEROP),
+        ("python/checkpoint/cose_wire.py", PYTHON + RUST + NODE + INTEROP),
+        ("rust/checkpointed-local-log/src/checkpoint.rs", RUST + NODE + INTEROP),
+        ("ts/src/checkpoint.ts", TS + INTEROP),
+        # The CBOR readers the checkpoint code decodes with.
+        ("python/cbor.py", PYTHON + RUST + NODE + INTEROP),
+        ("rust/checkpointed-local-log/src/scrapi.rs", RUST + NODE + INTEROP),
+        (".github/scripts/check_checkpoint_interop.sh", ["tooling tests"] + NODE + INTEROP),
         ("ts/src/index.ts", TS),
         ("ts/test/testdata/runner-vectors.json", GO + TS),
         ("python/cll/log.py", PYTHON + RUST),
