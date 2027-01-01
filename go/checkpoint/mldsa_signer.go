@@ -56,6 +56,10 @@ func NewTrustedSignerForLog(issuer, subject string, key TrustedKey, profile Sign
 // LogID is the log the signer is trusted for.
 func (t TrustedSigner) LogID() string { return t.logID }
 
+// Issuer is the iss of the signer's log. Two logs can have one LogID: compare
+// (Issuer, LogID).
+func (t TrustedSigner) Issuer() string { return t.issuer }
+
 // PublicKey returns a copy of the signer's public key bytes: the raw FIPS 204
 // key for ML-DSA, the raw 32 bytes for Ed25519.
 func (t TrustedSigner) PublicKey() []byte { return append([]byte(nil), t.key.Pub...) }

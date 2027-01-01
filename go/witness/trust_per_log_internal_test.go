@@ -48,4 +48,30 @@ func TestWitnessKeyIsHeldForOneLog(t *testing.T) {
 		require.ErrorIs(t, err, ErrSignerNotTrusted)
 	}
 	require.True(t, found)
+
+	// Two logs of one log id are told apart by their issuers, in either order.
+	signers := map[string]checkpoint.TrustedSigner{}
+	records := map[string]checkpoint.Record{}
+	statements := map[string][]byte{}
+	pair := []string{"separator in iss, sub equal to iss", "the joined pair giving that text"}
+	for _, c := range vectors.Cases {
+		if c.Name != pair[0] && c.Name != pair[1] {
+			continue
+		}
+		signers[c.Name], err = checkpoint.NewTrustedSignerForLog(c.Iss, c.Sub, key, checkpoint.ProfileDefault)
+		require.NoError(t, err)
+		statements[c.Name], err = hex.DecodeString(c.COSE)
+		require.NoError(t, err)
+		records[c.Name], err = checkpoint.ParseRecord(statements[c.Name])
+		require.NoError(t, err)
+	}
+	require.Len(t, signers, 2)
+	require.Equal(t, records[pair[0]].LogID, records[pair[1]].LogID)
+	for _, order := range [][]checkpoint.TrustedSigner{
+		{signers[pair[0]], signers[pair[1]]}, {signers[pair[1]], signers[pair[0]]},
+	} {
+		for _, name := range pair {
+			require.NoError(t, verifyCheckpointSignature(statements[name], records[name], order), name)
+		}
+	}
 }
