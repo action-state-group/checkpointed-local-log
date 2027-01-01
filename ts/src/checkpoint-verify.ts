@@ -49,7 +49,7 @@ export interface CheckpointMetadata {
    * give one `logId`: compare `(issuer, logId)`.
    */
   readonly logId: string;
-  /** The signed `iss`, whose trusted key signs every log of it. */
+  /** The signed `iss`. A trusted key is held for one log of it. */
   readonly issuer: string;
   readonly size: bigint;
   readonly peaks: readonly Uint8Array[];

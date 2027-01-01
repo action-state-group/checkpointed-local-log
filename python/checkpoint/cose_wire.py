@@ -1307,7 +1307,7 @@ def checkpoint_key_header(
     statement: bytes, trusted_keys: Sequence[TrustedKey] | None, profile: str = "default"
 ) -> dict[str, str]:
     """The :data:`CHECKPOINT_KEY_HEADER` to send with ``statement``: the key in
-    ``trusted_keys`` for the statement's log (CWT ``iss``), algorithm and
+    ``trusted_keys`` for the statement's log (CWT ``iss`` and ``sub``), algorithm and
     ``kid`` under ``profile``, for ML-DSA only (-49 and -50; -50 under
     ``"cnsa2"``). ``{}`` for any other statement, or when no key matches. This
     selects a key by what the statement says about itself and checks no
