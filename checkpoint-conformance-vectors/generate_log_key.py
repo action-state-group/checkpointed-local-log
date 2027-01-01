@@ -60,7 +60,26 @@ def vectors() -> dict:
         ["separator in sub", "separator in iss, another sub"],
         ["separator in iss, sub equal to iss", "the joined pair giving that text"],
     ]
-    return {"public_key_hex": raw_public(SEED).hex(), "cases": cases, "different_logs": different_logs}
+    # A trusted key is held for one log, (iss, sub) together. "sub" absent is
+    # the log whose sub equals iss: a key given with an issuer only never
+    # counts for the issuer's other logs.
+    trust = [
+        {"case": case, "iss": iss, **({} if sub is None else {"sub": sub}), "outcome": outcome}
+        for case, iss, sub, outcome in (
+            ("sub equal to iss", ISS, None, "verified"),
+            ("sub equal to iss", ISS, ISS, "verified"),
+            ("pre-02 sub of this size", ISS, None, "verified"),
+            ("an unrelated sub", ISS, None, "no-covering-key"),
+            ("an unrelated sub", ISS, "urn:example:log:a", "verified"),
+            ("an unrelated sub", ISS, f"{ISS}/logs/3", "no-covering-key"),
+            ("sub equal to iss", ISS, "urn:example:log:a", "no-covering-key"),
+            ("issuer a, sub a/logs/1", "a", None, "no-covering-key"),
+            ("separator in sub", f"a{SEP}b", "c", "no-covering-key"),
+            ("separator in sub", "a", f"b{SEP}c", "verified"),
+        )
+    ]
+    return {"public_key_hex": raw_public(SEED).hex(), "cases": cases, "different_logs": different_logs,
+            "trust": trust}
 
 
 def main() -> int:

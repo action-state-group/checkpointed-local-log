@@ -92,7 +92,12 @@ export class CheckpointRunner {
       throw new TypeError("too many witnesses");
     this.witnessIds.forEach(validateIdentifier);
     this.priorKeys = copyTrustedKeys(options.priorKeys) ?? [];
-    if (this.priorKeys.some((key) => key.logId !== options.logId))
+    if (
+      this.priorKeys.some(
+        (key) =>
+          key.logId !== options.logId || (key.sub ?? key.logId) !== key.logId,
+      )
+    )
       throw new TypeError("a prior key is for another log");
     this.entryCadence = options.entryCadence ?? 100;
     this.ageCadenceMs = options.ageCadenceMs ?? 15 * 60_000;

@@ -147,5 +147,63 @@
       "separator in iss, sub equal to iss",
       "the joined pair giving that text"
     ]
+  ],
+  "trust": [
+    {
+      "case": "sub equal to iss",
+      "iss": "https://producer.example",
+      "outcome": "verified"
+    },
+    {
+      "case": "sub equal to iss",
+      "iss": "https://producer.example",
+      "sub": "https://producer.example",
+      "outcome": "verified"
+    },
+    {
+      "case": "pre-02 sub of this size",
+      "iss": "https://producer.example",
+      "outcome": "verified"
+    },
+    {
+      "case": "an unrelated sub",
+      "iss": "https://producer.example",
+      "outcome": "no-covering-key"
+    },
+    {
+      "case": "an unrelated sub",
+      "iss": "https://producer.example",
+      "sub": "urn:example:log:a",
+      "outcome": "verified"
+    },
+    {
+      "case": "an unrelated sub",
+      "iss": "https://producer.example",
+      "sub": "https://producer.example/logs/3",
+      "outcome": "no-covering-key"
+    },
+    {
+      "case": "sub equal to iss",
+      "iss": "https://producer.example",
+      "sub": "urn:example:log:a",
+      "outcome": "no-covering-key"
+    },
+    {
+      "case": "issuer a, sub a/logs/1",
+      "iss": "a",
+      "outcome": "no-covering-key"
+    },
+    {
+      "case": "separator in sub",
+      "iss": "a\u001fb",
+      "sub": "c",
+      "outcome": "no-covering-key"
+    },
+    {
+      "case": "separator in sub",
+      "iss": "a",
+      "sub": "b\u001fc",
+      "outcome": "verified"
+    }
   ]
 }

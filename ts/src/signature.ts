@@ -14,8 +14,14 @@ import { sha256 } from "./sha256.js";
  * its algorithm: 32 bytes Ed25519, 1952 ML-DSA-65, 2592 ML-DSA-87; a key of
  * any other length covers no statement.
  */
+/**
+ * A key trusted for one log, `(iss, sub)`: `logId` is the `iss`, and `sub` is
+ * given only when it differs from it, so a key given with the issuer only never
+ * counts for the issuer's other logs.
+ */
 export interface TrustedKey {
   readonly logId: string;
+  readonly sub?: string;
   readonly publicKey: Uint8Array;
 }
 
@@ -23,8 +29,9 @@ export interface TrustedKey {
 export const copyTrustedKeys = (
   keys: readonly TrustedKey[] | undefined,
 ): readonly TrustedKey[] | undefined =>
-  keys?.map(({ logId, publicKey }) => ({
+  keys?.map(({ logId, sub, publicKey }) => ({
     logId,
+    ...(sub === undefined ? {} : { sub }),
     publicKey: Uint8Array.from(publicKey),
   }));
 

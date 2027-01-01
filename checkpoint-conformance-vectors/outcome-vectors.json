@@ -7375,7 +7375,7 @@
    "keys": [
     "ml-dsa-65"
    ],
-   "expected": "signature-invalid"
+   "expected": "no-covering-key"
   },
   {
    "name": "ed25519 iss and sub with a space and punctuation, no key list",

@@ -150,6 +150,7 @@ from .sigprofile import (
     accepted,
     check_profile,
     key_fits_alg,
+    log_id_of,
     log_hash,
     node_size,
     signature_length,
@@ -541,7 +542,7 @@ class DecodedCheckpointCose:
     cadence_invalid: bool = False
     #: The claims are in the draft -01 form, not the current one.
     earlier_form: bool = False
-    #: The signed ``iss``, whose trusted key signs every log of it. ``log_id``
+    #: The signed ``iss``. A trusted key is held for one log of it. ``log_id``
     #: is ``iss`` when ``sub`` equals it (or has the pre-02 form), otherwise
     #: ``iss``, U+001F and ``sub``. No character is refused, so two logs can
     #: give one ``log_id``: compare ``(issuer, log_id)``.
@@ -850,6 +851,12 @@ def _is_issued_at(text: str) -> bool:
     return not ((year, month, day) == (9999, 12, 31) and utc_minute >= 24 * 60)
 
 
+def _signed_log_id(issuer: str, subject: str, mmr_size: object, ml_dsa: bool) -> str:
+    """The log id a checkpoint's signed claims name."""
+    legacy = not ml_dsa and subject == f"{issuer}#{mmr_size}"
+    return issuer if legacy else log_id_of(issuer, subject)
+
+
 def _decode_claims(
     payload: bytes,
     *,
@@ -928,8 +935,7 @@ def _decode_claims(
     # Writers sign sub equal to iss. Ed25519 checkpoints signed before -02 carry
     # "<iss>#<size>", which names the same log. Any other sub is another log of
     # the same issuer.
-    same_log = subject == issuer or (not ml_dsa and subject == f"{issuer}#{mmr_size}")
-    log_id = issuer if same_log else f"{issuer}\x1f{subject}"
+    log_id = _signed_log_id(issuer, subject, mmr_size, ml_dsa)
 
     # A cadence never fails a checkpoint. Major type 0 is an unsigned integer;
     # a float, null or negative integer is not one.
@@ -1203,7 +1209,6 @@ def checkpoint_outcome(
         order_only = claims.reason == CLAIMS_NOT_DETERMINISTIC
         if not claims.ok and not order_only:
             return "malformed"
-        issuer = claims.decoded.issuer if claims.ok else _statement_log(cose)
     except HashFailureError:
         raise
     except Exception:  # noqa: BLE001 -- a statement that cannot be read
@@ -1230,7 +1235,7 @@ def checkpoint_outcome(
         for key in trusted_keys
         if isinstance(key, TrustedKey)
         and key.fits()
-        and key.log_id == issuer
+        and _covers_log(key, cose)
         and key_fits_alg(key, alg, profile)
         and key.key_id(profile) == kid
     ]
@@ -1316,6 +1321,7 @@ def checkpoint_key_header(
         protected = cbor_loads(cbor_loads(cose).value[0])
         alg = protected.get(1)
         log_id = _text(protected.get(_HDR_CWT_CLAIMS).get(1))
+        subject = _text(protected.get(_HDR_CWT_CLAIMS).get(2))
     except Exception:  # noqa: BLE001 -- an unreadable statement has no key to name
         return {}
     if alg not in (ALG_ML_DSA_65, ALG_ML_DSA_87) or not accepted(alg, profile):
@@ -1324,6 +1330,7 @@ def checkpoint_key_header(
         if (
             isinstance(key, TrustedKey)
             and key.log_id == log_id
+            and key.log_identity == log_id_of(log_id, subject)
             and key.fits()
             and key.alg == alg
             and key.key_id(profile) == kid
@@ -1390,7 +1397,7 @@ def _verify_trusted(
             continue
         checked = _check_parsed(_verified_fields(cose_bytes, payload), kid, CoseCheckpointVerification(), profile)
         statement_log = checked.decoded.issuer if checked.ok else _statement_log(cose_bytes)
-        if (checked.ok or checked.reason) and statement_log != key.log_id:
+        if (checked.ok or checked.reason) and (statement_log != key.log_id or not _covers_log(key, cose_bytes)):
             errors.append("the statement's log is not the log its trusted key is for")
             continue
         unverifiable = False
@@ -1399,7 +1406,7 @@ def _verify_trusted(
         errors.extend(checked.errors)
         reason = reason or checked.reason
     # A key listed for another log covers nothing, whatever its check said.
-    if not any(key.log_id == _statement_log(cose_bytes) for key in candidates):
+    if not any(_covers_log(key, cose_bytes) for key in candidates):
         unverifiable = True
     # A malformed statement waits for no key or backend. With an empty key list
     # the outcome runs every check that needs neither.
@@ -1407,6 +1414,21 @@ def _verify_trusted(
     result.errors.extend(errors)
     result.reason = reason
     return result
+
+
+def _covers_log(key: TrustedKey, cose_bytes: bytes) -> bool:
+    """Whether ``key`` is held for the statement's log, ``(iss, sub)``."""
+    fields = _verified_fields(cose_bytes, b"")
+    issuer, subject = fields["issuer"], fields["subject"]
+    if issuer != key.log_id or subject is None:
+        return False
+    size = None
+    try:
+        size = cbor2.loads(cbor2.loads(cose_bytes).value[2]).get("log_size")
+    except Exception:  # noqa: BLE001 -- the claims' own checks refuse it
+        pass
+    ml_dsa = fields["checkpoint_alg"] in _ML_DSA_ALGS
+    return _signed_log_id(issuer, subject, size, ml_dsa) == key.log_identity
 
 
 def _statement_log(cose_bytes: bytes) -> str | None:

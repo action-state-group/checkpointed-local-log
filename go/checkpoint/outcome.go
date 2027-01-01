@@ -109,7 +109,7 @@ func (r Record) verified(orderOnly bool) Outcome {
 }
 
 func (t TrustedSigner) covers(record Record) bool {
-	if t.logID != record.signedLog || !keyFitsAlg(t.key, record.Alg) || !acceptedAlg(record.Alg, t.profile) {
+	if t.issuer != record.signedIssuer || t.logID != record.signedLog || !keyFitsAlg(t.key, record.Alg) || !acceptedAlg(record.Alg, t.profile) {
 		return false
 	}
 	kid, err := t.KeyID()

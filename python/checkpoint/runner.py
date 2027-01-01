@@ -249,7 +249,7 @@ class CheckpointRunner:
                 for key in checkpoint_keys
                 if isinstance(key, TrustedKey)
                 and key.fits()
-                and key.log_id == log_id
+                and key.log_identity == log_id
                 and accepted(key.alg, profile)
             )
             if getattr(signer, "key_id", None) not in authorized:

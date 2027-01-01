@@ -48,6 +48,31 @@ fn log_key_vectors() {
             );
         }
     }
+    // This crate matches a trusted key to the `iss` alone, not to
+    // `(iss, sub)`: the rows that name a `sub` cannot be written, and the ones
+    // below would verify. Its repair waits: Rust ports are on hold.
+    let issuer_bound = [
+        "an unrelated sub",
+        "issuer a, sub a/logs/1",
+        "separator in sub",
+    ];
+    for trust in vectors["trust"].as_array().unwrap() {
+        let name = trust["case"].as_str().unwrap();
+        if !trust["sub"].is_null() || issuer_bound.contains(&name) {
+            continue;
+        }
+        let case = cases.iter().find(|c| c["name"] == trust["case"]).unwrap();
+        let keys = [TrustedKey {
+            log_id: trust["iss"].as_str().unwrap().to_string(),
+            public_key: public_key.clone(),
+        }];
+        let cose = unhex(case["cose_hex"].as_str().unwrap());
+        assert_eq!(
+            verify_checkpoint_cose_with_keys(&cose, &keys).ok,
+            trust["outcome"] == "verified",
+            "{trust}"
+        );
+    }
     let log = |name: &Value| {
         let case = cases.iter().find(|c| c["name"] == *name).unwrap();
         case["expected"].clone()

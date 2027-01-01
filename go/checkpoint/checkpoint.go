@@ -219,7 +219,7 @@ type Record struct {
 	// the pre-02 form), otherwise iss, U+001F and sub. No character is refused,
 	// so two logs can give one LogID: compare (Issuer, LogID).
 	LogID string
-	// Issuer is the signed iss, whose trusted key signs every log of it.
+	// Issuer is the signed iss. A trusted key is held for one log of it.
 	Issuer   string
 	MMRSize  uint64
 	Root     string
@@ -241,9 +241,10 @@ type Record struct {
 	// issuedAt is the signed issued_at text, which Timestamp may not keep:
 	// the offset, trailing zeros and digits past the ninth.
 	issuedAt string
-	// signedLog is the issuer the signed claims name. Trust is checked against
-	// it, not against the exported LogID a caller may have changed.
-	signedLog string
+	// signedIssuer and signedLog are the signed iss and the id of the signed
+	// (iss, sub). Trust is checked against them, not against the exported
+	// fields a caller may have changed.
+	signedIssuer, signedLog string
 	// earlierForm says the signed claims are in the draft -01 form.
 	earlierForm bool
 	// unordered says the record was read with the claims' key order ignored,
@@ -435,7 +436,7 @@ func parseRecord(h mmr.Hash, data []byte, ordered bool) (Record, error) {
 		Root: hex.EncodeToString(rootFromPeaks(h, newPeaks)), PrevSize: wire.PrevSize,
 		PrevRoot: hex.EncodeToString(rootFromPeaks(h, prevPeaks)), KeyID: hex.EncodeToString(kid), Alg: int64(algorithm),
 		Timestamp: timestamp, issuedAt: wire.IssuedAt, NewPeaks: clonePeaks(newPeaks), PrevPeaks: clonePeaks(prevPeaks),
-		statement: append([]byte(nil), data...), signedLog: issuer, hash: h,
+		statement: append([]byte(nil), data...), signedIssuer: issuer, signedLog: logID, hash: h,
 		earlierForm: !isForm04(h, message.Payload), unordered: !ordered,
 	}
 	record.Cadence, record.CadenceInvalid = wire.Cadence, wire.cadenceInvalid
@@ -663,7 +664,7 @@ func (r Record) VerifyEarlierFormSignatureWith(signer TrustedSigner) error {
 
 // verifySignatureWith is VerifySignatureWith for either claims form.
 func (r Record) verifySignatureWith(signer TrustedSigner) error {
-	if signer.logID != r.signedLog || r.signedLog == "" {
+	if signer.issuer != r.signedIssuer || signer.logID != r.signedLog || r.signedLog == "" {
 		return sigErr("kid-mismatch")
 	}
 	if _, err := VerifySignatureProfile(r.statement, signer.key, signer.profile); err != nil {
