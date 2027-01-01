@@ -11,7 +11,10 @@ import json
 import pathlib
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
+from cll.checkpoint.emit import CheckpointRecord
 from cll.checkpoint.witness import ReceiptVerifier, RejectedError, WitnessReceipt
 
 VECTORS_DIR = pathlib.Path(__file__).resolve().parents[3] / "checkpoint-conformance-vectors"
@@ -28,6 +31,26 @@ def _receipt(case: dict) -> WitnessReceipt:
         "legacy",
         case["leaf_index"],
         case["tree_size"],
+    )
+
+
+def test_the_stored_scrapi_record_is_bound_through_the_statement() -> None:
+    from cll.checkpoint import StampVerdict, WitnessRecord, verify_witness_stamp_tristate
+    from cll.checkpoint.cose_wire import verify_checkpoint_cose_offline
+
+    stored = VECTORS["stored_scrapi_record"]
+    record = WitnessRecord.from_dict(stored)
+    assert record.to_dict() == stored
+    decoded = verify_checkpoint_cose_offline(CHECKPOINT).decoded
+    names = ("log_id", "mmr_size", "root", "prev_size", "prev_root", "key_id", "timestamp")
+    cp = CheckpointRecord(
+        v=1, kind="mmr_checkpoint", signature="", **{name: getattr(decoded, name) for name in names}
+    )
+    public = Ed25519PublicKey.from_public_bytes(bytes.fromhex(VECTORS["authority_public_key_hex"]))
+    pem = public.public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)
+    assert verify_witness_stamp_tristate(cp, record, ts_pubkey_pem=pem, checkpoint_cose=CHECKPOINT) == (
+        StampVerdict.WITNESSED,
+        [],
     )
 
 

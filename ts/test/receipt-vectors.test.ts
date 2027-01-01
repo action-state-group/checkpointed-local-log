@@ -1,17 +1,23 @@
 // checkpoint-conformance-vectors/receipt-vectors.json, shared by every
 // implementation: the witness receipts agent-action-capsule's
 // VerifyCOSEReceipt accepts and refuses.
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { ReceiptVerifier } from "../src/receipt.js";
+import { entryStatement } from "../src/checkpoint-verify.js";
+import { ReceiptVerifier, verifyReceiptInclusion } from "../src/receipt.js";
 import { fromHex } from "./browser-checkpoint-cases.js";
 
 interface ReceiptVectors {
   readonly checkpoint_cose_b64: string;
   readonly entry_hash_hex: string;
   readonly authority_public_key_hex: string;
+  readonly stored_scrapi_record: {
+    readonly entry_hash: string;
+    readonly receipt_b64: string;
+  };
   readonly cases: readonly {
     readonly name: string;
     readonly accept: boolean;
@@ -61,6 +67,21 @@ describe("receipt vectors", () => {
     expect(results).toEqual(
       vectors.cases.map(({ name, accept }) => ({ name, accept })),
     );
+  });
+
+  it("binds the stored scrapi+ record to the logged statement", () => {
+    const record = vectors.stored_scrapi_record;
+    const logged = entryStatement(checkpoint);
+    const entry = createHash("sha256").update(logged!);
+    const digest = entry.digest();
+    expect(digest.toString("hex")).toBe(record.entry_hash);
+    expect(
+      verifyReceiptInclusion(
+        fromHex(vectors.authority_public_key_hex),
+        digest,
+        Buffer.from(record.receipt_b64, "base64"),
+      )?.proof,
+    ).toBeDefined();
   });
 
   it("refuses an accepted receipt stored at another position", async () => {

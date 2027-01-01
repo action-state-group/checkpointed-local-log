@@ -359,6 +359,10 @@ def verify_bundle_log_integrity(
     return ok, errors + notices
 
 
+def _is_scrapi(witness: object) -> bool:
+    return str(getattr(witness, "ts_url", "")).lower().startswith("scrapi+")
+
+
 def verify_bundle_log_integrity_detailed(
     b: Bundle,
     *,
@@ -570,13 +574,19 @@ def verify_bundle_log_integrity_detailed(
                 (
                     w,
                     verify_witness_stamp_tristate(
-                        b.checkpoint, w, ts_pubkey_pem=(trust_anchor or {}).get(w.ts_url)
+                        b.checkpoint, w, ts_pubkey_pem=(trust_anchor or {}).get(w.ts_url),
+                        checkpoint_cose=b.checkpoint_cose, profile=profile,
                     ),
                 )
                 for w in b.checkpoint.witnesses
             ]
             any_witnessed = any(v is StampVerdict.WITNESSED for _, (v, _) in stamp_checks)
-            any_invalid = any(v is StampVerdict.INVALID for _, (v, _) in stamp_checks)
+            # A rejected ``scrapi+`` record is no evidence of registration and
+            # says nothing against the checkpoint (draft -07, Stored Receipt
+            # Record), so it is a notice.
+            any_invalid = any(
+                v is StampVerdict.INVALID and not _is_scrapi(w) for w, (v, _) in stamp_checks
+            )
             for w, (verdict, werrs) in stamp_checks:
                 if verdict is StampVerdict.WITNESSED:
                     continue
@@ -585,7 +595,7 @@ def verify_bundle_log_integrity_detailed(
                     continue
                 detail = "; ".join(werrs) if werrs else "does not verify"
                 msg = f"witness stamp ({w.ts_url}) INVALID: {detail}"
-                (notices if any_witnessed else errors).append(msg)
+                (notices if any_witnessed or _is_scrapi(w) else errors).append(msg)
             if not any_witnessed and any_invalid:
                 errors.append(
                     f"checkpoint claims {len(b.checkpoint.witnesses)} witness stamp(s) but none "
