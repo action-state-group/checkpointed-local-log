@@ -109,7 +109,9 @@ to eight sorted `names`, an `httpStatus`, a `tip` (size and lowercase hex
 root), a `timedOutAt` time and a `reason` of at most 256 bytes. The store
 stamps `marks.version` to 1 on every row it writes; a row from before marks
 reads as version 0 with nothing set. The delivery runner keeps a row's marks
-across attempts and does not change `lastError` when marks change.
+across attempts and does not change `lastError` when marks change. On the write that stores a Receipt it owns the name
+`not-countable`: a caller's is dropped, and it is added when the verifier reads
+continuity and the Receipt asserts none (a full list gives up its last name).
 
 ```ts
 import {

@@ -57,8 +57,12 @@ async function countableNames(
   const kept = names.filter((name) => name !== NOT_COUNTABLE);
   if (typeof verifier.continuity !== "function") return kept;
   const continuity: unknown = await verifier.continuity(checkpoint, receipt);
-  if (continuity === "checked" || continuity === "first_checkpoint")
-    return kept;
+  if (continuity === undefined)
+    throw new CllError(
+      "rejected",
+      "witness receipt failed offline verification",
+    );
+  if (continuity !== "not_asserted") return kept;
   // A full list gives up its last name: a row cannot hold one more.
   return [...kept.slice(0, limits.marksNames - 1), NOT_COUNTABLE];
 }
@@ -391,8 +395,16 @@ export class WitnessDeliveryRunner {
       }
       const receipt = await client.submit(item.checkpoint, signal);
       let verified = false;
+      let names: readonly string[] = [];
       try {
         verified = await verifier.verify(item.checkpoint, receipt);
+        if (verified)
+          names = await countableNames(
+            item.marks?.names ?? [],
+            verifier,
+            item.checkpoint,
+            receipt,
+          );
       } catch (error) {
         // A verifier missing the checkpoint's key says so, and one whose
         // platform hash failed could not judge the receipt: retry the row.
@@ -411,12 +423,6 @@ export class WitnessDeliveryRunner {
           "witness receipt failed offline verification",
         );
       const { lastError: _lastError, ...withoutLastError } = item;
-      const names = await countableNames(
-        item.marks?.names ?? [],
-        verifier,
-        item.checkpoint,
-        receipt,
-      );
       next = {
         ...withoutLastError,
         ...(item.marks === undefined && names.length === 0

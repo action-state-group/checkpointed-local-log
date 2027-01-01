@@ -417,7 +417,7 @@ def _countable_names(names, verifier, checkpoint: bytes, receipt: WitnessReceipt
     nothing."""
     kept = tuple(name for name in names if name != _NOT_COUNTABLE)
     read = getattr(verifier, "continuity", None)
-    if read is None:
+    if not callable(read):
         return kept
     if read(checkpoint, receipt) != "not_asserted":
         return kept
