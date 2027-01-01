@@ -285,6 +285,14 @@ class StampVerdict(str, Enum):
     pinned TS whose signature fails to verify under that pin -- forgery."""
 
 
+class _StatedNull(str):
+    """A stored ``"entry_hash": null``: no digest, so the record is rejected,
+    and still written back as ``null`` so the persisted entry is unchanged."""
+
+
+_STATED_NULL = _StatedNull()
+
+
 @dataclass
 class WitnessRecord:
     """Evidence that a checkpoint's digest was seen by one Transparency Service.
@@ -321,7 +329,7 @@ class WitnessRecord:
     def to_dict(self) -> dict:
         d: dict = {"ts_url": self.ts_url}
         if self.entry_hash is not None:
-            d["entry_hash"] = self.entry_hash
+            d["entry_hash"] = None if self.entry_hash is _STATED_NULL else self.entry_hash
         d["receipt_b64"] = self.receipt_b64
         if self.leaf_index is not None:
             d["leaf_index"] = self.leaf_index
@@ -335,7 +343,7 @@ class WitnessRecord:
     def from_dict(cls, d: dict) -> WitnessRecord:
         return cls(
             ts_url=d["ts_url"],
-            entry_hash=d.get("entry_hash"),
+            entry_hash=_STATED_NULL if d.get("entry_hash", "") is None else d.get("entry_hash"),
             receipt_b64=d["receipt_b64"],
             leaf_index=None if d.get("leaf_index") is None else int(d["leaf_index"]),
             tree_size=None if d.get("tree_size") is None else int(d["tree_size"]),

@@ -104,7 +104,7 @@ def test_the_answer_for_another_checkpoint_is_rejected():
     )
     record = _record(other.checkpoint_cose)
     assert _check(bundle, record)[0] is StampVerdict.INVALID
-    assert _check(bundle, dataclasses.replace(record, entry_hash=""))[0] is StampVerdict.INVALID
+    assert _check(bundle, dataclasses.replace(record, entry_hash=None))[0] is StampVerdict.INVALID
     # the other checkpoint's statement does not state this one
     swapped = dataclasses.replace(bundle, checkpoint_cose=other.checkpoint_cose)
     assert _check(swapped, record)[0] is StampVerdict.INVALID
@@ -142,7 +142,7 @@ def test_the_bundle_stays_valid(entry_hash):
     assert any(URL in note for note in notices) is (entry_hash is not None)
 
 
-@pytest.mark.parametrize("entry_hash", ["", 0, False])
+@pytest.mark.parametrize("entry_hash", ["", 0, False, None])
 def test_a_stated_entry_hash_that_is_no_digest_is_rejected(entry_hash):
     bundle = _bundle(Ed25519Signer())
     stored = {**_record(bundle.checkpoint_cose).to_dict(), "entry_hash": entry_hash}
