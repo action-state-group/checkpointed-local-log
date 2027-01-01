@@ -74,17 +74,16 @@ TypeScript) and its drafts are documented here. The format follows
   pgx 5.14.0 is a security fix that changes one connection behaviour: with `sslmode=verify-ca`
   and no root certificate it now checks the host name too, so such a connection can start
   failing; set `sslrootcert` (or `PGSSLROOTCERT`) to the server's CA. It also drops PostgreSQL 14.
-- **A checkpoint whose `sub` differs from its `iss` is accepted** as another log of the same
-  issuer (#493). Its log id is `iss`, U+001F and `sub`; a `sub` equal to `iss` (or the pre-02
-  `<iss>#<size>`) keeps the log id `iss`, as before. Decoded records also give the `issuer`.
-  A trusted key is held for one log, `iss` and `sub` together: one given with the issuer
-  only counts for the log whose `sub` equals its `iss`, never for the issuer's other logs.
-  Name another log with `sub` (Python `TrustedKey`, TypeScript `TrustedKey`) or
-  `NewTrustedSignerForLog` (Go). The Rust crate still matches the `iss` alone. One outcome
-  changes: an ML-DSA checkpoint whose `sub` is `<iss>#<size>` is another log's, so a key
-  held for `iss` now gives `no-covering-key`, not `signature-invalid`. No character is refused, so compare
-  `(issuer, log id)`. A witness may key a `<iss>/logs/<N>` log by its `sub` alone: never
-  compare its key with this id without a mapping. An empty `sub` is still refused.
+- **Other logs of an issuer are accepted, each with its own key (#493).** A checkpoint whose
+  `sub` differs from its `iss` is another log of the same issuer. Its log id is `iss`, U+001F and
+  `sub`; a `sub` equal to `iss` (or the pre-02 `<iss>#<size>`) keeps the log id `iss`, as before.
+  Decoded records also give the `issuer`. A trusted key is held for one log, `iss` and `sub`
+  together: one given with the issuer only counts for the log whose `sub` equals its `iss`, never
+  for the issuer's other logs. Name another log with `sub` (Python and TypeScript `TrustedKey`) or
+  `NewTrustedSignerForLog` (Go). The Rust crate still matches the `iss` alone, and is not released
+  in this state. No character is refused, so compare `(issuer, log id)`. A witness may key a
+  `<iss>/logs/<N>` log by its `sub` alone: never compare its key with this id without a mapping.
+  An empty `sub` is still refused.
 - **A checkpoint with no content type is accepted** by every verifier, as draft -06 does.
   One that states a content type other than `application/cll-checkpoint+cbor` is still
   refused. The writers still state it (#493).

@@ -17,6 +17,11 @@ The prefix is only on the Git tag. The registry version stays plain (`0.5.1`).
 
 ## Cutting a release
 
+**Rust is held.** Do not release a `crates/checkpointed-local-log` version that contains #517
+(other logs of an issuer are accepted) until the crate holds a trusted key for one log, `iss` and
+`sub` together, as the other libraries do. Until then the next release would accept an issuer's
+other logs under its one key. Remove this paragraph in the pull request that makes the change.
+
 1. **Prepare.** Run [Release · Prepare](https://github.com/action-state-group/checkpointed-local-log/actions/workflows/prepare-release.yml)
    on `main`, choosing the package and `patch`, `minor` or `major`. It raises
    the version from the current one, commits the bump with a sign-off, and
