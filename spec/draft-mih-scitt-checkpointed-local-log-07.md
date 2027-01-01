@@ -878,8 +878,8 @@ is not such a Receipt; when `leaf_index` or `tree_size` differs from the
 inclusion proof's, or is present where the proof carries none; or when
 `entry_hash` differs from the logged entry the proof was verified for, which
 only a verifier that knows that entry can check. A verifier MUST reject an
-invalid record: the record gives no witness evidence. Rejecting it does not
-make the checkpoint or the log invalid.
+invalid record: the record gives no evidence of registration. Rejecting it
+does not make the checkpoint or the log invalid.
 
 A reader MUST ignore members it does not know.
 
