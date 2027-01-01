@@ -2,11 +2,13 @@ import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { encode, rfc8949EncodeOptions, Tagged } from "cborg";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  countReceipts,
   createCheckpointIdentity,
   ReceiptVerifier,
   ScrapiClient,
   signCheckpoint,
 } from "../src/index.js";
+import { witnessToWire } from "../src/serde.js";
 
 const service = generateKeyPairSync("ed25519");
 const publicKey = new Uint8Array(
@@ -98,5 +100,38 @@ describe("a POST /entries Receipt", () => {
       code: "rejected",
       unsignedWitnessReason: "why",
     });
+  });
+});
+
+describe("what is kept and counted of a POST /entries Receipt", () => {
+  it("is stored without the unsigned reason and counts as zero", async () => {
+    const identity = createCheckpointIdentity(new Uint8Array(32).fill(7));
+    const cose = await statement();
+    answer(201, receipt(createHash("sha256").update(cose).digest()));
+    const got = await client().submit(cose);
+    const row = witnessToWire({
+      witnessId: "ts",
+      checkpointSize: 1n,
+      checkpoint: cose,
+      attempts: 1,
+      nextAttemptAt: new Date("2027-01-01T00:00:00Z"),
+      receipt: got.bytes,
+      entryHash: got.entryHash!,
+      leafIndex: got.leafIndex!,
+      treeSize: got.treeSize!,
+      permanent: false,
+    });
+    expect(JSON.stringify(row)).not.toContain("why");
+    const counted = await countReceipts(
+      cose,
+      [{ serviceId: "ts", receipt: got.bytes }],
+      {
+        services: [{ serviceId: "ts", publicKey }],
+        policy: { allowance: 60, maxCadence: 3600, defaultCadence: 3600 },
+        producerKey: identity.publicKey,
+        now: 0,
+      },
+    );
+    expect(counted.counted.size).toBe(0);
   });
 });

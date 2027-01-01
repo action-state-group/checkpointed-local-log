@@ -279,11 +279,7 @@ class ReceiptVerifier:
         if not 1 <= len(receipt.bytes) <= MAX_WITNESS_RESPONSE_BYTES:
             raise RejectedError("receipt size is invalid")
         _check_receipt_rules(receipt.bytes)
-        if receipt.entry_hash_scheme != ENTRY_HASH_SCHEME_CHECKPOINT_DIGEST:
-            raise RejectedError(f"unsupported receipt entry hash scheme {receipt.entry_hash_scheme!r}")
-        entry_hash = _checkpoint_entry_hash(checkpoint, self._checkpoint_keys, self._profile)
-        if receipt.entry_hash != entry_hash:
-            raise RejectedError("entry hash does not bind signed checkpoint")
+        entry_hash = self._bound_entry(checkpoint, receipt)
         result = verify_receipt(receipt.bytes, leaf_entry_hex=entry_hash, log_public_key_pem=self._pem)
         if not result.ok:
             # scitt-cose never raises, so a failing hash reads as a negative.
@@ -293,6 +289,54 @@ class ReceiptVerifier:
         # signed proof carries.
         if result.tree_size != receipt.tree_size or result.leaf_index != receipt.leaf_index:
             raise RejectedError("receipt position mismatch")
+
+    def continuity(self, checkpoint: bytes, receipt: WitnessReceipt) -> str:
+        """Verify ``receipt`` as :meth:`verify` does and return what its
+        ``cll-continuity`` asserts about ``checkpoint``: ``"not_asserted"``,
+        ``"first_checkpoint"`` or ``"checked"``. Raises ``RejectedError`` when
+        the Receipt does not verify. Freshness (``iat``) is not judged;
+        ``count_receipts`` counts Receipts. The assertion means this only from
+        a service known to apply a Consistency Registration Policy."""
+        import cbor2
+
+        from ..cbor import receipt_item
+        from .continuity import CLL_CONTINUITY_LABEL
+        from .scrapi import entry_statement
+        from .wire02 import _sig_structure
+
+        checkpoint = bytes(checkpoint)
+        self.verify(checkpoint, receipt)
+        headers = receipt_item(receipt_item(bytes(receipt.bytes), top_tag=True).value[0])
+        value = headers.get(CLL_CONTINUITY_LABEL)
+        if not (isinstance(value, (list, tuple)) and len(value) == 2 and type(value[0]) is int
+                and isinstance(value[1], bytes) and len(value[1]) == 32):
+            return "not_asserted"
+        status, named = value
+        parts = cbor2.loads(entry_statement(checkpoint)).value
+        if named != sha256(_sig_structure(parts[0], parts[2])):
+            return "not_asserted"
+        if status == 1:
+            return "checked"
+        record = _verified_checkpoint(checkpoint, self._checkpoint_keys, self._profile).to_checkpoint_record()
+        return "first_checkpoint" if status == 0 and record.prev_size == 0 else "not_asserted"
+
+    def _bound_entry(self, checkpoint: bytes, receipt: WitnessReceipt) -> str:
+        """The logged entry of ``checkpoint`` that ``receipt.entry_hash`` names.
+        A service logs either the checkpoint digest (scheme ``"legacy"``) or
+        SHA-256 of the statement with its unprotected header emptied (``POST
+        /entries``, which names no scheme). The scheme is unsigned, so it is
+        only a hint: when it is absent or unknown both forms are tried, and the
+        Receipt's signature over its inclusion proof decides."""
+        from .scrapi import entry_statement
+
+        digest = _checkpoint_entry_hash(checkpoint, self._checkpoint_keys, self._profile)
+        if receipt.entry_hash == digest:
+            return digest
+        if receipt.entry_hash_scheme != ENTRY_HASH_SCHEME_CHECKPOINT_DIGEST:
+            emptied = sha256(entry_statement(checkpoint)).hex()
+            if receipt.entry_hash == emptied:
+                return emptied
+        raise RejectedError("entry hash does not bind signed checkpoint")
 
 
 #: Protected labels the receipt check processes (alg, crit, CWT_Claims, vds),

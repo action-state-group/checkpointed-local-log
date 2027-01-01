@@ -29,7 +29,7 @@ contract records this as an intentional difference.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Protocol, Sequence, runtime_checkable
 
@@ -162,6 +162,8 @@ class RejectedError(CllError):
     Storage operations never raise it."""
 
     code = "rejected"
+    #: A refusing witness's unsigned word on why, when it gave one.
+    unsigned_witness_reason: str | None = None
 
 
 class UnsupportedError(CllError):
@@ -222,6 +224,10 @@ class WitnessReceipt:
     entry_hash_scheme: str | None = None
     leaf_index: int | None = None
     tree_size: int | None = None
+    #: What the witness said, in an unsigned response header, about why the
+    #: Receipt asserts no continuity. Nothing counts by it, no store keeps it
+    #: and it takes no part in equality.
+    unsigned_witness_reason: str | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
