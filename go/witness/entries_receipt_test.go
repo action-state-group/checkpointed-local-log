@@ -122,3 +122,17 @@ func TestCountableNames(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, append(full[:7:7], notCountableMark), marked)
 }
+
+// The checkpoint digest form verifies without the scheme member, as with it.
+func TestReceiptVerifierReadsADigestReceiptWithoutAScheme(t *testing.T) {
+	service := newSCRAPIService(t, "created")
+	statement := checkpointStatement(t)
+	record, err := checkpoint.ParseRecord(statement)
+	require.NoError(t, err)
+	entry, err := record.EntryHash()
+	require.NoError(t, err)
+	receipt := Receipt{Bytes: service.receipt(entry), EntryHash: hex.EncodeToString(entry), LeafIndex: 2, TreeSize: 3}
+	pinned, err := NewReceiptVerifier(service.key.Public().(ed25519.PublicKey))
+	require.NoError(t, err)
+	require.NoError(t, pinned.Verify(statement, receipt))
+}

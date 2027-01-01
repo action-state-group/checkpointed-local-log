@@ -11,6 +11,7 @@ import {
   WitnessDeliveryRunner,
 } from "../src/index.js";
 import { witnessToWire } from "../src/serde.js";
+import { storedCheckpointEntryHash } from "../src/trusted.js";
 
 const service = generateKeyPairSync("ed25519");
 const publicKey = new Uint8Array(
@@ -167,5 +168,19 @@ describe("the delivery runner's mark", () => {
     expect(await runner.runOnce()).toBe(1);
     const row = await store.getWitness("ts", 1n);
     expect(row?.marks?.names).toEqual(["a", "not-countable", "z"]);
+  });
+});
+
+describe("a checkpoint-digest Receipt without the scheme member", () => {
+  it("verifies as with it", async () => {
+    const cose = await statement();
+    const entry = (await storedCheckpointEntryHash(cose))!;
+    const got = {
+      bytes: receipt(entry),
+      entryHash: Buffer.from(entry).toString("hex"),
+      leafIndex: 0,
+      treeSize: 1,
+    };
+    expect(await new ReceiptVerifier(publicKey).verify(cose, got)).toBe(true);
   });
 });

@@ -34,8 +34,9 @@ TypeScript) and its drafts are documented here. The format follows
   that reads continuity (`ReceiptVerifier`), a row whose Receipt asserts none gets the mark name
   `not-countable`. The runner drops a caller's own mark of that name when it stores the Receipt; a
   later write to the row can still change any mark, as it can the Receipt, so read `Continuity`
-  before deciding anything. Absence of the mark says nothing. A row that already carries eight mark
-  names gives up the last.
+  before deciding anything. Absence of the mark says nothing. **A row with eight mark names loses its
+  last one** (in sorted order) to make room for this one. Rust is unchanged: its `DeliveryRunner`
+  stores what the host's `Verifier` accepts and adds no mark.
 
 - **Ed25519 signers write COSE algorithm -19, not -8 (#493).** Every library's own signer now names
   Ed25519 as RFC 9864 fully specifies it, so new checkpoint statements differ byte for byte from

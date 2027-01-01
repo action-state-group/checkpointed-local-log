@@ -121,6 +121,10 @@ and an empty list trusts nothing. A checkpoint no key covers is not sent and
 its row is retried. `ScrapiClient` takes keys the same way (`with_trusted_keys`)
 and sends the header on `POST /entries` only.
 
+Unlike the Go, TypeScript and Python delivery runners, this one adds no
+`not-countable` mark to a row: a stored Receipt may assert no continuity, which
+Counting Receipts below decides.
+
 For an ML-DSA checkpoint the client also sends the public key, in unpadded
 base64url, in an optional `Checkpoint-Key` request header, which a witness
 holding no key for the log needs. Any witness may read it. It is defined by

@@ -113,6 +113,12 @@ before a key or algorithm change; the runner's own signer must be one of them),
 `HttpWitnessClient`, `ReceiptVerifier` and `WitnessDeliveryRunner`. Without keys
 every function behaves as before: Ed25519 under the key the checkpoint carries.
 
+`ReceiptVerifier` also reads a `ScrapiClient` (`POST /entries`) Receipt. A
+Receipt that verifies is not one that counts: read `continuity` or
+`count_receipts`. With a verifier that reads continuity, `WitnessDeliveryRunner`
+marks a row whose Receipt asserts none `not-countable`; a row with eight mark
+names loses its last one to make room.
+
 The trusted-key path accepts `-8`, `-19`, `-49` and `-50` (the -03 default
 profile) and refuses the others, ECDSA included. It also requires the protected
 header strictly encoded (shortest-form integers, definite lengths), as Go's and

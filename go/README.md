@@ -415,7 +415,7 @@ afterwards: CLL -03 says a verifier SHOULD stop accepting Ed25519 for a log
 that has moved to ML-DSA. A missing signer leaves the row retryable. An empty,
 non-nil list trusts nothing. With no list (nil), only Ed25519 checkpoints
 verify, against the key they carry. `SCRAPIClient` takes the same `WithTrustedSigners`; `ReceiptVerifier`
-does not check its receipts (see below).
+checks its receipts too (see below).
 
 `RunOnce` delivers a witness's checkpoints in chain order, reading at most
 `limit` due rows per witness: a checkpoint is sent only once that witness's
@@ -447,6 +447,10 @@ keeps it.
 The host provisions checkpoint keys, witness endpoints, and pinned authority
 keys. Receipt verification proves registration and inclusion of the submitted
 checkpoint. It does not independently prove application-record semantics.
+
+When its verifier reads continuity (`ReceiptVerifier` does), the delivery runner
+marks a row whose Receipt asserts none with the mark name `not-countable`; a row
+with eight mark names loses its last one to make room.
 
 ## What one Receipt says about continuity
 
