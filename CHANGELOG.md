@@ -30,6 +30,12 @@ TypeScript) and its drafts are documented here. The format follows
   gains `ReceiptVerifier.continuity`. The SCRAPI clients hand back the witness's unsigned
   `CLL-Continuity-Reason` as `UnsignedWitnessReason` (`unsigned_witness_reason`,
   `unsignedWitnessReason`), on the Receipt and on a refusal; no store keeps it.
+- **The delivery runners mark a Receipt that cannot count (capsule-anchor#211).** With a verifier
+  that reads continuity (`ReceiptVerifier`), a row whose Receipt asserts none gets the mark name
+  `not-countable`. The runner drops a caller's own mark of that name when it stores the Receipt; a
+  later write to the row can still change any mark, as it can the Receipt, so read `Continuity`
+  before deciding anything. Absence of the mark says nothing. A row that already carries eight mark
+  names gives up the last.
 
 - **Ed25519 signers write COSE algorithm -19, not -8 (#493).** Every library's own signer now names
   Ed25519 as RFC 9864 fully specifies it, so new checkpoint statements differ byte for byte from

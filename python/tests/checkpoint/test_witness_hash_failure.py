@@ -30,9 +30,10 @@ from tests.checkpoint.test_runner import (
 )
 
 #: SHA-256 calls of one delivery: the entry hash (two) in submit, the same two
-#: in verify, then scitt-cose's inclusion proof.
+#: in verify, then scitt-cose's inclusion proof; then the continuity read for the
+#: runner's mark, which verifies again and hashes the Sig_structure.
 ENTRY_HASH_CALLS = 4
-DELIVERY_CALLS = 5
+DELIVERY_CALLS = 8
 
 
 class _Sha256:

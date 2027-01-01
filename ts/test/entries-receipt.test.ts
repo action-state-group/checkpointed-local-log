@@ -4,9 +4,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   countReceipts,
   createCheckpointIdentity,
+  MemoryStore,
   ReceiptVerifier,
   ScrapiClient,
   signCheckpoint,
+  WitnessDeliveryRunner,
 } from "../src/index.js";
 import { witnessToWire } from "../src/serde.js";
 
@@ -133,5 +135,37 @@ describe("what is kept and counted of a POST /entries Receipt", () => {
       },
     );
     expect(counted.counted.size).toBe(0);
+  });
+});
+
+describe("the delivery runner's mark", () => {
+  it("is added to a row whose Receipt asserts no continuity", async () => {
+    const store = new MemoryStore();
+    const cose = await statement();
+    await store.commitCll(0n, undefined, {
+      size: 0n,
+      nodes: [],
+      indexedSeq: 0n,
+      witnesses: [
+        {
+          witnessId: "ts",
+          checkpointSize: 1n,
+          checkpoint: cose,
+          attempts: 0,
+          nextAttemptAt: new Date(0),
+          permanent: false,
+          marks: { names: ["z", "a"] },
+        },
+      ],
+    });
+    answer(201, receipt(createHash("sha256").update(cose).digest()));
+    const runner = new WitnessDeliveryRunner(
+      store,
+      new Map([["ts", client()]]),
+      { verifiers: new Map([["ts", new ReceiptVerifier(publicKey)]]) },
+    );
+    expect(await runner.runOnce()).toBe(1);
+    const row = await store.getWitness("ts", 1n);
+    expect(row?.marks?.names).toEqual(["a", "not-countable", "z"]);
   });
 });

@@ -88,6 +88,7 @@ func TestDeliveryRunnerKeepsAnEntriesReceiptWithoutTheReason(t *testing.T) {
 	stored, err := json.Marshal(row)
 	require.NoError(t, err)
 	require.NotContains(t, string(stored), "UnsignedWitnessReason")
+	require.Equal(t, []string{notCountableMark}, row.Marks.Names)
 
 	record, err := checkpoint.ParseRecord(row.Checkpoint)
 	require.NoError(t, err)
@@ -102,4 +103,22 @@ func TestDeliveryRunnerKeepsAnEntriesReceiptWithoutTheReason(t *testing.T) {
 	require.Empty(t, result.Counted)
 	require.Len(t, result.Refused, 1)
 	require.Contains(t, result.Refused[0].Reason, "continuity")
+}
+
+// A caller's own mark of the runner's name neither stays nor survives as a
+// second copy, and a full list still takes the runner's.
+func TestCountableNames(t *testing.T) {
+	kept, err := countableNames([]string{"a", notCountableMark}, fakeVerifier{}, nil, Receipt{})
+	require.NoError(t, err)
+	require.Equal(t, []string{"a"}, kept)
+	full := []string{"a", "b", "c", "d", "e", "f", "g", "h"}
+	service := newSCRAPIService(t, "created")
+	statement := checkpointStatement(t)
+	receipt, err := service.client(t).Submit(t.Context(), statement)
+	require.NoError(t, err)
+	verifier, err := NewReceiptVerifier(service.key.Public().(ed25519.PublicKey))
+	require.NoError(t, err)
+	marked, err := countableNames(full, verifier, statement, receipt)
+	require.NoError(t, err)
+	require.Equal(t, append(full[:7:7], notCountableMark), marked)
 }

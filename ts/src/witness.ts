@@ -38,6 +38,31 @@ export interface ReceiptVerification {
     receipt: WitnessReceipt,
   ): boolean | Promise<boolean>;
 }
+// The runner's own mark name: the stored Receipt asserts no continuity, so it
+// counts as zero (capsule-anchor#211).
+const NOT_COUNTABLE = "not-countable";
+
+/**
+ * `names` as a row with this Receipt carries them: a caller's `not-countable`
+ * is dropped, and the runner's own is added when `verifier` can read the
+ * Receipt's continuity and it asserts none. A verifier that cannot read it
+ * adds nothing, so the mark's absence says nothing.
+ */
+async function countableNames(
+  names: readonly string[],
+  verifier: ReceiptVerification & { continuity?: unknown },
+  checkpoint: Uint8Array,
+  receipt: WitnessReceipt,
+): Promise<readonly string[]> {
+  const kept = names.filter((name) => name !== NOT_COUNTABLE);
+  if (typeof verifier.continuity !== "function") return kept;
+  const continuity: unknown = await verifier.continuity(checkpoint, receipt);
+  if (continuity === "checked" || continuity === "first_checkpoint")
+    return kept;
+  // A full list gives up its last name: a row cannot hold one more.
+  return [...kept.slice(0, limits.marksNames - 1), NOT_COUNTABLE];
+}
+
 export interface WitnessDeliveryRunnerOptions {
   readonly verifiers: ReadonlyMap<string, ReceiptVerification>;
   readonly now?: () => Date;
@@ -386,8 +411,17 @@ export class WitnessDeliveryRunner {
           "witness receipt failed offline verification",
         );
       const { lastError: _lastError, ...withoutLastError } = item;
+      const names = await countableNames(
+        item.marks?.names ?? [],
+        verifier,
+        item.checkpoint,
+        receipt,
+      );
       next = {
         ...withoutLastError,
+        ...(item.marks === undefined && names.length === 0
+          ? {}
+          : { marks: { ...item.marks, names } }),
         attempts: item.attempts + 1,
         receipt: receipt.bytes,
         ...(receipt.entryHash === undefined

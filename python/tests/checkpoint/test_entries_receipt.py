@@ -15,7 +15,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from cll.checkpoint.continuity import CLL_CONTINUITY_LABEL, ContinuityPolicy, ContinuityService, count_receipts
 from cll.checkpoint.scrapi import ScrapiClient, entry_statement
-from cll.checkpoint.witness import ReceiptVerifier
+from cll.checkpoint.witness import ReceiptVerifier, _countable_names
 from cll.log import RejectedError, WitnessReceipt, WitnessState
 from cll.log.wire import witness_from_wire, witness_to_wire
 from tests.checkpoint.test_mldsa_checkpoint_verification import (
@@ -124,3 +124,18 @@ def test_continuity_reads_a_first_checkpoint():
     entry = hashlib.sha256(entry_statement(statement)).digest()
     receipt = WitnessReceipt(_signed_receipt(key, entry, [0, digest]), entry.hex(), None, 0, 1)
     assert ReceiptVerifier(public).continuity(statement, receipt) == "first_checkpoint"
+
+
+def test_the_runners_mark_follows_the_receipt_not_the_caller():
+    key = Ed25519PrivateKey.generate()
+    public = key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    statement = _cose(Ed25519Signer())
+    entry = hashlib.sha256(statement).digest()
+    parts = cbor2.loads(statement).value
+    digest = hashlib.sha256(cbor2.dumps(["Signature1", parts[0], b"", parts[2]], canonical=True)).digest()
+    verifier = ReceiptVerifier(public)
+    plain = WitnessReceipt(_signed_receipt(key, entry), entry.hex(), None, 0, 1)
+    checked = WitnessReceipt(_signed_receipt(key, entry, [1, digest]), entry.hex(), None, 0, 1)
+    assert _countable_names(("a",), verifier, statement, plain) == ("a", "not-countable")
+    assert _countable_names(("a", "not-countable"), verifier, statement, checked) == ("a",)
+    assert _countable_names(("a", "not-countable"), object(), statement, plain) == ("a",)

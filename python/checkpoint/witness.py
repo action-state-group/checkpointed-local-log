@@ -41,6 +41,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Mapping, Protocol
 
 from ..log import (
+    MAX_MARK_NAMES,
     MAX_PORTABLE_INTEGER,
     MAX_REASON_BYTES,
     MAX_WITNESS_RESPONSE_BYTES,
@@ -403,6 +404,27 @@ def _bounded_text(value: str) -> str:
     return encoded.decode("utf-8", "ignore")
 
 
+#: The runner's own mark name: the stored Receipt asserts no continuity, so it
+#: counts as zero (capsule-anchor#211).
+_NOT_COUNTABLE = "not-countable"
+
+
+def _countable_names(names, verifier, checkpoint: bytes, receipt: WitnessReceipt) -> tuple:
+    """``names`` as a row with this Receipt carries them: a caller's
+    ``not-countable`` is dropped, and the runner's own is added when
+    ``verifier`` can read the Receipt's continuity and it asserts none. A
+    verifier that cannot read it adds nothing, so the mark's absence says
+    nothing."""
+    kept = tuple(name for name in names if name != _NOT_COUNTABLE)
+    read = getattr(verifier, "continuity", None)
+    if read is None:
+        return kept
+    if read(checkpoint, receipt) != "not_asserted":
+        return kept
+    # A full list gives up its last name: a row cannot hold one more.
+    return (*kept[: MAX_MARK_NAMES - 1], _NOT_COUNTABLE)
+
+
 class WitnessDeliveryRunner:
     """Delivers pending witness rows from a ``cll.log.WitnessStateStore``.
 
@@ -554,6 +576,7 @@ class WitnessDeliveryRunner:
             return False, retryable
         try:
             verifier.verify(item.checkpoint, receipt)
+            names = _countable_names(item.marks.names, verifier, item.checkpoint, receipt)
         except Exception as exc:  # noqa: BLE001 -- a verifier failure is permanent
             unchecked = isinstance(exc, _UNCHECKED)  # unless it could not be checked
             self._fail(now, item, not unchecked, str(exc))
@@ -568,6 +591,7 @@ class WitnessDeliveryRunner:
             receipt=receipt,
             permanent=False,
             last_error=None,
+            marks=replace(item.marks, names=names),
         )
         self._store.commit_witness(item.attempts, next_row)
         return True, False
