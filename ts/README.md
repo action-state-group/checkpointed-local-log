@@ -143,7 +143,9 @@ with content type `application/cll-checkpoint+cbor`. It expects JSON containing
 and integer `leaf_index` and `tree_size`. `ReceiptVerifier` validates that RFC
 9162-style receipt against a pinned Ed25519 authority key. Other witness
 protocols implement `WitnessClient` and `ReceiptVerification`; their receipt may
-contain only opaque `bytes`.
+contain only opaque `bytes`. `ReceiptVerifier` also reads a `ScrapiClient`
+(`POST /entries`) Receipt, which names no entry hash scheme. A Receipt that
+verifies is not one that counts: read `continuity` or `countReceipts`.
 
 ### ML-DSA checkpoints
 

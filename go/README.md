@@ -436,10 +436,13 @@ service's origin, reads the Location again after a `204`, and one
 registration, its polls included, takes at most the client's request timeout.
 It accepts a Receipt whose protected alg is EdDSA (-8), Ed25519 (-19) or ES256
 (-7) and checks no signature: the Receipt is for the host to verify. It
-carries no entry hash scheme and is not checked by `ReceiptVerifier`, which
-verifies Ed25519 under -8 or -19 only; pair it with a
-`Verifier` for that profile's `anchor_witnessed` check under the witness's
-key.
+carries no entry hash scheme; `ReceiptVerifier` reads it, under Ed25519 (-8 or
+-19) only. A Receipt that verifies is not one that counts: a witness not
+checking continuity issues one to a fork, so read `Continuity` or
+`CountReceipts` before telling a person more than "witnessed".
+A refusal or a Receipt may carry `UnsignedWitnessReason`, the witness's
+unsigned word from `CLL-Continuity-Reason`; nothing counts by it and no store
+keeps it.
 
 The host provisions checkpoint keys, witness endpoints, and pinned authority
 keys. Receipt verification proves registration and inclusion of the submitted
