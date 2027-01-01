@@ -4,6 +4,7 @@ checkpoint is bound through that statement, not through the checkpoint digest.""
 from __future__ import annotations
 
 import base64
+import copy
 import dataclasses
 import hashlib
 
@@ -148,6 +149,7 @@ def test_a_stated_entry_hash_that_is_no_digest_is_rejected(entry_hash):
     stored = {**_record(bundle.checkpoint_cose).to_dict(), "entry_hash": entry_hash}
     record = WitnessRecord.from_dict(stored)
     assert record.to_dict()["entry_hash"] == entry_hash
+    assert copy.deepcopy(record).to_dict() == record.to_dict()
     assert _check(bundle, record)[0] is StampVerdict.INVALID
 
 

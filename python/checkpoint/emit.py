@@ -329,7 +329,7 @@ class WitnessRecord:
     def to_dict(self) -> dict:
         d: dict = {"ts_url": self.ts_url}
         if self.entry_hash is not None:
-            d["entry_hash"] = None if self.entry_hash is _STATED_NULL else self.entry_hash
+            d["entry_hash"] = None if isinstance(self.entry_hash, _StatedNull) else self.entry_hash
         d["receipt_b64"] = self.receipt_b64
         if self.leaf_index is not None:
             d["leaf_index"] = self.leaf_index
