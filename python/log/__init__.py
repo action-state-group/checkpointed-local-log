@@ -125,6 +125,8 @@ class CllError(Exception):
     """Base of every CLL storage failure. ``code`` is the contract code."""
 
     code = "unclassified"
+    #: A refusing witness's unsigned word on why, when it gave one.
+    unsigned_witness_reason: str | None = None
 
 
 class NotFoundError(CllError):
@@ -162,8 +164,6 @@ class RejectedError(CllError):
     Storage operations never raise it."""
 
     code = "rejected"
-    #: A refusing witness's unsigned word on why, when it gave one.
-    unsigned_witness_reason: str | None = None
 
 
 class UnsupportedError(CllError):

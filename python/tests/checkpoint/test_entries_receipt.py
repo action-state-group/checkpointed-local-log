@@ -13,18 +13,30 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-from cll.checkpoint.continuity import ContinuityPolicy, ContinuityService, count_receipts
-from cll.checkpoint.scrapi import ScrapiClient
+from cll.checkpoint.continuity import CLL_CONTINUITY_LABEL, ContinuityPolicy, ContinuityService, count_receipts
+from cll.checkpoint.scrapi import ScrapiClient, entry_statement
 from cll.checkpoint.witness import ReceiptVerifier
 from cll.log import RejectedError, WitnessReceipt, WitnessState
 from cll.log.wire import witness_from_wire, witness_to_wire
-from tests.checkpoint.test_mldsa_checkpoint_verification import Ed25519Signer, _cose
+from tests.checkpoint.test_mldsa_checkpoint_verification import (
+    Ed25519Signer,
+    MemoryNodeStore,
+    _cose,
+    _grow,
+    _peaks,
+    _record,
+    checkpoint_to_cose,
+)
 from tests.checkpoint.test_scrapi import service  # noqa: F401 (fixture)
 
 
-def _signed_receipt(key: Ed25519PrivateKey, entry: bytes) -> bytes:
-    """A Receipt without ``cll-continuity`` for the only entry of a one-entry tree."""
-    protected = cbor2.dumps({1: -19, 395: 1}, canonical=True)
+def _signed_receipt(key: Ed25519PrivateKey, entry: bytes, claim=None) -> bytes:
+    """A Receipt for the only entry of a one-entry tree; ``claim`` is its
+    ``cll-continuity`` value, none when ``None``."""
+    headers = {1: -19, 395: 1}
+    if claim is not None:
+        headers[CLL_CONTINUITY_LABEL] = claim
+    protected = cbor2.dumps(headers, canonical=True)
     root = hashlib.sha256(b"\x00" + entry).digest()
     signature = key.sign(cbor2.dumps(["Signature1", protected, b"", root], canonical=True))
     proof = cbor2.dumps([1, 0, []], canonical=True)
@@ -79,3 +91,36 @@ def test_the_stored_row_leaves_the_unsigned_reason_out():
     wire = witness_to_wire(row)
     assert "why" not in repr(wire)
     assert witness_from_wire(wire).receipt.unsigned_witness_reason is None
+
+
+@pytest.mark.parametrize(
+    "status, named, expected",
+    [
+        (1, True, "checked"), (0, True, "not_asserted"), (1, False, "not_asserted"), (2, True, "not_asserted"),
+    ],
+)
+def test_continuity_reads_the_assertion(status, named, expected):
+    key = Ed25519PrivateKey.generate()
+    public = key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    # A checkpoint with prev_size above 0, so status 0 does not apply to it.
+    statement = _cose(Ed25519Signer())
+    parts = cbor2.loads(statement).value
+    digest = hashlib.sha256(cbor2.dumps(["Signature1", parts[0], b"", parts[2]], canonical=True)).digest()
+    entry = hashlib.sha256(statement).digest()
+    raw = _signed_receipt(key, entry, [status, digest if named else bytes(32)])
+    receipt = WitnessReceipt(raw, entry.hex(), None, 0, 1)
+    assert ReceiptVerifier(public).continuity(statement, receipt) == expected
+
+
+def test_continuity_reads_a_first_checkpoint():
+    key = Ed25519PrivateKey.generate()
+    public = key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    signer, store = Ed25519Signer(), MemoryNodeStore()
+    _grow(store, 3)
+    first = _record(signer, size=store.size(), store=store)
+    statement = checkpoint_to_cose(first, signer, _peaks(store, store.size()), prev_peak_hashes=[])
+    parts = cbor2.loads(statement).value
+    digest = hashlib.sha256(cbor2.dumps(["Signature1", parts[0], b"", parts[2]], canonical=True)).digest()
+    entry = hashlib.sha256(entry_statement(statement)).digest()
+    receipt = WitnessReceipt(_signed_receipt(key, entry, [0, digest]), entry.hex(), None, 0, 1)
+    assert ReceiptVerifier(public).continuity(statement, receipt) == "first_checkpoint"

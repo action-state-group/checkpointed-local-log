@@ -234,7 +234,12 @@ func (r *DeliveryRunner) deliver(ctx context.Context, now time.Time, id string, 
 	next := item
 	next.Attempts++
 	next.NextAttemptAt = now
-	next.Receipt = &cll.WitnessReceiptState{Bytes: append([]byte(nil), receipt.Bytes...), EntryHash: receipt.EntryHash, EntryHashScheme: receipt.EntryHashScheme, LeafIndex: &leafIndex, TreeSize: &treeSize}
+	// The scheme is an unsigned hint: one the store does not know is dropped.
+	scheme := receipt.EntryHashScheme
+	if scheme != EntryHashSchemeCheckpointDigest {
+		scheme = ""
+	}
+	next.Receipt = &cll.WitnessReceiptState{Bytes: append([]byte(nil), receipt.Bytes...), EntryHash: receipt.EntryHash, EntryHashScheme: scheme, LeafIndex: &leafIndex, TreeSize: &treeSize}
 	next.Permanent = false
 	next.LastError = ""
 	return true, false, r.store.CommitWitness(ctx, item.Attempts, next)

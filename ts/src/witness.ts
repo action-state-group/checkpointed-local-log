@@ -393,7 +393,8 @@ export class WitnessDeliveryRunner {
         ...(receipt.entryHash === undefined
           ? {}
           : { entryHash: receipt.entryHash }),
-        ...(receipt.entryHashScheme === undefined
+        // The scheme is an unsigned hint: one the store does not know is dropped.
+        ...(receipt.entryHashScheme !== "legacy"
           ? {}
           : { entryHashScheme: receipt.entryHashScheme }),
         ...(receipt.leafIndex === undefined

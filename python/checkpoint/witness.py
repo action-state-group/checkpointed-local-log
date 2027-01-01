@@ -558,6 +558,9 @@ class WitnessDeliveryRunner:
             unchecked = isinstance(exc, _UNCHECKED)  # unless it could not be checked
             self._fail(now, item, not unchecked, str(exc))
             return False, unchecked
+        # The scheme is an unsigned hint: one the store does not know is dropped.
+        if receipt.entry_hash_scheme not in (None, ENTRY_HASH_SCHEME_CHECKPOINT_DIGEST):
+            receipt = replace(receipt, entry_hash_scheme=None)
         next_row = replace(
             item,
             attempts=item.attempts + 1,

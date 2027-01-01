@@ -211,5 +211,3 @@ def test_a_check_that_needs_no_hash_stays_a_rejection_while_sha256_fails(deliver
     _Sha256(monkeypatch, at=1, persistent=True)
     with pytest.raises(RejectedError):
         verifier.verify(statement, replace(receipt, bytes=b""))
-    with pytest.raises(RejectedError):
-        verifier.verify(statement, replace(receipt, entry_hash_scheme="other"))

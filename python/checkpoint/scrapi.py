@@ -215,7 +215,9 @@ class ScrapiClient:
         if status not in (200, 201):
             message = f"SCRAPI service returned HTTP {status}: {raw[:512].decode('utf-8', 'replace').strip()}"
             if status in (408, 429) or status >= 500:
-                raise ContentionError(message)
+                busy = ContentionError(message)
+                busy.unsigned_witness_reason = reason
+                raise busy
             refused = RejectedError(message)
             refused.unsigned_witness_reason = reason
             raise refused

@@ -251,7 +251,7 @@ function boundEntry(
     return undefined;
   const emptied = entryStatement(statement);
   if (emptied === undefined) return undefined;
-  const entry = createHash("sha256").update(emptied).digest();
+  const entry = sha(emptied);
   return names(entry) ? entry : undefined;
 }
 

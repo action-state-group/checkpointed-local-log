@@ -540,8 +540,8 @@ def test_receipt_verifier_rejects_wrong_binding_scheme_and_key():
     receipt = _receipt_for(statement, key)
     with pytest.raises(RejectedError):
         ReceiptVerifier(public).verify(statement, replace(receipt, entry_hash="cd" * 32))
-    with pytest.raises(RejectedError):
-        ReceiptVerifier(public).verify(statement, replace(receipt, entry_hash_scheme=None))
+    # The scheme is a hint: the digest form verifies without it.
+    ReceiptVerifier(public).verify(statement, replace(receipt, entry_hash_scheme=None))
     with pytest.raises(RejectedError):
         ReceiptVerifier(bytes([1]) * 32).verify(statement, receipt)
     with pytest.raises(RejectedError, match="position"):
