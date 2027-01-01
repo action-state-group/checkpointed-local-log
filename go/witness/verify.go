@@ -117,9 +117,6 @@ func (v *ReceiptVerifier) verify(statement []byte, receipt Receipt) (checkpoint.
 	if len(receipt.Bytes) == 0 || len(receipt.Bytes) > DefaultMaxResponseBytes {
 		return fail(fmt.Errorf("receipt size is invalid"))
 	}
-	if receipt.EntryHashScheme != EntryHashSchemeCheckpointDigest {
-		return fail(fmt.Errorf("unsupported receipt entry hash scheme %q", receipt.EntryHashScheme))
-	}
 	record, err := checkpoint.ParseRecord(statement)
 	if err != nil {
 		return fail(err)
@@ -127,12 +124,9 @@ func (v *ReceiptVerifier) verify(statement []byte, receipt Receipt) (checkpoint.
 	if err := verifyCheckpointSignature(statement, record, v.trusted); err != nil {
 		return fail(err)
 	}
-	entry, err := record.EntryHash()
+	entry, err := boundEntry(statement, record, receipt)
 	if err != nil {
 		return fail(err)
-	}
-	if hex.EncodeToString(entry) != receipt.EntryHash {
-		return fail(fmt.Errorf("entry hash does not bind signed checkpoint"))
 	}
 	decoded, err := decodeReceipt(receipt.Bytes)
 	if err != nil {
@@ -151,6 +145,32 @@ func (v *ReceiptVerifier) verify(statement []byte, receipt Receipt) (checkpoint.
 		return record, decoded.protected, nil
 	}
 	return fail(fmt.Errorf("receipt signature did not verify over any reconstructed root"))
+}
+
+// boundEntry returns the logged entry of statement that receipt.EntryHash
+// names. A service logs either the checkpoint digest (scheme "legacy") or
+// SHA-256 of the statement with its unprotected header emptied (POST /entries,
+// which names no scheme). The scheme is unsigned, so it is only a hint: when it
+// is absent or unknown both forms are tried, and the Receipt's signature over
+// its inclusion proof decides.
+func boundEntry(statement []byte, record checkpoint.Record, receipt Receipt) ([]byte, error) {
+	digest, err := record.EntryHash()
+	if err != nil {
+		return nil, err
+	}
+	if hex.EncodeToString(digest) == receipt.EntryHash {
+		return digest, nil
+	}
+	if receipt.EntryHashScheme != EntryHashSchemeCheckpointDigest {
+		emptied, err := checkpoint.EntryStatement(statement)
+		if err != nil {
+			return nil, err
+		}
+		if sum := sha256.Sum256(emptied); hex.EncodeToString(sum[:]) == receipt.EntryHash {
+			return sum[:], nil
+		}
+	}
+	return nil, fmt.Errorf("entry hash does not bind signed checkpoint")
 }
 
 type inclusionProof struct {
