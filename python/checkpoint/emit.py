@@ -271,7 +271,9 @@ class StampVerdict(str, Enum):
     """Stamp verifies under a supplied or pinned trust-anchor key."""
 
     UNVERIFIED = "unverified"
-    """Well-formed, checkpoint-bound stamp from a TS with no pin supplied --
+    """A ``scrapi+`` record that cannot be checked (the older form, whose
+    ``entry_hash`` is the checkpoint digest's hash, or no signed statement
+    given), or a well-formed, checkpoint-bound stamp from a TS with no pin supplied --
     NOT evidence of forgery, just evidence we cannot check. A self-hosted/
     zero-egress TS a caller has not (yet) pinned lands here, never
     ``INVALID`` -- conflating the two false-accused exactly the deployments
@@ -308,8 +310,8 @@ class WitnessRecord:
     ts_url: str
     #: The digest the service logged, as its registration interface defines
     #: it: SHA-256 of the checkpoint digest for a ``cll`` witness, SHA-256 of
-    #: the signed statement for a ``scrapi+`` one. Empty when not stated.
-    entry_hash: str
+    #: the signed statement for a ``scrapi+`` one. ``None`` when not stated.
+    entry_hash: str | None
     receipt_b64: str  # base64-encoded COSE Receipt (COSE_Sign1, CBOR tag 18)
     #: ``None`` when the record states no position.
     leaf_index: int | None
@@ -318,7 +320,7 @@ class WitnessRecord:
 
     def to_dict(self) -> dict:
         d: dict = {"ts_url": self.ts_url}
-        if self.entry_hash:
+        if self.entry_hash is not None:
             d["entry_hash"] = self.entry_hash
         d["receipt_b64"] = self.receipt_b64
         if self.leaf_index is not None:
@@ -333,7 +335,7 @@ class WitnessRecord:
     def from_dict(cls, d: dict) -> WitnessRecord:
         return cls(
             ts_url=d["ts_url"],
-            entry_hash=d.get("entry_hash") or "",
+            entry_hash=d.get("entry_hash"),
             receipt_b64=d["receipt_b64"],
             leaf_index=None if d.get("leaf_index") is None else int(d["leaf_index"]),
             tree_size=None if d.get("tree_size") is None else int(d["tree_size"]),
@@ -403,7 +405,13 @@ class CheckpointRecord:
         body = json.dumps(self.to_dict(), sort_keys=True, separators=(",", ":"))
         return sha256(body.encode()).hex()
 
-    def grade(self, *, ts_pubkey_pem: bytes | str | None = None) -> Grade:
+    def grade(
+        self,
+        *,
+        ts_pubkey_pem: bytes | str | None = None,
+        checkpoint_cose: bytes | None = None,
+        profile: str = "default",
+    ) -> Grade:
         """This checkpoint's ladder position: ``WITNESSED`` once any-of
         ``witnesses`` holds at least one REAL (non-stub) stamp that ALSO
         verifies as an authentic, checkpoint-bound TS Receipt via
@@ -431,7 +439,8 @@ class CheckpointRecord:
         WITNESSED -- see :func:`verify_witness_stamp_offline` for exactly what
         each tier does and does not prove. Pass a caller-pinned/cached TS
         public key for the full identity-bound guarantee; no witness has a
-        built-in key.
+        built-in key. A ``scrapi+`` stamp also needs ``checkpoint_cose`` (with
+        the log's ``profile``), the signed statement its service logged.
 
         Two rungs here is correct, not a truncated ladder: the CLL ladder
         has three (self-attested / witnessed / countersigned), but
@@ -446,7 +455,9 @@ class CheckpointRecord:
             Grade.WITNESSED
             if any(
                 not w.is_stub
-                and verify_witness_stamp_offline(self, w, ts_pubkey_pem=ts_pubkey_pem)[0]
+                and verify_witness_stamp_offline(
+                    self, w, ts_pubkey_pem=ts_pubkey_pem, checkpoint_cose=checkpoint_cose, profile=profile
+                )[0]
                 for w in self.witnesses
             )
             else Grade.SELF_ATTESTED
@@ -947,6 +958,11 @@ def _structural_probe_pubkey_pem() -> bytes:
     return _structural_probe_pubkey_pem_cache
 
 
+def _is_scrapi(witness: object) -> bool:
+    ts_url = getattr(witness, "ts_url", None)
+    return isinstance(ts_url, str) and ts_url.lower().startswith("scrapi+")
+
+
 def _statement_entry(cp: CheckpointRecord, statement: bytes, profile: str) -> str | None:
     """SHA-256 of the entry a SCRAPI service logs for ``statement``, or
     ``None`` when ``statement`` does not state the checkpoint ``cp``. Its
@@ -974,8 +990,8 @@ def _statement_entry(cp: CheckpointRecord, statement: bytes, profile: str) -> st
         raise
     except Exception:  # noqa: BLE001 -- unreadable states no checkpoint
         return None
-    names = ("log_id", "mmr_size", "root", "prev_size", "prev_root", "key_id", "timestamp")
-    if any(getattr(stated, name) != getattr(cp, name) for name in names):
+    # the digest covers every signed member, ``v`` and ``kind`` included
+    if stated.to_checkpoint_record().digest() != cp.digest():
         return None
     return sha256(entry).hex()
 
@@ -1054,7 +1070,9 @@ def verify_witness_stamp_tristate(
         raise
     except Exception as exc:
         return StampVerdict.INVALID, [f"checkpoint digest could not be computed: {exc}"]
-    if witness.ts_url.lower().startswith("scrapi+"):
+    if not isinstance(witness.ts_url, str):
+        return StampVerdict.INVALID, ["witness.ts_url is not text"]
+    if _is_scrapi(witness):
         if witness.entry_hash == expected_entry_hash:
             return StampVerdict.UNVERIFIED, [
                 f"witnessed by {witness.ts_url} in an older record form: entry_hash is the "
@@ -1072,14 +1090,14 @@ def verify_witness_stamp_tristate(
                 "the checkpoint statement does not state this checkpoint -- "
                 "stamp is not bound to this checkpoint"
             ]
-        if witness.entry_hash not in ("", leaf):
+        if witness.entry_hash not in (None, leaf):
             return StampVerdict.INVALID, [
                 "witness.entry_hash does not match this checkpoint's statement -- "
                 "stamp is not bound to this checkpoint"
             ]
     else:
         leaf = expected_entry_hash
-        if witness.entry_hash not in ("", leaf):
+        if witness.entry_hash not in (None, leaf):
             return StampVerdict.INVALID, [
                 "witness.entry_hash does not match this checkpoint's digest -- "
                 "stamp is not bound to this checkpoint"

@@ -19,6 +19,7 @@ from cll.checkpoint import (
     verify_witness_stamp_tristate,
 )
 from cll.checkpoint.cose_wire import checkpoint_to_cose
+from cll.checkpoint.emit import Grade
 from cll.checkpoint.store import MemoryNodeStore
 from tests.checkpoint.test_mldsa_checkpoint_verification import (
     Ed25519Signer,
@@ -139,3 +140,31 @@ def test_the_bundle_stays_valid(entry_hash):
     ok, errors, notices = verify_bundle_log_integrity_detailed(_with(bundle, record), trust_anchor=anchor)
     assert (ok, errors) == (True, [])
     assert any(URL in note for note in notices) is (entry_hash is not None)
+
+
+@pytest.mark.parametrize("entry_hash", ["", 0, False])
+def test_a_stated_entry_hash_that_is_no_digest_is_rejected(entry_hash):
+    bundle = _bundle(Ed25519Signer())
+    stored = {**_record(bundle.checkpoint_cose).to_dict(), "entry_hash": entry_hash}
+    record = WitnessRecord.from_dict(stored)
+    assert record.to_dict()["entry_hash"] == entry_hash
+    assert _check(bundle, record)[0] is StampVerdict.INVALID
+
+
+@pytest.mark.parametrize("change", [{"v": 2}, {"kind": "other"}])
+def test_every_signed_member_binds(change):
+    bundle = _bundle(Ed25519Signer())
+    checkpoint = dataclasses.replace(bundle.checkpoint, **change)
+    changed = dataclasses.replace(bundle, checkpoint=checkpoint)
+    assert _check(changed, _record(bundle.checkpoint_cose))[0] is StampVerdict.INVALID
+
+
+def test_a_ts_url_that_is_not_text_is_rejected():
+    bundle = _bundle(Ed25519Signer())
+    assert _check(bundle, _record(bundle.checkpoint_cose, ts_url=None))[0] is StampVerdict.INVALID
+
+
+def test_grade_takes_the_statement(bundle):
+    checkpoint = dataclasses.replace(bundle.checkpoint, witnesses=[_record(bundle.checkpoint_cose)])
+    assert checkpoint.grade(ts_pubkey_pem=PUBLIC) is Grade.SELF_ATTESTED
+    assert checkpoint.grade(ts_pubkey_pem=PUBLIC, checkpoint_cose=bundle.checkpoint_cose) is Grade.WITNESSED

@@ -359,10 +359,6 @@ def verify_bundle_log_integrity(
     return ok, errors + notices
 
 
-def _is_scrapi(witness: object) -> bool:
-    return str(getattr(witness, "ts_url", "")).lower().startswith("scrapi+")
-
-
 def verify_bundle_log_integrity_detailed(
     b: Bundle,
     *,
@@ -422,7 +418,10 @@ def verify_bundle_log_integrity_detailed(
              which case it demotes to a non-fatal notice since the
              checkpoint genuinely IS witnessed via the valid one.
          The bundle is fatal on the witness dimension iff no stamp is
-         WITNESSED **and** at least one is INVALID;
+         WITNESSED **and** at least one is INVALID. A ``scrapi+`` record is
+         the exception: an INVALID one is a notice and never fatal (draft -07
+         "Stored Receipt Record"). One in the older form, or with no
+         ``checkpoint_cose`` to bind it, is UNVERIFIED;
       5. if present, ``checkpoint_cose`` — the covering checkpoint's
          COSE_Sign1 wire form, independently re-verified via
          ``cose_wire.verify_checkpoint_cose_offline`` (signature under its
@@ -465,7 +464,7 @@ def verify_bundle_log_integrity_detailed(
     """
     from . import core as mmr_core
     from .cose_wire import EARLIER_FORM_SENTENCE, _verify_either_form
-    from .emit import StampVerdict, verify_checkpoint_signature_offline, verify_witness_stamp_tristate
+    from .emit import StampVerdict, _is_scrapi, verify_checkpoint_signature_offline, verify_witness_stamp_tristate
 
     algo = log_hash(profile)  # also refuses an unknown profile, before anything is judged
     errors: list[str] = []

@@ -16,8 +16,8 @@ TypeScript) and its drafts are documented here. The format follows
   it does not make the checkpoint or the log invalid. `WitnessRecord` reads a record without
   `entry_hash`, `leaf_index` or `tree_size` (`leaf_index` and `tree_size` are then `None`). A writer
   of the new form needs readers at the Python release that first has this entry, or later. Go,
-  TypeScript and Rust have no reader of stored witness records; they share the new
-  `stored_scrapi_record` vector.
+  TypeScript and Rust have no reader of stored witness records; the Go and TypeScript tests read
+  the new `stored_scrapi_record` vector.
 
 - **Ed25519 signers write COSE algorithm -19, not -8 (#493).** Every library's own signer now names
   Ed25519 as RFC 9864 fully specifies it, so new checkpoint statements differ byte for byte from
