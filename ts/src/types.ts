@@ -230,6 +230,9 @@ export type CllErrorCode =
   | "unsupported";
 
 export class CllError extends Error {
+  /** A refusing witness's unsigned word on why, when it gave one. */
+  public unsignedWitnessReason?: string;
+
   public constructor(
     public readonly code: CllErrorCode,
     message: string,

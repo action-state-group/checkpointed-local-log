@@ -33,7 +33,7 @@ const authorityKey = Buffer.from(
   "39bb654c9dc0afe1c0edef0deffaa69099b8518836c9ba26e0491535840f96b5",
   "hex",
 );
-const receipt: Required<WitnessReceipt> = {
+const receipt: Required<Omit<WitnessReceipt, "unsignedWitnessReason">> = {
   bytes: readFileSync(resolve(fixture, "receipt.cose")),
   entryHash: "b16766df5e64792852c1da1210a448e6abf0eb9eef9d2a45b4172aafcb1eb2bb",
   entryHashScheme: "legacy",

@@ -25,6 +25,11 @@ export interface WitnessReceipt {
   readonly entryHashScheme?: "legacy";
   readonly leafIndex?: number;
   readonly treeSize?: number;
+  /**
+   * What the witness said, in an unsigned response header, about why the
+   * Receipt asserts no continuity. Nothing counts by it and no store keeps it.
+   */
+  readonly unsignedWitnessReason?: string;
 }
 export interface ReceiptVerification {
   /** May be synchronous or async (ReceiptVerifier is async); the runner awaits it. */

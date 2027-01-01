@@ -131,12 +131,19 @@ export class ScrapiClient implements WitnessClient {
       if (answer.status !== 303) await delay(this.pollIntervalMs, combined);
       answer = await this.send(url, combined);
     }
+    const reason =
+      answer.reason === null
+        ? {}
+        : { unsignedWitnessReason: answer.reason.slice(0, 256) };
     if (answer.status !== 200 && answer.status !== 201)
-      throw new CllError(
-        answer.status === 408 || answer.status === 429 || answer.status >= 500
-          ? "contention"
-          : "rejected",
-        `SCRAPI service returned HTTP ${answer.status}`,
+      throw Object.assign(
+        new CllError(
+          answer.status === 408 || answer.status === 429 || answer.status >= 500
+            ? "contention"
+            : "rejected",
+          `SCRAPI service returned HTTP ${answer.status}`,
+        ),
+        reason,
       );
     const position = receiptPosition(entry, answer.body);
     return {
@@ -144,6 +151,7 @@ export class ScrapiClient implements WitnessClient {
       entryHash: createHash("sha256").update(entry).digest("hex"),
       leafIndex: position.leafIndex,
       treeSize: position.treeSize,
+      ...reason,
     };
   }
 
@@ -152,7 +160,12 @@ export class ScrapiClient implements WitnessClient {
     signal: AbortSignal,
     headers: Record<string, string> = {},
     body?: Uint8Array,
-  ): Promise<{ status: number; location: string | null; body: Uint8Array }> {
+  ): Promise<{
+    status: number;
+    location: string | null;
+    reason: string | null;
+    body: Uint8Array;
+  }> {
     const response = await fetch(url, {
       method: body === undefined ? "GET" : "POST",
       headers: { accept: CONTENT_TYPE, ...headers },
@@ -178,6 +191,7 @@ export class ScrapiClient implements WitnessClient {
     return {
       status: response.status,
       location: response.headers.get("location"),
+      reason: response.headers.get("cll-continuity-reason"),
       body: Uint8Array.from(Buffer.concat(chunks, length)),
     };
   }
