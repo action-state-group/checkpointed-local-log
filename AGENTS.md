@@ -95,6 +95,7 @@ python backend-conformance-vectors/generate.py --check
 python checkpoint-conformance-vectors/generate_ed25519.py --check
 python checkpoint-conformance-vectors/generate_receipts.py --check
 python checkpoint-conformance-vectors/generate_outcome.py --check
+python checkpoint-conformance-vectors/generate_later_form.py --check
 python checkpoint-conformance-vectors/generate_encoding.py --check
 python mmr-profile-01-vectors/generate.py --check
 python mmr-sha384-vectors/generate.py --check

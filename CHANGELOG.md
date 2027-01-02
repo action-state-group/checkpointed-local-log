@@ -7,6 +7,15 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+- **Python, Go and TypeScript name a checkpoint of a later form `later-form`, not `malformed`
+  (agent-action-capsule#1274).** A later form states, in the protected header, the content type
+  `application/cll-checkpoint-v2` or a higher number. The checkpoint-outcome functions answer
+  `later-form` when a key given for the log verifies its signature, without reading the payload;
+  with a bad signature `signature-invalid`, with no such key `no-covering-key`. Nothing is
+  accepted that was refused before: the verifiers and readers still refuse it. Code that treats
+  every outcome it does not list as a failure needs the new one to report it as not checked. The
+  Rust crate still answers `malformed`.
+
 - **Python reads a `scrapi+` witness record through the statement the service logged (#537).**
   `verify_witness_stamp_tristate` and `verify_witness_stamp_offline` take `checkpoint_cose` (and
   `profile`), and the bundle check passes them, so a SCRAPI Receipt now verifies under a pinned key,

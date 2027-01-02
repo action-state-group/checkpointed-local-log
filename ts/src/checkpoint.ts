@@ -381,10 +381,12 @@ export const verifyCheckpoint = (
 /**
  * Why a checkpoint does or does not verify: `verified`, `no-covering-key`,
  * `signature-invalid`, `malformed`, `earlier-form` (it checks out but is in
- * the draft -01 form) or `claims-not-deterministic` (the
+ * the draft -01 form), `later-form` (it states a later checkpoint form and a
+ * given key verifies its signature) or `claims-not-deterministic` (the
  * signature holds, but the claims are not in deterministic CBOR key order and
  * that is the only fault). Without `trustedKeys` an Ed25519
- * statement is checked under its own `kid`; an empty list trusts nothing.
+ * statement is checked under its own `kid` (one of a later form has no covering
+ * key); an empty list trusts nothing.
  */
 export const checkpointOutcome = (
   cose: Uint8Array,

@@ -45,6 +45,7 @@ jobs:
       - run: python checkpoint-conformance-vectors/generate_ed25519.py --check
       - run: python checkpoint-conformance-vectors/generate_receipts.py --check
       - run: python checkpoint-conformance-vectors/generate_outcome.py --check
+      - run: python checkpoint-conformance-vectors/generate_later_form.py --check
       - run: python checkpoint-conformance-vectors/generate_encoding.py --check
       - run: python -m pytest tests/checkpoint/test_mmr_profile_vectors.py
         working-directory: python

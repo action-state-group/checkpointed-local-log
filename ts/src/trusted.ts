@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The trusted-key configuration the witness client, runner and receipt
 // verifier share.
+import { isLaterFormStatement } from "./checkpoint-verify.js";
 import {
   checkpointOutcome,
   checkpointMetadata,
@@ -34,7 +35,10 @@ export async function requireCoveringKey(
   checkpoint: Uint8Array,
   trustedKeys: readonly TrustedKey[] | undefined,
 ): Promise<void> {
-  if ((await checkpointOutcome(checkpoint, trustedKeys)) === "no-covering-key")
+  if (
+    !isLaterFormStatement(checkpoint) &&
+    (await checkpointOutcome(checkpoint, trustedKeys)) === "no-covering-key"
+  )
     throw new UntrustedCheckpointError();
 }
 
