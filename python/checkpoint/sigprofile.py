@@ -85,6 +85,12 @@ def node_size(profile: str = "default") -> int:
     return 48 if check_profile(profile) == "cnsa2" else 32
 
 
+def log_id_of(iss: str, sub: str) -> str:
+    """The log id of ``(iss, sub)``: ``iss`` when they are equal, else both
+    joined by U+001F, another log of the same issuer."""
+    return iss if sub == iss else f"{iss}\x1f{sub}"
+
+
 @dataclass(frozen=True)
 class TrustedKey:
     """A public key a verifier trusts to sign checkpoints of one log.
@@ -94,12 +100,20 @@ class TrustedKey:
     ML-DSA-65 or ML-DSA-87 key (the raw FIPS 204 public key). The verifiers
     refuse a key that does not fit its algorithm. ``log_id`` binds the key to
     the log it vouches for: a checkpoint of another log never verifies under
-    it, whatever its signature.
+    it, whatever its signature. The log is ``(iss, sub)``: ``log_id`` is the
+    ``iss``, and ``sub`` is given only when it differs from it, so a key given
+    with the issuer only never counts for the issuer's other logs.
     """
 
     log_id: str
     alg: int
     public_key: bytes
+    sub: str | None = None
+
+    @property
+    def log_identity(self) -> str:
+        """The ``log_id`` a checkpoint of this key's log carries."""
+        return log_id_of(self.log_id, self.log_id if self.sub is None else self.sub)
 
     def __post_init__(self) -> None:
         # One immutable copy, so the identifier comparison and the signature
@@ -109,6 +123,8 @@ class TrustedKey:
 
     def fits(self) -> bool:
         if not isinstance(self.log_id, str) or not self.log_id:
+            return False
+        if self.sub is not None and (not isinstance(self.sub, str) or not self.sub):
             return False
         if isinstance(self.alg, bool) or not isinstance(self.alg, int):
             return False
@@ -182,7 +198,7 @@ def select_key(
     nothing."""
     check_profile(profile)
     for key in keys or ():
-        if isinstance(key, TrustedKey) and key.log_id == log_id and key.fits() and _accepted(key.alg, profile):
+        if isinstance(key, TrustedKey) and key.fits() and key.log_identity == log_id and _accepted(key.alg, profile):
             if key_id(key, profile).hex() == kid_hex:
                 return key
     return None
@@ -346,7 +362,7 @@ def verify_record_signature(record: object, key: TrustedKey, profile: str = "def
     ``ValueError`` for an unknown ``profile``."""
     check_profile(profile)
     try:
-        if not key.fits() or getattr(record, "log_id", None) != key.log_id:
+        if not key.fits() or getattr(record, "log_id", None) != key.log_identity:
             return False
         if not _accepted(key.alg, profile) or not _tree_fits(record, profile):
             return False

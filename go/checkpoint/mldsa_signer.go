@@ -18,17 +18,25 @@ import (
 // trusts. The log binding means a key trusted for one log does not vouch for a
 // checkpoint that claims another.
 type TrustedSigner struct {
+	issuer  string
 	logID   string
 	key     TrustedKey
 	profile SignatureProfile
 }
 
-// NewTrustedSigner returns the signer trusted for the log logID with key under
-// profile. The profile must be ProfileDefault or ProfileCNSA2, the key an OKP Ed25519 key
+// NewTrustedSigner returns the signer trusted for the log whose iss and sub
+// are both logID: NewTrustedSignerForLog(logID, logID, key, profile).
+func NewTrustedSigner(logID string, key TrustedKey, profile SignatureProfile) (TrustedSigner, error) {
+	return NewTrustedSignerForLog(logID, logID, key, profile)
+}
+
+// NewTrustedSignerForLog returns the signer trusted for the one log
+// (issuer, subject) with key under profile; it covers no other log of the
+// issuer. Its LogID is the id a Record of that log carries. The profile must be ProfileDefault or ProfileCNSA2, the key an OKP Ed25519 key
 // or an AKP ML-DSA-65 or ML-DSA-87 key of the right length, and under
 // ProfileCNSA2 the key must be ML-DSA-87.
-func NewTrustedSigner(logID string, key TrustedKey, profile SignatureProfile) (TrustedSigner, error) {
-	if !validLogID(logID, true) {
+func NewTrustedSignerForLog(issuer, subject string, key TrustedKey, profile SignatureProfile) (TrustedSigner, error) {
+	if !validLogID(issuer, true) || !validLogID(subject, true) {
 		return TrustedSigner{}, fmt.Errorf("trusted signer needs a valid log id")
 	}
 	if profile != ProfileDefault && profile != ProfileCNSA2 {
@@ -42,11 +50,15 @@ func NewTrustedSigner(logID string, key TrustedKey, profile SignatureProfile) (T
 		return TrustedSigner{}, fmt.Errorf("trusted key does not fit the signature profile")
 	}
 	key.Pub = append([]byte(nil), key.Pub...)
-	return TrustedSigner{logID: logID, key: key, profile: profile}, nil
+	return TrustedSigner{issuer: issuer, logID: logIDOf(issuer, subject, 0, false), key: key, profile: profile}, nil
 }
 
 // LogID is the log the signer is trusted for.
 func (t TrustedSigner) LogID() string { return t.logID }
+
+// Issuer is the iss of the signer's log. Two logs can have one LogID: compare
+// (Issuer, LogID).
+func (t TrustedSigner) Issuer() string { return t.issuer }
 
 // PublicKey returns a copy of the signer's public key bytes: the raw FIPS 204
 // key for ML-DSA, the raw 32 bytes for Ed25519.

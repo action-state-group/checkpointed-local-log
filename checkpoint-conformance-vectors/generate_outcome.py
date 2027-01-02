@@ -1159,7 +1159,7 @@ def build() -> dict:
     signed_extra("alg ES256", {1: -7}, MALFORMED)
 
     # "<log>#<size>" is the pre-02 subject, which no ML-DSA checkpoint carries: it
-    # names another log there, and this rewritten header breaks the signature.
+    # names another log there, which a key held for "<log>" does not cover.
     protected, unprotected, payload, signature = parts(mldsa_statement)
     header = cbor2.loads(protected)
     header[15] = {**header[15], 2: f"{mldsa['log_id']}#{cbor2.loads(payload)['log_size']}"}
@@ -1168,7 +1168,7 @@ def build() -> dict:
         sign1([canonical(header), unprotected, payload, signature]),
         "ml-dsa-65",
         self_keyed=False,
-        expected=BAD,
+        expected=UNCOVERED,
     )
 
     # A verifier rejects no iss or sub for its characters and compares them byte

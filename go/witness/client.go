@@ -43,7 +43,7 @@ func eitherForm(err error) error {
 // list (nil), only an Ed25519 record verifies, against the key it carries.
 func verifyCheckpointSignature(statement []byte, record checkpoint.Record, trusted []checkpoint.TrustedSigner) error {
 	for _, signer := range trusted {
-		if id, err := signer.KeyID(); err == nil && id == record.KeyID && signer.LogID() == record.Issuer {
+		if id, err := signer.KeyID(); err == nil && id == record.KeyID && signer.Issuer() == record.Issuer && signer.LogID() == record.LogID {
 			return eitherForm(record.VerifySignatureWith(signer))
 		}
 	}
@@ -72,7 +72,7 @@ func checkpointKey(record checkpoint.Record, trusted []checkpoint.TrustedSigner)
 		return ""
 	}
 	for _, signer := range trusted {
-		if id, err := signer.KeyID(); err == nil && id == record.KeyID && signer.LogID() == record.Issuer {
+		if id, err := signer.KeyID(); err == nil && id == record.KeyID && signer.Issuer() == record.Issuer && signer.LogID() == record.LogID {
 			return base64.RawURLEncoding.EncodeToString(signer.PublicKey())
 		}
 	}

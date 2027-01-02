@@ -2,14 +2,24 @@
 import { describe, expect, it } from "vitest";
 
 import vectors from "../../checkpoint-conformance-vectors/log-key-vectors.json" with { type: "json" };
-import { checkpointMetadata, verifyCheckpoint } from "../src/index.js";
+import {
+  checkpointMetadata,
+  checkpointOutcome,
+  verifyCheckpoint,
+} from "../src/index.js";
 import { unhex } from "./mldsa-cases.js";
 
 describe("log key vectors", () => {
-  it.each(vectors.cases)("$name", async ({ iss, cose_hex, expected }) => {
+  it.each(vectors.cases)("$name", async ({ iss, sub, cose_hex, expected }) => {
     const statement = unhex(cose_hex);
-    // The trusted key is the issuer's, whichever log of it the checkpoint names.
-    const keys = [{ logId: iss, publicKey: unhex(vectors.public_key_hex) }];
+    // The trusted key is held for the checkpoint's own log.
+    const keys = [
+      {
+        logId: iss,
+        ...(expected.log_id === iss ? {} : { sub }),
+        publicKey: unhex(vectors.public_key_hex),
+      },
+    ];
     for (const trusted of [undefined, keys]) {
       expect(await verifyCheckpoint(statement, trusted)).toBe(true);
       const metadata = await checkpointMetadata(statement, trusted);
@@ -19,6 +29,21 @@ describe("log key vectors", () => {
       ]);
     }
   });
+
+  it.each(vectors.trust)(
+    "$case, key for $iss $sub",
+    async ({ case: name, iss, sub, outcome }) => {
+      const cose = vectors.cases.find((c) => c.name === name)!.cose_hex;
+      const keys = [
+        {
+          logId: iss,
+          ...(sub === undefined ? {} : { sub }),
+          publicKey: unhex(vectors.public_key_hex),
+        },
+      ];
+      expect(await checkpointOutcome(unhex(cose), keys)).toBe(outcome);
+    },
+  );
 
   it("tells each pair apart", () => {
     const logs = new Map(

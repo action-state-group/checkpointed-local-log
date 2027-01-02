@@ -19,7 +19,9 @@
 - **A checkpoint whose `sub` differs from its `iss` is accepted** as another log of the same
   issuer (#493). Its log id is `iss`, U+001F and `sub`; a `sub` equal to `iss` (or the pre-02
   `<iss>#<size>`) keeps the log id `iss`, as before. Decoded records also give the `issuer`,
-  whose trusted key signs every log of it. No character is refused, so compare
+  whose trusted key signs every log of it. **Known fault, no release with it:** a key must be
+  held for one log, `iss` and `sub` together, as the other libraries do it. No Rust release that
+  contains #517 goes out until this crate does the same (RELEASING.md). No character is refused, so compare
   `(issuer, log id)`. A witness may key a `<iss>/logs/<N>` log by its `sub` alone: never
   compare its key with this id without a mapping. An empty `sub` is still refused.
   Breaking for code that builds a `DecodedCheckpointCose` by hand: it has a new field.

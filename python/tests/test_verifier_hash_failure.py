@@ -238,7 +238,7 @@ def test_the_key_header_raises_when_hashing_the_key_identifier_fails(monkeypatch
 
     signer = MlDsaSigner()
     keys = [signer.trusted("log-a")]
-    statement = signer.sign_cose_statement(b"x", content_type="application/cbor", issuer="log-a", subject="s")
+    statement = signer.sign_cose_statement(b"x", content_type="application/cbor", issuer="log-a", subject="log-a")
     assert checkpoint_key_header(statement, keys)  # a key header for the ML-DSA key
     with monkeypatch.context() as patched:
         failing = _Sha256(patched, 1)

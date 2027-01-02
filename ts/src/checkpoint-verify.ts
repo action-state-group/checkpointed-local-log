@@ -49,7 +49,7 @@ export interface CheckpointMetadata {
    * give one `logId`: compare `(issuer, logId)`.
    */
   readonly logId: string;
-  /** The signed `iss`, whose trusted key signs every log of it. */
+  /** The signed `iss`. A trusted key is held for one log of it. */
   readonly issuer: string;
   readonly size: bigint;
   readonly peaks: readonly Uint8Array[];
@@ -669,13 +669,21 @@ export function isMlDsaStatement(cose: Uint8Array): boolean {
 }
 
 function selectKey(
-  statement: { kid: Uint8Array; logId: string; alg: number },
+  statement: {
+    kid: Uint8Array;
+    logId: string;
+    subject: string;
+    claims: Map<string, unknown>;
+    alg: number;
+  },
   trustedKeys: readonly TrustedKey[],
 ): TrustedKey | undefined {
   const alg = BigInt(statement.alg);
+  const signed = signedLogId(statement);
   return trustedKeys.find(
-    ({ logId, publicKey }) =>
+    ({ logId, sub, publicKey }) =>
       logId === statement.logId &&
+      logIdOf(logId, sub ?? logId) === signed &&
       keyAlgs(publicKey)?.includes(alg) === true &&
       bytesEqual(keyId(publicKey, alg), statement.kid),
   );
@@ -1265,22 +1273,40 @@ export async function earlierFormCheckpointMetadataWith(
 }
 
 /** The linkage metadata of a decoded statement, the claims as signed. */
+/** The log id of `(iss, sub)`: both, joined by U+001F, when they differ. */
+const logIdOf = (iss: string, sub: string): string =>
+  sub === iss ? iss : `${iss}\u001f${sub}`;
+
+/**
+ * The log id a checkpoint's signed claims name. Writers sign sub equal to iss.
+ * Ed25519 checkpoints signed before -02 carry "<iss>#<size>", which names the
+ * same log. Any other sub is another log of the same issuer.
+ */
+const signedLogId = ({
+  logId: iss,
+  subject,
+  claims,
+  alg,
+}: {
+  logId: string;
+  subject: string;
+  claims: Map<string, unknown>;
+  alg: number;
+}): string =>
+  ED25519_ALGORITHMS.includes(alg) &&
+  subject === `${iss}#${claims.get("log_size") as number}`
+    ? iss
+    : logIdOf(iss, subject);
+
 async function metadataOf(
   crypto: CheckpointCrypto,
   decoded: NonNullable<ReturnType<typeof decodeCheckpointStatement>>,
 ): Promise<CheckpointMetadata> {
   const { claims, kid, logId: issuer, subject, alg } = decoded;
-  // Writers sign sub equal to iss. Ed25519 checkpoints signed before -02 carry
-  // "<iss>#<size>", which names the same log. Any other sub is another log of
-  // the same issuer.
-  const sameLog =
-    subject === issuer ||
-    (ED25519_ALGORITHMS.includes(alg) &&
-      subject === `${issuer}#${claims.get("log_size") as number}`);
   const previousSize = BigInt(claims.get("prev_size") as number);
   const { peaks, previousPeaks } = claimPeaks(claims)!;
   return {
-    logId: sameLog ? issuer : `${issuer}\u001f${subject}`,
+    logId: signedLogId({ logId: issuer, subject, claims, alg }),
     issuer,
     size: BigInt(claims.get("log_size") as number),
     peaks,
