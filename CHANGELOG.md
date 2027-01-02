@@ -43,7 +43,7 @@ genuine witness receipt over a log name they hashed differently.
 - **Python reads a `scrapi+` witness record through the statement the service logged (#537).**
   `verify_witness_stamp_tristate` and `verify_witness_stamp_offline` take `checkpoint_cose` (and
   `profile`), and the bundle check passes them, so a SCRAPI Receipt now verifies under a pinned key
-  (`CheckpointRecord.grade` takes the two arguments too, and needs them to count such a Receipt as
+  (`CheckpointRecord.grade` takes them too, and needs `checkpoint_cose` to count such a Receipt as
   `WITNESSED`; check the statement's signature before passing it),
   with `entry_hash` the hash of the statement (draft -07 "Stored Receipt Record") or left out. A
   record in the older form, with the hash of the checkpoint digest, is unverified and counts as no
