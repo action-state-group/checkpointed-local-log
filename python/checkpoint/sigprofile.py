@@ -189,16 +189,29 @@ def signature_length(alg: int) -> int:
     return _SIGNATURE_LENGTH.get(alg, 0)
 
 
+def _names_one_log(key: TrustedKey) -> bool:
+    """Whether the key's ``log_id`` and ``sub`` leave no doubt which log it is
+    for. A record carries only the joined id, so a name holding U+001F would
+    also be the log of its two halves (#539)."""
+    return "\x1f" not in key.log_id and (key.sub is None or "\x1f" not in key.sub)
+
+
 def select_key(
     keys: Sequence[TrustedKey] | None, log_id: str, kid_hex: str, profile: str = "default"
 ) -> TrustedKey | None:
     """The trusted key for ``log_id`` whose identifier under ``profile`` is
     ``kid_hex``, or ``None``: a key the profile does not accept (ML-DSA-65
-    under ``"cnsa2"``) is never selected. ``keys`` of ``None`` or empty selects
-    nothing."""
+    under ``"cnsa2"``) is never selected, nor is one whose ``log_id`` or ``sub``
+    holds U+001F. ``keys`` of ``None`` or empty selects nothing."""
     check_profile(profile)
     for key in keys or ():
-        if isinstance(key, TrustedKey) and key.fits() and key.log_identity == log_id and _accepted(key.alg, profile):
+        if (
+            isinstance(key, TrustedKey)
+            and key.fits()
+            and _names_one_log(key)
+            and key.log_identity == log_id
+            and _accepted(key.alg, profile)
+        ):
             if key_id(key, profile).hex() == kid_hex:
                 return key
     return None
@@ -358,11 +371,12 @@ def verify_record_signature(record: object, key: TrustedKey, profile: str = "def
     producer's signer signs (``record.digest()``). Under ``"cnsa2"`` the key
     must be ML-DSA-87 and the record's ``root`` and ``prev_root`` (when it has
     one) the SHA-384 log's 48 bytes: a record over a SHA-256 tree is refused.
+    A key whose ``log_id`` or ``sub`` holds U+001F verifies no record.
     Raises only HashFailureError, when the platform hash fails, and
     ``ValueError`` for an unknown ``profile``."""
     check_profile(profile)
     try:
-        if not key.fits() or getattr(record, "log_id", None) != key.log_identity:
+        if not key.fits() or not _names_one_log(key) or getattr(record, "log_id", None) != key.log_identity:
             return False
         if not _accepted(key.alg, profile) or not _tree_fits(record, profile):
             return False
