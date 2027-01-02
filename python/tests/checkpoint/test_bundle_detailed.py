@@ -30,7 +30,7 @@ def _witnessed(bundle, *urls):
 def _stamps(monkeypatch):
     """A stamp from https://good verifies; any other is invalid."""
 
-    def verdict(checkpoint, witness, ts_pubkey_pem=None):
+    def verdict(checkpoint, witness, ts_pubkey_pem=None, **_):
         if witness.ts_url == "https://good":
             return emit.StampVerdict.WITNESSED, []
         return emit.StampVerdict.INVALID, ["bad signature"]

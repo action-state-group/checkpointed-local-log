@@ -271,7 +271,9 @@ class StampVerdict(str, Enum):
     """Stamp verifies under a supplied or pinned trust-anchor key."""
 
     UNVERIFIED = "unverified"
-    """Well-formed, checkpoint-bound stamp from a TS with no pin supplied --
+    """A ``scrapi+`` record that cannot be checked (the older form, whose
+    ``entry_hash`` is the checkpoint digest's hash, or no signed statement
+    given), or a well-formed, checkpoint-bound stamp from a TS with no pin supplied --
     NOT evidence of forgery, just evidence we cannot check. A self-hosted/
     zero-egress TS a caller has not (yet) pinned lands here, never
     ``INVALID`` -- conflating the two false-accused exactly the deployments
@@ -281,6 +283,26 @@ class StampVerdict(str, Enum):
     """Either not even a well-formed, checkpoint-bound stamp (garbage bytes,
     wrong ``entry_hash``, undecodable COSE), or a stamp claiming a KNOWN/
     pinned TS whose signature fails to verify under that pin -- forgery."""
+
+
+class _StatedNull(str):
+    """A stored member that states ``null``: no digest and no position, so the
+    record is rejected, and still written back as ``null`` so the persisted
+    entry is unchanged."""
+
+
+_STATED_NULL = _StatedNull()
+
+
+def _stored_position(d: dict, name: str):
+    """``d``'s ``leaf_index`` or ``tree_size``. A ``scrapi+`` record keeps what
+    it states, so that a value that is no unsigned integer is rejected and not
+    read as one."""
+    ts_url = d.get("ts_url")
+    if isinstance(ts_url, str) and ts_url.lower().startswith("scrapi+"):
+        value = d.get(name)
+        return _STATED_NULL if value is None and name in d else value
+    return None if d.get(name) is None else int(d[name])
 
 
 @dataclass
@@ -306,20 +328,25 @@ class WitnessRecord:
     """
 
     ts_url: str
-    entry_hash: str  # sha256(bytes.fromhex(checkpoint_digest)).hex() -- TS-derived
+    #: The digest the service logged, as its registration interface defines
+    #: it: SHA-256 of the checkpoint digest for a ``cll`` witness, SHA-256 of
+    #: the signed statement for a ``scrapi+`` one. ``None`` when not stated.
+    entry_hash: str | None
     receipt_b64: str  # base64-encoded COSE Receipt (COSE_Sign1, CBOR tag 18)
-    leaf_index: int
-    tree_size: int
+    #: ``None`` when the record states no position.
+    leaf_index: int | None
+    tree_size: int | None
     is_stub: bool = False
 
     def to_dict(self) -> dict:
-        d = {
-            "ts_url": self.ts_url,
-            "entry_hash": self.entry_hash,
-            "receipt_b64": self.receipt_b64,
-            "leaf_index": self.leaf_index,
-            "tree_size": self.tree_size,
-        }
+        d: dict = {"ts_url": self.ts_url}
+        if self.entry_hash is not None:
+            d["entry_hash"] = None if isinstance(self.entry_hash, _StatedNull) else self.entry_hash
+        d["receipt_b64"] = self.receipt_b64
+        for name in ("leaf_index", "tree_size"):
+            value = getattr(self, name)
+            if value is not None:
+                d[name] = None if isinstance(value, _StatedNull) else value
         if self.is_stub:
             d["is_stub"] = True
         return d
@@ -328,10 +355,10 @@ class WitnessRecord:
     def from_dict(cls, d: dict) -> WitnessRecord:
         return cls(
             ts_url=d["ts_url"],
-            entry_hash=d["entry_hash"],
+            entry_hash=_STATED_NULL if d.get("entry_hash", "") is None else d.get("entry_hash"),
             receipt_b64=d["receipt_b64"],
-            leaf_index=int(d["leaf_index"]),
-            tree_size=int(d["tree_size"]),
+            leaf_index=_stored_position(d, "leaf_index"),
+            tree_size=_stored_position(d, "tree_size"),
             is_stub=bool(d.get("is_stub", False)),
         )
 
@@ -398,8 +425,17 @@ class CheckpointRecord:
         body = json.dumps(self.to_dict(), sort_keys=True, separators=(",", ":"))
         return sha256(body.encode()).hex()
 
-    def grade(self, *, ts_pubkey_pem: bytes | str | None = None) -> Grade:
-        """This checkpoint's ladder position: ``WITNESSED`` once any-of
+    def grade(
+        self,
+        *,
+        ts_pubkey_pem: bytes | str | None = None,
+        checkpoint_cose: bytes | None = None,
+        profile: str = "default",
+    ) -> Grade:
+        """Check the statement's signature first when passing
+        ``checkpoint_cose``: it is not checked here.
+
+        This checkpoint's ladder position: ``WITNESSED`` once any-of
         ``witnesses`` holds at least one REAL (non-stub) stamp that ALSO
         verifies as an authentic, checkpoint-bound TS Receipt via
         :func:`verify_witness_stamp_offline` -- not merely present in the
@@ -426,7 +462,8 @@ class CheckpointRecord:
         WITNESSED -- see :func:`verify_witness_stamp_offline` for exactly what
         each tier does and does not prove. Pass a caller-pinned/cached TS
         public key for the full identity-bound guarantee; no witness has a
-        built-in key.
+        built-in key. A ``scrapi+`` stamp also needs ``checkpoint_cose`` (with
+        the log's ``profile``), the signed statement its service logged.
 
         Two rungs here is correct, not a truncated ladder: the CLL ladder
         has three (self-attested / witnessed / countersigned), but
@@ -441,7 +478,9 @@ class CheckpointRecord:
             Grade.WITNESSED
             if any(
                 not w.is_stub
-                and verify_witness_stamp_offline(self, w, ts_pubkey_pem=ts_pubkey_pem)[0]
+                and verify_witness_stamp_offline(
+                    self, w, ts_pubkey_pem=ts_pubkey_pem, checkpoint_cose=checkpoint_cose, profile=profile
+                )[0]
                 for w in self.witnesses
             )
             else Grade.SELF_ATTESTED
@@ -942,11 +981,67 @@ def _structural_probe_pubkey_pem() -> bytes:
     return _structural_probe_pubkey_pem_cache
 
 
+def _is_scrapi(witness: object) -> bool:
+    ts_url = getattr(witness, "ts_url", None)
+    return isinstance(ts_url, str) and ts_url.lower().startswith("scrapi+")
+
+
+def _statement_entry(cp: CheckpointRecord, statement: bytes, profile: str) -> str | None:
+    """SHA-256 of the entry a SCRAPI service logs for ``statement``, or
+    ``None`` when ``statement`` does not state the checkpoint ``cp``. Its
+    signature is not checked here."""
+    import cbor2
+
+    from .cose_wire import _decode_claims, _verified_fields
+    from .scrapi import entry_statement
+
+    try:
+        entry = entry_statement(statement)
+        protected_bytes, _, payload, _ = cbor2.loads(entry).value
+        fields = _verified_fields(entry, payload)
+        kid = cbor2.loads(protected_bytes)[4]
+        stated = _decode_claims(
+            payload,
+            issuer=fields["issuer"],
+            subject=fields["subject"],
+            key_id=kid.hex(),
+            ml_dsa=fields["checkpoint_alg"] in (-49, -50),
+            ordered=False,
+            profile=profile,
+        )
+    except HashFailureError:
+        raise
+    except Exception:  # noqa: BLE001 -- unreadable states no checkpoint
+        return None
+    # the digest covers every signed member, ``v`` and ``kind`` included
+    if stated.to_checkpoint_record().digest() != cp.digest():
+        return None
+    return sha256(entry).hex()
+
+
+def _position_errors(witness: WitnessRecord, result: object) -> list[str]:
+    """Why a position ``witness`` states differs from the inclusion proof's,
+    empty when every stated one matches (draft -07, Stored Receipt Record)."""
+    for name in ("leaf_index", "tree_size"):
+        stated = getattr(witness, name)
+        proven = getattr(result, name)
+        if stated is None:
+            continue
+        if type(stated) is not int or stated < 0:  # not a bool, a float or text
+            return [f"witness.{name} is not an unsigned integer"]
+        if stated != proven:
+            carried = "carries none" if proven is None else f"says {proven}"
+            return [f"witness.{name} is {stated}, but the receipt's inclusion proof {carried}"]
+    return []
+
+
 def verify_witness_stamp_tristate(
     cp: CheckpointRecord,
     witness: WitnessRecord,
     *,
     ts_pubkey_pem: bytes | str | None = None,
+    checkpoint_cose: bytes | None = None,
+    profile: str = "default",
 ) -> tuple[StampVerdict, list[str]]:
     """Verify one witness stamp against ``cp``, returning the THREE-STATE
     verdict -- raises only HashFailureError. This is the
@@ -959,9 +1054,15 @@ def verify_witness_stamp_tristate(
     both non-WITNESSED states already mean SELF_ATTESTED to it.
 
     Always (no key needed): the stamp must be BOUND to this exact
-    checkpoint -- ``witness.entry_hash`` must equal
-    ``sha256(bytes.fromhex(cp.digest())).hexdigest()``, so a stamp copied or
-    replayed from a different checkpoint is rejected -- and ``receipt_b64``
+    checkpoint, so a stamp copied or replayed from a different checkpoint is
+    rejected. The leaf the Receipt proves comes from the checkpoint, and
+    ``witness.entry_hash``, when stated, must equal it. A ``cll`` witness
+    logs ``sha256(bytes.fromhex(cp.digest()))``. A ``scrapi+`` witness logs
+    the signed statement, so ``checkpoint_cose`` (with the log's ``profile``)
+    is needed; without it the stamp is not checked
+    (:attr:`StampVerdict.UNVERIFIED`). A ``scrapi+`` record whose
+    ``entry_hash`` is the hash of the checkpoint digest is an older form that
+    cannot be bound; it is UNVERIFIED too. And ``receipt_b64``
     must decode as a structurally valid COSE Receipt (RFC 9942 /
     draft-ietf-cose-merkle-tree-proofs) whose inclusion proof reconstructs a
     Merkle root for that entry_hash (via a key-independent probe -- see
@@ -969,7 +1070,13 @@ def verify_witness_stamp_tristate(
     ``receipt_b64``, wrong ``entry_hash`` -- exactly what a file-level
     forger who never talked to a real Transparency Service would write)
     fails here, returning :attr:`StampVerdict.INVALID` regardless of
-    pinning -- these are hygiene failures, not identity-ambiguity ones.
+    pinning -- these are hygiene failures, not identity-ambiguity ones. So
+    does a ``scrapi+`` record whose ``leaf_index`` or ``tree_size``, when
+    stated, differs from the inclusion proof's.
+
+    Check the statement's signature first: ``checkpoint_cose`` is read for
+    what it states, and its signature is not checked here
+    (:func:`~cll.checkpoint.bundle.verify_bundle_log_integrity` does).
 
     Structural validity alone is deliberately NOT enough to grade
     :attr:`StampVerdict.WITNESSED` -- root reconstruction is key-independent,
@@ -1000,6 +1107,22 @@ def verify_witness_stamp_tristate(
     stronger guarantee; nothing about the shape being merely unverifiable
     justifies treating it as forged.
     """
+    verdict, errors = _stamp_verdict(
+        cp, witness, ts_pubkey_pem=ts_pubkey_pem, checkpoint_cose=checkpoint_cose, profile=profile
+    )
+    if verdict is StampVerdict.INVALID and _is_scrapi(witness):
+        errors = [*errors[:-1], f"{errors[-1]}. It doesn't count as a witness."]
+    return verdict, errors
+
+
+def _stamp_verdict(
+    cp: CheckpointRecord,
+    witness: WitnessRecord,
+    *,
+    ts_pubkey_pem: bytes | str | None = None,
+    checkpoint_cose: bytes | None = None,
+    profile: str = "default",
+) -> tuple[StampVerdict, list[str]]:
     import base64
 
     try:
@@ -1008,11 +1131,38 @@ def verify_witness_stamp_tristate(
         raise
     except Exception as exc:
         return StampVerdict.INVALID, [f"checkpoint digest could not be computed: {exc}"]
-    if witness.entry_hash != expected_entry_hash:
-        return StampVerdict.INVALID, [
-            "witness.entry_hash does not match this checkpoint's digest -- "
-            "stamp is not bound to this checkpoint"
-        ]
+    if not isinstance(witness.ts_url, str):
+        return StampVerdict.INVALID, ["witness.ts_url is not text"]
+    if _is_scrapi(witness):
+        if witness.entry_hash == expected_entry_hash:
+            return StampVerdict.UNVERIFIED, [
+                f"witnessed by {witness.ts_url} in an older record form: entry_hash is the "
+                "hash of the checkpoint digest, not of the statement the service logged — "
+                "not counted as a witness"
+            ]
+        if checkpoint_cose is None:
+            return StampVerdict.UNVERIFIED, [
+                f"witnessed by {witness.ts_url}, checkpoint statement not available — "
+                "unverified stamp"
+            ]
+        leaf = _statement_entry(cp, checkpoint_cose, profile)
+        if leaf is None:
+            return StampVerdict.INVALID, [
+                "the checkpoint statement does not state this checkpoint -- "
+                "stamp is not bound to this checkpoint"
+            ]
+        if witness.entry_hash not in (None, leaf):
+            return StampVerdict.INVALID, [
+                "witness.entry_hash does not match this checkpoint's statement -- "
+                "stamp is not bound to this checkpoint"
+            ]
+    else:
+        leaf = expected_entry_hash
+        if witness.entry_hash not in (None, leaf):
+            return StampVerdict.INVALID, [
+                "witness.entry_hash does not match this checkpoint's digest -- "
+                "stamp is not bound to this checkpoint"
+            ]
 
     try:
         receipt_bytes = base64.b64decode(witness.receipt_b64, validate=True)
@@ -1031,11 +1181,13 @@ def verify_witness_stamp_tristate(
     if ts_pubkey_pem is not None:
         try:
             result = verify_receipt(
-                receipt_bytes, leaf_entry_hex=witness.entry_hash, log_public_key_pem=ts_pubkey_pem
+                receipt_bytes, leaf_entry_hex=leaf, log_public_key_pem=ts_pubkey_pem
             )
         except Exception as exc:
             return StampVerdict.INVALID, [f"receipt could not be evaluated: {exc}"]
         if result.ok:
+            if _is_scrapi(witness) and (mismatch := _position_errors(witness, result)):
+                return StampVerdict.INVALID, mismatch
             return StampVerdict.WITNESSED, []
         return StampVerdict.INVALID, (
             list(result.errors) or ["receipt signature does not verify under the pinned/supplied key"]
@@ -1044,7 +1196,7 @@ def verify_witness_stamp_tristate(
     try:
         probe = verify_receipt(
             receipt_bytes,
-            leaf_entry_hex=witness.entry_hash,
+            leaf_entry_hex=leaf,
             log_public_key_pem=_structural_probe_pubkey_pem(),
         )
     except Exception as exc:
@@ -1057,6 +1209,8 @@ def verify_witness_stamp_tristate(
         return StampVerdict.INVALID, [
             "receipt is not a structurally valid COSE Receipt bound to this checkpoint"
         ] + list(probe.errors)
+    if _is_scrapi(witness) and (mismatch := _position_errors(witness, probe)):
+        return StampVerdict.INVALID, mismatch
     return StampVerdict.UNVERIFIED, [
         f"witnessed by {witness.ts_url}, pin not supplied — unverified stamp"
     ]
@@ -1067,6 +1221,8 @@ def verify_witness_stamp_offline(
     witness: WitnessRecord,
     *,
     ts_pubkey_pem: bytes | str | None = None,
+    checkpoint_cose: bytes | None = None,
+    profile: str = "default",
 ) -> tuple[bool, list[str]]:
     """Verify one witness stamp is a cryptographically authentic TS Receipt
     bound to ``cp`` -- raises only HashFailureError. This is the read-side check that
@@ -1083,6 +1239,11 @@ def verify_witness_stamp_offline(
     A thin ``bool`` projection of :func:`verify_witness_stamp_tristate`:
     ``True`` iff :attr:`StampVerdict.WITNESSED`, ``False`` for either
     non-witnessed state. See that function for the full tier documentation.
+
+    Check the statement's signature first: ``checkpoint_cose`` is not checked
+    here.
     """
-    verdict, errors = verify_witness_stamp_tristate(cp, witness, ts_pubkey_pem=ts_pubkey_pem)
+    verdict, errors = verify_witness_stamp_tristate(
+        cp, witness, ts_pubkey_pem=ts_pubkey_pem, checkpoint_cose=checkpoint_cose, profile=profile
+    )
     return verdict is StampVerdict.WITNESSED, errors

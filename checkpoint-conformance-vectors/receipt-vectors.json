@@ -765,5 +765,10 @@
       "why": "a signature over another entry's root",
       "receipt_b64": "0oRHogEnGQGLAaEZAYyhIIFEgwEAgPZYQC3F1jgSB5DupWiMPnIMoBDk/B+s5ew6LjTnK1v8A/Yqa6/3X1EovJNppciJ8KOMLuiMOWZlTEa4g57ipxmN4ws="
     }
-  ]
+  ],
+  "stored_scrapi_record": {
+    "ts_url": "scrapi+https://ts.example",
+    "entry_hash": "e14b52d5c1bc3a4c79aac2e1f42d6ab3e47b970d43deb3d5f4b4756959ae3d07",
+    "receipt_b64": "0oRHogEnGQGLAaEZAYyhIIFEgwEAgPZYQPVUUxG70+l1nfXJoHwIxvDqjsFTkIX+s62CzgLaVZx6yttSjjbt2QMiyHcwRkl6QOn8SiFHGvlqIvT5zhK2xAg="
+  }
 }

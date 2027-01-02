@@ -318,6 +318,20 @@ def _cases(entry: bytes) -> list[dict]:
     ]
 
 
+def _stored_scrapi_record(statement: bytes) -> dict:
+    """The stored record (draft "Stored Receipt Record") of a SCRAPI service
+    that logged ``statement``, with no position members. The statement's
+    unprotected header is empty, so it is the entry the service registers."""
+    entry = hashlib.sha256(statement).digest()
+    protected = _protected()
+    receipt = _receipt(protected, _unprotected(_proof(1, 0, [])), NULL, _sign(AUTHORITY_SEED, protected, _leaf_hash(entry)))
+    return {
+        "ts_url": "scrapi+https://ts.example",
+        "entry_hash": entry.hex(),
+        "receipt_b64": base64.b64encode(receipt).decode(),
+    }
+
+
 def build() -> dict:
     name = "checkpoint-first-2-leaves"
     cose = json.loads((HERE / "cose-vectors.json").read_text())
@@ -338,6 +352,8 @@ def build() -> dict:
         "entry_hash_hex": entry.hex(),
         "authority_public_key_hex": _public(AUTHORITY_SEED).hex(),
         "cases": _cases(entry),
+        # A scrapi+ witness logs the statement, not the checkpoint digest.
+        "stored_scrapi_record": _stored_scrapi_record(statement),
     }
 
 
