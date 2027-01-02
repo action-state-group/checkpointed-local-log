@@ -286,11 +286,23 @@ class StampVerdict(str, Enum):
 
 
 class _StatedNull(str):
-    """A stored ``"entry_hash": null``: no digest, so the record is rejected,
-    and still written back as ``null`` so the persisted entry is unchanged."""
+    """A stored member that states ``null``: no digest and no position, so the
+    record is rejected, and still written back as ``null`` so the persisted
+    entry is unchanged."""
 
 
 _STATED_NULL = _StatedNull()
+
+
+def _stored_position(d: dict, name: str):
+    """``d``'s ``leaf_index`` or ``tree_size``. A ``scrapi+`` record keeps what
+    it states, so that a value that is no unsigned integer is rejected and not
+    read as one."""
+    ts_url = d.get("ts_url")
+    if isinstance(ts_url, str) and ts_url.lower().startswith("scrapi+"):
+        value = d.get(name)
+        return _STATED_NULL if value is None and name in d else value
+    return None if d.get(name) is None else int(d[name])
 
 
 @dataclass
@@ -331,10 +343,10 @@ class WitnessRecord:
         if self.entry_hash is not None:
             d["entry_hash"] = None if isinstance(self.entry_hash, _StatedNull) else self.entry_hash
         d["receipt_b64"] = self.receipt_b64
-        if self.leaf_index is not None:
-            d["leaf_index"] = self.leaf_index
-        if self.tree_size is not None:
-            d["tree_size"] = self.tree_size
+        for name in ("leaf_index", "tree_size"):
+            value = getattr(self, name)
+            if value is not None:
+                d[name] = None if isinstance(value, _StatedNull) else value
         if self.is_stub:
             d["is_stub"] = True
         return d
@@ -345,8 +357,8 @@ class WitnessRecord:
             ts_url=d["ts_url"],
             entry_hash=_STATED_NULL if d.get("entry_hash", "") is None else d.get("entry_hash"),
             receipt_b64=d["receipt_b64"],
-            leaf_index=None if d.get("leaf_index") is None else int(d["leaf_index"]),
-            tree_size=None if d.get("tree_size") is None else int(d["tree_size"]),
+            leaf_index=_stored_position(d, "leaf_index"),
+            tree_size=_stored_position(d, "tree_size"),
             is_stub=bool(d.get("is_stub", False)),
         )
 
@@ -1013,7 +1025,11 @@ def _position_errors(witness: WitnessRecord, result: object) -> list[str]:
     for name in ("leaf_index", "tree_size"):
         stated = getattr(witness, name)
         proven = getattr(result, name)
-        if stated is not None and stated != proven:
+        if stated is None:
+            continue
+        if type(stated) is not int or stated < 0:  # not a bool, a float or text
+            return [f"witness.{name} is not an unsigned integer"]
+        if stated != proven:
             carried = "carries none" if proven is None else f"says {proven}"
             return [f"witness.{name} is {stated}, but the receipt's inclusion proof {carried}"]
     return []
@@ -1223,6 +1239,9 @@ def verify_witness_stamp_offline(
     A thin ``bool`` projection of :func:`verify_witness_stamp_tristate`:
     ``True`` iff :attr:`StampVerdict.WITNESSED`, ``False`` for either
     non-witnessed state. See that function for the full tier documentation.
+
+    Check the statement's signature first: ``checkpoint_cose`` is not checked
+    here.
     """
     verdict, errors = verify_witness_stamp_tristate(
         cp, witness, ts_pubkey_pem=ts_pubkey_pem, checkpoint_cose=checkpoint_cose, profile=profile

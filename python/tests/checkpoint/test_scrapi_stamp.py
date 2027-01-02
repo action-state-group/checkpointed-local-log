@@ -135,6 +135,19 @@ def test_a_position_the_proof_does_not_give_is_rejected(bundle, change):
         assert reasons[-1].endswith("It doesn't count as a witness.")
 
 
+@pytest.mark.parametrize("name", ["leaf_index", "tree_size"])
+@pytest.mark.parametrize("value", [None, True, False, 0.9, 1.0, "0", -1])
+def test_a_stored_position_that_is_no_unsigned_integer_is_rejected(name, value):
+    bundle = _bundle(Ed25519Signer())
+    stored = {**_record(bundle.checkpoint_cose).to_dict(), name: value}
+    record = WitnessRecord.from_dict(stored)
+    assert record.to_dict() == stored
+    for pin in (PUBLIC, None):
+        verdict, reasons = _check(bundle, record, pin=pin)
+        assert verdict is StampVerdict.INVALID
+        assert name in reasons[-1]
+
+
 def test_the_bundle_says_when_no_receipt_counts():
     bundle = _bundle(Ed25519Signer())
     wrong = _record(bundle.checkpoint_cose, leaf_index=7)
