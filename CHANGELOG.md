@@ -42,7 +42,9 @@ genuine witness receipt over a log name they hashed differently.
 
 - **Python reads a `scrapi+` witness record through the statement the service logged (#537).**
   `verify_witness_stamp_tristate` and `verify_witness_stamp_offline` take `checkpoint_cose` (and
-  `profile`), and the bundle check passes them, so a SCRAPI Receipt now verifies under a pinned key,
+  `profile`), and the bundle check passes them, so a SCRAPI Receipt now verifies under a pinned key
+  (`CheckpointRecord.grade` takes the two arguments too, and needs them to count such a Receipt as
+  `WITNESSED`; check the statement's signature before passing it),
   with `entry_hash` the hash of the statement (draft -07 "Stored Receipt Record") or left out. A
   record in the older form, with the hash of the checkpoint digest, is unverified and counts as no
   witness. A `scrapi+` record that is rejected is a notice in the bundle check, no longer an error:
@@ -78,7 +80,8 @@ genuine witness receipt over a log name they hashed differently.
   log moving from Ed25519 to ML-DSA-65, which the runner otherwise reports as `corrupt`.
 - **Python and TypeScript: ML-DSA-65 signers (#493).** `MlDsa65CheckpointSigner` and
   `createMlDsa65CheckpointIdentity` sign with the algorithm draft -06 recommends; their runners
-  check the stored checkpoint under that key. Ed25519 signing is unchanged.
+  check the stored checkpoint under that key. These signers leave Ed25519 alone; its change to -19
+  is the entry above.
 - **Python and TypeScript: a `POST /entries` client (#493).** `cll.checkpoint.scrapi.ScrapiClient`
   and `ScrapiClient` register a checkpoint over SCRAPI, as Go's and Rust's do.
 - **Vectors: a supplied leaf value does not stand for the entry (#521).** `mmr-sha384-vectors` has
@@ -102,10 +105,12 @@ genuine witness receipt over a log name they hashed differently.
   `@noble/hashes` 2.5.1. Go: the `pgx` update above. No API change.
 - **New: checkpoints of an issuer's other logs are accepted, and each log needs its own trusted
   key (#493).** A key given with the issuer alone counts only for the log named like the issuer.
-  Checked without any trusted key, such a checkpoint now passes where it was refused before.
+  Checked without any trusted key, such a checkpoint now passes where it was refused before (an
+  Ed25519 one; an ML-DSA one still needs a key).
   A checkpoint whose `sub` differs from its `iss` is another log of the same issuer. Its log id is
   `iss`, U+001F and `sub`; a `sub` equal to `iss` (or the pre-02 `<iss>#<size>`) keeps the log id
-  `iss`, as before. Decoded records also give the `issuer`. Name another log with `sub` (Python and
+  `iss`, as before. Decoded records also give the `issuer`, a new required field of TypeScript's
+  `CheckpointMetadata` for code that builds one by hand. Name another log with `sub` (Python and
   TypeScript `TrustedKey`) or `NewTrustedSignerForLog` (Go). The Rust crate still matches the `iss`
   alone, and is not released in this state. No character is refused, so compare `(issuer, log id)`.
   A witness may key a `<iss>/logs/<N>` log by its `sub` alone: never compare its key with this id
@@ -140,6 +145,8 @@ unreleased with it.
   The draft -01 form, `checkpoint_to_cose_legacy`, still carries -8.
 - **A checkpoint runner continues a log under a new key or algorithm (#493).**
   `CheckpointRunner::with_prior_keys` names the keys the log signed with before.
+- **Decoded records give the `issuer` (#493).** Breaking for code that builds a
+  `DecodedCheckpointCose` by hand: it has a new field.
 - **`CheckpointLine` writes `checkpoint_cose` as an escaped JSON string (#479).** A value holding a
   quote or a newline, from a hand-edited file or a caller, broke the line when written again. Hex,
   which every writer here produces, is written as before.
