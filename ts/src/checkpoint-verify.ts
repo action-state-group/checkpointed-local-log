@@ -663,6 +663,21 @@ export function coveringKey(
 }
 
 /**
+ * Whether the statement states a later form's content type and is otherwise a
+ * checkpoint envelope. No key would make a verifier accept it.
+ */
+export function isLaterFormStatement(cose: Uint8Array): boolean {
+  try {
+    return (
+      decodeCheckpointStatement(cose, true, ALGORITHMS, true, true) !==
+      undefined
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Whether the protected header names an ML-DSA algorithm, which only a trusted
  * key can verify. It judges nothing else, so a statement that is malformed in
  * any other way is one too.
@@ -1352,6 +1367,8 @@ const signedLogId = ({
   alg: number;
 }): string =>
   ED25519_ALGORITHMS.includes(alg) &&
+  // A later form's claims are not read, so it has no pre-02 subject.
+  claims.has("log_size") &&
   subject === `${iss}#${claims.get("log_size") as number}`
     ? iss
     : logIdOf(iss, subject);

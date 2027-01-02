@@ -385,7 +385,8 @@ export const verifyCheckpoint = (
  * given key verifies its signature) or `claims-not-deterministic` (the
  * signature holds, but the claims are not in deterministic CBOR key order and
  * that is the only fault). Without `trustedKeys` an Ed25519
- * statement is checked under its own `kid`; an empty list trusts nothing.
+ * statement is checked under its own `kid` (one of a later form has no covering
+ * key); an empty list trusts nothing.
  */
 export const checkpointOutcome = (
   cose: Uint8Array,

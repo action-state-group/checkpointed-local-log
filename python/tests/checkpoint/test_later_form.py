@@ -42,3 +42,11 @@ def test_ml_dsa(alg, profile):
     else:
         assert checkpoint_outcome(cose, trusted_keys=[key], profile=profile) == "later-form"
         assert checkpoint_outcome(cose) == "no-covering-key"
+
+
+@pytest.mark.parametrize("case", VECTORS["cases"], ids=[c["name"] for c in VECTORS["cases"]])
+def test_a_later_form_waits_for_no_key(case):
+    """As before this outcome had a name, no verifier asks to try again later."""
+    result = verify_checkpoint_cose_offline(bytes.fromhex(case["cose_hex"]), trusted_keys=_keys(case))
+    if case["expected"] in ("later-form", "signature-invalid", "no-covering-key"):
+        assert not result.unverifiable

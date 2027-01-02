@@ -31,10 +31,12 @@ def canonical(value: object) -> bytes:
     return cbor2.dumps(value, canonical=True)
 
 
-def statement(content_type: str, *, payload: bytes | None = None, claims: bool = True) -> bytes:
+def statement(
+    content_type: str, *, payload: bytes | None = None, claims: bool = True, sub: str = ISSUER
+) -> bytes:
     header = {1: -19, 3: content_type, 4: PUBLIC}
     if claims:
-        header[15] = {1: ISSUER, 2: ISSUER}
+        header[15] = {1: ISSUER, 2: sub}
     protected = canonical(header)
     payload = canonical({"form": 2}) if payload is None else payload
     signature = KEY.sign(canonical(["Signature1", protected, b"", payload]))
@@ -59,6 +61,12 @@ def build() -> dict:
         ("v2, no key list", v2, None, "no-covering-key"),
         ("v2, empty key list", v2, [], "no-covering-key"),
         ("v2, key of another log", v2, other_log, "no-covering-key"),
+        # a later form's claims are not read, so no sub is read as the pre-02 form
+        *(
+            (f"v2, sub {name}", statement("application/cll-checkpoint-v2", sub=ISSUER + name), trusted, "no-covering-key")
+            for name in ("#0", "#1", "#undefined", "#null")
+        ),
+        ("v2, a number past 64 bits", statement("application/cll-checkpoint-v99999999999999999999999"), trusted, "later-form"),
         ("v2, no CWT claims", statement("application/cll-checkpoint-v2", claims=False), trusted, "malformed"),
         ("v2, detached payload", detached(v2), trusted, "malformed"),
     ]

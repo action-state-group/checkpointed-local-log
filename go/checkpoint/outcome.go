@@ -48,7 +48,8 @@ const (
 // algorithm, whose key identifier is the statement's kid.
 //
 // A nil trusted means no key list: an Ed25519 statement is checked under the
-// key its kid carries and an ML-DSA statement has no covering key. A non-nil
+// key its kid carries, and an ML-DSA statement and a statement of a later form
+// have no covering key. A non-nil
 // slice, even an empty one, is the whole list of keys: the kid is then never a
 // key by itself.
 func StatementOutcome(statement []byte, trusted []TrustedSigner) Outcome {

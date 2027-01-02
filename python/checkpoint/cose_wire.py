@@ -1109,7 +1109,7 @@ def _verify_either_form(
             result.errors.append("COSE checkpoint statement has an unaccepted algorithm or a wrong signature length")
             return result
         # A malformed statement waits for no key: none would make it verify.
-        result.unverifiable = checkpoint_outcome(cose_bytes, profile=profile) != "malformed"
+        result.unverifiable = _waits_for_a_key(cose_bytes, profile=profile)
         result.errors.append("a CNSA 2.0 checkpoint statement needs trusted_keys to verify")
         return result
 
@@ -1126,7 +1126,7 @@ def _verify_either_form(
             result.errors.append("COSE checkpoint statement has a wrong signature length")
             return result
         # A malformed statement waits for no key: none would make it verify.
-        result.unverifiable = checkpoint_outcome(cose_bytes) != "malformed"
+        result.unverifiable = _waits_for_a_key(cose_bytes)
         result.errors.append("an ML-DSA checkpoint statement needs trusted_keys to verify")
         return result
 
@@ -1158,6 +1158,22 @@ def _verify_either_form(
 #: The content type a later checkpoint form states, compared as written:
 #: ``application/cll-checkpoint-v`` and a whole number from 2.
 _LATER_FORM_CONTENT_TYPE = re.compile(r"application/cll-checkpoint-v(?:[2-9]|[1-9][0-9]+)")
+
+
+def _states_later_form(cose_bytes: bytes) -> bool:
+    try:
+        content_type = cbor2.loads(cbor_loads(_read(cose_bytes)).value[0]).get(_HDR_CONTENT_TYPE)
+    except HashFailureError:
+        raise
+    except Exception:  # noqa: BLE001 -- a statement that cannot be read states nothing
+        return False
+    return isinstance(content_type, str) and _LATER_FORM_CONTENT_TYPE.fullmatch(content_type) is not None
+
+
+def _waits_for_a_key(cose_bytes: bytes, **options) -> bool:
+    """Whether a key or a backend could still make a verifier accept the
+    statement: not when it is malformed, nor when it is of a later form."""
+    return not _states_later_form(cose_bytes) and checkpoint_outcome(cose_bytes, **options) != "malformed"
 
 
 def _later_form_outcome(cose: bytes, kid: bytes, trusted_keys: Sequence[TrustedKey] | None, profile: str) -> str:
@@ -1224,7 +1240,8 @@ def checkpoint_outcome(
     A covering key is a :class:`~cll.checkpoint.sigprofile.TrustedKey` trusted
     for the statement's log, for its algorithm, with its ``kid`` as identifier.
 
-    With ``trusted_keys`` left as ``None``, an Ed25519 statement is checked
+    With ``trusted_keys`` left as ``None``, an Ed25519 statement (of today's
+    form: a later one has no covering key) is checked
     under the key its own ``kid`` carries and an ML-DSA statement has no
     covering key. Once a sequence is given, even an empty one, the ``kid`` is
     never a key by itself.
@@ -1434,7 +1451,7 @@ def _verify_trusted(
             result.errors.append("COSE checkpoint statement has an unaccepted algorithm or a wrong signature length")
             return result
         # A malformed statement waits for no key: none would make it verify.
-        result.unverifiable = checkpoint_outcome(cose_bytes, trusted_keys=[], profile=profile) != "malformed"
+        result.unverifiable = _waits_for_a_key(cose_bytes, trusted_keys=[], profile=profile)
         result.errors.append("no trusted key has the statement's kid")
         return result
     errors: list = []
@@ -1461,7 +1478,7 @@ def _verify_trusted(
         unverifiable = True
     # A malformed statement waits for no key or backend. With an empty key list
     # the outcome runs every check that needs neither.
-    result.unverifiable = unverifiable and checkpoint_outcome(cose_bytes, trusted_keys=[], profile=profile) != "malformed"
+    result.unverifiable = unverifiable and _waits_for_a_key(cose_bytes, trusted_keys=[], profile=profile)
     result.errors.extend(errors)
     result.reason = reason
     return result
