@@ -41,6 +41,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Mapping, Protocol
 
 from ..log import (
+    MAX_MARK_NAMES,
     MAX_PORTABLE_INTEGER,
     MAX_REASON_BYTES,
     MAX_WITNESS_RESPONSE_BYTES,
@@ -279,11 +280,7 @@ class ReceiptVerifier:
         if not 1 <= len(receipt.bytes) <= MAX_WITNESS_RESPONSE_BYTES:
             raise RejectedError("receipt size is invalid")
         _check_receipt_rules(receipt.bytes)
-        if receipt.entry_hash_scheme != ENTRY_HASH_SCHEME_CHECKPOINT_DIGEST:
-            raise RejectedError(f"unsupported receipt entry hash scheme {receipt.entry_hash_scheme!r}")
-        entry_hash = _checkpoint_entry_hash(checkpoint, self._checkpoint_keys, self._profile)
-        if receipt.entry_hash != entry_hash:
-            raise RejectedError("entry hash does not bind signed checkpoint")
+        entry_hash = self._bound_entry(checkpoint, receipt)
         result = verify_receipt(receipt.bytes, leaf_entry_hex=entry_hash, log_public_key_pem=self._pem)
         if not result.ok:
             # scitt-cose never raises, so a failing hash reads as a negative.
@@ -293,6 +290,54 @@ class ReceiptVerifier:
         # signed proof carries.
         if result.tree_size != receipt.tree_size or result.leaf_index != receipt.leaf_index:
             raise RejectedError("receipt position mismatch")
+
+    def continuity(self, checkpoint: bytes, receipt: WitnessReceipt) -> str:
+        """Verify ``receipt`` as :meth:`verify` does and return what its
+        ``cll-continuity`` asserts about ``checkpoint``: ``"not_asserted"``,
+        ``"first_checkpoint"`` or ``"checked"``. Raises ``RejectedError`` when
+        the Receipt does not verify. Freshness (``iat``) is not judged;
+        ``count_receipts`` counts Receipts. The assertion means this only from
+        a service known to apply a Consistency Registration Policy."""
+        import cbor2
+
+        from ..cbor import receipt_item
+        from .continuity import CLL_CONTINUITY_LABEL
+        from .scrapi import entry_statement
+        from .wire02 import _sig_structure
+
+        checkpoint = bytes(checkpoint)
+        self.verify(checkpoint, receipt)
+        headers = receipt_item(receipt_item(bytes(receipt.bytes), top_tag=True).value[0])
+        value = headers.get(CLL_CONTINUITY_LABEL)
+        if not (isinstance(value, (list, tuple)) and len(value) == 2 and type(value[0]) is int
+                and isinstance(value[1], bytes) and len(value[1]) == 32):
+            return "not_asserted"
+        status, named = value
+        parts = cbor2.loads(entry_statement(checkpoint)).value
+        if named != sha256(_sig_structure(parts[0], parts[2])):
+            return "not_asserted"
+        if status == 1:
+            return "checked"
+        record = _verified_checkpoint(checkpoint, self._checkpoint_keys, self._profile).to_checkpoint_record()
+        return "first_checkpoint" if status == 0 and record.prev_size == 0 else "not_asserted"
+
+    def _bound_entry(self, checkpoint: bytes, receipt: WitnessReceipt) -> str:
+        """The logged entry of ``checkpoint`` that ``receipt.entry_hash`` names.
+        A service logs either the checkpoint digest (scheme ``"legacy"``) or
+        SHA-256 of the statement with its unprotected header emptied (``POST
+        /entries``, which names no scheme). The scheme is unsigned, so it is
+        only a hint: when it is absent or unknown both forms are tried, and the
+        Receipt's signature over its inclusion proof decides."""
+        from .scrapi import entry_statement
+
+        digest = _checkpoint_entry_hash(checkpoint, self._checkpoint_keys, self._profile)
+        if receipt.entry_hash == digest:
+            return digest
+        if receipt.entry_hash_scheme != ENTRY_HASH_SCHEME_CHECKPOINT_DIGEST:
+            emptied = sha256(entry_statement(checkpoint)).hex()
+            if receipt.entry_hash == emptied:
+                return emptied
+        raise RejectedError("entry hash does not bind signed checkpoint")
 
 
 #: Protected labels the receipt check processes (alg, crit, CWT_Claims, vds),
@@ -357,6 +402,27 @@ def _bounded_text(value: str) -> str:
     once stored."""
     encoded = value.encode("utf-8", "replace")[:MAX_REASON_BYTES]
     return encoded.decode("utf-8", "ignore")
+
+
+#: The runner's own mark name: the stored Receipt asserts no continuity, so it
+#: counts as zero (capsule-anchor#211).
+_NOT_COUNTABLE = "not-countable"
+
+
+def _countable_names(names, verifier, checkpoint: bytes, receipt: WitnessReceipt) -> tuple:
+    """``names`` as a row with this Receipt carries them: a caller's
+    ``not-countable`` is dropped, and the runner's own is added when
+    ``verifier`` can read the Receipt's continuity and it asserts none. A
+    verifier that cannot read it adds nothing, so the mark's absence says
+    nothing."""
+    kept = tuple(name for name in names if name != _NOT_COUNTABLE)
+    read = getattr(verifier, "continuity", None)
+    if not callable(read):
+        return kept
+    if read(checkpoint, receipt) != "not_asserted":
+        return kept
+    # A full list gives up its last name: a row cannot hold one more.
+    return (*kept[: MAX_MARK_NAMES - 1], _NOT_COUNTABLE)
 
 
 class WitnessDeliveryRunner:
@@ -510,10 +576,14 @@ class WitnessDeliveryRunner:
             return False, retryable
         try:
             verifier.verify(item.checkpoint, receipt)
+            names = _countable_names(item.marks.names, verifier, item.checkpoint, receipt)
         except Exception as exc:  # noqa: BLE001 -- a verifier failure is permanent
             unchecked = isinstance(exc, _UNCHECKED)  # unless it could not be checked
             self._fail(now, item, not unchecked, str(exc))
             return False, unchecked
+        # The scheme is an unsigned hint: one the store does not know is dropped.
+        if receipt.entry_hash_scheme not in (None, ENTRY_HASH_SCHEME_CHECKPOINT_DIGEST):
+            receipt = replace(receipt, entry_hash_scheme=None)
         next_row = replace(
             item,
             attempts=item.attempts + 1,
@@ -521,6 +591,7 @@ class WitnessDeliveryRunner:
             receipt=receipt,
             permanent=False,
             last_error=None,
+            marks=replace(item.marks, names=names),
         )
         self._store.commit_witness(item.attempts, next_row)
         return True, False

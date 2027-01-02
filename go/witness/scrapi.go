@@ -23,6 +23,8 @@ import (
 // the COSE Receipt it returns (draft-ietf-scitt-scrapi).
 const SCRAPIContentType = "application/cose"
 
+const continuityReasonHeader = "CLL-Continuity-Reason"
+
 // DefaultSCRAPIMaxPolls bounds how many Location responses one registration
 // follows before it is reported as still pending.
 const DefaultSCRAPIMaxPolls = 10
@@ -45,8 +47,9 @@ var ErrSCRAPIPending = errors.New("SCRAPI registration did not complete")
 // statement whose unprotected header is empty that is the anchor digest that
 // agent-action-capsule interop profile v1 section 6.2.2 checks.
 // The returned Receipt has no entry hash scheme; a caller tells it apart from
-// a cll binding Receipt by the witness URL it came from. It is checked with
-// that profile's anchor_witnessed verifier, not with ReceiptVerifier.
+// a cll binding Receipt by the witness URL it came from. ReceiptVerifier and
+// that profile's anchor_witnessed verifier both check it; whether it counts is
+// CountReceipts's answer.
 type SCRAPIClient struct {
 	base         *url.URL
 	entries      string
@@ -127,7 +130,7 @@ func (c *SCRAPIClient) Submit(ctx context.Context, signedCheckpoint []byte) (Rec
 	if key := checkpointKey(record, c.trusted); key != "" {
 		request.Header.Set(KeyHeader, key)
 	}
-	status, location, raw, err := c.do(request)
+	status, location, reason, raw, err := c.do(request)
 	// A 204 means "still running" only on a read of the Location.
 	for polls := 0; err == nil && (status == http.StatusAccepted || status == http.StatusFound || status == http.StatusSeeOther || status == http.StatusNoContent && polls > 0); polls++ {
 		if polls >= c.maxPolls {
@@ -149,37 +152,38 @@ func (c *SCRAPIClient) Submit(ctx context.Context, signedCheckpoint []byte) (Rec
 		if err != nil {
 			return Receipt{}, err
 		}
-		status, location, raw, err = c.do(request)
+		status, location, reason, raw, err = c.do(request)
 	}
 	if err != nil {
 		return Receipt{}, err
 	}
 	if status != http.StatusOK && status != http.StatusCreated {
-		return Receipt{}, &HTTPError{StatusCode: status, Body: boundedText(strings.TrimSpace(string(raw)))}
+		return Receipt{}, &HTTPError{StatusCode: status, Body: boundedText(strings.TrimSpace(string(raw))), UnsignedWitnessReason: reason}
 	}
 	entry := sha256.Sum256(entryStatement)
 	leafIndex, treeSize, err := scrapiReceiptPosition(raw)
 	if err != nil {
 		return Receipt{}, err
 	}
-	return Receipt{Bytes: raw, EntryHash: hex.EncodeToString(entry[:]), LeafIndex: leafIndex, TreeSize: treeSize}, nil
+	return Receipt{Bytes: raw, EntryHash: hex.EncodeToString(entry[:]), LeafIndex: leafIndex, TreeSize: treeSize, UnsignedWitnessReason: reason}, nil
 }
 
 // do sends one request and reads its bounded response.
-func (c *SCRAPIClient) do(request *http.Request) (int, string, []byte, error) {
+func (c *SCRAPIClient) do(request *http.Request) (int, string, string, []byte, error) {
 	request.Header.Set("Accept", SCRAPIContentType)
 	response, err := c.http.Do(request)
 	if err != nil {
-		return 0, "", nil, &transportError{cause: err}
+		return 0, "", "", nil, &transportError{cause: err}
 	}
 	raw, readErr := io.ReadAll(io.LimitReader(response.Body, c.maxBytes+1))
 	if err := errors.Join(readErr, response.Body.Close()); err != nil {
-		return 0, "", nil, &transportError{cause: err}
+		return 0, "", "", nil, &transportError{cause: err}
 	}
 	if int64(len(raw)) > c.maxBytes {
-		return 0, "", nil, fmt.Errorf("witness response exceeds %d bytes", c.maxBytes)
+		return 0, "", "", nil, fmt.Errorf("witness response exceeds %d bytes", c.maxBytes)
 	}
-	return response.StatusCode, response.Header.Get("Location"), raw, nil
+	reason := boundedText(response.Header.Get(continuityReasonHeader))
+	return response.StatusCode, response.Header.Get("Location"), reason, raw, nil
 }
 
 // resolve reads a Location against the request that returned it and refuses

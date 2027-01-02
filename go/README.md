@@ -415,7 +415,7 @@ afterwards: CLL -03 says a verifier SHOULD stop accepting Ed25519 for a log
 that has moved to ML-DSA. A missing signer leaves the row retryable. An empty,
 non-nil list trusts nothing. With no list (nil), only Ed25519 checkpoints
 verify, against the key they carry. `SCRAPIClient` takes the same `WithTrustedSigners`; `ReceiptVerifier`
-does not check its receipts (see below).
+checks its receipts too (see below).
 
 `RunOnce` delivers a witness's checkpoints in chain order, reading at most
 `limit` due rows per witness: a checkpoint is sent only once that witness's
@@ -436,14 +436,21 @@ service's origin, reads the Location again after a `204`, and one
 registration, its polls included, takes at most the client's request timeout.
 It accepts a Receipt whose protected alg is EdDSA (-8), Ed25519 (-19) or ES256
 (-7) and checks no signature: the Receipt is for the host to verify. It
-carries no entry hash scheme and is not checked by `ReceiptVerifier`, which
-verifies Ed25519 under -8 or -19 only; pair it with a
-`Verifier` for that profile's `anchor_witnessed` check under the witness's
-key.
+carries no entry hash scheme; `ReceiptVerifier` reads it, under Ed25519 (-8 or
+-19) only. A Receipt that verifies is not one that counts: a witness not
+checking continuity issues one to a fork, so read `Continuity` or
+`CountReceipts` before telling a person more than "witnessed".
+A refusal or a Receipt may carry `UnsignedWitnessReason`, the witness's
+unsigned word from `CLL-Continuity-Reason`; nothing counts by it and no store
+keeps it.
 
 The host provisions checkpoint keys, witness endpoints, and pinned authority
 keys. Receipt verification proves registration and inclusion of the submitted
 checkpoint. It does not independently prove application-record semantics.
+
+When its verifier reads continuity (`ReceiptVerifier` does), the delivery runner
+marks a row whose Receipt asserts none with the mark name `not-countable`; a row
+with eight mark names loses its last one to make room.
 
 ## What one Receipt says about continuity
 

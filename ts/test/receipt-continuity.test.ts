@@ -36,7 +36,7 @@ const verifier = new ReceiptVerifier(publicKey);
 async function receipt(
   cose: Uint8Array,
   claim: unknown,
-): Promise<Required<WitnessReceipt>> {
+): Promise<Required<Omit<WitnessReceipt, "unsignedWitnessReason">>> {
   const entry = (await checkpointEntryHash(cose))!;
   const headers = new Map<bigint, unknown>([
     [1n, -8n],

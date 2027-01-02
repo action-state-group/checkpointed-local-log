@@ -225,7 +225,12 @@ func (r *DeliveryRunner) deliver(ctx context.Context, now time.Time, id string, 
 		next := failedWitness(item, now, !retryable, err.Error(), r.backoff(item.Attempts))
 		return false, retryable, r.store.CommitWitness(ctx, item.Attempts, next)
 	}
-	if err := verifier.Verify(item.Checkpoint, receipt); err != nil {
+	err = verifier.Verify(item.Checkpoint, receipt)
+	var names []string
+	if err == nil {
+		names, err = countableNames(item.Marks.Names, verifier, item.Checkpoint, receipt)
+	}
+	if err != nil {
 		untrusted := errors.Is(err, ErrSignerNotTrusted)
 		next := failedWitness(item, now, !untrusted, err.Error(), r.backoff(item.Attempts))
 		return false, untrusted, r.store.CommitWitness(ctx, item.Attempts, next)
@@ -234,10 +239,43 @@ func (r *DeliveryRunner) deliver(ctx context.Context, now time.Time, id string, 
 	next := item
 	next.Attempts++
 	next.NextAttemptAt = now
-	next.Receipt = &cll.WitnessReceiptState{Bytes: append([]byte(nil), receipt.Bytes...), EntryHash: receipt.EntryHash, EntryHashScheme: receipt.EntryHashScheme, LeafIndex: &leafIndex, TreeSize: &treeSize}
+	// The scheme is an unsigned hint: one the store does not know is dropped.
+	scheme := receipt.EntryHashScheme
+	if scheme != EntryHashSchemeCheckpointDigest {
+		scheme = ""
+	}
+	next.Receipt = &cll.WitnessReceiptState{Bytes: append([]byte(nil), receipt.Bytes...), EntryHash: receipt.EntryHash, EntryHashScheme: scheme, LeafIndex: &leafIndex, TreeSize: &treeSize}
 	next.Permanent = false
 	next.LastError = ""
+	next.Marks.Names = names
 	return true, false, r.store.CommitWitness(ctx, item.Attempts, next)
+}
+
+// notCountableMark is the runner's own mark name: the stored Receipt asserts
+// no continuity, so it counts as zero (capsule-anchor#211).
+const notCountableMark = "not-countable"
+
+// countableNames is names as a row with this Receipt carries them: a caller's
+// notCountableMark is dropped, and the runner's own is added when verifier can
+// read the Receipt's continuity and it asserts none. A verifier that cannot
+// read it adds nothing, so the mark's absence says nothing.
+func countableNames(names []string, verifier Verifier, statement []byte, receipt Receipt) ([]string, error) {
+	kept := slices.DeleteFunc(slices.Clone(names), func(name string) bool { return name == notCountableMark })
+	reader, ok := verifier.(interface {
+		Continuity([]byte, Receipt) (Continuity, error)
+	})
+	if !ok {
+		return kept, nil
+	}
+	continuity, err := reader.Continuity(statement, receipt)
+	if err != nil || continuity != ContinuityNotAsserted {
+		return kept, err
+	}
+	// A full list gives up its last name: a row cannot hold one more.
+	if len(kept) >= cll.MaxMarkNames {
+		kept = kept[:cll.MaxMarkNames-1]
+	}
+	return append(kept, notCountableMark), nil
 }
 
 func failedWitness(item cll.WitnessState, now time.Time, permanent bool, reason string, delay time.Duration) cll.WitnessState {

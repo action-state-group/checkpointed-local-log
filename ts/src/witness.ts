@@ -25,6 +25,11 @@ export interface WitnessReceipt {
   readonly entryHashScheme?: "legacy";
   readonly leafIndex?: number;
   readonly treeSize?: number;
+  /**
+   * What the witness said, in an unsigned response header, about why the
+   * Receipt asserts no continuity. Nothing counts by it and no store keeps it.
+   */
+  readonly unsignedWitnessReason?: string;
 }
 export interface ReceiptVerification {
   /** May be synchronous or async (ReceiptVerifier is async); the runner awaits it. */
@@ -33,6 +38,35 @@ export interface ReceiptVerification {
     receipt: WitnessReceipt,
   ): boolean | Promise<boolean>;
 }
+// The runner's own mark name: the stored Receipt asserts no continuity, so it
+// counts as zero (capsule-anchor#211).
+const NOT_COUNTABLE = "not-countable";
+
+/**
+ * `names` as a row with this Receipt carries them: a caller's `not-countable`
+ * is dropped, and the runner's own is added when `verifier` can read the
+ * Receipt's continuity and it asserts none. A verifier that cannot read it
+ * adds nothing, so the mark's absence says nothing.
+ */
+async function countableNames(
+  names: readonly string[],
+  verifier: ReceiptVerification & { continuity?: unknown },
+  checkpoint: Uint8Array,
+  receipt: WitnessReceipt,
+): Promise<readonly string[]> {
+  const kept = names.filter((name) => name !== NOT_COUNTABLE);
+  if (typeof verifier.continuity !== "function") return kept;
+  const continuity: unknown = await verifier.continuity(checkpoint, receipt);
+  if (continuity === undefined)
+    throw new CllError(
+      "rejected",
+      "witness receipt failed offline verification",
+    );
+  if (continuity !== "not_asserted") return kept;
+  // A full list gives up its last name: a row cannot hold one more.
+  return [...kept.slice(0, limits.marksNames - 1), NOT_COUNTABLE];
+}
+
 export interface WitnessDeliveryRunnerOptions {
   readonly verifiers: ReadonlyMap<string, ReceiptVerification>;
   readonly now?: () => Date;
@@ -361,8 +395,16 @@ export class WitnessDeliveryRunner {
       }
       const receipt = await client.submit(item.checkpoint, signal);
       let verified = false;
+      let names: readonly string[] = [];
       try {
         verified = await verifier.verify(item.checkpoint, receipt);
+        if (verified)
+          names = await countableNames(
+            item.marks?.names ?? [],
+            verifier,
+            item.checkpoint,
+            receipt,
+          );
       } catch (error) {
         // A verifier missing the checkpoint's key says so, and one whose
         // platform hash failed could not judge the receipt: retry the row.
@@ -383,12 +425,16 @@ export class WitnessDeliveryRunner {
       const { lastError: _lastError, ...withoutLastError } = item;
       next = {
         ...withoutLastError,
+        ...(item.marks === undefined && names.length === 0
+          ? {}
+          : { marks: { ...item.marks, names } }),
         attempts: item.attempts + 1,
         receipt: receipt.bytes,
         ...(receipt.entryHash === undefined
           ? {}
           : { entryHash: receipt.entryHash }),
-        ...(receipt.entryHashScheme === undefined
+        // The scheme is an unsigned hint: one the store does not know is dropped.
+        ...(receipt.entryHashScheme !== "legacy"
           ? {}
           : { entryHashScheme: receipt.entryHashScheme }),
         ...(receipt.leafIndex === undefined

@@ -22,6 +22,22 @@ TypeScript) and its drafts are documented here. The format follows
   TypeScript and Rust have no reader of stored witness records; the Go and TypeScript tests read
   the new `stored_scrapi_record` vector.
 
+- **`ReceiptVerifier` reads a `POST /entries` Receipt (capsule-anchor#211).** Go `Verify` and
+  `Continuity`, TypeScript `verify` and `continuity`, and Python `verify` refused a Receipt with no
+  entry hash scheme; they now accept it when its proof verifies for SHA-256 of the statement with its
+  unprotected header emptied. A delivery runner fed by a SCRAPI client, which refused these, now
+  stores them. Verifying is not counting: a Receipt without `cll-continuity` counts as zero. Python
+  gains `ReceiptVerifier.continuity`. The SCRAPI clients hand back the witness's unsigned
+  `CLL-Continuity-Reason` as `UnsignedWitnessReason` (`unsigned_witness_reason`,
+  `unsignedWitnessReason`), on the Receipt and on a refusal; no store keeps it.
+- **The delivery runners mark a Receipt that cannot count (capsule-anchor#211).** With a verifier
+  that reads continuity (`ReceiptVerifier`), a row whose Receipt asserts none gets the mark name
+  `not-countable`. The runner drops a caller's own mark of that name when it stores the Receipt; a
+  later write to the row can still change any mark, as it can the Receipt, so read `Continuity`
+  before deciding anything. Absence of the mark says nothing. **A row with eight mark names loses its
+  last one** (in sorted order) to make room for this one. Rust is unchanged: its `DeliveryRunner`
+  stores what the host's `Verifier` accepts and adds no mark.
+
 - **Ed25519 signers write COSE algorithm -19, not -8 (#493).** Every library's own signer now names
   Ed25519 as RFC 9864 fully specifies it, so new checkpoint statements differ byte for byte from
   earlier ones; verifiers accept both, as before. The draft -01

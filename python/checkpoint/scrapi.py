@@ -200,7 +200,7 @@ class ScrapiClient:
         }
         deadline = time.monotonic() + self._timeout
         url = self._entries
-        status, location, raw = self._send(url, entry, headers, deadline)
+        status, location, reason, raw = self._send(url, entry, headers, deadline)
         polls = 0
         # A 204 means "still running" only on a read of the Location.
         while status in (202, 302, 303) or (status == 204 and polls > 0):
@@ -211,16 +211,20 @@ class ScrapiClient:
                 url = self._resolve(url, location)
             if status != 303:
                 time.sleep(min(self._poll_interval, max(0.0, deadline - time.monotonic())))
-            status, location, raw = self._send(url, None, {}, deadline)
+            status, location, reason, raw = self._send(url, None, {}, deadline)
         if status not in (200, 201):
             message = f"SCRAPI service returned HTTP {status}: {raw[:512].decode('utf-8', 'replace').strip()}"
             if status in (408, 429) or status >= 500:
-                raise ContentionError(message)
-            raise RejectedError(message)
+                busy = ContentionError(message)
+                busy.unsigned_witness_reason = reason
+                raise busy
+            refused = RejectedError(message)
+            refused.unsigned_witness_reason = reason
+            raise refused
         leaf_index, tree_size = _receipt_position(raw)
-        return WitnessReceipt(raw, sha256(entry).hex(), None, leaf_index, tree_size)
+        return WitnessReceipt(raw, sha256(entry).hex(), None, leaf_index, tree_size, unsigned_witness_reason=reason)
 
-    def _send(self, url: str, body: bytes | None, headers: dict, deadline: float) -> tuple[int, str, bytes]:
+    def _send(self, url: str, body: bytes | None, headers: dict, deadline: float) -> tuple[int, str, str | None, bytes]:
         """One request and its bounded response, given up at ``deadline``, when
         its connection is shut down: a service that trickles its answer holds
         nothing open."""
@@ -247,7 +251,8 @@ class ScrapiClient:
                     response = exc
                 with response:
                     location = response.headers.get("Location", "")
-                    outcome.append((response.code, location, response.read(self._max_bytes + 1)))
+                    reason = response.headers.get("CLL-Continuity-Reason")
+                    outcome.append((response.code, location, reason and reason[:256], response.read(self._max_bytes + 1)))
             except BaseException as exc:  # raised on the caller's thread below
                 outcome.append(exc)
 
@@ -265,7 +270,7 @@ class ScrapiClient:
             raise ContentionError(f"SCRAPI request failed: {answer}") from answer
         if isinstance(answer, BaseException):
             raise answer
-        if len(answer[2]) > self._max_bytes:
+        if len(answer[3]) > self._max_bytes:
             raise RejectedError(f"witness response exceeds {self._max_bytes} bytes")
         return answer
 

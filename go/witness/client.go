@@ -96,12 +96,18 @@ type Receipt struct {
 	EntryHashScheme string
 	LeafIndex       int64
 	TreeSize        int64
+	// UnsignedWitnessReason is what the witness said, in an unsigned response
+	// header, about why the Receipt asserts no continuity. Nothing counts by it
+	// and no store keeps it.
+	UnsignedWitnessReason string
 }
 
 // HTTPError preserves the status used for retry classification.
 type HTTPError struct {
 	StatusCode int
 	Body       string
+	// UnsignedWitnessReason is the witness's unsigned word on why it refused.
+	UnsignedWitnessReason string
 }
 
 func (e *HTTPError) Error() string {

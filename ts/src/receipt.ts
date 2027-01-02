@@ -232,6 +232,30 @@ function signedDigest(statement: Uint8Array): Uint8Array {
 }
 
 /**
+ * The logged entry of `statement` that `receipt.entryHash` names. A service
+ * logs either the checkpoint digest (scheme "legacy") or SHA-256 of the
+ * statement with its unprotected header emptied (`POST /entries`, which names
+ * no scheme). The scheme is unsigned, so it is only a hint: when it is absent
+ * or unknown both forms are tried, and the Receipt's signature over its
+ * inclusion proof decides.
+ */
+function boundEntry(
+  statement: Uint8Array,
+  digest: Uint8Array,
+  receipt: WitnessReceipt,
+): Uint8Array | undefined {
+  const names = (entry: Uint8Array) =>
+    Buffer.from(entry).toString("hex") === receipt.entryHash;
+  if (names(digest)) return digest;
+  if ((receipt.entryHashScheme as string | undefined) === "legacy")
+    return undefined;
+  const emptied = entryStatement(statement);
+  if (emptied === undefined) return undefined;
+  const entry = sha(emptied);
+  return names(entry) ? entry : undefined;
+}
+
+/**
  * Offline RFC 9162 receipt verifier under a pinned Ed25519 authority key.
  * A pass is about the receipt, in either form; it is not the checkpoint's
  * verdict.
@@ -300,22 +324,19 @@ export class ReceiptVerifier {
       if (
         receipt.bytes.length === 0 ||
         receipt.bytes.length > limits.receipt ||
-        receipt.entryHashScheme !== "legacy" ||
         typeof receipt.entryHash !== "string" ||
         !/^[0-9a-f]{64}$/u.test(receipt.entryHash) ||
         !Number.isSafeInteger(receipt.treeSize) ||
         !Number.isSafeInteger(receipt.leafIndex)
       )
         return undefined;
-      const entry = await storedCheckpointEntryHash(
+      const digest = await storedCheckpointEntryHash(
         statement,
         this.trustedKeys,
       );
-      if (
-        entry === undefined ||
-        Buffer.from(entry).toString("hex") !== receipt.entryHash
-      )
-        return undefined;
+      if (digest === undefined) return undefined;
+      const entry = boundEntry(statement, digest, receipt);
+      if (entry === undefined) return undefined;
       const verified = verifyReceiptInclusion(
         this.publicKey,
         entry,
