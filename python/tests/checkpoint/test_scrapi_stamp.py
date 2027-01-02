@@ -125,6 +125,39 @@ def test_any_other_hash_is_rejected(bundle):
         assert _check(bundle, record, pin=pin)[0] is StampVerdict.INVALID
 
 
+@pytest.mark.parametrize("change", [{"leaf_index": 7}, {"tree_size": 9}, {"leaf_index": 7, "tree_size": 9}])
+def test_a_position_the_proof_does_not_give_is_rejected(bundle, change):
+    record = _record(bundle.checkpoint_cose, **change)
+    for pin in (PUBLIC, None):
+        verdict, reasons = _check(bundle, record, pin=pin)
+        assert verdict is StampVerdict.INVALID
+        assert "inclusion proof" in reasons[-1]
+        assert reasons[-1].endswith("It doesn't count as a witness.")
+
+
+def test_the_bundle_says_when_no_receipt_counts():
+    bundle = _bundle(Ed25519Signer())
+    wrong = _record(bundle.checkpoint_cose, leaf_index=7)
+    line = "No witness receipt counts for this checkpoint."
+    anchor = {URL: PUBLIC}
+
+    def check(*records):
+        with_records = dataclasses.replace(
+            bundle, checkpoint=dataclasses.replace(bundle.checkpoint, witnesses=list(records))
+        )
+        return verify_bundle_log_integrity_detailed(with_records, trust_anchor=anchor)
+
+    ok, errors, notices = check(wrong)
+    assert (ok, errors) == (True, [])
+    assert line in notices
+    assert any(n.endswith("It doesn't count as a witness.") for n in notices)
+    assert line not in check(wrong, _record(bundle.checkpoint_cose))[2]
+    # a record that could not be checked for want of a key keeps its own line
+    notices = check(wrong, _record(bundle.checkpoint_cose, ts_url="scrapi+https://other.example"))[2]
+    assert line in notices and any("pin not supplied" in n for n in notices)
+    assert line not in check()[2]
+
+
 def test_without_the_statement_nothing_is_checked(bundle):
     verdict, reasons = _check(bundle, _record(bundle.checkpoint_cose), cose=False)
     assert verdict is StampVerdict.UNVERIFIED

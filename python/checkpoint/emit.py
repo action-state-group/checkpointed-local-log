@@ -420,7 +420,10 @@ class CheckpointRecord:
         checkpoint_cose: bytes | None = None,
         profile: str = "default",
     ) -> Grade:
-        """This checkpoint's ladder position: ``WITNESSED`` once any-of
+        """Check the statement's signature first when passing
+        ``checkpoint_cose``: it is not checked here.
+
+        This checkpoint's ladder position: ``WITNESSED`` once any-of
         ``witnesses`` holds at least one REAL (non-stub) stamp that ALSO
         verifies as an authentic, checkpoint-bound TS Receipt via
         :func:`verify_witness_stamp_offline` -- not merely present in the
@@ -1004,6 +1007,18 @@ def _statement_entry(cp: CheckpointRecord, statement: bytes, profile: str) -> st
     return sha256(entry).hex()
 
 
+def _position_errors(witness: WitnessRecord, result: object) -> list[str]:
+    """Why a position ``witness`` states differs from the inclusion proof's,
+    empty when every stated one matches (draft -07, Stored Receipt Record)."""
+    for name in ("leaf_index", "tree_size"):
+        stated = getattr(witness, name)
+        proven = getattr(result, name)
+        if stated is not None and stated != proven:
+            carried = "carries none" if proven is None else f"says {proven}"
+            return [f"witness.{name} is {stated}, but the receipt's inclusion proof {carried}"]
+    return []
+
+
 def verify_witness_stamp_tristate(
     cp: CheckpointRecord,
     witness: WitnessRecord,
@@ -1039,7 +1054,13 @@ def verify_witness_stamp_tristate(
     ``receipt_b64``, wrong ``entry_hash`` -- exactly what a file-level
     forger who never talked to a real Transparency Service would write)
     fails here, returning :attr:`StampVerdict.INVALID` regardless of
-    pinning -- these are hygiene failures, not identity-ambiguity ones.
+    pinning -- these are hygiene failures, not identity-ambiguity ones. So
+    does a ``scrapi+`` record whose ``leaf_index`` or ``tree_size``, when
+    stated, differs from the inclusion proof's.
+
+    Check the statement's signature first: ``checkpoint_cose`` is read for
+    what it states, and its signature is not checked here
+    (:func:`~cll.checkpoint.bundle.verify_bundle_log_integrity` does).
 
     Structural validity alone is deliberately NOT enough to grade
     :attr:`StampVerdict.WITNESSED` -- root reconstruction is key-independent,
@@ -1070,6 +1091,22 @@ def verify_witness_stamp_tristate(
     stronger guarantee; nothing about the shape being merely unverifiable
     justifies treating it as forged.
     """
+    verdict, errors = _stamp_verdict(
+        cp, witness, ts_pubkey_pem=ts_pubkey_pem, checkpoint_cose=checkpoint_cose, profile=profile
+    )
+    if verdict is StampVerdict.INVALID and _is_scrapi(witness):
+        errors = [*errors[:-1], f"{errors[-1]}. It doesn't count as a witness."]
+    return verdict, errors
+
+
+def _stamp_verdict(
+    cp: CheckpointRecord,
+    witness: WitnessRecord,
+    *,
+    ts_pubkey_pem: bytes | str | None = None,
+    checkpoint_cose: bytes | None = None,
+    profile: str = "default",
+) -> tuple[StampVerdict, list[str]]:
     import base64
 
     try:
@@ -1133,6 +1170,8 @@ def verify_witness_stamp_tristate(
         except Exception as exc:
             return StampVerdict.INVALID, [f"receipt could not be evaluated: {exc}"]
         if result.ok:
+            if _is_scrapi(witness) and (mismatch := _position_errors(witness, result)):
+                return StampVerdict.INVALID, mismatch
             return StampVerdict.WITNESSED, []
         return StampVerdict.INVALID, (
             list(result.errors) or ["receipt signature does not verify under the pinned/supplied key"]
@@ -1154,6 +1193,8 @@ def verify_witness_stamp_tristate(
         return StampVerdict.INVALID, [
             "receipt is not a structurally valid COSE Receipt bound to this checkpoint"
         ] + list(probe.errors)
+    if _is_scrapi(witness) and (mismatch := _position_errors(witness, probe)):
+        return StampVerdict.INVALID, mismatch
     return StampVerdict.UNVERIFIED, [
         f"witnessed by {witness.ts_url}, pin not supplied — unverified stamp"
     ]

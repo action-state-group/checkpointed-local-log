@@ -13,7 +13,10 @@ TypeScript) and its drafts are documented here. The format follows
   with `entry_hash` the hash of the statement (draft -07 "Stored Receipt Record") or left out. A
   record in the older form, with the hash of the checkpoint digest, is unverified and counts as no
   witness. A `scrapi+` record that is rejected is a notice in the bundle check, no longer an error:
-  it does not make the checkpoint or the log invalid. `WitnessRecord` reads a record without
+  it does not make the checkpoint or the log invalid. Its reason ends "It doesn't count as a witness.",
+  and the check adds "No witness receipt counts for this checkpoint." when no other record verifies.
+  A `scrapi+` record whose `leaf_index` or `tree_size` differs from the inclusion proof's is
+  rejected. `WitnessRecord` reads a record without
   `entry_hash`, `leaf_index` or `tree_size` (`leaf_index` and `tree_size` are then `None`). A writer
   of the new form needs readers at the Python release that first has this entry, or later. Go,
   TypeScript and Rust have no reader of stored witness records; the Go and TypeScript tests read

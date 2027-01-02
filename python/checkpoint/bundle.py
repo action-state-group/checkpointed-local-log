@@ -595,6 +595,10 @@ def verify_bundle_log_integrity_detailed(
                 detail = "; ".join(werrs) if werrs else "does not verify"
                 msg = f"witness stamp ({w.ts_url}) INVALID: {detail}"
                 (notices if any_witnessed or _is_scrapi(w) else errors).append(msg)
+            if not any_witnessed and any(
+                v is StampVerdict.INVALID and _is_scrapi(w) for w, (v, _) in stamp_checks
+            ):
+                notices.append("No witness receipt counts for this checkpoint.")
             if not any_witnessed and any_invalid:
                 errors.append(
                     f"checkpoint claims {len(b.checkpoint.witnesses)} witness stamp(s) but none "
