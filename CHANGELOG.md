@@ -114,9 +114,10 @@ genuine witness receipt over a log name they hashed differently.
   TypeScript `TrustedKey`) or `NewTrustedSignerForLog` (Go). The Rust crate still matches the `iss`
   alone, and is not released in this state. No character is refused, so compare `(issuer, log id)`.
   A witness may key a `<iss>/logs/<N>` log by its `sub` alone: never compare its key with this id
-  without a mapping. An empty `sub` is still refused. Known limit in Python (#539): a key given for
-  an issuer whose name contains U+001F is also selected for the log whose `iss` and `sub` join to
-  that name.
+  without a mapping. An empty `sub` is still refused. In Python, `select_key` and
+  `verify_record_signature` no longer take a key whose `log_id` or `sub` contains U+001F (#539):
+  such a name was also the log whose `iss` and `sub` join to it. This only refuses more, in a case
+  nobody is known to have.
 - **A checkpoint with no content type is accepted** by every verifier, as draft -06 does.
   One that states a content type other than `application/cll-checkpoint+cbor` is still
   refused. The writers still state it (#493).
