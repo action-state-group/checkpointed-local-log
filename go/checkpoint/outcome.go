@@ -3,6 +3,7 @@
 package checkpoint
 
 import (
+	"errors"
 	"slices"
 
 	"github.com/action-state-group/checkpointed-local-log/go/mmr"
@@ -32,6 +33,13 @@ const (
 	// OutcomeEarlierForm: it would verify, but its claims are in the draft -01
 	// form (ErrEarlierForm).
 	OutcomeEarlierForm Outcome = "earlier-form"
+	// OutcomeLaterForm: its protected header states the content type of a
+	// later checkpoint form (application/cll-checkpoint-v2 or a higher number)
+	// and a covering key's signature verifies. Its payload is not read and
+	// nothing in it is vouched for; ParseRecord still refuses it. With no
+	// covering key such a statement is OutcomeNoCoveringKey, and with a bad
+	// signature OutcomeSignatureInvalid.
+	OutcomeLaterForm Outcome = "later-form"
 )
 
 // StatementOutcome says why a checkpoint statement does or does not verify.
@@ -60,6 +68,10 @@ func StatementOutcome(statement []byte, trusted []TrustedSigner) Outcome {
 // key order ignored when orderOnly says that was the only fault.
 func statementOutcome(statement []byte, trusted []TrustedSigner) (outcome Outcome, orderOnly bool) {
 	record, err := ParseRecord(statement)
+	var later laterFormError
+	if errors.As(err, &later) {
+		return laterFormOutcome(statement, later.record, trusted), false
+	}
 	if err != nil {
 		// Fails only for the order of its claims when it reads without it.
 		if record, err = parseRecord(mmr.SHA256, statement, false); err != nil {
@@ -97,6 +109,31 @@ func statementOutcome(statement []byte, trusted []TrustedSigner) (outcome Outcom
 		outcome = OutcomeSignatureInvalid
 	}
 	return outcome, orderOnly
+}
+
+// laterFormOutcome is StatementOutcome for a statement that states a later
+// form's content type; record holds the fields of its protected header.
+func laterFormOutcome(statement []byte, record Record, trusted []TrustedSigner) Outcome {
+	var message cose.Sign1Message
+	if err := unmarshalSign1(statement, &message); err != nil || len(message.Signature) != SignatureLength(record.Alg) {
+		return OutcomeMalformed
+	}
+	if trusted != nil || !isEd25519(record.Alg) {
+		if _, err := VerifySignatureProfile(statement, TrustedKey{}, ProfileDefault); !IsSignatureError(err, "alg-key-mismatch") {
+			return OutcomeMalformed
+		}
+	}
+	outcome := OutcomeNoCoveringKey
+	for _, signer := range trusted {
+		if !signer.covers(record) {
+			continue
+		}
+		if _, err := VerifySignatureProfile(statement, signer.key, signer.profile); err == nil {
+			return OutcomeLaterForm
+		}
+		outcome = OutcomeSignatureInvalid
+	}
+	return outcome
 }
 
 // verified names a statement whose checks all pass. One also out of key order

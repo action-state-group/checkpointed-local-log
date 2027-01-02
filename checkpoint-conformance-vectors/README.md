@@ -291,3 +291,10 @@ U+001F. A projection, or a receipt over it, of one matches the other only when o
 signs both. The checks that link a checkpoint to its predecessor allow a change of key
 and do not tell them apart either: there only a trust policy that leaves out the other
 log's key does.
+
+## Later forms
+
+`later-form-vectors.json`: what the outcome function says about a statement whose protected
+header states the content type of a later checkpoint form, `application/cll-checkpoint-v` and a
+whole number from 2. The Python, Go and TypeScript libraries read it; the Rust crate does not
+know later forms yet. `generate_later_form.py` writes it (`--check` to verify).

@@ -1155,6 +1155,46 @@ def _verify_either_form(
     return _check_parsed(parsed, kid, result)
 
 
+#: The content type a later checkpoint form states, compared as written:
+#: ``application/cll-checkpoint-v`` and a whole number from 2.
+_LATER_FORM_CONTENT_TYPE = re.compile(r"application/cll-checkpoint-v(?:[2-9]|[1-9][0-9]+)")
+
+
+def _later_form_outcome(cose: bytes, kid: bytes, trusted_keys: Sequence[TrustedKey] | None, profile: str) -> str:
+    """:func:`checkpoint_outcome` for a statement that states a later form's
+    content type: its payload is not read."""
+    try:
+        protected_bstr, _, payload, _ = cbor_loads(cose).value
+        fields = _verified_fields(cose, payload)
+        alg, issuer, subject = fields["checkpoint_alg"], fields["issuer"], fields["subject"]
+        if not isinstance(payload, bytes) or not issuer or not subject:
+            return "malformed"
+        log = log_id_of(issuer, subject)
+        codes = [
+            verify_signature_profile(cose, key, profile)[1]
+            for key in trusted_keys or ()
+            if isinstance(key, TrustedKey)
+            and key.fits()
+            and key.log_id == issuer
+            and key.log_identity == log
+            and key_fits_alg(key, alg, profile)
+            and key.key_id(profile) == kid
+        ]
+    except HashFailureError:
+        raise
+    except Exception:  # noqa: BLE001 -- a statement that cannot be read
+        return "malformed"
+    if not codes:
+        return "no-covering-key"
+    if None in codes:
+        return "later-form"
+    if "backend-unavailable" in codes:
+        from cryptography.exceptions import UnsupportedAlgorithm
+
+        raise UnsupportedAlgorithm(f"this runtime cannot verify COSE algorithm {alg}")
+    return "malformed" if "cose-malformed" in codes else "signature-invalid"
+
+
 def checkpoint_outcome(
     cose_bytes: bytes, *, trusted_keys: Sequence[TrustedKey] | None = None, profile: str = "default"
 ) -> str:
@@ -1169,6 +1209,12 @@ def checkpoint_outcome(
     - ``"signature-invalid"``: a covering key's signature does not verify;
     - ``"malformed"``: it fails a check that needs no key (the COSE shape, the
       protected header, the claims), whatever keys are given;
+    - ``"later-form"``: its protected header states the content type of a later
+      checkpoint form (``application/cll-checkpoint-v2`` or a higher number)
+      and a covering key's signature verifies. Its payload is not read and
+      nothing in it is vouched for; it is not accepted. With no covering key
+      such a statement is ``"no-covering-key"``, and with a bad signature
+      ``"signature-invalid"``;
     - ``"claims-not-deterministic"``: the signature holds under a covering key
       (the statement's own ``kid`` for Ed25519 with no key list), but the
       claims map is not in the key order RFC 8949 Section 4.2.1 requires, and
@@ -1205,14 +1251,19 @@ def checkpoint_outcome(
             or _wrong_signature_shape(cose, profile)
         ):
             return "malformed"
-        claims = _check_parsed(_verified_fields(cose, payload), kid, CoseCheckpointVerification(), profile)
-        order_only = claims.reason == CLAIMS_NOT_DETERMINISTIC
-        if not claims.ok and not order_only:
-            return "malformed"
+        content_type = header.get(_HDR_CONTENT_TYPE)
+        later = isinstance(content_type, str) and _LATER_FORM_CONTENT_TYPE.fullmatch(content_type) is not None
+        if not later:
+            claims = _check_parsed(_verified_fields(cose, payload), kid, CoseCheckpointVerification(), profile)
+            order_only = claims.reason == CLAIMS_NOT_DETERMINISTIC
+            if not claims.ok and not order_only:
+                return "malformed"
     except HashFailureError:
         raise
     except Exception:  # noqa: BLE001 -- a statement that cannot be read
         return "malformed"
+    if later:
+        return _later_form_outcome(cose, kid, trusted_keys, profile)
 
     def named(outcome: str) -> str:
         if outcome == "verified" and not order_only and claims.decoded.earlier_form:

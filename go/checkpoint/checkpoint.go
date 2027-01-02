@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"math/bits"
+	"regexp"
 	"time"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -201,6 +202,20 @@ func (p Payload) DigestHex() (string, error) {
 	}
 	return hex.EncodeToString(digest[:]), nil
 }
+
+// laterFormContentType is the content type a later checkpoint form states:
+// "application/cll-checkpoint-v" and a whole number from 2.
+var laterFormContentType = regexp.MustCompile(`^application/cll-checkpoint-v([2-9]|[1-9][0-9]+)$`)
+
+var errContentType = errors.New("checkpoint COSE content type is invalid")
+
+// laterFormError is errContentType for a later form, with the fields
+// StatementOutcome finds a key by.
+type laterFormError struct{ record Record }
+
+func (laterFormError) Error() string { return errContentType.Error() }
+
+func (laterFormError) Unwrap() error { return errContentType }
 
 // ContentType is the canonical media type for CLL checkpoint COSE statements.
 const ContentType = "application/cll-checkpoint+cbor"
@@ -403,9 +418,12 @@ func parseRecord(h mmr.Hash, data []byte, ordered bool) (Record, error) {
 	}
 	// The content type may be left out (draft -06 asks for none); one that is
 	// stated is the checkpoint's.
+	later := false
 	if stated, present := message.Headers.Protected[cose.HeaderLabelContentType]; present {
-		if contentType, ok := stated.(string); !ok || contentType != ContentType {
-			return Record{}, fmt.Errorf("checkpoint COSE content type is invalid")
+		contentType, ok := stated.(string)
+		later = ok && laterFormContentType.MatchString(contentType)
+		if !later && (!ok || contentType != ContentType) {
+			return Record{}, errContentType
 		}
 	}
 	kid, ok := message.Headers.Protected[cose.HeaderLabelKeyID].([]byte)
@@ -421,6 +439,17 @@ func parseRecord(h mmr.Hash, data []byte, ordered bool) (Record, error) {
 	subject, subjectOK := claims[cose.CWTClaimSubject].(string)
 	if !issuerOK || !subjectOK || issuer == "" || subject == "" {
 		return Record{}, fmt.Errorf("checkpoint CWT identity is invalid")
+	}
+	if later {
+		// A later form's payload is not read: only what StatementOutcome
+		// needs to find the key is returned, inside the error.
+		if message.Payload == nil {
+			return Record{}, errContentType
+		}
+		return Record{}, laterFormError{Record{
+			KeyID: hex.EncodeToString(kid), Alg: int64(algorithm),
+			signedIssuer: issuer, signedLog: logIDOf(issuer, subject, 0, false),
+		}}
 	}
 	wire, newPeaks, prevPeaks, proof, err := readClaims(h, message.Payload, ordered)
 	if err != nil {

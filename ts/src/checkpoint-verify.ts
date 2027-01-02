@@ -468,12 +468,27 @@ const isType = (encoded: Uint8Array): boolean => {
   );
 };
 
+// The content type a later checkpoint form states: this and a whole number
+// from 2, compared as bytes like today's.
+const LATER_FORM_CONTENT_TYPE =
+  /^application\/cll-checkpoint-v([2-9]|[1-9][0-9]+)$/;
+
+const statesLaterForm = (
+  encoded: Uint8Array | undefined,
+  value: unknown,
+): boolean =>
+  encoded !== undefined &&
+  typeof value === "string" &&
+  LATER_FORM_CONTENT_TYPE.test(value) &&
+  bytesEqual(encoded, encodeCanonical(value));
+
 // Strict CBOR in any map order, with `alg` and the `crit` labels written as
 // integers: cborg reads a float that holds an integer, such as -19.0, as that
 // integer.
 const isStrictHeader = (
   encoded: Uint8Array,
   headers: Map<unknown, unknown>,
+  later = false,
 ): boolean => {
   const integer = new Map(
     readStrictCbor(encoded, false, true).map(([key, value]) => [
@@ -488,8 +503,10 @@ const isStrictHeader = (
   return (
     // Draft -06 asks for no content type; one that is stated is the
     // checkpoint's, compared as bytes: decoding drops a leading byte order mark.
-    (contentType === undefined ||
-      bytesEqual(contentType, encodeCanonical(CHECKPOINT_CONTENT_TYPE))) &&
+    (later
+      ? statesLaterForm(contentType, headers.get(3))
+      : contentType === undefined ||
+        bytesEqual(contentType, encodeCanonical(CHECKPOINT_CONTENT_TYPE))) &&
     !REFUSED_LABELS.some((label) => integer.has(label)) &&
     (typ === undefined || isType(typ)) &&
     alg !== undefined &&
@@ -527,6 +544,7 @@ function decodeCheckpointStatement(
   trusted = false,
   algorithms: readonly number[] = trusted ? ALGORITHMS : ED25519_ALGORITHMS,
   ordered = true,
+  later = false,
 ):
   | {
       items: [Uint8Array, Map<unknown, unknown>, Uint8Array, Uint8Array];
@@ -577,7 +595,7 @@ function decodeCheckpointStatement(
   if (
     !understandsCritical(headers) ||
     !algorithms.includes(alg as number) ||
-    !isStrictHeader(items[0], headers) ||
+    !isStrictHeader(items[0], headers, later) ||
     // A wrong length is bad whatever keys the caller holds.
     (trusted && items[3].length !== signatureLength(alg as number)) ||
     !(kid instanceof Uint8Array) ||
@@ -592,6 +610,22 @@ function decodeCheckpointStatement(
   // Neither claim is refused for its characters (draft -06); each has to name
   // something.
   if (logId === "" || subject === "") return undefined;
+  // A later form's payload is not read.
+  if (later)
+    return {
+      items: items as [
+        Uint8Array,
+        Map<unknown, unknown>,
+        Uint8Array,
+        Uint8Array,
+      ],
+      kid,
+      logId,
+      subject,
+      claims: new Map(),
+      cadence: {},
+      alg: alg as number,
+    };
 
   const decoded = decodeClaims(items[2], ordered);
   if (decoded?.claims.get("kind") !== "cll-checkpoint") return undefined;
@@ -1057,7 +1091,11 @@ async function verifyFormWith(
  * statement's own `kid` for Ed25519 with no key list), but the claims map is
  * not in the key order RFC 8949 Section 4.2.1 requires, and that is the only
  * thing wrong with it. Without a covering key, or with a bad signature, such a
- * statement is `malformed`. `earlier-form`: it would verify, but its claims
+ * statement is `malformed`. `later-form`: the protected header states the
+ * content type of a later checkpoint form
+ * (`application/cll-checkpoint-v2` or a higher number) and a covering key's
+ * signature verifies; the payload is not read and the statement is not
+ * accepted. `earlier-form`: it would verify, but its claims
  * are in the draft -01 form (`EARLIER_FORM_SENTENCE`).
  */
 export type CheckpointOutcome =
@@ -1066,7 +1104,8 @@ export type CheckpointOutcome =
   | "no-covering-key"
   | "signature-invalid"
   | "malformed"
-  | "claims-not-deterministic";
+  | "claims-not-deterministic"
+  | "later-form";
 
 /**
  * A covering key is one trusted for the statement's log, for its algorithm,
@@ -1085,6 +1124,25 @@ export async function checkpointOutcomeWith(
     if (cose.length > limits.checkpointPayload) return "malformed";
     const keys = keysAtCall(trustedKeys);
     const bytes = Uint8Array.from(cose);
+    const later = decodeCheckpointStatement(
+      bytes,
+      true,
+      ALGORITHMS,
+      true,
+      true,
+    );
+    if (later !== undefined) {
+      const key = keys && selectKey(later, keys);
+      if (key === undefined) return "no-covering-key";
+      return verifySignature(
+        key.publicKey,
+        BigInt(later.alg),
+        signatureMessage(later.items),
+        later.items[3],
+      )
+        ? "later-form"
+        : "signature-invalid";
+    }
     const read = (ordered: boolean) => {
       const statement = decodeCheckpointStatement(
         bytes,
