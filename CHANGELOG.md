@@ -7,18 +7,44 @@ TypeScript) and its drafts are documented here. The format follows
 
 ## Unreleased
 
+**Some changes turn a refusal into an acceptance**, so a verdict can differ by installed version:
+a checkpoint with no content type was refused and is now accepted; so is one of an issuer's other
+logs; Python now verifies a SCRAPI Receipt under a pinned key; and Go and TypeScript accept a
+genuine witness receipt over a log name they hashed differently.
+
+**What a caller changes** (each item is described below):
+
+- **Ed25519 signatures are now COSE -19.** A reader built on go-cose v1.3.0 alone reads the new
+  checkpoints with this library's `checkpoint.ParseRecord` and `VerifySignatureWith` instead. A
+  caller that compares checkpoint bytes, or keeps expected statements, regenerates them.
+- **Code that lists checkpoint outcomes** adds `later-form` and reports it as not checked.
+- **Python `scrapi+` witness records** in the older form count as no witness.
+- **TypeScript: a runner over a log signed by another key** now reports `corrupt`. Name the earlier
+  keys in `priorKeys`.
+- **A witness delivery runner takes one log.** A queue that mixed logs needs one store, or a view,
+  per log.
+- **Go and TypeScript entry hashes changed for a log name with a non-ASCII character or DEL** (Go
+  also `&`, `<`, `>`). Recompute cached ones; a Receipt over the old hash needs the checkpoint
+  registered again.
+- **Code that compared a log id with a checkpoint's `sub` or `iss`** compares `(issuer, log id)`: a
+  `sub` that differs from its `iss` is now another log of that issuer.
+- **Go PostgreSQL store:** with `sslmode=verify-ca` and no root certificate, set `sslrootcert`;
+  PostgreSQL 14 is no longer supported.
+
 - **Python, Go and TypeScript name a checkpoint of a later form `later-form`, not `malformed`
   (agent-action-capsule#1274).** A later form states, in the protected header, the content type
   `application/cll-checkpoint-v2` or a higher number. The checkpoint-outcome functions answer
   `later-form` when a key given for the log verifies its signature, without reading the payload;
-  with a bad signature `signature-invalid`, with no such key `no-covering-key`. Nothing is
-  accepted that was refused before: the verifiers and readers still refuse it. Code that treats
+  with a bad signature `signature-invalid`, with no such key `no-covering-key`. This change
+  accepts nothing that was refused before: the verifiers and readers still refuse it. Code that treats
   every outcome it does not list as a failure needs the new one to report it as not checked. The
   Rust crate still answers `malformed`.
 
 - **Python reads a `scrapi+` witness record through the statement the service logged (#537).**
   `verify_witness_stamp_tristate` and `verify_witness_stamp_offline` take `checkpoint_cose` (and
-  `profile`), and the bundle check passes them, so a SCRAPI Receipt now verifies under a pinned key,
+  `profile`), and the bundle check passes them, so a SCRAPI Receipt now verifies under a pinned key
+  (`CheckpointRecord.grade` takes them too, and needs `checkpoint_cose` to count such a Receipt as
+  `WITNESSED`; check the statement's signature before passing it),
   with `entry_hash` the hash of the statement (draft -07 "Stored Receipt Record") or left out. A
   record in the older form, with the hash of the checkpoint digest, is unverified and counts as no
   witness. A `scrapi+` record that is rejected is a notice in the bundle check, no longer an error:
@@ -35,8 +61,7 @@ TypeScript) and its drafts are documented here. The format follows
   Ed25519 as RFC 9864 fully specifies it, so new checkpoint statements differ byte for byte from
   earlier ones; verifiers accept both, as before. The draft -01
   form still carries -8 in every library (Go's `SignCheckpointLegacy`, Python's
-  `checkpoint_to_cose(legacy=True)` with `Ed25519CheckpointSigner`, Rust's
-  `checkpoint_to_cose_legacy`, TypeScript's `legacy: true`). A reader built on go-cose v1.3.0 alone refuses the new
+  `checkpoint_to_cose(legacy=True)` with `Ed25519CheckpointSigner`, TypeScript's `legacy: true`). A reader built on go-cose v1.3.0 alone refuses the new
   statements (it has no verifier for -19, and its EdDSA verifier reports an algorithm mismatch); in
   Go, read them with `github.com/action-state-group/checkpointed-local-log/go/checkpoint` (v0.10.0
   or later):
@@ -48,19 +73,17 @@ TypeScript) and its drafts are documented here. The format follows
   ```
 
   In Python only the library's `Ed25519CheckpointSigner` switches: a signer class of your own,
-  with its own `sign_cose_statement`, names the number itself. In Rust a `CheckpointSigner` that
-  does not override `algorithm()` now writes -19 too.
+  with its own `sign_cose_statement`, names the number itself.
 - **TypeScript: the checkpoint runner refuses a stored checkpoint signed by another key (#528),**
   as Go's, Python's and Rust's runners do. Before, it accepted one signed by any Ed25519 key; it
   now reports `corrupt`. A log whose key changed names the earlier keys in `priorKeys`; so does a
   log moving from Ed25519 to ML-DSA-65, which the runner otherwise reports as `corrupt`.
 - **Python and TypeScript: ML-DSA-65 signers (#493).** `MlDsa65CheckpointSigner` and
   `createMlDsa65CheckpointIdentity` sign with the algorithm draft -06 recommends; their runners
-  check the stored checkpoint under that key. Ed25519 signing is unchanged.
+  check the stored checkpoint under that key. These signers leave Ed25519 alone; its change to -19
+  is the entry above.
 - **Python and TypeScript: a `POST /entries` client (#493).** `cll.checkpoint.scrapi.ScrapiClient`
   and `ScrapiClient` register a checkpoint over SCRAPI, as Go's and Rust's do.
-- **Rust: a checkpoint runner continues a log under a new key or algorithm (#493).**
-  `CheckpointRunner::with_prior_keys` names the keys the log signed with before.
 - **Vectors: a supplied leaf value does not stand for the entry (#521).** `mmr-sha384-vectors` has
   two more inclusion negatives with an empty path, each giving `entry_digest` beside the
   `leaf_value` a presenter supplies: a verifier that does not compute the leaf value accepts both.
@@ -74,25 +97,26 @@ TypeScript) and its drafts are documented here. The format follows
   of the first checkpoint that verifies; a checkpoint of another log in its queue stays retryable
   and is not sent. A runner needs a queue of one log (its own store, or a view of one); it takes
   the log again after a restart.
-- **Rust: `CheckpointLine` writes `checkpoint_cose` as an escaped JSON string (#479).** A value holding a
-  quote or a newline, from a hand-edited file or a caller, broke the line when written again. Hex,
-  which every writer here produces, is written as before.
-- **Dependencies.** Rust: `thiserror` 2, and newer `rustls`, `serde_json` and `flate2` in the lock
-  file. TypeScript: `@noble/post-quantum` 0.8.1 (the ML-DSA signatures) and `@noble/hashes` 2.5.1.
-  Go: `pgx` 5.14.0 (the PostgreSQL store). No API or format change.
-  pgx 5.14.0 is a security fix that changes one connection behaviour: with `sslmode=verify-ca`
-  and no root certificate it now checks the host name too, so such a connection can start
-  failing; set `sslrootcert` (or `PGSSLROOTCERT`) to the server's CA. It also drops PostgreSQL 14.
-- **Other logs of an issuer are accepted, each with its own key (#493).** A checkpoint whose
-  `sub` differs from its `iss` is another log of the same issuer. Its log id is `iss`, U+001F and
-  `sub`; a `sub` equal to `iss` (or the pre-02 `<iss>#<size>`) keeps the log id `iss`, as before.
-  Decoded records also give the `issuer`. A trusted key is held for one log, `iss` and `sub`
-  together: one given with the issuer only counts for the log whose `sub` equals its `iss`, never
-  for the issuer's other logs. Name another log with `sub` (Python and TypeScript `TrustedKey`) or
-  `NewTrustedSignerForLog` (Go). The Rust crate still matches the `iss` alone, and is not released
-  in this state. No character is refused, so compare `(issuer, log id)`. A witness may key a
-  `<iss>/logs/<N>` log by its `sub` alone: never compare its key with this id without a mapping.
-  An empty `sub` is still refused.
+- **Security (Go PostgreSQL store): `pgx` 5.14.0.** It changes one connection behaviour: with
+  `sslmode=verify-ca` and no root certificate it now checks the host name too, so such a
+  connection can start failing; set `sslrootcert` (or `PGSSLROOTCERT`) to the server's CA. It
+  also drops PostgreSQL 14.
+- **Dependencies.** TypeScript: `@noble/post-quantum` 0.8.1 (the ML-DSA signatures) and
+  `@noble/hashes` 2.5.1. Go: the `pgx` update above. No API change.
+- **New: checkpoints of an issuer's other logs are accepted, and each log needs its own trusted
+  key (#493).** A key given with the issuer alone counts only for the log named like the issuer.
+  Checked without any trusted key, such a checkpoint now passes where it was refused before (an
+  Ed25519 one; an ML-DSA one still needs a key).
+  A checkpoint whose `sub` differs from its `iss` is another log of the same issuer. Its log id is
+  `iss`, U+001F and `sub`; a `sub` equal to `iss` (or the pre-02 `<iss>#<size>`) keeps the log id
+  `iss`, as before. Decoded records also give the `issuer`, a new required field of TypeScript's
+  `CheckpointMetadata` for code that builds one by hand. Name another log with `sub` (Python and
+  TypeScript `TrustedKey`) or `NewTrustedSignerForLog` (Go). The Rust crate still matches the `iss`
+  alone, and is not released in this state. No character is refused, so compare `(issuer, log id)`.
+  A witness may key a `<iss>/logs/<N>` log by its `sub` alone: never compare its key with this id
+  without a mapping. An empty `sub` is still refused. Known limit in Python (#539): a key given for
+  an issuer whose name contains U+001F is also selected for the log whose `iss` and `sub` join to
+  that name.
 - **A checkpoint with no content type is accepted** by every verifier, as draft -06 does.
   One that states a content type other than `application/cll-checkpoint+cbor` is still
   refused. The writers still state it (#493).
@@ -108,10 +132,27 @@ TypeScript) and its drafts are documented here. The format follows
 - **The wire-form path reads CNSA 2.0 checkpoints in every language (#489)**: a
   checkpoint over an MMR_SHA384 log can be verified and its Receipts counted
   with the profile named: `VerifyWire02WithProfile` and
-  `CountReceiptsWithProfile` (Go), `count_receipts_with_profile` (Rust),
-  `verifyWire02Checkpoint` and `countReceipts` with `profile: "cnsa2"`
+  `CountReceiptsWithProfile` (Go), `verifyWire02Checkpoint` and `countReceipts` with `profile: "cnsa2"`
   (TypeScript), as Python already did. Calls that name no profile behave as
   before.
+
+### Rust (not released yet)
+
+The next release is Python, TypeScript and Go. These changes are on main for the crate and stay
+unreleased with it.
+
+- **Ed25519 (#493).** A `CheckpointSigner` that does not override `algorithm()` writes COSE -19.
+  The draft -01 form, `checkpoint_to_cose_legacy`, still carries -8.
+- **A checkpoint runner continues a log under a new key or algorithm (#493).**
+  `CheckpointRunner::with_prior_keys` names the keys the log signed with before.
+- **Decoded records give the `issuer` (#493).** Breaking for code that builds a
+  `DecodedCheckpointCose` by hand: it has a new field.
+- **`CheckpointLine` writes `checkpoint_cose` as an escaped JSON string (#479).** A value holding a
+  quote or a newline, from a hand-edited file or a caller, broke the line when written again. Hex,
+  which every writer here produces, is written as before.
+- **CNSA 2.0 (#489).** `count_receipts_with_profile` counts Receipts for a checkpoint over an
+  MMR_SHA384 log, with the profile named.
+- **Dependencies.** `thiserror` 2, and newer `rustls`, `serde_json` and `flate2` in the lock file.
 
 ## Python 0.24.0, TypeScript 0.18.0, Rust crate 0.19.0 and Go module 0.18.0 — 2026-12-27
 
