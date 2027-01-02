@@ -80,32 +80,32 @@ Table of Contents
    2.  The Log Discipline  . . . . . . . . . . . . . . . . . . . . .   6
    3.  The Log Structure . . . . . . . . . . . . . . . . . . . . . .   6
    4.  The Checkpoint  . . . . . . . . . . . . . . . . . . . . . . .   8
-     4.1.  Signature Algorithms and Key Identifiers  . . . . . . . .  10
+     4.1.  Signature Algorithms and Key Identifiers  . . . . . . . .  11
      4.2.  Commitment Encoding . . . . . . . . . . . . . . . . . . .  13
      4.3.  Consistency Proof . . . . . . . . . . . . . . . . . . . .  13
      4.4.  Checking a Checkpoint . . . . . . . . . . . . . . . . . .  14
      4.5.  Required Constraints — Elected Once, Then Binding . . . .  15
      4.6.  Checkpoint Registration . . . . . . . . . . . . . . . . .  16
      4.7.  The Checkpoint-Key Header Field . . . . . . . . . . . . .  19
-     4.8.  Receipt Requirements  . . . . . . . . . . . . . . . . . .  20
-     4.9.  Stored Receipt Record . . . . . . . . . . . . . . . . . .  23
-     4.10. Counting Receipts . . . . . . . . . . . . . . . . . . . .  24
-   5.  Relationship to the MMR Profile . . . . . . . . . . . . . . .  25
-     5.1.  What Each Document Defines  . . . . . . . . . . . . . . .  26
-     5.2.  A Checkpoint and a Receipt of Consistency . . . . . . . .  27
-     5.3.  What a Checkpoint Establishes . . . . . . . . . . . . . .  27
-     5.4.  What a Checkpoint Does Not Establish  . . . . . . . . . .  28
-     5.5.  The Path to Full Registration . . . . . . . . . . . . . .  28
-     5.6.  Profile Revisions . . . . . . . . . . . . . . . . . . . .  29
-   6.  Verification  . . . . . . . . . . . . . . . . . . . . . . . .  29
-   7.  What a CLL Does and Does Not Establish  . . . . . . . . . . .  30
-   8.  Implementation Status . . . . . . . . . . . . . . . . . . . .  31
-   9.  Security Considerations . . . . . . . . . . . . . . . . . . .  33
-   10. Privacy Considerations  . . . . . . . . . . . . . . . . . . .  36
-   11. IANA Considerations . . . . . . . . . . . . . . . . . . . . .  36
-     11.1.  COSE Header Parameter  . . . . . . . . . . . . . . . . .  36
-     11.2.  HTTP Field Name  . . . . . . . . . . . . . . . . . . . .  37
-     11.3.  Artifact Type Declaration for Payload Binding  . . . . .  37
+     4.8.  Receipt Requirements  . . . . . . . . . . . . . . . . . .  21
+     4.9.  Stored Receipt Record . . . . . . . . . . . . . . . . . .  24
+     4.10. Counting Receipts . . . . . . . . . . . . . . . . . . . .  25
+   5.  Relationship to the MMR Profile . . . . . . . . . . . . . . .  26
+     5.1.  What Each Document Defines  . . . . . . . . . . . . . . .  27
+     5.2.  A Checkpoint and a Receipt of Consistency . . . . . . . .  28
+     5.3.  What a Checkpoint Establishes . . . . . . . . . . . . . .  28
+     5.4.  What a Checkpoint Does Not Establish  . . . . . . . . . .  29
+     5.5.  The Path to Full Registration . . . . . . . . . . . . . .  29
+     5.6.  Profile Revisions . . . . . . . . . . . . . . . . . . . .  30
+   6.  Verification  . . . . . . . . . . . . . . . . . . . . . . . .  30
+   7.  What a CLL Does and Does Not Establish  . . . . . . . . . . .  31
+   8.  Implementation Status . . . . . . . . . . . . . . . . . . . .  32
+   9.  Security Considerations . . . . . . . . . . . . . . . . . . .  34
+   10. Privacy Considerations  . . . . . . . . . . . . . . . . . . .  37
+   11. IANA Considerations . . . . . . . . . . . . . . . . . . . . .  37
+     11.1.  COSE Header Parameter  . . . . . . . . . . . . . . . . .  37
+     11.2.  HTTP Field Name  . . . . . . . . . . . . . . . . . . . .  38
+     11.3.  Artifact Type Declaration for Payload Binding  . . . . .  38
 
 
 
@@ -114,18 +114,18 @@ Mih                        Expires 5 July 2027                  [Page 2]
 Internet-Draft                     CLL                      January 2027
 
 
-   12. References  . . . . . . . . . . . . . . . . . . . . . . . . .  38
-     12.1.  Normative References . . . . . . . . . . . . . . . . . .  38
-     12.2.  Informative References . . . . . . . . . . . . . . . . .  40
-   Appendix A.  Changes since -06  . . . . . . . . . . . . . . . . .  41
-   Appendix B.  Changes since -05  . . . . . . . . . . . . . . . . .  41
-   Appendix C.  Changes since -04  . . . . . . . . . . . . . . . . .  42
-   Appendix D.  Changes since -03  . . . . . . . . . . . . . . . . .  43
-   Appendix E.  Changes since -02  . . . . . . . . . . . . . . . . .  44
-   Appendix F.  Changes since -01  . . . . . . . . . . . . . . . . .  45
-   Appendix G.  Changes since -00  . . . . . . . . . . . . . . . . .  47
-   Acknowledgments . . . . . . . . . . . . . . . . . . . . . . . . .  47
-   Author's Address  . . . . . . . . . . . . . . . . . . . . . . . .  47
+   12. References  . . . . . . . . . . . . . . . . . . . . . . . . .  39
+     12.1.  Normative References . . . . . . . . . . . . . . . . . .  39
+     12.2.  Informative References . . . . . . . . . . . . . . . . .  41
+   Appendix A.  Changes since -06  . . . . . . . . . . . . . . . . .  42
+   Appendix B.  Changes since -05  . . . . . . . . . . . . . . . . .  42
+   Appendix C.  Changes since -04  . . . . . . . . . . . . . . . . .  43
+   Appendix D.  Changes since -03  . . . . . . . . . . . . . . . . .  44
+   Appendix E.  Changes since -02  . . . . . . . . . . . . . . . . .  45
+   Appendix F.  Changes since -01  . . . . . . . . . . . . . . . . .  46
+   Appendix G.  Changes since -00  . . . . . . . . . . . . . . . . .  48
+   Acknowledgments . . . . . . . . . . . . . . . . . . . . . . . . .  48
+   Author's Address  . . . . . . . . . . . . . . . . . . . . . . . .  48
 
 1.  Introduction
 
@@ -492,12 +492,12 @@ Internet-Draft                     CLL                      January 2027
    CWT_Claims of Section 4.6.  Additional claims MAY be present;
    verifiers MUST ignore claims they do not understand.
 
-   issued_at MUST be a date-time of Section 5.6 of [RFC3339] with an
-   upper-case T and, where it is used, an upper-case Z, a time-second of
-   00 to 59 (no leap second), and a year from 0000 to 9999 once
-   converted to UTC.  A verifier MUST reject a checkpoint with any other
-   value as malformed.
-
+   A checkpoint in the form this document defines that states a content
+   type (COSE header parameter 3) states application/cll-checkpoint+cbor
+   in the protected header.  A later form that the checks of "Checking a
+   Checkpoint" cannot read MUST state, in the protected header, a
+   content type of its own: application/cll-checkpoint-v followed by a
+   decimal integer of 2 or more, without leading zeros and with nothing
 
 
 
@@ -505,6 +505,23 @@ Mih                        Expires 5 July 2027                  [Page 9]
 
 Internet-Draft                     CLL                      January 2027
 
+
+   after it.  A verifier that does not know the form MUST NOT accept the
+   checkpoint.  It reports the form as unknown to it, and not the
+   checkpoint as altered, only when the checkpoint is a COSE_Sign1 with
+   an attached payload, carries the alg, kid and CWT_Claims this
+   document requires, has its outer tag, COSE_Sign1 array and header
+   maps encoded as this section requires, and its signature verifies
+   under the key the verifier trusts for the log identity, not merely
+   under a key the checkpoint names.  A later form SHOULD meet these
+   conditions.  A verifier MUST reject a checkpoint that states any
+   other content type.
+
+   issued_at MUST be a date-time of Section 5.6 of [RFC3339] with an
+   upper-case T and, where it is used, an upper-case Z, a time-second of
+   00 to 59 (no leap second), and a year from 0000 to 9999 once
+   converted to UTC.  A verifier MUST reject a checkpoint with any other
+   value as malformed.
 
    A producer, and anyone who adds to the unprotected header, MUST
    encode the outer tag, the COSE_Sign1 array, the lengths of its byte
@@ -536,6 +553,15 @@ Internet-Draft                     CLL                      January 2027
    and map entries in all.  It MAY reject a larger one as malformed, and
    a producer MUST NOT write one.
 
+
+
+
+
+Mih                        Expires 5 July 2027                 [Page 10]
+
+Internet-Draft                     CLL                      January 2027
+
+
    log_size and prev_size are tree sizes in the sense of the MMR
    profile.  They count nodes, not entries.  A producer that wants to
    state the entry count carries it in leaf_count, never in log_size.
@@ -545,22 +571,6 @@ Internet-Draft                     CLL                      January 2027
    The alg header parameter takes its value from the IANA "COSE
    Algorithms" registry.  A verifier MUST support verifying checkpoints
    signed with each algorithm of Table 2.
-
-
-
-
-
-
-
-
-
-
-
-
-Mih                        Expires 5 July 2027                 [Page 10]
-
-Internet-Draft                     CLL                      January 2027
-
 
      +===================+=====+==========+==========================+
      | Algorithm         | alg | Key      | Signature length (bytes) |
@@ -600,16 +610,6 @@ Internet-Draft                     CLL                      January 2027
 
    3.  kid is not the key identifier of that key (below);
 
-   4.  the signature's length is not the length Table 2 gives for alg;
-       or
-
-   5.  the signature does not verify.  ML-DSA signatures use the empty
-       context string (Section 5 of [RFC9964]); HashML-DSA is not used
-       (Section 7.2 of [RFC9964]).
-
-
-
-
 
 
 
@@ -617,6 +617,13 @@ Mih                        Expires 5 July 2027                 [Page 11]
 
 Internet-Draft                     CLL                      January 2027
 
+
+   4.  the signature's length is not the length Table 2 gives for alg;
+       or
+
+   5.  the signature does not verify.  ML-DSA signatures use the empty
+       context string (Section 5 of [RFC9964]); HashML-DSA is not used
+       (Section 7.2 of [RFC9964]).
 
    *Ed25519 verification.* For both -19 and -8, a verifier MUST reject a
    public key or an R that is not a canonical encoding or is of small
@@ -660,13 +667,6 @@ Internet-Draft                     CLL                      January 2027
    profile to the log rejects it under the rules above, and no verifier
    reads an MMR_SHA384 log as an MMR_SHA256 one.
 
-   *Changing the signing key or algorithm.* The log identity is (iss,
-   sub), not the key.  A producer that moves a log to a new key or
-   algorithm, for example from Ed25519 to ML-DSA, continues the log: the
-   first checkpoint signed with the new key carries the log_size and
-   commitment of the last checkpoint signed with the old one as its
-   prev_size and prev_commitment, and passes Section 4.4 against the new
-
 
 
 Mih                        Expires 5 July 2027                 [Page 12]
@@ -674,6 +674,12 @@ Mih                        Expires 5 July 2027                 [Page 12]
 Internet-Draft                     CLL                      January 2027
 
 
+   *Changing the signing key or algorithm.* The log identity is (iss,
+   sub), not the key.  A producer that moves a log to a new key or
+   algorithm, for example from Ed25519 to ML-DSA, continues the log: the
+   first checkpoint signed with the new key carries the log_size and
+   commitment of the last checkpoint signed with the old one as its
+   prev_size and prev_commitment, and passes Section 4.4 against the new
    key.  A move to the CNSA 2.0 profile also changes the log's hash, so
    it starts a new log instead (Section 3).  How a relying party comes
    to trust the new key is outside this document.  Extending the
@@ -711,13 +717,7 @@ Internet-Draft                     CLL                      January 2027
    consistency_proof, whose value is the MMR profile's consistency-
    proof:
 
-   consistency-proof = bstr .cbor consistency-proof-content
-   consistency-proof-content = [
-     tree-size-1: uint,            ; = prev_size
-     tree-size-2: uint,            ; = log_size
-     consistency-paths: [ * consistency-path ],
-     right-peaks: [ * hash ]
-   ]
+
 
 
 
@@ -729,6 +729,14 @@ Mih                        Expires 5 July 2027                 [Page 13]
 
 Internet-Draft                     CLL                      January 2027
 
+
+   consistency-proof = bstr .cbor consistency-proof-content
+   consistency-proof-content = [
+     tree-size-1: uint,            ; = prev_size
+     tree-size-2: uint,            ; = log_size
+     consistency-paths: [ * consistency-path ],
+     right-peaks: [ * hash ]
+   ]
 
    as defined in [I-D.ietf-scitt-receipts-mmr-profile].  It is the same
    proof a Receipt of consistency carries in its unprotected header,
@@ -771,14 +779,6 @@ Internet-Draft                     CLL                      January 2027
 
    6.  If prev_size is 0, consistency_proof is absent.
 
-   7.  If prev_size equals log_size, consistency_proof is absent and
-       commitment equals prev_commitment.
-
-   8.  Otherwise consistency_proof is present and is a consistency-
-       proof; its tree-size-1 equals prev_size and its tree-size-2
-       equals log_size; and applying the verification steps of the MMR
-       profile for a Receipt of consistency — consistent_roots from
-
 
 
 Mih                        Expires 5 July 2027                 [Page 14]
@@ -786,6 +786,13 @@ Mih                        Expires 5 July 2027                 [Page 14]
 Internet-Draft                     CLL                      January 2027
 
 
+   7.  If prev_size equals log_size, consistency_proof is absent and
+       commitment equals prev_commitment.
+
+   8.  Otherwise consistency_proof is present and is a consistency-
+       proof; its tree-size-1 equals prev_size and its tree-size-2
+       equals log_size; and applying the verification steps of the MMR
+       profile for a Receipt of consistency — consistent_roots from
        prev_size and the accumulator in prev_commitment, followed by the
        right-peaks — yields an accumulator whose encoding (Section 4.2)
        equals commitment.  Every node value in the proof is N bytes
@@ -827,13 +834,6 @@ Internet-Draft                     CLL                      January 2027
        identity.  This _internal_ relation is checkable offline by any
        verifier holding the two checkpoints; it establishes that the
        presented history was not rewritten between them.  It does *not*,
-       by itself, establish that no divergent history exists: a forking
-       producer can satisfy the internal relation on each fork
-       separately.  Detecting that requires state across time, which a
-       single offline verifier does not have, and is what a Consistency
-       Registration Policy adds (Section 4.6).
-
-
 
 
 
@@ -841,6 +841,12 @@ Mih                        Expires 5 July 2027                 [Page 15]
 
 Internet-Draft                     CLL                      January 2027
 
+
+       by itself, establish that no divergent history exists: a forking
+       producer can satisfy the internal relation on each fork
+       separately.  Detecting that requires state across time, which a
+       single offline verifier does not have, and is what a Consistency
+       Registration Policy adds (Section 4.6).
 
    3.  *Named, independent Transparency Services.* A producer
        representing a log's checkpoints as independently registered MUST
@@ -874,6 +880,24 @@ Internet-Draft                     CLL                      January 2027
    reject a checkpoint for the characters in them, and compares them
    byte for byte, without normalization.
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+Mih                        Expires 5 July 2027                 [Page 16]
+
+Internet-Draft                     CLL                      January 2027
+
+
    The checkpoint is registered as a Signed Statement per [RFC9943].
    The interoperable transport for registering it is the registration
    endpoint of the SCITT Reference APIs (Section 2.3 of [RFC10103]):
@@ -890,14 +914,6 @@ Internet-Draft                     CLL                      January 2027
    A Transparency Service applying a Consistency Registration Policy
    performs the checks of Section 4.4 and, in addition, keeps for each
    log identity the log_size and commitment of the last checkpoint _it
-
-
-
-Mih                        Expires 5 July 2027                 [Page 16]
-
-Internet-Draft                     CLL                      January 2027
-
-
    itself registered_. For a checkpoint whose log identity it holds
    state for, other than a resubmission (below), it MUST verify that
    prev_size and prev_commitment equal that state, and on failure MUST
@@ -930,6 +946,14 @@ Internet-Draft                     CLL                      January 2027
    registered entry or with the means the transport provides to obtain
    one.  Otherwise it MUST refuse the resubmission as a duplicate, never
    as log mutation.  Any registration time in such a Receipt is the time
+
+
+
+Mih                        Expires 5 July 2027                 [Page 17]
+
+Internet-Draft                     CLL                      January 2027
+
+
    of the earlier registration, not of the resubmission, and the Receipt
    remains a valid inclusion proof after the service has registered
    later checkpoints of the log.  The service decides whether a Signed
@@ -946,14 +970,6 @@ Internet-Draft                     CLL                      January 2027
    Checkpoints for one log identity can be submitted at the same time.
    For each log identity, a Transparency Service applying a Consistency
    Registration Policy MUST, as one atomic step, determine the state it
-
-
-
-Mih                        Expires 5 July 2027                 [Page 17]
-
-Internet-Draft                     CLL                      January 2027
-
-
    holds, or that it holds none, determine whether the checkpoint is a
    resubmission and, if it is not, whether it is one already registered
    and signed again (Section 4.8), apply the check above, or the rule
@@ -986,6 +1002,14 @@ Internet-Draft                     CLL                      January 2027
    identity from the protected header's CWT_Claims and the claims of
    Section 4 from the payload.  This document does not copy those claims
    into the protected header.  Because the consistency proof is carried
+
+
+
+Mih                        Expires 5 July 2027                 [Page 18]
+
+Internet-Draft                     CLL                      January 2027
+
+
    in the checkpoint, the Signed Statement itself is the material
    Section 5.1.1.2 of [RFC9943] requires the service to make available
    for Auditors to reproduce its continuity check.  That section also
@@ -1000,15 +1024,6 @@ Internet-Draft                     CLL                      January 2027
    equivocation (presenting different histories to different parties):
    an equivocating producer must present a consistent history to every
    one of them (Section 9).
-
-
-
-
-
-Mih                        Expires 5 July 2027                 [Page 18]
-
-Internet-Draft                     CLL                      January 2027
-
 
 4.7.  The Checkpoint-Key Header Field
 
@@ -1039,6 +1054,18 @@ Internet-Draft                     CLL                      January 2027
    MUST NOT send the field with a checkpoint whose alg is any other
    value: an Ed25519 kid is the public key itself.
 
+
+
+
+
+
+
+
+Mih                        Expires 5 July 2027                 [Page 19]
+
+Internet-Draft                     CLL                      January 2027
+
+
    *Receiver.* A Transparency Service that supports the field first
    decides whether the submission is a resubmission (Section 4.6).  It
    does not read the field of a resubmission, so the field never changes
@@ -1056,15 +1083,6 @@ Internet-Draft                     CLL                      January 2027
        characters, for -49; 2592 bytes, 3456 characters, for -50);
 
    3.  the checkpoint's alg is not -49 or -50; or
-
-
-
-
-
-Mih                        Expires 5 July 2027                 [Page 19]
-
-Internet-Draft                     CLL                      January 2027
-
 
    4.  the identifier of the AKP key formed from the checkpoint's alg
        and the decoded key, computed as Section 4.1 specifies for the
@@ -1095,6 +1113,15 @@ Internet-Draft                     CLL                      January 2027
    received in the field makes that key available to Auditors
    (Section 4.6).
 
+
+
+
+
+Mih                        Expires 5 July 2027                 [Page 20]
+
+Internet-Draft                     CLL                      January 2027
+
+
 4.8.  Receipt Requirements
 
    A checkpoint submitted to a Transparency Service applying a
@@ -1117,7 +1144,36 @@ Internet-Draft                     CLL                      January 2027
 
 
 
-Mih                        Expires 5 July 2027                 [Page 20]
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Mih                        Expires 5 July 2027                 [Page 21]
 
 Internet-Draft                     CLL                      January 2027
 
@@ -1173,7 +1229,7 @@ Internet-Draft                     CLL                      January 2027
 
 
 
-Mih                        Expires 5 July 2027                 [Page 21]
+Mih                        Expires 5 July 2027                 [Page 22]
 
 Internet-Draft                     CLL                      January 2027
 
@@ -1229,7 +1285,7 @@ Internet-Draft                     CLL                      January 2027
 
 
 
-Mih                        Expires 5 July 2027                 [Page 22]
+Mih                        Expires 5 July 2027                 [Page 23]
 
 Internet-Draft                     CLL                      January 2027
 
@@ -1285,7 +1341,7 @@ Internet-Draft                     CLL                      January 2027
 
 
 
-Mih                        Expires 5 July 2027                 [Page 23]
+Mih                        Expires 5 July 2027                 [Page 24]
 
 Internet-Draft                     CLL                      January 2027
 
@@ -1341,7 +1397,7 @@ Internet-Draft                     CLL                      January 2027
 
 
 
-Mih                        Expires 5 July 2027                 [Page 24]
+Mih                        Expires 5 July 2027                 [Page 25]
 
 Internet-Draft                     CLL                      January 2027
 
@@ -1397,7 +1453,7 @@ Internet-Draft                     CLL                      January 2027
 
 
 
-Mih                        Expires 5 July 2027                 [Page 25]
+Mih                        Expires 5 July 2027                 [Page 26]
 
 Internet-Draft                     CLL                      January 2027
 
@@ -1453,7 +1509,7 @@ Internet-Draft                     CLL                      January 2027
 
 
 
-Mih                        Expires 5 July 2027                 [Page 26]
+Mih                        Expires 5 July 2027                 [Page 27]
 
 Internet-Draft                     CLL                      January 2027
 
@@ -1509,7 +1565,7 @@ Internet-Draft                     CLL                      January 2027
 
 
 
-Mih                        Expires 5 July 2027                 [Page 27]
+Mih                        Expires 5 July 2027                 [Page 28]
 
 Internet-Draft                     CLL                      January 2027
 
@@ -1565,7 +1621,7 @@ Internet-Draft                     CLL                      January 2027
 
 
 
-Mih                        Expires 5 July 2027                 [Page 28]
+Mih                        Expires 5 July 2027                 [Page 29]
 
 Internet-Draft                     CLL                      January 2027
 
@@ -1621,7 +1677,7 @@ Internet-Draft                     CLL                      January 2027
 
 
 
-Mih                        Expires 5 July 2027                 [Page 29]
+Mih                        Expires 5 July 2027                 [Page 30]
 
 Internet-Draft                     CLL                      January 2027
 
@@ -1677,7 +1733,7 @@ Internet-Draft                     CLL                      January 2027
 
 
 
-Mih                        Expires 5 July 2027                 [Page 30]
+Mih                        Expires 5 July 2027                 [Page 31]
 
 Internet-Draft                     CLL                      January 2027
 
@@ -1733,7 +1789,7 @@ Internet-Draft                     CLL                      January 2027
 
 
 
-Mih                        Expires 5 July 2027                 [Page 31]
+Mih                        Expires 5 July 2027                 [Page 32]
 
 Internet-Draft                     CLL                      January 2027
 
@@ -1789,7 +1845,7 @@ Internet-Draft                     CLL                      January 2027
 
 
 
-Mih                        Expires 5 July 2027                 [Page 32]
+Mih                        Expires 5 July 2027                 [Page 33]
 
 Internet-Draft                     CLL                      January 2027
 
@@ -1845,7 +1901,7 @@ Internet-Draft                     CLL                      January 2027
 
 
 
-Mih                        Expires 5 July 2027                 [Page 33]
+Mih                        Expires 5 July 2027                 [Page 34]
 
 Internet-Draft                     CLL                      January 2027
 
@@ -1901,7 +1957,7 @@ Internet-Draft                     CLL                      January 2027
 
 
 
-Mih                        Expires 5 July 2027                 [Page 34]
+Mih                        Expires 5 July 2027                 [Page 35]
 
 Internet-Draft                     CLL                      January 2027
 
@@ -1957,7 +2013,7 @@ Internet-Draft                     CLL                      January 2027
 
 
 
-Mih                        Expires 5 July 2027                 [Page 35]
+Mih                        Expires 5 July 2027                 [Page 36]
 
 Internet-Draft                     CLL                      January 2027
 
@@ -2013,7 +2069,7 @@ Internet-Draft                     CLL                      January 2027
 
 
 
-Mih                        Expires 5 July 2027                 [Page 36]
+Mih                        Expires 5 July 2027                 [Page 37]
 
 Internet-Draft                     CLL                      January 2027
 
@@ -2069,7 +2125,7 @@ Internet-Draft                     CLL                      January 2027
 
 
 
-Mih                        Expires 5 July 2027                 [Page 37]
+Mih                        Expires 5 July 2027                 [Page 38]
 
 Internet-Draft                     CLL                      January 2027
 
@@ -2125,7 +2181,7 @@ Internet-Draft                     CLL                      January 2027
 
 
 
-Mih                        Expires 5 July 2027                 [Page 38]
+Mih                        Expires 5 July 2027                 [Page 39]
 
 Internet-Draft                     CLL                      January 2027
 
@@ -2181,7 +2237,7 @@ Internet-Draft                     CLL                      January 2027
 
 
 
-Mih                        Expires 5 July 2027                 [Page 39]
+Mih                        Expires 5 July 2027                 [Page 40]
 
 Internet-Draft                     CLL                      January 2027
 
@@ -2237,7 +2293,7 @@ Internet-Draft                     CLL                      January 2027
 
 
 
-Mih                        Expires 5 July 2027                 [Page 40]
+Mih                        Expires 5 July 2027                 [Page 41]
 
 Internet-Draft                     CLL                      January 2027
 
@@ -2270,6 +2326,9 @@ Appendix A.  Changes since -06
 
    *  Section 4.9 names the members of a Receipt kept as JSON.
 
+   *  Section 4 names the checkpoint's content type, and the one a later
+      checkpoint form states.
+
 Appendix B.  Changes since -05
 
    This section is to be removed before publishing as an RFC.
@@ -2287,16 +2346,16 @@ Appendix B.  Changes since -05
    *  A verifier that reads the form of -01 does so outside this
       document.
 
-   *  Section 4 states the size, nesting and item limits a verifier
-      accepts and a producer keeps within.
 
 
 
-
-Mih                        Expires 5 July 2027                 [Page 41]
+Mih                        Expires 5 July 2027                 [Page 42]
 
 Internet-Draft                     CLL                      January 2027
 
+
+   *  Section 4 states the size, nesting and item limits a verifier
+      accepts and a producer keeps within.
 
    *  Section 4 restricts issued_at to upper-case T and Z with no leap
       second, and requires a producer, and anyone who adds to the
@@ -2343,17 +2402,17 @@ Appendix C.  Changes since -04
       per value, checks 4 and 8 of Section 4.4 use that size, and a log
       never mixes the two hashes.  MMR_SHA256 stays the default, and
       every MMR_SHA256 checkpoint outside the CNSA 2.0 profile is
-      unchanged.  The -04 statement that it defines checkpoints for
-      MMR_SHA256 logs only, and that under the CNSA 2.0 profile the
-      log's node values and commitment are SHA-256 values, is replaced:
 
 
 
-Mih                        Expires 5 July 2027                 [Page 42]
+Mih                        Expires 5 July 2027                 [Page 43]
 
 Internet-Draft                     CLL                      January 2027
 
 
+      unchanged.  The -04 statement that it defines checkpoints for
+      MMR_SHA256 logs only, and that under the CNSA 2.0 profile the
+      log's node values and commitment are SHA-256 values, is replaced:
       the CNSA 2.0 profile fixes SHA-384 as the log's hash, and every
       other log stays SHA-256.  A CNSA 2.0 checkpoint over an MMR_SHA256
       log, which -04 allowed, is rejected under this revision.  Such a
@@ -2398,17 +2457,19 @@ Appendix D.  Changes since -03
       time that is fresh against a capped cadence.  New security
       consideration on counted Receipts.
 
+
+
+
+
+Mih                        Expires 5 July 2027                 [Page 44]
+
+Internet-Draft                     CLL                      January 2027
+
+
    *  Section 4.8: the Receipt returned for a resubmission keeps its
       registration time and assertion.  A checkpoint already registered
       and signed again is checked and registered like any other, and its
       Receipt carries no cll-continuity.
-
-
-
-Mih                        Expires 5 July 2027                 [Page 43]
-
-Internet-Draft                     CLL                      January 2027
-
 
    *  Section 11.1 requests a COSE header parameter. -03 made no IANA
       request.  The abstract no longer says the document changes nothing
@@ -2453,18 +2514,18 @@ Appendix E.  Changes since -02
       (-49) and ML-DSA-87 (-50); a signer SHOULD use ML-DSA-65; the
       signature length follows alg; kid is the raw key for OKP and the
       SHA-256 COSE Key Thumbprint for AKP; and a CNSA 2.0 profile uses
+
+
+
+Mih                        Expires 5 July 2027                 [Page 45]
+
+Internet-Draft                     CLL                      January 2027
+
+
       ML-DSA-87 with a SHA-384 thumbprint. -02 defined no signature
       algorithm.  A checkpoint signed with Ed25519 and a raw-key kid
       verifies as before; a verifier that supports Ed25519 only rejects
       an ML-DSA checkpoint.
-
-
-
-
-Mih                        Expires 5 July 2027                 [Page 44]
-
-Internet-Draft                     CLL                      January 2027
-
 
    Other changes:
 
@@ -2508,19 +2569,20 @@ Appendix F.  Changes since -01
       the profile defines.  A verifier reading -01 checkpoints sees a
       CBOR array of byte strings.
 
+
+
+
+
+Mih                        Expires 5 July 2027                 [Page 46]
+
+Internet-Draft                     CLL                      January 2027
+
+
    *  log_size and prev_size are stated to be MMR tree sizes (node
       counts), matching the profile's tree size and what every known
       implementation already writes. -01 described log_size as the
       number of entries.  Added the OPTIONAL leaf_count claim for the
       entry count.
-
-
-
-
-Mih                        Expires 5 July 2027                 [Page 45]
-
-Internet-Draft                     CLL                      January 2027
-
 
    *  Added the consistency_proof claim, carrying the MMR profile's
       consistency-proof, REQUIRED when the log grew since a previous
@@ -2562,21 +2624,22 @@ Internet-Draft                     CLL                      January 2027
       sentence forecasting a COSE header parameter for stub
       countersignatures.
 
+
+
+
+
+
+Mih                        Expires 5 July 2027                 [Page 47]
+
+Internet-Draft                     CLL                      January 2027
+
+
    *  Removed the SHOULD that each checkpoint holder retain every
       checkpoint: a Transparency Service's append-only log already
       retains every registered checkpoint.
 
    *  Added the cll-checkpoint artifact type declaration for payload
       binding, moved here from the payload-binding provisional registry.
-
-
-
-
-
-Mih                        Expires 5 July 2027                 [Page 46]
-
-Internet-Draft                     CLL                      January 2027
-
 
    *  Added Implementation Status, Privacy Considerations, and security
       considerations on log identity, declared sizes, and the signature
@@ -2622,11 +2685,4 @@ Author's Address
 
 
 
-
-
-
-
-
-
-
-Mih                        Expires 5 July 2027                 [Page 47]
+Mih                        Expires 5 July 2027                 [Page 48]

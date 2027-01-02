@@ -314,6 +314,22 @@ of the log's signing identity ({{signature}}), and the CWT_Claims of
 Additional claims MAY be present; verifiers MUST ignore claims they do not
 understand.
 
+A checkpoint in the form this document defines that states a content
+type (COSE header parameter 3) states `application/cll-checkpoint+cbor`
+in the protected header. A later form that the checks of "Checking a
+Checkpoint" cannot read MUST state, in the protected header, a content
+type of its own: `application/cll-checkpoint-v` followed by a decimal
+integer of 2 or more, without leading zeros and with nothing after it. A
+verifier that does not know the form MUST NOT accept the checkpoint. It
+reports the form as unknown to it, and not the checkpoint as altered,
+only when the checkpoint is a COSE_Sign1 with an attached payload,
+carries the `alg`, `kid` and CWT_Claims this document requires, has its
+outer tag, COSE_Sign1 array and header maps encoded as this section
+requires, and its signature verifies under the key the verifier trusts
+for the log identity, not merely under a key the checkpoint names. A
+later form SHOULD meet these conditions. A verifier MUST reject a
+checkpoint that states any other content type.
+
 `issued_at` MUST be a `date-time` of {{Section 5.6 of RFC3339}} with an
 upper-case `T` and, where it is used, an upper-case `Z`, a `time-second` of
 00 to 59 (no leap second), and a year from 0000 to 9999 once converted to UTC.
@@ -1470,6 +1486,8 @@ the MMR_SHA384 log.
 {:removeinrfc="true"}
 
 * {{stored-receipt}} names the members of a Receipt kept as JSON.
+* {{checkpoint}} names the checkpoint's content type, and the one a later
+  checkpoint form states.
 
 # Changes since -05
 {:removeinrfc="true"}
